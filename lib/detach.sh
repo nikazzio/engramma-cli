@@ -1,14 +1,10 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2153 # FILE, REF, CMD and the other colors come from lib/theme.sh
 
-is_engramma_link() {
-	[[ -L "$1" && "$(readlink "$1")" == "$ENGRAMMA_DIR"/* ]]
-}
-
 detach_link() {
-	local link="$1" label="$2" target staging
-	is_engramma_link "$link" || return 0
-	target="$(readlink "$link")"
+	local link="$1" label="$2" expected="${3:-}" target staging
+	[[ -L "$link" ]] && target="$(readlink -- "$link")" || return 0
+	[[ "$target" == "$ENGRAMMA_DIR/"* && ( -z "$expected" || "$target" == "$expected" ) ]] || return 0
 
 	if [[ ! -e "$target" ]]; then
 		problem "${REF}$label${RESET}: symlink rotto verso $(path "$target"), lo lascio"
@@ -82,7 +78,7 @@ detach_repo_files() {
 
 	for source in "$files_dir"/* "$files_dir"/.[!.]*; do
 		[[ -e "$source" ]] || continue
-		detach_link "$repo/$(basename "$source")" "$(basename "$source")"
+		detach_link "$repo/${source##*/}" "${source##*/}" "$source"
 	done
 }
 
@@ -91,7 +87,7 @@ detach_workspace() {
 
 	section "appunti"
 	for entry in .claude docs AGENTS.md mise.toml; do
-		detach_link "$WORKSPACE_DIR/$entry" "$entry"
+		detach_link "$WORKSPACE_DIR/$entry" "$entry" "$WORKSPACE_NOTES_DIR/$entry"
 	done
 
 	section "memoria di Claude"
@@ -113,9 +109,7 @@ detach_workspace() {
 detach_workspace_memory() {
 	local name="$1" project="$2" label="$3" link
 	link="$(claude_memory_dir_for "$project")"
-	if [[ -L "$link" && "$(readlink "$link")" == "$WORKSPACE_NOTES_DIR/memory/$name" ]]; then
-		detach_link "$link" "$label"
-	fi
+	detach_link "$link" "$label" "$WORKSPACE_NOTES_DIR/memory/$name"
 }
 
 detach_skills() {
@@ -165,8 +159,8 @@ detach_workspace_agent_files() {
 		[[ -d "$notes" ]] || continue
 		load_workspace "$(basename "$notes")"
 		case "$agent" in
-			claude) detach_link "$WORKSPACE_DIR/.claude" "configurazione Claude del workspace" ;;
-			shared) detach_link "$WORKSPACE_DIR/AGENTS.md" "regole del workspace" ;;
+			claude) detach_link "$WORKSPACE_DIR/.claude" "configurazione Claude del workspace" "$WORKSPACE_NOTES_DIR/.claude" ;;
+			shared) detach_link "$WORKSPACE_DIR/AGENTS.md" "regole del workspace" "$WORKSPACE_NOTES_DIR/AGENTS.md" ;;
 		esac
 		while read -r name _; do
 			repo="$WORKSPACE_DIR/$name"
@@ -174,17 +168,17 @@ detach_workspace_agent_files() {
 			case "$agent" in
 				claude)
 					detach_repo_note "$repo" "$name"
-					for filename in .claude CLAUDE.md CLAUDE.local.md; do detach_link "$repo/$filename" "$filename"; done
+					for filename in .claude CLAUDE.md CLAUDE.local.md; do detach_link "$repo/$filename" "$filename" "$WORKSPACE_NOTES_DIR/repo-files/$name/$filename"; done
 					;;
-				codex) detach_link "$repo/.codex" "configurazione Codex" ;;
-				copilot) detach_link "$repo/.copilot" "configurazione Copilot" ;;
+				codex) detach_link "$repo/.codex" "configurazione Codex" "$WORKSPACE_NOTES_DIR/repo-files/$name/.codex" ;;
+				copilot) detach_link "$repo/.copilot" "configurazione Copilot" "$WORKSPACE_NOTES_DIR/repo-files/$name/.copilot" ;;
 				shared)
 					project_skills "$repo" "$name" detach
-					for filename in .agents AGENTS.md AGENTS.override.md; do detach_link "$repo/$filename" "$filename"; done
+					for filename in .agents AGENTS.md AGENTS.override.md; do detach_link "$repo/$filename" "$filename" "$WORKSPACE_NOTES_DIR/repo-files/$name/$filename"; done
 					;&
 				context)
-					detach_link "$repo/$SHARED_REPO_NOTE_FILE" "nota personale per gli agenti"
-					detach_link "$repo/$SHARED_WORKSPACE_RULES_FILE" "regole del workspace"
+					detach_link "$repo/$SHARED_REPO_NOTE_FILE" "nota personale per gli agenti" "$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
+					detach_link "$repo/$SHARED_WORKSPACE_RULES_FILE" "regole del workspace" "$WORKSPACE_NOTES_DIR/AGENTS.md"
 					;;
 			esac
 		done < <(repo_entries)

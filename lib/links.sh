@@ -301,7 +301,7 @@ project_skills() {
 			continue
 		fi
 		if [[ "$action" == detach ]]; then
-			[[ "$(readlink "$link")" != "$target" ]] || detach_link "$link" "$skill"
+			detach_link "$link" "$skill" "$target"
 			continue
 		fi
 		if [[ -n "$(git -C "$repo" ls-files -- "$rel")" || ( -e "$link" && ! -L "$link" ) ]]; then
