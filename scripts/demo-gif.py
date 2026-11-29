@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render the README terminal demo: docs/assets/engramma-demo.gif and .png.
 
-The scenes repeat lines printed by the demo in docs/tutorial.md: update them when
+The scenes repeat lines printed by scripts/demo.sh: update them when
 that output changes. Needs ffmpeg with drawtext and the Lato and DejaVu Sans Mono
 fonts (found with fc-match).
 """

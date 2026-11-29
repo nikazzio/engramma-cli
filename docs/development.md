@@ -22,7 +22,7 @@ make dist
 python3 scripts/demo-gif.py
 ```
 
-Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint, Gitleaks and GNU parallel checksums and installs them into `.tools/bin`. With GNU parallel, `make test` runs Bats tests in parallel, one job per CPU (`JOBS` changes it). `TESTS` selects files and `FILTER` a regular expression on test names. Tests use fake archives, HOME, XDG, agent directories, and remotes. `scripts/demo-gif.py` redraws the README demo in `docs/assets/` with ffmpeg and the Lato and DejaVu Sans Mono fonts; its scenes repeat the output of the [demo](tutorial.md).
+Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint, Gitleaks and GNU parallel checksums and installs them into `.tools/bin`. With GNU parallel, `make test` runs Bats tests in parallel, one job per CPU (`JOBS` changes it). `TESTS` selects files and `FILTER` a regular expression on test names. Tests use fake archives, HOME, XDG, agent directories, and remotes. `scripts/demo-gif.py` redraws the README demo in `docs/assets/` with ffmpeg and the Lato and DejaVu Sans Mono fonts; its scenes repeat the output of `scripts/demo.sh`.
 
 ## Documentation site
 
