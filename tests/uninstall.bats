@@ -4,6 +4,9 @@ load helpers
 
 setup() {
 	setup_sandbox
+	mkdir -p "$HOME/.local/bin"
+	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
+	chmod +x "$HOME/.local/bin/claude"
 	GLOBAL="$ENGRAMMA_DIR/global"
 	mkdir -p "$GLOBAL/claude" "$GLOBAL/mise" "$ENGRAMMA_DIR/skills/demo"
 	cat >"$GLOBAL/links.txt" <<'LINKS'
@@ -22,6 +25,7 @@ LINKS
 }
 
 teardown() {
+	chmod -R u+rwx "$XDG_STATE_HOME" 2>/dev/null || true
 	teardown_sandbox
 }
 
@@ -102,25 +106,137 @@ install_fixture() {
 
 @test "failure removing a recorded file keeps the command and selection for retry" {
 	install_fixture
-	export UNINSTALL_BLOCKED="$ENGRAMMA_CLAUDE_HOME/settings.json"
+	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json"
+	export UNINSTALL_FAILED="$TEST_ROOT/failed-once"
 	cat >"$TEST_ROOT/rm" <<'STUB'
 #!/usr/bin/env bash
-[[ "${!#}" != "$UNINSTALL_BLOCKED" ]] || exit 1
+last="${!#}"
+if [[ "${last##*/}" == *settings.json* && ! -e "$UNINSTALL_FAILED" ]]; then
+	: >"$UNINSTALL_FAILED"
+	exit 1
+fi
 exec /bin/rm "$@"
 STUB
 	chmod +x "$TEST_ROOT/rm"
 	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"impossibile rimuovere"* ]]
-	[ -f "$UNINSTALL_BLOCKED" ]
+	[ -f "$settings" ]
+	[ -z "$(find "$ENGRAMMA_CLAUDE_HOME" -name '.settings.json.engramma-*')" ]
 	[ -L "$HOME/.local/bin/eng" ]
 	[ -f "$XDG_CONFIG_HOME/engramma/archive" ]
 
-	export UNINSTALL_BLOCKED=""
 	run "$SYNC" detach all --uninstall
 	[ "$status" -eq 0 ]
-	[ ! -e "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
+	[ ! -e "$settings" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
+}
+
+@test "a retry keeps the edited link that the failed attempt kept" {
+	install_fixture
+	"$SYNC" sync demo >/dev/null
+	local mise="$XDG_CONFIG_HOME/mise/config.toml"
+	ln -sfn "$GLOBAL/claude/settings.json" "$mise"
+	# Detaching the workspace notes fails after the recorded files are handled.
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/cp"
+	chmod +x "$TEST_ROOT/cp"
+	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
+	[ "$status" -eq 1 ]
+	[ "$(readlink "$mise")" = "$GLOBAL/claude/settings.json" ]
+
+	run "$SYNC" detach all --uninstall
+	[ "$status" -eq 0 ]
+	[ "$(readlink "$mise")" = "$GLOBAL/claude/settings.json" ]
+	[ ! -L "$WORKSPACE/docs" ]
+	[ -d "$XDG_STATE_HOME/engramma/installation" ]
+	[ -z "$(find "$XDG_STATE_HOME/engramma/installation" -type f)" ]
+}
+
+@test "a settings file rewritten during uninstall is kept" {
+	install_fixture
+	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json"
+	# The agent replaces the file right when Engramma removes it.
+	export UNINSTALL_SETTINGS="$settings"
+	cat >"$TEST_ROOT/rm" <<'STUB'
+#!/usr/bin/env bash
+last="${!#}"
+if [[ "${last##*/}" == *settings.json* && ! -e "$UNINSTALL_SETTINGS.late" ]]; then
+	: >"$UNINSTALL_SETTINGS.late"
+	printf '{"late":true}\n' >"$UNINSTALL_SETTINGS.new"
+	/bin/mv -f "$UNINSTALL_SETTINGS.new" "$UNINSTALL_SETTINGS"
+fi
+exec /bin/rm "$@"
+STUB
+	chmod +x "$TEST_ROOT/rm"
+	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
+	[ "$status" -eq 0 ]
+	grep -q late "$settings"
+}
+
+@test "a settings file edited in place during uninstall is restored" {
+	install_fixture
+	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json"
+	# The agent still holds the file open and writes after it was moved.
+	export UNINSTALL_SETTINGS="$settings"
+	cat >"$TEST_ROOT/mv" <<'STUB'
+#!/usr/bin/env bash
+/bin/mv "$@" || exit
+if [[ "${@: -2:1}" == "$UNINSTALL_SETTINGS" ]]; then
+	printf '{"late":true}\n' >>"${!#}"
+fi
+STUB
+	chmod +x "$TEST_ROOT/mv"
+	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"modificato durante la disinstallazione"* ]]
+	grep -q late "$settings"
+	[ -z "$(find "$ENGRAMMA_CLAUDE_HOME" -name '.settings.json.engramma-*')" ]
+}
+
+@test "after uninstall another clone of the archive can be installed" {
+	install_fixture
+	"$SYNC" detach all --uninstall >/dev/null
+	local clone="$TEST_ROOT/clone"
+	git clone -q "$(remote_path archive)" "$clone"
+
+	run "$SYNC" setup "$clone" --agents claude --claude-memory on --non-interactive
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"un’altra origine"* ]]
+	grep -q dark "$ENGRAMMA_CLAUDE_HOME/settings.json"
+}
+
+@test "a settings file kept by uninstall still blocks another clone" {
+	install_fixture
+	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json"
+	printf '{"theme":"dark","userSetting":true}\n' >"$settings"
+	"$SYNC" detach all --uninstall >/dev/null
+	local clone="$TEST_ROOT/clone"
+	git clone -q "$(remote_path archive)" "$clone"
+
+	run "$SYNC" setup "$clone" --agents claude --claude-memory on --non-interactive
+	[[ "$output" == *"un’altra origine"* ]]
+	grep -q userSetting "$settings"
+}
+
+@test "an unreadable registry stops preview and uninstall" {
+	install_fixture
+	local registry
+	registry="$(find "$XDG_STATE_HOME/engramma/installation" -mindepth 1 -maxdepth 1 -type d)"
+	[ -n "$registry" ]
+	chmod 000 "$registry"
+
+	run "$SYNC" detach all --uninstall --dry-run
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"registro di installazione illeggibile"* ]]
+	[[ "$output" != *"symlink → copia"* ]]
+
+	run "$SYNC" detach all --uninstall
+	chmod 700 "$registry"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"registro di installazione illeggibile"* ]]
+	[ -f "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
+	[ -L "$HOME/.local/bin/eng" ]
+	[ -f "$XDG_CONFIG_HOME/engramma/archive" ]
 }
 
 @test "uninstall of an alternate archive preserves the active installation" {

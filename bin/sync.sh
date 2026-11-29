@@ -611,6 +611,9 @@ case "$COMMAND" in
 		block "engramma" "comando e scelta dell’archivio"
 		if ((PROBLEM_COUNT == 0)) && ! has_other_saved_archive; then
 			detach_engramma_command
+			if ((PROBLEM_COUNT == 0)) && [[ "$COMMAND" == uninstall && "$MODE" == run ]]; then
+				forget_installation_receipts
+			fi
 			((PROBLEM_COUNT)) || forget_archive
 		fi
 		finish

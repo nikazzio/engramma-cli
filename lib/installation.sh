@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 
 declare -A UNINSTALL_LINKS=()
+UNINSTALL_RECEIPTS=()
+UNINSTALL_MERGE_STATES=()
 
 installation_directory() {
 	local profile
@@ -69,9 +71,34 @@ track_installed_file() {
 	fi
 }
 
+# Move the file aside before the final check. A write that lands meanwhile
+# goes either into a new file at the original path or into the moved file,
+# which then no longer matches and is put back. Returns 2 when kept.
+remove_unchanged_file() {
+	local file="$1" expected="$2" staged current
+	staged="$(mktemp -u -- "${file%/*}/.${file##*/}.engramma-XXXXXXXX")" &&
+		mv -T -- "$file" "$staged" || return 1
+	current="$(installation_fingerprint "$staged")"
+	if [[ "$current" == "$expected" ]] && rm -- "$staged"; then
+		return 0
+	fi
+	# A hard link never replaces a file written at the original path.
+	if ! { ln -PT -- "$staged" "$file" 2>/dev/null && rm -- "$staged"; }; then
+		problem "copia precedente di $(path "$file") conservata in $(path "$staged")"
+	fi
+	[[ "$current" == "$expected" ]] && return 1
+	return 2
+}
+
 remove_recorded_installation() {
-	local directory receipt file expected current key
+	local directory receipt file expected current key removal
 	directory="$(installation_directory)" || { problem "registro di installazione inaccessibile"; return; }
+	# An unreadable registry would look empty and leave installed files behind.
+	if [[ -e "$directory" || -L "$directory" ]] &&
+		! [[ -d "$directory" && ! -L "$directory" && -r "$directory" && -x "$directory" ]]; then
+		problem "registro di installazione illeggibile in $(path "$directory")"
+		return
+	fi
 	for receipt in "$directory"/*; do
 		[[ -f "$receipt" && ! -L "$receipt" ]] || continue
 		if ! { IFS= read -r -d '' file && IFS= read -r -d '' expected; } <"$receipt" ||
@@ -89,18 +116,41 @@ remove_recorded_installation() {
 		if [[ "$current" == "$expected" && "$current" != absent ]] && outside_project_checkout "$file"; then
 			if [[ "$MODE" == dry ]]; then
 				would "rimuoverei $(path "$file")"
-			elif rm -- "$file"; then
-				ok "rimosso $(path "$file")"
 			else
-				problem "impossibile rimuovere $(path "$file")"
-				continue
+				removal=0
+				remove_unchanged_file "$file" "$expected" || removal=$?
+				case "$removal" in
+				0)
+					ok "rimosso $(path "$file")"
+					current=absent
+					;;
+				2) warn "conservato $(path "$file"): modificato durante la disinstallazione" ;;
+				*)
+					problem "impossibile rimuovere $(path "$file")"
+					continue
+					;;
+				esac
 			fi
 		elif [[ "$current" != absent ]]; then
 			warn "conservato $(path "$file"): file modificato o appartenente a un checkout"
 		fi
-		if [[ "$MODE" == run ]] && ! rm -- "$receipt"; then
-			problem "impossibile aggiornare il registro per $(path "$file")"
-		fi
+		UNINSTALL_RECEIPTS+=("$receipt")
+		# Merge state is keyed like the receipt. Once the merged file is gone it
+		# only ties a future setup to this archive path.
+		if [[ "$current" == absent ]]; then UNINSTALL_MERGE_STATES+=("$ENGRAMMA_STATE_DIR/merge/$key"); fi
+	done
+}
+
+# Receipts also tell a retry which links to keep. Drop them only after
+# every other uninstall step has succeeded.
+forget_installation_receipts() {
+	local receipt state
+	for receipt in "${UNINSTALL_RECEIPTS[@]}"; do
+		rm -f -- "$receipt" || problem "impossibile aggiornare il registro in $(path "$receipt")"
+	done
+	for state in "${UNINSTALL_MERGE_STATES[@]}"; do
+		[[ -d "$state" && ! -L "$state" ]] || continue
+		rm -rf -- "$state" || problem "impossibile rimuovere lo stato del merge in $(path "$state")"
 	done
 }
 
