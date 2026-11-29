@@ -218,11 +218,14 @@ align_repo() {
 	fi
 
 	local default_branch current_branch before
+	if ! current_branch="$(git -C "$repo" symbolic-ref -q --short HEAD)"; then
+		repo_status skip "HEAD staccato @ $(short_head "$repo"): checkout lasciato sul commit attuale"
+		return
+	fi
 	default_branch="$(default_branch_of "$repo" "$branch")"
-	current_branch="$(git -C "$repo" branch --show-current)"
 	before="$(short_head "$repo")"
 
-	if [[ -n "$current_branch" && "$current_branch" != "$default_branch" ]] &&
+	if [[ "$current_branch" != "$default_branch" ]] &&
 		! is_branch_finished "$repo" "$current_branch" "$default_branch"; then
 		repo_status skip "branch ${REF}$current_branch${RESET} ancora in corso: aggiornamento saltato"
 		note local "branch ${REF}$current_branch${RESET} ancora in corso: aggiornamento saltato"
@@ -276,7 +279,7 @@ link_repo_personal_files() {
 }
 
 # The folders of the workspace that hold its notes: a repo cannot be cloned there.
-RESERVED_REPO_FOLDERS=(.claude docs AGENTS.md)
+RESERVED_REPO_FOLDERS=(.claude docs AGENTS.md mise.toml)
 
 is_reserved_repo_folder() {
 	local reserved
@@ -327,7 +330,7 @@ declare -A REPO_JOB_KIND=()
 STALE_BRANCHES=() UNPUSHED_BRANCHES=()
 
 repo_job_id() {
-	echo "$REPO_JOBS_DIR/$1--$2"
+	echo "$REPO_JOBS_DIR/${#1}-$1-$2"
 }
 
 start_repo_jobs() {

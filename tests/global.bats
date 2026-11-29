@@ -59,10 +59,58 @@ teardown() {
 	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/settings.json")" = '{"theme": "dark"}' ]
 }
 
-@test "links the global configuration with every workspace sync" {
+@test "first workspace sync previews and links project context without setting up the workstation" {
+	run "$SYNC" sync demo --dry-run
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"git clone"* && "$output" == *"Configura la postazione con "* ]]
+	[ ! -e "$WORKSPACE" ]
+	[ ! -e "$HOME/.local/bin/eng" ]
+
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
+	[[ "$output" == *"Configura la postazione con "* ]]
+	[ -L "$WORKSPACE/docs" ]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	[ ! -e "$HOME/.local/bin/eng" ]
+	[ ! -e "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
+	[ ! -e "$CONFIG/mise/config.toml" ]
+
+	run "$SYNC" sync global
+	[ "$status" -eq 0 ]
+	[ -L "$HOME/.local/bin/eng" ]
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/settings.json")" = "$GLOBAL/claude/settings.json" ]
+}
+
+@test "workspace sync receives global changes and applies them only on request" {
+	use_merged_settings
+	git init -q "$ENGRAMMA_DIR"
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	local remote="$(remote_path archive)" publisher="$TEST_ROOT/publisher"
+	git clone -q --bare "$ENGRAMMA_DIR" "$remote"
+	git -C "$ENGRAMMA_DIR" remote add origin "$remote"
+	git -C "$ENGRAMMA_DIR" push -qu origin main
+	"$SYNC" setup >/dev/null
+	"$SYNC" sync demo >/dev/null
+	git clone -q "$remote" "$publisher"
+	echo '{"theme": "light"}' >"$publisher/global/claude/settings.json"
+	git -C "$publisher" commit -qam "change global theme"
+	git -C "$publisher" push -q
+
+	run "$SYNC" sync
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Aggiornamenti globali ricevuti. Per applicarli: eng sync global."* ]]
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"light"' ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Per aggiornare la configurazione della postazione: eng sync global."* ]]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
+
+	run "$SYNC" sync global
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
 }
 
 @test "a second global run changes nothing" {
@@ -372,7 +420,11 @@ EOF2
 	echo 'claude' >"$GLOBAL/requires.txt"
 	printf '{"enabledPlugins": {"plugin@team": true}, "extraKnownMarketplaces": {"team": {"source": {"source": "git", "url": "git@example.com:team/plugins.git"}, "autoUpdate": true}}}\n' >"$GLOBAL/claude/settings.json"
 
-	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ ! -e "$TEST_ROOT/added" ]
+
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync global
 	[[ "$output" == *"marketplace team registrato in Claude Code"* ]]
 	[[ "$output" == *"plugin@team installato"* ]]
 	"$PYTHON" -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["extraKnownMarketplaces"]["team"].get("autoUpdate") is True else 1)' "$HOME/.claude/settings.json"
@@ -594,4 +646,115 @@ json_value() {
 	[[ "$output" == *"tengo [c] computer · [e] engramma · [s] salto?"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"blue"' ]
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"blue"' ]
+}
+
+@test "a merge write failure reaches setup and the session hook and can be retried" {
+	use_merged_settings
+	local base="$XDG_STATE_HOME/engramma/merge"
+	mkdir -p "${base%/*}"
+	echo blocked >"$base"
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	echo '{"theme": "dark", "local": true}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+
+	run "$SYNC" setup
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"merge delle impostazioni non riuscito"* ]]
+	[[ "$output" != *"local → engramma"* ]]
+	[ "$(cat "$GLOBAL/claude/settings.json")" = '{"theme": "dark"}' ]
+
+	run "$SYNC" session-start
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"merge delle impostazioni non riuscito"* ]]
+	[[ "$output" != *"impostazioni cambiate su questo computer copiate"* ]]
+	[ "$(cat "$base")" = blocked ]
+
+	mv "$base" "$base.old"
+	run "$SYNC" setup
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["local"]')" = true ]
+}
+
+@test "a failed old settings link conversion preserves the link" {
+	use_merged_settings
+	local base="$XDG_STATE_HOME/engramma/merge"
+	mkdir -p "${base%/*}" "$ENGRAMMA_CLAUDE_HOME"
+	echo blocked >"$base"
+	ln -s "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
+
+	run "$SYNC" setup
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"conversione delle impostazioni non riuscita"* ]]
+	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/settings.json")" = "$GLOBAL/claude/settings.json" ]
+
+	mv "$base" "$base.old"
+	run "$SYNC" setup
+	[ "$status" -eq 0 ]
+	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
+	cmp "$ENGRAMMA_CLAUDE_HOME/settings.json" "$GLOBAL/claude/settings.json"
+}
+
+@test "alternating archives preserves settings and isolates merge bases by destination" {
+	use_merged_settings
+	"$SYNC" setup >/dev/null
+	local other="$TEST_ROOT/other"
+	mkdir -p "$other/workspaces" "$other/global/claude"
+	cp "$GLOBAL/links.txt" "$other/global/links.txt"
+	echo '{"theme": "blue"}' >"$other/global/claude/settings.json"
+
+	ENGRAMMA_DIR="$other" run "$SYNC" setup
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"impostazioni già gestite da un’altra origine"* ]]
+	[ "$(json_value "$other/global/claude/settings.json" '["theme"]')" = '"blue"' ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
+
+	ENGRAMMA_DIR="$other" ENGRAMMA_CLAUDE_HOME="$HOME/.claude-other" run "$SYNC" setup
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$HOME/.claude-other/settings.json" '["theme"]')" = '"blue"' ]
+	echo '{"theme": "light"}' >"$GLOBAL/claude/settings.json"
+	run "$SYNC" setup
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
+	[ "$(json_value "$other/global/claude/settings.json" '["theme"]')" = '"blue"' ]
+}
+
+@test "an ambiguous legacy merge base preserves both copies" {
+	use_merged_settings
+	local base="$XDG_STATE_HOME/engramma/global/claude/settings.json"
+	mkdir -p "${base%/*}" "$ENGRAMMA_CLAUDE_HOME"
+	echo '{"theme": "original"}' >"$base"
+	echo '{"theme": "local"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+
+	run "$SYNC" setup
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"base precedente senza origine verificabile"* ]]
+	[ "$(json_value "$base" '["theme"]')" = '"original"' ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"local"' ]
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"dark"' ]
+
+	cp "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" setup
+	[ "$status" -eq 0 ]
+}
+
+@test "merge diagnostics keep setting values out of check setup sync and verbose logs" {
+	use_merged_settings
+	"$SYNC" setup >/dev/null
+	local sentinel='demo-private-value-2026'
+	printf '{"theme":"%s"}\n' "$sentinel" >"$GLOBAL/claude/settings.json"
+	printf '{"theme":"local"}\n' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	for command in check setup; do
+		run "$SYNC" "$command" --verbose
+		[ "$status" -eq 1 ]
+		[[ "$output" == *"theme: conflitto"* ]]
+		[[ "$output" != *"$sentinel"* ]]
+		run "$SYNC" log
+		[[ "$output" == *"theme: conflitto"* ]]
+		[[ "$output" != *"$sentinel"* ]]
+	done
+
+	run "$SYNC" sync demo --verbose
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"$sentinel"* && "$output" != *"theme: conflitto"* ]]
+	run "$SYNC" log
+	[[ "$output" != *"$sentinel"* && "$output" != *"theme: conflitto"* ]]
 }

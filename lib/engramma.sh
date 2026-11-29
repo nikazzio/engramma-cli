@@ -46,6 +46,7 @@ engramma_changed_files() {
 # Brings the archive up to date without updating or restarting the program.
 # The fetch is done once per run: report_engramma reads its outcome.
 ENGRAMMA_FETCH=""
+ENGRAMMA_GLOBAL_RECEIVED=false
 
 pull_engramma() {
 	[[ -z "${ENGRAMMA_UPDATED:-}" && "$MODE" == run ]] || return 0
@@ -68,6 +69,9 @@ pull_engramma() {
 		return 0
 	fi
 	memory_git_changes ricezione ricevuti "" "$previous" HEAD || true
+	if ! engramma_git diff --quiet "$previous" HEAD -- global skills skills-ignore.txt; then
+		ENGRAMMA_GLOBAL_RECEIVED=true
+	fi
 
 	stop_activity
 	put " engramma: fast-forward di $behind commit da $(engramma_git rev-parse --abbrev-ref '@{upstream}')$BADGE_MARK${BADGES[ok]}"
@@ -78,7 +82,20 @@ report_engramma() {
 	check_git_lock "$ENGRAMMA_DIR"
 	report_engramma_updates
 	report_engramma_unsaved
-	ensure_engramma_command
+}
+
+report_project_sync() {
+	block "archivio" "$(tilde "$ENGRAMMA_DIR")"
+	report_engramma
+	block_end
+
+	if [[ "$(readlink -f -- "$ENGRAMMA_SHORT_LINK")" != "$PROGRAM_DIR/bin/sync.sh" ]]; then
+		put " Configura la postazione con $(shell_path "$PROGRAM_DIR/bin/sync.sh") setup."
+	elif $ENGRAMMA_GLOBAL_RECEIVED; then
+		put " Aggiornamenti globali ricevuti. Per applicarli: eng sync global."
+	else
+		put " Per aggiornare la configurazione della postazione: eng sync global."
+	fi
 }
 
 report_engramma_updates() {
@@ -222,25 +239,32 @@ session_start_report() {
 # Merges the settings marked "unisci" in links.txt, without asking anything.
 session_merge_report() {
 	[[ -n "$PYTHON" ]] && has_global_config || return 0
-	local source destination how kind path applied=() adopted=() conflicts=()
+	local source destination how kind path result applied=() adopted=() conflicts=() failed=()
 	while read -r source destination how _; do
 		[[ "$how" == unisci && -f "$GLOBAL_DIR/$source" ]] || continue
 		destination="$(expand_global_destination "$destination")" || continue
 		global_link_enabled "$source" "$destination" || continue
 		[[ -L "$destination" ]] && continue
+		if ! result="$(run_json_merge "$GLOBAL_DIR/$source" "$destination" "$ENGRAMMA_STATE_DIR/global/$source" run)"; then
+			failed+=("$source")
+			continue
+		fi
+		[[ -n "$result" ]] || continue
 		while IFS=$'\t' read -r kind path _; do
 			case "$kind" in
 				applied) applied+=("$path") ;;
 				adopted) adopted+=("$path") ;;
+				blocked) echo "engramma: merge di $source sospeso. $path." ;;
 				*) conflicts+=("${path:-$source}") ;;
 			esac
-		done < <("$PYTHON" "$LIB_DIR/json_merge.py" "$GLOBAL_DIR/$source" "$destination" "$ENGRAMMA_STATE_DIR/global/$source" run)
+		done <<<"$result"
 	done < <(global_entries)
 
 	local IFS=,
 	((${#applied[@]})) && echo "engramma: impostazioni portate da engramma su questo computer: ${applied[*]}."
 	((${#adopted[@]})) && echo "engramma: impostazioni cambiate su questo computer copiate in engramma: ${adopted[*]}."
 	((${#conflicts[@]})) && echo "engramma: impostazioni cambiate sia qui sia in engramma (${conflicts[*]}): l'utente deve lanciare eng setup in un terminale per scegliere."
+	((${#failed[@]})) && echo "engramma: merge delle impostazioni non riuscito (${failed[*]}). Riprovare con eng setup."
 	return 0
 }
 
@@ -271,15 +295,25 @@ engramma_save_commands() {
 
 # Work that would be lost by switching computer now, one line per item.
 repo_unsaved_work() {
-	local repo="$1" changed branch upstream track
+	local repo="$1" changed branch upstream track stashes detached
 	changed="$(git -C "$repo" status --porcelain 2>/dev/null | wc -l)"
 	((changed == 1)) && echo "1 file non committato"
 	((changed > 1)) && echo "$changed file non committati"
+	if stashes="$(git -C "$repo" stash list --format=%gd 2>/dev/null)" && [[ -n "$stashes" ]]; then
+		local -a entries=()
+		mapfile -t entries <<<"$stashes"
+		echo "${#entries[@]} stash solo su questo computer"
+	fi
+	if ! git -C "$repo" symbolic-ref -q HEAD >/dev/null &&
+		detached="$(git -C "$repo" rev-list --max-count=1 HEAD --not --branches --remotes 2>/dev/null)" &&
+		[[ -n "$detached" ]]; then
+		echo "HEAD staccato: commit senza branch locale o remoto nei riferimenti Git di questo computer"
+	fi
 	while IFS='|' read -r branch upstream track; do
 		if [[ -z "$upstream" ]]; then
-			is_on_any_remote "$repo" "$branch" || echo "branch $branch solo locale, mai pushato"
+			is_on_any_remote "$repo" "$branch" || echo "branch $branch solo locale, mai pushato secondo i riferimenti Git di questo computer"
 		elif [[ "$track" == *ahead* ]]; then
-			echo "branch $branch: $(sed -E 's/.*ahead ([0-9]+).*/\1/' <<<"$track") commit non pushati"
+			echo "branch $branch: $(sed -E 's/.*ahead ([0-9]+).*/\1/' <<<"$track") commit non pushati secondo i riferimenti Git di questo computer"
 		fi
 	done < <(git -C "$repo" for-each-ref --format='%(refname:short)|%(upstream)|%(upstream:track,nobracket)' refs/heads/)
 	return 0

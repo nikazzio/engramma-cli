@@ -23,6 +23,7 @@ teardown() {
 }
 
 @test "an existing archive retains its Claude configuration and automatic memory" {
+	"$SYNC" setup >/dev/null
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
@@ -118,6 +119,7 @@ teardown() {
 }
 
 @test "turning Claude memory off freezes linked copies in both active and old paths" {
+	"$SYNC" setup >/dev/null
 	"$SYNC" sync demo >/dev/null
 	local memory old="$ENGRAMMA_CLAUDE_HOME/projects/old-project/memory"
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"

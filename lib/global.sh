@@ -194,29 +194,37 @@ merge_global_file() {
 			dry) would "${FILE}$name${RESET}: symlink → copia con merge a 3 vie ${DIM}($(path "$destination"))${RESET}" ;;
 			check) problem "${FILE}$name${RESET} è ancora un symlink: Claude Code lo riscrive e lo spezza ${DIM}(eng setup passa al merge a 3 vie)${RESET}" ;;
 			*)
-				rm "$destination"
-				cp "$target" "$destination"
-				mkdir -p "$(dirname "$base")"
-				cp "$target" "$base"
-				ok "${FILE}$name${RESET}: symlink → copia con merge a 3 vie ${DIM}($(path "$destination"))${RESET}"
+				local conversion
+				if conversion="$(run_json_merge "$target" "$destination" "$base" convert)" && [[ -z "$conversion" ]]; then
+					ok "${FILE}$name${RESET}: symlink → copia con merge a 3 vie ${DIM}($(path "$destination"))${RESET}"
+				else
+					problem "$name: conversione delle impostazioni non riuscita, collegamento conservato"
+				fi
 				;;
 		esac
 		return
 	fi
 
-	local merge_mode=dry choices=() conflicts=()
-	[[ "$MODE" == run ]] && merge_mode=run
-	mkdir -p "$(dirname "$base")"
-	local kind path detail
-	while IFS=$'\t' read -r kind path detail; do
-		[[ "$kind" == conflict ]] && conflicts+=("$path"$'\t'"$detail")
-	done < <("$PYTHON" "$LIB_DIR/json_merge.py" "$target" "$destination" "$base" dry)
+	local merge_mode=dry choices=() conflicts=() result kind path detail
+	if [[ "$MODE" == run ]]; then
+		merge_mode=run
+		if $IS_INTERACTIVE; then
+			if ! result="$(run_json_merge "$target" "$destination" "$base" dry --show-values)"; then
+				report_json_merge_failure "$name" "$result"
+				return
+			fi
+			while IFS=$'\t' read -r kind path detail; do
+				[[ "$kind" == conflict ]] && conflicts+=("$path"$'\t'"$detail")
+			done <<<"$result"
+		fi
+	fi
 
 	if ((${#conflicts[@]})) && [[ "$MODE" == run ]] && $IS_INTERACTIVE; then
 		local conflict key answer
 		for conflict in "${conflicts[@]}"; do
 			key="${conflict%%$'\t'*}"
-			warn "${FILE}$name${RESET} ${REF}$key${RESET}: modificato su entrambi i lati ${DIM}${conflict#*$'\t'}${RESET}"
+			warn "${FILE}$name${RESET} ${REF}$key${RESET}: modificato su entrambi i lati"
+			printf '     %s\n' "${conflict#*$'\t'}" >/dev/tty
 			ask "tengo [c] computer · [e] engramma · [s] salto?"
 			answer="$ASK_ANSWER"
 			# By key, not by position: the file may change while the user answers.
@@ -225,10 +233,17 @@ merge_global_file() {
 		done
 	fi
 
-	local changes=0
+	if ! result="$(run_json_merge "$target" "$destination" "$base" "$merge_mode" "${choices[@]}")"; then
+		report_json_merge_failure "$name" "$result"
+		return
+	fi
+	if [[ -z "$result" ]]; then
+		fine "${FILE}$name${RESET}: merge a 3 vie, nessuna differenza"
+		return
+	fi
 	while IFS=$'\t' read -r kind path detail; do
-		changes=$((changes + 1))
 		case "$kind:$MODE" in
+			blocked:*) problem "$name: merge sospeso. $path" ;;
 			invalid:*) problem "${FILE}$name${RESET}: JSON non valido, merge saltato ${DIM}($detail)${RESET}" ;;
 			conflict:*)
 				problem "${FILE}$name${RESET} ${REF}$path${RESET}: conflitto, modificato su entrambi i lati$($VERBOSE && echo " ${DIM}$detail${RESET}")"
@@ -241,8 +256,17 @@ merge_global_file() {
 			applied:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} ← engramma, da applicare ${DIM}$detail${RESET}" ;;
 			adopted:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} → engramma, da adottare ${DIM}$detail${RESET}" ;;
 		esac
-	done < <("$PYTHON" "$LIB_DIR/json_merge.py" "$target" "$destination" "$base" "$merge_mode" "${choices[@]}")
-	((changes)) || fine "${FILE}$name${RESET}: merge a 3 vie, nessuna differenza"
+	done <<<"$result"
+}
+
+run_json_merge() {
+	"$PYTHON" "$LIB_DIR/json_merge.py" "${@:1:4}" --state "$ENGRAMMA_STATE_DIR" "$ENGRAMMA_DIR" "${@:5}" 2>/dev/null
+}
+
+report_json_merge_failure() {
+	local name="$1" result="$2" detail=""
+	if [[ "$result" == failed$'\t\t'* ]]; then detail=" (${result#*$'\t\t'})"; fi
+	problem "$name: merge delle impostazioni non riuscito$detail. Riprova con eng setup"
 }
 
 # Makes the tools installed with mise visible even when the shell running the

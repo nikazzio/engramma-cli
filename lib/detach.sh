@@ -95,9 +95,9 @@ detach_workspace() {
 	done
 
 	section "memoria di Claude"
-	detach_link "$(claude_memory_dir_for "$WORKSPACE_DIR")" "memoria del workspace"
+	detach_workspace_memory _workspace "$WORKSPACE_DIR" "memoria del workspace"
 	while read -r name _; do
-		detach_link "$(claude_memory_dir_for "$WORKSPACE_DIR/$name")" "memoria di $name"
+		detach_workspace_memory "$name" "$WORKSPACE_DIR/$name" "memoria di $name"
 	done < <(repo_entries)
 
 	while read -r name _; do
@@ -108,6 +108,14 @@ detach_workspace() {
 		detach_link "$WORKSPACE_DIR/$name/$SHARED_WORKSPACE_RULES_FILE" "regole del workspace"
 		detach_repo_files "$WORKSPACE_DIR/$name" "$name"
 	done < <(repo_entries)
+}
+
+detach_workspace_memory() {
+	local name="$1" project="$2" label="$3" link
+	link="$(claude_memory_dir_for "$project")"
+	if [[ -L "$link" && "$(readlink "$link")" == "$WORKSPACE_NOTES_DIR/memory/$name" ]]; then
+		detach_link "$link" "$label"
+	fi
 }
 
 detach_skills() {

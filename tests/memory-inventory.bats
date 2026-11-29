@@ -153,3 +153,22 @@ EOF
 	[ "$status" -eq 0 ]
 	[ "$output" = "seconda esecuzione" ]
 }
+
+@test "unregistered memory is excluded from linking and still included in commit and retry" {
+	mkdir -p "$NOTES/memory/old"
+	printf 'demo memory\n' >"$NOTES/memory/old/note.md"
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+
+	run "$SYNC" sync demo --verbose
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"postazione · esclusi · ambito demo/old"* ]]
+	[[ "$output" == *"salvataggio · salvati · ambito demo/old · file note.md"*"escluso dai collegamenti locali"* ]]
+	[[ "$output" == *"invio · invio da riprovare · ambito demo/old"* ]]
+
+	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	run "$SYNC" save demo
+	[ "$status" -eq 0 ]
+	run "$SYNC" log
+	[[ "$output" == *"invio · inviati · ambito demo/old · file note.md"*"escluso dai collegamenti locali"* ]]
+}

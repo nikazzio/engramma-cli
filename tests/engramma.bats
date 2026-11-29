@@ -110,6 +110,7 @@ push_from_other_computer() {
 }
 
 @test "status lists the work not saved or not sent in every workspace, without changing anything" {
+	"$SYNC" setup >/dev/null
 	"$SYNC" sync demo >/dev/null
 	echo "modifica" >"$WORKSPACE/alpha/nuovo.txt"
 	git -C "$WORKSPACE/beta" switch --quiet -c solo-qui
@@ -125,6 +126,7 @@ push_from_other_computer() {
 }
 
 @test "status says when everything is saved and sent" {
+	"$SYNC" setup >/dev/null
 	"$SYNC" sync demo >/dev/null
 
 	run "$SYNC" check

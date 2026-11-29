@@ -118,9 +118,9 @@ log_files() {
 	run env -u CI -u NO_COLOR TERM=xterm-256color script -qec "stty rows 40 cols 100; \"$SYNC\" sync demo" /dev/null
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
-	[ "$(grep -o 'POSTAZIONE' <<<"$output" | wc -l)" -eq 1 ]
-	[ "$(grep -o 'AGENTI' <<<"$output" | wc -l)" -eq 1 ]
-	[[ "$output" == *"engramma"*"demo"*"alpha"*"tutto a posto"* ]]
+	[ "$(grep -o 'WORKSPACE' <<<"$output" | wc -l)" -eq 1 ]
+	[ "$(grep -o 'Configura la postazione' <<<"$output" | wc -l)" -eq 1 ]
+	[[ "$output" == *"archivio"*"demo"*"alpha"*"tutto a posto"* ]]
 }
 
 @test "in a short terminal the header scrolls with the rest" {

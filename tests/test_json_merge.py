@@ -1,9 +1,14 @@
+import contextlib
+import io
 import json
+import os
+import runpy
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 MERGE = pathlib.Path(__file__).resolve().parent.parent / "lib" / "json_merge.py"
 
@@ -54,6 +59,31 @@ class JsonMergeTest(unittest.TestCase):
         paths = self.files({"a": 1, "b": 2}, {"a": 1}, {"a": 1, "b": 2})
         self.merge(paths, "run")
         self.assertEqual(self.read(paths[0]), {"a": 1})
+
+    def test_partial_publication_keeps_the_old_base_and_retries(self):
+        paths = self.files({"archived": 1, "local": 0}, {"archived": 0, "local": 2}, {"archived": 0, "local": 0})
+        original_replace = os.replace
+        entry = runpy.run_path(str(MERGE))["main"]
+
+        def fail_second_write(source, destination):
+            if pathlib.Path(destination) == paths[1]:
+                raise PermissionError(destination)
+            original_replace(source, destination)
+
+        output = io.StringIO()
+        with patch("os.replace", side_effect=fail_second_write), contextlib.redirect_stdout(output):
+            self.assertEqual(entry([*map(str, paths), "run"]), 1)
+
+        self.assertIn("già aggiornati: archivio", output.getvalue())
+        engramma, computer, base = map(self.read, paths)
+        self.assertEqual(engramma, {"archived": 1, "local": 2})
+        self.assertEqual(computer, {"archived": 0, "local": 2})
+        self.assertEqual(base, {"archived": 0, "local": 0})
+        self.assertEqual(list(self.root.glob(".engramma-merge.*")), [])
+
+        self.merge(paths, "run")
+        for path in paths:
+            self.assertEqual(self.read(path), {"archived": 1, "local": 2})
 
 
 if __name__ == "__main__":

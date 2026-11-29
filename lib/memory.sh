@@ -220,13 +220,33 @@ memory_git_changes() {
 	done
 }
 
+# Commit and push can include files that do not participate in local linking.
+memory_scope_note() {
+	local workspace="$1" name="$2" entry
+	local notes_dir="$ENGRAMMA_DIR/workspaces/$workspace"
+	if [[ "$name" == _workspace ]]; then
+		if [[ "$(workspace_memory_setting "$notes_dir")" == off ]]; then
+			printf '%s' "memoria della cartella esclusa dai collegamenti locali"
+		fi
+		return
+	fi
+	while read -r entry _; do
+		[[ "$entry" != "$name" ]] || return 0
+	done < <(repo_entries "$notes_dir")
+	printf '%s' "ambito non dichiarato: escluso dai collegamenti locali"
+}
+
 memory_archive_change() {
-	local operation="$1" status="$2" file="$3" change="$4" reason="$5" remainder scope extra
+	local operation="$1" status="$2" file="$3" change="$4" reason="$5" remainder scope extra workspace scope_note=""
 	remainder="${file#workspaces/}"
-	scope="${remainder%%/*}"
+	workspace="${remainder%%/*}"
+	scope="$workspace"
 	remainder="${remainder#*/memory/}"
 	if [[ "$remainder" == */* ]]; then
 		scope+="/${remainder%%/*}"
+		if [[ "$operation" != ricezione && "$status" != esclusi ]]; then
+			scope_note="$(memory_scope_note "$workspace" "${remainder%%/*}")"
+		fi
 		remainder="${remainder#*/}"
 	fi
 	case "$change" in
@@ -235,7 +255,7 @@ memory_archive_change() {
 		T) extra="cambio di tipo" ;;
 		*) extra="modifica" ;;
 	esac
-	memory_record "$operation" "$status" "$scope" "$remainder" "$extra${reason:+ · $reason}"
+	memory_record "$operation" "$status" "$scope" "$remainder" "$extra${reason:+ · $reason}${scope_note:+ · $scope_note}"
 }
 
 memory_unregistered_scope() {

@@ -15,7 +15,14 @@ read_list_entries() {
 }
 
 repo_entries() {
-	read_list_entries "$WORKSPACE_NOTES_DIR/repos.txt"
+	read_list_entries "${1:-$WORKSPACE_NOTES_DIR}/repos.txt"
+}
+
+workspace_memory_setting() {
+	local setting
+	setting="$(read_list_entries "${1:-$WORKSPACE_NOTES_DIR}/workspace-memory.txt")"
+	printf '%s
+' "${setting:-on}"
 }
 
 PATHS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/paths"
@@ -49,7 +56,9 @@ saved_workspace_path() {
 
 default_workspace_path() {
 	local location
-	location="$(read_list_entries "$WORKSPACE_NOTES_DIR/location.txt" | head -n 1)"
+	if [[ -f "$WORKSPACE_NOTES_DIR/location.txt" && ! -L "$WORKSPACE_NOTES_DIR/location.txt" ]]; then
+		location="$(read_list_entries "$WORKSPACE_NOTES_DIR/location.txt" | head -n 1)"
+	fi
 	echo "$DEFAULT_WORKSPACES_ROOT/${location:-$WORKSPACE_NAME}"
 }
 
