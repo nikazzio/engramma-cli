@@ -36,7 +36,7 @@ CI checks the build and links. GitHub Pages uses GitHub Actions as the source. D
 
 ## Compatibility rehearsal
 
-Before migrating a workstation, use a fake mixed archive containing the older program. Follow the [migration guide](migration.md). Verify a switch, an interruption, a retry, and a rollback. Compare checkout state, stashes, ignored files, and memory. Confirm a note written after the switch is still available after rollback.
+Before migrating a workstation, use a fake mixed archive containing the older program. `tests/migration.bats` switches the command links with a rollback register. Verify a switch, an interruption, a retry, and a rollback. Compare checkout state, stashes, ignored files, and memory. Confirm a note written after the switch is still available after rollback.
 
 ## Optional native memory verification
 
@@ -56,8 +56,8 @@ On both test profiles, verify that a new session reads a team rule, a personal n
 
 ## CI and releases
 
-PRs and pushes to `main` run lint and tests on Ubuntu 22.04 and 24.04, validate repository workflows and secrets, and build the documentation. Both Linux jobs check the source distribution checksum, version, and tutorial from the extracted package.
+PRs and pushes to `main` run lint and tests on Ubuntu 22.04 and 24.04, validate repository workflows and secrets, and build the documentation. Both Linux jobs check the source distribution checksum, version, and demo from the extracted package.
 
-For a release, set `VERSION` and update the changelog. Run `make check` and `make dist`, review the packaged files and Git history, and verify the checksum and tutorial from the archive in `dist/`. The **Draft release** workflow expects an existing tag matching `v<VERSION>` and tests the extracted package before creating a draft.
+For a release, set `VERSION` and update the changelog. Run `make check` and `make dist`, review the packaged files and Git history, and verify the checksum and demo from the archive in `dist/`. The **Draft release** workflow expects an existing tag matching `v<VERSION>` and tests the extracted package before creating a draft.
 
 Download the archive and checksums from the draft and repeat the first-use check. Verify that the documentation matches the release revision. Before publishing, verify tag protection and enable private vulnerability reporting. GitHub release notes are generated from PR labels. Tagging, deploying documentation, and publishing the release are separate steps.

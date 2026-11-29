@@ -34,10 +34,58 @@ teardown() {
 	cp "$config/claude/settings.json" "$settings"
 	sed -i 's/"dark"/"light"/' "$settings"
 
-	# This is the same link procedure used in the guide.
-	sed -n '/^<!-- links-procedure-start -->$/,/^<!-- links-procedure-end -->$/{ /^<!--/d; /^```/d; p; }' \
-		"$program/docs/migration.md" >"$TEST_ROOT/links.bash"
-	source "$TEST_ROOT/links.bash"
+	# Switch the command and completion links with a register for rollback.
+	data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+	destinations=(
+		"$HOME/.local/bin/eng"
+		"$HOME/.local/bin/engramma"
+		"$data_dir/bash-completion/completions/eng"
+		"$data_dir/bash-completion/completions/engramma"
+		"$data_dir/zsh/site-functions/_eng"
+	)
+	new_targets=(
+		"$program/bin/sync.sh"
+		"$program/bin/sync.sh"
+		"$program/completions/eng.bash"
+		"$program/completions/eng.bash"
+		"$program/completions/_eng"
+	)
+
+	record_links() (
+		umask 077
+		local i
+		for i in "${!destinations[@]}"; do
+			[[ -L "${destinations[i]}" && -f "${new_targets[i]}" ]] || return 1
+		done
+		mkdir -- "$link_log" || return 1
+		for i in "${!destinations[@]}"; do
+			readlink -- "${destinations[i]}" >"$link_log/$i" || return 1
+		done
+		touch -- "$link_log/complete"
+	)
+
+	switch_links() (
+		local direction="$1" i old current target staging=""
+		[[ "$direction" == new || "$direction" == old ]] || return 1
+		[[ -f "$link_log/complete" ]] || return 1
+		trap 'if [[ -n "$staging" ]]; then rm -f -- "$staging/link"; rmdir -- "$staging"; fi' EXIT
+		for i in "${!destinations[@]}"; do
+			old="$(cat -- "$link_log/$i")" || return 1
+			current="$(readlink -- "${destinations[i]}")" || return 1
+			if [[ "$current" != "$old" && "$current" != "${new_targets[i]}" ]]; then
+				printf 'Link changed: %s\n' "${destinations[i]}" >&2
+				return 1
+			fi
+			target="$old"
+			[[ "$direction" != new ]] || target="${new_targets[i]}"
+			[[ "$current" != "$target" ]] || continue
+			staging="$(mktemp -d -- "${destinations[i]}.engramma-XXXXXXXX")" || return 1
+			ln -sT -- "$target" "$staging/link" &&
+				mv -T -- "$staging/link" "${destinations[i]}" &&
+				rmdir -- "$staging" || return 1
+			staging=""
+		done
+	)
 	local i target
 	for i in "${!destinations[@]}"; do
 		target="$old/${new_targets[i]#"$program"/}"

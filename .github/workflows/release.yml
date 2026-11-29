@@ -46,7 +46,7 @@ jobs:
           version="$(cat ../VERSION)"
           tar -xzf "engramma-$version.tar.gz"
           test "$("./engramma-$version/bin/sync.sh" --version)" = "Engramma $version"
-          bats "engramma-$version/tests/tutorial.bats"
+          bats "engramma-$version/tests/demo.bats"
       - name: Create release draft
         env:
           GH_TOKEN: ${{ github.token }}
