@@ -1,0 +1,57 @@
+# Configuration
+
+Engramma reads settings from two places. What is the same on every computer lives in the archive and travels with Git. What depends on one computer lives in `~/.config/engramma/`, or under `$XDG_CONFIG_HOME` when it is set.
+
+## Where settings live
+
+| Place | Files | Content |
+|---|---|---|
+| Archive | `global/links.txt`, `global/requires.txt`, `global/integrations.txt` | Linked and merged files, required programs, agent integrations. See [Archive format](archive-format.md). |
+| Archive | `global/agents-defaults.txt` | Agents and Claude memory proposed to a new computer. |
+| Archive | `workspaces/<ws>/repos.txt`, `location.txt` | Repositories of a workspace and its directory under the workspaces root. |
+| This computer | `config` | The settings below. |
+| This computer | `archive` | Path of the archive, written by `eng init` and `eng setup`. |
+| This computer | `paths` | Workspace directories chosen with `eng sync <ws> --path`. |
+| This computer | `agent-profiles/` | Agents and Claude memory chosen on this computer. They replace `agents-defaults.txt`. |
+
+The archive path cannot live in the archive: Engramma reads it to find the archive.
+
+## Settings file
+
+`~/.config/engramma/config` has one `key = value` per line. `#` starts a comment. A missing file or key means the default.
+
+```ini
+threads = 3                    # repos cloned or updated at the same time
+parallel = true                # false updates one repo at a time
+icons = auto                   # auto, nerd, unicode or ascii
+theme = auto                   # auto, mocha or basic
+workspaces_root = ~/workspace  # where workspace directories are created
+logs_keep = 20                 # run logs kept
+```
+
+| Key | Default | Values | Effect |
+|---|---|---|---|
+| `threads` | `3` | a number from 1 | Repositories cloned or updated at the same time. `eng sync --jobs` overrides it for one run. |
+| `parallel` | `true` | `true`, `false` | `false` updates one repository at a time. |
+| `icons` | `auto` | `auto`, `nerd`, `unicode`, `ascii` | Result symbols. `auto` uses `unicode` in a terminal and `ascii` in pipes and logs. `nerd` needs a Nerd Font. |
+| `theme` | `auto` | `auto`, `mocha`, `basic` | Colors. `auto` uses `mocha` on truecolor terminals and `basic` elsewhere. |
+| `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/`, without spaces | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
+| `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |
+
+`ENGRAMMA_ICONS` and `ENGRAMMA_THEME` override `icons` and `theme` for one shell or one command.
+
+## Check the settings
+
+`eng config` lists every key with the value in use, where it comes from, and what it does. It works before an archive exists.
+
+```text
+ configuration  ~/.config/engramma/config
+   threads          4              file           repos cloned or updated at the same time
+   parallel         true           default        false updates one repo at a time
+   icons            nerd           ENGRAMMA_ICONS symbols of the results; auto: unicode in a terminal, ascii elsewhere
+   theme            auto           default        colors; auto: mocha on truecolor terminals, basic elsewhere
+   workspaces_root  ~/workspace    default        where the directories of the workspaces are created
+   logs_keep        20             default        how many run logs are kept
+```
+
+A variable wins over the file, and the file wins over the default. An unknown key or an invalid value falls back to the default. `eng config` lists the problem under the table. `eng check`, `eng setup` and `eng sync global` report it as a warning in the section about this computer.

@@ -89,18 +89,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 
 ## Configuration
 
-Settings of this computer live in `~/.config/engramma/config` (under `$XDG_CONFIG_HOME` when set), one `key = value` per line, `#` for comments. Settings shared by every computer live in the archive.
-
-```ini
-threads = 3                  # repos cloned or updated at the same time
-parallel = true              # false updates one repo at a time
-icons = auto                 # auto, nerd, unicode or ascii
-theme = auto                 # auto, mocha or basic
-workspaces_root = ~/workspace  # where workspace directories are created
-logs_keep = 20               # run logs kept
-```
-
-`eng config` shows the value in use for each key and where it comes from. `ENGRAMMA_ICONS` and `ENGRAMMA_THEME` override the file. An unknown key or an invalid value falls back to the default, and `eng config` and `eng check` report it.
+Settings of this computer live in `~/.config/engramma/config`. `eng config` shows the value in use for each key. See [Configuration](configuration.md) for the keys and for what lives in the archive instead.
 
 ## Reserved names
 
