@@ -1,24 +1,24 @@
-name: Segnalazione bug
-description: Un comportamento errato riproducibile con dati fittizi.
+name: Bug report
+description: Incorrect behavior reproducible with fictitious data.
 labels: [bug]
 body:
   - type: textarea
     id: behavior
     attributes:
-      label: Comportamento osservato e atteso
-      description: Non allegare memorie reali, segreti o configurazioni personali.
+      label: Observed and expected behavior
+      description: Do not attach real memories, secrets or personal configurations.
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
-      label: Passi per riprodurre
-      description: Usa un archivio fittizio e indica il comando eseguito.
+      label: Steps to reproduce
+      description: Use a fictitious archive and state the command you ran.
     validations:
       required: true
   - type: input
     id: environment
     attributes:
-      label: Versione Engramma, sistema operativo e shell
+      label: Engramma version, operating system and shell
     validations:
       required: true

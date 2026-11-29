@@ -38,45 +38,45 @@ has_unsynced_claude_memory() {
 # the notes of different sessions stay in separate commits.
 save_engramma() {
 	local area="${1:-}" message="${2:-}" paths=() changed ahead
-	[[ -n "$area" ]] || fail_usage "eng save vuole un workspace, oppure global"
+	[[ -n "$area" ]] || fail_usage "eng save needs a workspace, or global"
 	if [[ "$area" == global ]]; then
 		paths=(global)
 		[[ -d "$ENGRAMMA_DIR/skills" ]] && paths+=(skills)
 		message="${message:-chore(global): update global configuration}"
 	else
-		is_workspace "$area" || fail_usage "Workspace sconosciuto: '$area' (ci sono: $(available_workspaces), oppure global)"
+		is_workspace "$area" || fail_usage "Unknown workspace: '$area' (available: $(available_workspaces), or global)"
 		mapfile -t paths < <(workspace_save_paths "$area")
 		message="${message:-docs($area): update notes and memory}"
 	fi
-	is_engramma_repo || { say_fail "$(path "$ENGRAMMA_DIR") non è un repo git"; return 1; }
+	is_engramma_repo || { say_fail "$(path "$ENGRAMMA_DIR") is not a git repo"; return 1; }
 	MODE=run check_git_lock "$ENGRAMMA_DIR"
 	if [[ "$area" != global ]] && has_unsynced_claude_memory "$area"; then
-		echo "   memoria di Claude esclusa dal salvataggio di $area"
-		memory_worktree_changes "$area" esclusi "sincronizzazione della memoria disattivata"
+		echo "   Claude memory excluded from the save of $area"
+		memory_worktree_changes "$area" excluded "memory sync is off"
 	fi
 	changed="$(engramma_git status --porcelain -- "${paths[@]}" | wc -l)"
 	if ((changed == 0)); then
-		echo " ${DIM}niente da salvare in $area${RESET}"
+		echo " ${DIM}nothing to save in $area${RESET}"
 		has_engramma_remote || return 0
 		ahead="$(engramma_git rev-list --count '@{upstream}..HEAD' 2>/dev/null)" || {
-			say_fail "impossibile verificare i commit da inviare al remoto"
+			say_fail "cannot check the commits to push to the remote"
 			return 1
 		}
 		((ahead)) || return 0
-		echo " $ahead commit già salvati da inviare al remoto"
+		echo " $(plural "$ahead" commit) already saved, to push to the remote"
 	else
 		if ! commit_archive_with_memory_report "$message" "${paths[@]}"; then
-			say_fail "commit fallito"
+			say_fail "commit failed"
 			return 1
 		fi
-		say_done "$changed file in un commit ${REF}$(engramma_git rev-parse --short HEAD)${RESET} ${DIM}· $message${RESET}"
+		say_done "$(plural "$changed" file) in one commit ${REF}$(engramma_git rev-parse --short HEAD)${RESET} ${DIM}· $message${RESET}"
 	fi
 	has_engramma_remote || { memory_unsent_without_remote; return 0; }
 	load_ssh_agent
 	if push_archive_with_memory_report; then
-		say_done "push fatto: gli altri computer lo ricevono con ${CMD}eng sync${RESET}"
+		say_done "pushed: the other computers receive it with ${CMD}eng sync${RESET}"
 	else
-		say_fail "push fallito ${DIM}(chiave SSH nell'agent? poi ${CMD}git -C $(tilde "$ENGRAMMA_DIR") push${RESET}${DIM})${RESET}"
+		say_fail "push failed ${DIM}(SSH key in the agent? then ${CMD}git -C $(tilde "$ENGRAMMA_DIR") push${RESET}${DIM})${RESET}"
 		return 1
 	fi
 }
@@ -88,148 +88,148 @@ send_workspace_updates() {
 	[[ "$(engramma_git rev-parse --show-toplevel 2>/dev/null)" == "$ENGRAMMA_DIR" ]] || return 0
 	for area in "$@"; do
 		if ! selected_paths="$(workspace_sync_paths "$area" "$REQUESTED_REPO")"; then
-			problem "Impossibile leggere le modifiche dell'archivio"
+			problem "Cannot read the archive changes"
 			return
 		fi
 		if [[ -n "$selected_paths" ]]; then
 			mapfile -t -O "${#paths[@]}" paths <<<"$selected_paths"
 		fi
 		if has_unsynced_claude_memory "$area" "$REQUESTED_REPO"; then
-			warn "memoria di Claude esclusa dal salvataggio di $area${REQUESTED_REPO:+/$REQUESTED_REPO}"
-			memory_worktree_changes "$area" esclusi "sincronizzazione della memoria disattivata" "$REQUESTED_REPO"
+			warn "Claude memory excluded from the save of $area${REQUESTED_REPO:+/$REQUESTED_REPO}"
+			memory_worktree_changes "$area" excluded "memory sync is off" "$REQUESTED_REPO"
 		fi
 	done
 	if [[ -n "$(engramma_git ls-files -u)" ]] || engramma_git rev-parse -q --verify MERGE_HEAD >/dev/null; then
-		problem "Merge pendente nell'archivio: completalo prima di ripetere eng sync"
+		problem "Pending merge in the archive: complete it before running eng sync again"
 		return
 	fi
 	if ((${#paths[@]})); then
-		changed="$(engramma_git status --porcelain -- "${paths[@]}")" || { problem "Impossibile leggere le modifiche dell'archivio"; return; }
+		changed="$(engramma_git status --porcelain -- "${paths[@]}")" || { problem "Cannot read the changes of the archive"; return; }
 		if [[ -n "$changed" ]]; then
 			if ! commit_archive_with_memory_report "Update workspace context" "${paths[@]}"; then
-				problem "Salvataggio locale fallito: verifica l'archivio prima di cambiare computer"
+				problem "Local save failed: check the archive before switching computer"
 				return
 			fi
-			ok "Contesto salvato su questo computer"
+			ok "Context saved on this computer"
 		fi
 	fi
 	if ! has_engramma_remote; then
 		memory_unsent_without_remote
-		problem "Archivio solo locale: configura il branch remoto per inviare il contesto"
+		problem "Local-only archive: configure the remote branch to push the context"
 		return
 	fi
 	if [[ "$ENGRAMMA_FETCH" != ok ]]; then
-		memory_pending_send "fetch fallito; confronto con l’ultimo stato remoto noto"
-		problem "Archivio conservato su questo computer: ricezione e invio non confermati. Riprova con eng sync"
+		memory_pending_send "fetch failed; comparing with the last known remote state"
+		problem "Archive kept on this computer: receive and push not confirmed. Retry with eng sync"
 		return
 	fi
-	behind="$(engramma_git rev-list --count 'HEAD..@{upstream}')" || { problem "Stato remoto non verificato"; return; }
+	behind="$(engramma_git rev-list --count 'HEAD..@{upstream}')" || { problem "Remote state not verified"; return; }
 	if ((behind)); then
-		memory_pending_send "aggiornamenti remoti non applicati"
-		problem "Aggiornamenti remoti non applicati: contesto locale conservato, invio sospeso"
+		memory_pending_send "remote updates not applied"
+		problem "Remote updates not applied: local context kept, push suspended"
 		return
 	fi
-	ahead="$(engramma_git rev-list --count '@{upstream}..HEAD')" || { problem "Commit da inviare non verificati"; return; }
+	ahead="$(engramma_git rev-list --count '@{upstream}..HEAD')" || { problem "Commits to push not verified"; return; }
 	((ahead)) || return 0
 	if push_archive_with_memory_report; then
-		ok "$ahead commit dell'archivio inviati"
+		ok "$(plural "$ahead" "archive commit") pushed"
 	else
-		problem "Commit salvati su questo computer, invio fallito: riprova con eng sync"
+		problem "Commits saved on this computer, push failed: retry with eng sync"
 	fi
 }
 
 # The skeleton of a new workspace: README, folder and an empty list of repos.
 new_workspace() (
 	local name="${1:-}" location="${2:-}" dir staging root destination
-	(( $# <= 2 )) || fail_usage "Uso: eng new <workspace> [cartella]"
-	[[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || fail_usage "eng new vuole un nome di workspace (minuscole, cifre, - . _)"
+	(( $# <= 2 )) || fail_usage "Usage: eng new <workspace> [directory]"
+	[[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || fail_usage "eng new needs a workspace name (lowercase letters, digits, - . _)"
 	# "eng <name>" must stay unambiguous: a command or "global" always wins.
-	[[ " $RESERVED_NAMES " != *" $name "* ]] || fail_usage "'$name' è un nome riservato ai comandi di eng: scegline un altro"
+	[[ " $RESERVED_NAMES " != *" $name "* ]] || fail_usage "'$name' is a name reserved for eng commands: choose another"
 	if [[ -n "$location" ]]; then
 		root="$(realpath -m -- "$DEFAULT_WORKSPACES_ROOT")" || return 1
 		destination="$(realpath -m -- "$root/$location")" || return 1
 		if [[ "$location" = /* || "$location" =~ [[:space:]#] || "/$location/" = */../* || "$destination" != "$root/"* ]]; then
-			fail_usage "La cartella deve essere relativa a ~/workspace, senza spazi, # o .."
+			fail_usage "The directory must be relative to ~/workspace, without spaces, # or .."
 		fi
 	fi
 	dir="$ENGRAMMA_DIR/workspaces/$name"
-	[[ ! -e "$dir" && ! -L "$dir" ]] || { say_fail "il workspace $name esiste già"; return 1; }
-	staging="$(mktemp -d -- "$ENGRAMMA_DIR/workspaces/.new-XXXXXXXX")" || { say_fail "impossibile preparare $name"; return 1; }
+	[[ ! -e "$dir" && ! -L "$dir" ]] || { say_fail "workspace $name already exists"; return 1; }
+	staging="$(mktemp -d -- "$ENGRAMMA_DIR/workspaces/.new-XXXXXXXX")" || { say_fail "cannot prepare $name"; return 1; }
 	trap 'rm -rf -- "$staging"' EXIT
 	if [[ -n "$location" ]]; then
-		printf '%s\n' "$location" >"$staging/location.txt" || { say_fail "scrittura della cartella fallita"; return 1; }
+		printf '%s\n' "$location" >"$staging/location.txt" || { say_fail "writing the directory failed"; return 1; }
 	fi
-	printf '# <cartella> <url git> [branch principale]\n' >"$staging/repos.txt" || { say_fail "scrittura della lista dei repo fallita"; return 1; }
+	printf '# <directory> <git url> [main branch]\n' >"$staging/repos.txt" || { say_fail "writing the repo list failed"; return 1; }
 	if ! cat >"$staging/README.md" <<EOF
 # $name
 
-<cosa contiene il workspace, in una riga>
+<what the workspace contains, in one line>
 
 ## Repo
 
-| Repo | Cosa | Branch principale |
+| Repo | What | Main branch |
 |---|---|---|
 
-Cartella: \`~/workspace/${location:-$name}\`.
+Directory: \`~/workspace/${location:-$name}\`.
 EOF
 	then
-		say_fail "scrittura della descrizione del workspace fallita"
+		say_fail "writing the workspace description failed"
 		return 1
 	fi
 	if ! mv -Tn -- "$staging" "$dir" || [[ -e "$staging" ]]; then
-		say_fail "creazione del workspace $name fallita"
+		say_fail "creating workspace $name failed"
 		return 1
 	fi
-	say_done "workspace ${REPO}$name${RESET} creato in $(path "$dir")"
-	echo "   ${DIM}poi:${RESET} ${CMD}eng add $name <url git>${RESET}${DIM}, la descrizione nel README, e ${RESET}${CMD}eng sync $name${RESET}"
+	say_done "workspace ${REPO}$name${RESET} created in $(path "$dir")"
+	echo "   ${DIM}then:${RESET} ${CMD}eng add $name <git url>${RESET}${DIM}, the description in the README, and ${RESET}${CMD}eng sync $name${RESET}"
 )
 
 # Adds a repo to the list of a workspace; eng sync clones it.
 add_repo() (
 	local name="${1:-}" url="${2:-}" branch="${3:-}" folder file staging newline=""
-	(( $# <= 3 )) || fail_usage "Uso: eng add <workspace> <url git> [branch principale]"
-	[[ -n "$name" && -n "$url" ]] || fail_usage "Uso: eng add <workspace> <url git> [branch principale]"
-	[[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || fail_usage "Nome di workspace non valido: '$name'"
-	is_workspace "$name" || fail_usage "Workspace sconosciuto: '$name' (ci sono: $(available_workspaces))"
+	(( $# <= 3 )) || fail_usage "Usage: eng add <workspace> <git url> [main branch]"
+	[[ -n "$name" && -n "$url" ]] || fail_usage "Usage: eng add <workspace> <git url> [main branch]"
+	[[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || fail_usage "Invalid workspace name: '$name'"
+	is_workspace "$name" || fail_usage "Unknown workspace: '$name' (available: $(available_workspaces))"
 	folder="${url%.git}" folder="${folder##*[/:]}"
-	[[ -n "$folder" && "$folder" != . && "$folder" != .. && "$folder" != .git && "$folder" != _workspace && "$folder" != -* && ! "$url" =~ [[:space:]#] ]] || fail_usage "URL o nome della cartella del repo non valido"
-	[[ -z "$branch" || ( ! "$branch" =~ [[:space:]#] && "$branch" != -* ) ]] || fail_usage "Nome del branch non valido"
+	[[ -n "$folder" && "$folder" != . && "$folder" != .. && "$folder" != .git && "$folder" != _workspace && "$folder" != -* && ! "$url" =~ [[:space:]#] ]] || fail_usage "Invalid URL or repo directory name"
+	[[ -z "$branch" || ( ! "$branch" =~ [[:space:]#] && "$branch" != -* ) ]] || fail_usage "Invalid branch name"
 	if is_reserved_repo_folder "$folder"; then
-		fail_usage "'$folder' è una cartella riservata al workspace"
+		fail_usage "'$folder' is a directory reserved for the workspace"
 	fi
 	file="$ENGRAMMA_DIR/workspaces/$name/repos.txt"
 	if [[ "$(realpath -- "${file%/*}")" != "$ENGRAMMA_DIR/workspaces/"* ]]; then
-		say_fail "la cartella del workspace deve stare nell'archivio"
+		say_fail "the workspace directory must be inside the archive"
 		return 1
 	fi
 	if [[ -L "$file" || ( -e "$file" && ! -f "$file" ) ]]; then
-		say_fail "la lista dei repo deve essere un file regolare"
+		say_fail "the repo list must be a regular file"
 		return 1
 	fi
 	if [[ -f "$file" ]] && awk -v name="$folder" '$1 == name { found=1 } END { exit !found }' "$file"; then
-		say_fail "$folder è già in $(path "$file")"
+		say_fail "$folder is already in $(path "$file")"
 		return 1
 	fi
 	# A last line without its newline would swallow the new entry.
-	staging="$(mktemp -- "${file%/*}/.repos-XXXXXXXX")" || { say_fail "impossibile preparare la lista dei repo"; return 1; }
+	staging="$(mktemp -- "${file%/*}/.repos-XXXXXXXX")" || { say_fail "cannot prepare the repo list"; return 1; }
 	trap 'rm -f -- "$staging"' EXIT
 	if [[ -f "$file" ]]; then
-		cp -p -- "$file" "$staging" || { say_fail "copia della lista dei repo fallita"; return 1; }
+		cp -p -- "$file" "$staging" || { say_fail "copying the repo list failed"; return 1; }
 		[[ -s "$staging" && "$(tail -c 1 "$staging")" != "" ]] && newline=$'\n'
 	fi
 	if ! printf '%s%s %s%s\n' "$newline" "$folder" "$url" "${branch:+ $branch}" >>"$staging" || ! mv -T -- "$staging" "$file"; then
-		say_fail "scrittura della lista dei repo fallita"
+		say_fail "writing the repo list failed"
 		return 1
 	fi
-	say_done "${TEXT}$folder${RESET} aggiunto a $(path "$file")"
-	echo "   ${DIM}poi:${RESET} ${CMD}eng sync $name${RESET} ${DIM}lo clona; aggiungilo anche alla tabella del README del workspace${RESET}"
+	say_done "${TEXT}$folder${RESET} added to $(path "$file")"
+	echo "   ${DIM}then:${RESET} ${CMD}eng sync $name${RESET} ${DIM}clones it; also add it to the table in the workspace README${RESET}"
 )
 
 # The log of the last run: in the pager in a terminal, printed otherwise.
 show_last_log() {
 	local last
 	IFS= read -r -d '' last < <(logs_newest_first) || last=""
-	[[ -n "$last" ]] || { say_fail "nessun log in $(path "$LOG_DIR")"; return 1; }
+	[[ -n "$last" ]] || { say_fail "no log in $(path "$LOG_DIR")"; return 1; }
 	if $IS_INTERACTIVE; then
 		${PAGER:-less} "$last"
 	else

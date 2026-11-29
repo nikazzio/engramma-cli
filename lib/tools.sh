@@ -33,13 +33,13 @@ ensure_mise() {
 		return 0
 	fi
 	case "$MODE" in
-		dry) would "installa mise: $MISE_INSTALL_COMMAND" ;;
+		dry) would "install mise: $MISE_INSTALL_COMMAND" ;;
 		run)
-			ask "mise non c'è: installo mise ora con il suo installer ufficiale? [s/N]"
-			if [[ "$ASK_ANSWER" == s ]]; then
+			ask "mise is not installed: install it now with its official installer? [y/N]"
+			if [[ "$ASK_ANSWER" == y || "$ASK_ANSWER" == yes ]]; then
 				if output="$(sh -c "$MISE_INSTALL_COMMAND" 2>&1 </dev/null)" && [[ -n "$(mise_command)" ]]; then
 					log_output "$output"
-					ok "mise installato in $(path "$(mise_command)")"
+					ok "mise installed in $(path "$(mise_command)")"
 					check_mise_activation "$(mise_command)"
 					return 0
 				fi
@@ -48,8 +48,8 @@ ensure_mise() {
 			;;
 	esac
 	[[ "$MODE" == dry ]] && return 0
-	problem "mise non installato: installa i programmi e le versioni di ogni workspace"
-	next_step 5 "${CMD}$MISE_INSTALL_COMMAND${RESET}, poi apri un terminale nuovo"
+	problem "mise not installed: it is needed for the programs and versions of each workspace"
+	next_step 5 "${CMD}$MISE_INSTALL_COMMAND${RESET}, then open a new terminal"
 }
 
 # One area (global or a workspace): the tools of its mise file, then the
@@ -62,7 +62,7 @@ tools_area() {
 
 	if [[ -f "$config" ]]; then
 		if ! rows="$(cd "$folder" && "$mise" ls --current --json | "$PYTHON" "$LIB_DIR/mise_tools.py" "$config")"; then
-			say_fail "$title: impossibile leggere i programmi di mise per $(path "$config")"
+			say_fail "$title: cannot read the mise programs for $(path "$config")"
 			return 1
 		fi
 		while IFS=$'\t' read -r name version installed; do
@@ -72,7 +72,7 @@ tools_area() {
 				printf '   %s %s%-20s%s %s\n' "${GREEN}●${RESET}" "$TEXT" "$name" "$RESET" "${DIM}$version${RESET}"
 				TOOLS_INSTALLED=$((TOOLS_INSTALLED + 1))
 			else
-				printf '   %s %s%-20s%s %s\n' "${RED}○${RESET}" "$TEXT" "$name" "$RESET" "${DIM}$version · da installare${RESET}"
+				printf '   %s %s%-20s%s %s\n' "${RED}○${RESET}" "$TEXT" "$name" "$RESET" "${DIM}$version · to install${RESET}"
 				TOOLS_MISSING=$((TOOLS_MISSING + 1))
 				TOOLS_TO_INSTALL+=("$folder"$'\t'"$name@$version")
 			fi
@@ -89,16 +89,16 @@ tools_area() {
 		if command -v "$command" >/dev/null; then
 			printf '   %s %s%-20s%s %s\n' "${GREEN}●${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt${RESET}"
 			TOOLS_INSTALLED=$((TOOLS_INSTALLED + 1))
-		elif [[ "$optional" == facoltativo ]]; then
-			printf '   %s %s%-20s%s %s\n' "${DIM}○${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt · facoltativo${RESET}"
+		elif [[ "$optional" == optional ]]; then
+			printf '   %s %s%-20s%s %s\n' "${DIM}○${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt · optional${RESET}"
 		else
-			printf '   %s %s%-20s%s %s\n' "${RED}○${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt · da installare${RESET}"
+			printf '   %s %s%-20s%s %s\n' "${RED}○${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt · to install${RESET}"
 			TOOLS_MISSING=$((TOOLS_MISSING + 1))
-			TOOLS_HINTS+=("${hint:-installa $command a mano}"$'\t'"$command")
+			TOOLS_HINTS+=("${hint:-install $command by hand}"$'\t'"$command")
 		fi
 	done < <(read_list_file "$requires" 2>/dev/null | sed 's/#.*//' | awk 'NF { print $1 }')
 
-	$shown || echo "   ${DIM}nessun programma dichiarato${RESET}"
+	$shown || echo "   ${DIM}no programs declared${RESET}"
 }
 
 # eng tools [install] [ws... | global]: the programs each area asks for, how many
@@ -112,8 +112,8 @@ tools_command() {
 
 	mise="$(mise_command)"
 	if [[ -z "$mise" ]]; then
-		say_fail "mise non installato: installa i programmi e le versioni di ogni workspace"
-		echo "   ${DIM}poi:${RESET} ${CMD}$MISE_INSTALL_COMMAND${RESET}"
+		say_fail "mise not installed: it is needed for the programs and versions of each workspace"
+		echo "   ${DIM}then:${RESET} ${CMD}$MISE_INSTALL_COMMAND${RESET}"
 		return 1
 	fi
 
@@ -132,8 +132,8 @@ tools_command() {
 	fi
 	tools_areas "$show_global" "$mise" "${names[@]}" || return 1
 	echo ""
-	echo " ${BOLD}$TOOLS_INSTALLED installati · $TOOLS_MISSING mancanti${RESET}"
-	((${#TOOLS_TO_INSTALL[@]})) && echo "   ${CMD}eng tools install${RESET}  ${DIM}installa con mise: $(tools_names)${RESET}"
+	echo " ${BOLD}$TOOLS_INSTALLED installed · $TOOLS_MISSING missing${RESET}"
+	((${#TOOLS_TO_INSTALL[@]})) && echo "   ${CMD}eng tools install${RESET}  ${DIM}install with mise: $(tools_names)${RESET}"
 	print_tools_hints
 	((TOOLS_MISSING == 0))
 }
@@ -168,7 +168,7 @@ tools_names() {
 print_tools_hints() {
 	local entry
 	for entry in "${TOOLS_HINTS[@]}"; do
-		echo "   ${CMD}${entry%%$'\t'*}${RESET}  ${DIM}(installa ${entry#*$'\t'}, fuori da mise)${RESET}"
+		echo "   ${CMD}${entry%%$'\t'*}${RESET}  ${DIM}(install ${entry#*$'\t'}, outside mise)${RESET}"
 	done
 	return 0
 }
@@ -181,21 +181,21 @@ install_missing_tools() {
 		folder="${entry%%$'\t'*}"
 		[[ " ${folders[*]} " == *" $folder "* ]] || folders+=("$folder")
 	done
-	((${#folders[@]})) || echo " ${DIM}niente da installare con mise${RESET}"
+	((${#folders[@]})) || echo " ${DIM}nothing to install with mise${RESET}"
 	for folder in "${folders[@]}"; do
 		tools=()
 		for entry in "${TOOLS_TO_INSTALL[@]}"; do
 			[[ "${entry%%$'\t'*}" == "$folder" ]] && tools+=("${entry#*$'\t'}")
 		done
 		if (cd "$folder" && "$mise" install "${tools[@]}"); then
-			say_done "installati con mise: ${tools[*]}"
+			say_done "installed with mise: ${tools[*]}"
 		else
-			say_fail "mise install ${tools[*]} fallito"
+			say_fail "mise install ${tools[*]} failed"
 			status=1
 		fi
 	done
 	if ((${#TOOLS_HINTS[@]})); then
-		echo " ${#TOOLS_HINTS[@]} da installare a mano:"
+		echo " ${#TOOLS_HINTS[@]} to install by hand:"
 		print_tools_hints
 		status=1
 	fi

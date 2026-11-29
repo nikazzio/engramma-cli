@@ -11,10 +11,11 @@ git clone https://github.com/nikazzio/engramma-cli.git ~/engramma-cli
 
 The wizard asks for:
 
-1. **Archive.** Create one, attach an existing directory, or clone a private Git URL. New archives go to `~/engramma-dati`.
+1. **Archive.** Create one, attach an existing directory, or clone a private Git URL. New archives go to `~/engramma-data`.
 2. **Agents.** Any combination of `claude`, `codex`, and `copilot`, or `none`.
 3. **Claude memory.** On or off, when Claude is selected. Off by default.
-4. **Confirmation.** A preview of every change. Press `s` to apply, `i` to revise, Enter to cancel.
+4. **Confirmation.** A preview of every change. Press `y` to apply, `e` to edit, Enter to cancel.
+5. **First workspace.** Optionally sync one right away.
 
 Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
@@ -23,8 +24,8 @@ Setup then installs the `eng` command in `~/.local/bin` and configures the selec
 Skip this if you cloned an existing archive. Otherwise create an empty private repository and push to it:
 
 ```bash
-git -C ~/engramma-dati remote add origin git@github.com:ACCOUNT/PRIVATE-ARCHIVE.git
-git -C ~/engramma-dati push -u origin main
+git -C ~/engramma-data remote add origin git@github.com:ACCOUNT/PRIVATE-ARCHIVE.git
+git -C ~/engramma-data push -u origin main
 ```
 
 ## 3. Add a workspace

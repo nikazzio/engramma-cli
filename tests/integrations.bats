@@ -13,7 +13,7 @@ setup() {
 	echo '{"hooks": {"PreToolUse": [{"hooks": [{"command": "~/.claude/hooks/boost-hook-claude.sh"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	echo '# Boost' >"$HOME/.codex/BOOST.md"
 	cat >"$GLOBAL/integrations.txt" <<'EOF'
-# <integrazione>   # come installarla
+# <integration>   # how to install it
 boost              # curl boost.example/install | sh
 code-review-graph  # mise use -g code-review-graph
 EOF
@@ -29,7 +29,7 @@ teardown() {
 	[[ "$output" == *"boost"* ]]
 	[[ "$output" == *"code-review-graph"*"mise use -g code-review-graph"* ]]
 	[[ "$output" != *"curl boost.example"* ]]
-	[[ "$output" == *"disponibili"*"caveman"*"repomix"* ]]
+	[[ "$output" == *"available"*"caveman"*"repomix"* ]]
 }
 
 @test "integrations is fine when every active one is in place" {
@@ -40,10 +40,10 @@ teardown() {
 }
 
 @test "an unknown integration is reported" {
-	echo inventata >>"$GLOBAL/integrations.txt"
+	echo made-up >>"$GLOBAL/integrations.txt"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"inventata"*"sconosciuta"* ]]
+	[[ "$output" == *"made-up"*"unknown"* ]]
 }
 
 @test "without the list no integration is active, and none is checked" {
@@ -52,7 +52,7 @@ teardown() {
 	chmod +x "$TEST_ROOT/bin/code-review-graph"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"nessuna integrazione attiva"* ]]
+	[[ "$output" == *"no active integrations"* ]]
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check global
 	[[ "$output" != *"MCP code-review-graph"* ]]
 }

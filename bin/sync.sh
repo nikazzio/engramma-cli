@@ -34,7 +34,7 @@ if $HAS_ARCHIVE && ! validate_archive; then
 fi
 if [[ "${1:-}" == --print-data-dir ]]; then
 	$HAS_ARCHIVE || { echo "$ARCHIVE_ERROR" >&2; exit 1; }
-	(($# == 1)) || { echo "Uso: eng --print-data-dir" >&2; exit 2; }
+	(($# == 1)) || { echo "Usage: eng --print-data-dir" >&2; exit 2; }
 	printf '%s\n' "$ENGRAMMA_DIR"
 	exit 0
 fi
@@ -93,64 +93,64 @@ RESERVED_NAMES="check sync setup init list tools integrations agents save new ad
 
 usage() {
 	cat <<EOF
-eng: tiene note, memoria e configurazione degli agenti in un archivio Git privato
-e le collega ai tuoi progetti, su ogni computer.
+eng: keeps notes, memory and agent configuration in a private Git archive
+and links them to your projects, on every computer.
 
-Uso: eng [--data-dir <archivio>] [comando] [workspace | global] [opzioni]
+Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
 
-Comandi
-  check [ws | global]      controlla lo stato locale: collegamenti, repo mancanti,
-                           modifiche da salvare o da inviare. È il comando di default:
-                           eng da solo controlla il computer e i workspace presenti,
-                           eng <ws> solo quel workspace, eng global solo il computer
-  sync [ws | global]       riceve l'archivio, aggiorna i repo e collega il contesto,
-                           poi salva e invia note e memoria dei workspace.
-                           Senza nome opera sui workspace già presenti.
-                           Usa sync global per applicare la configurazione della postazione.
-  init [cartella]          crea un archivio nuovo (default ~/engramma-dati): Git, primo
-                           commit e percorso ricordato. Poi collega un repository privato
-  setup [archivio]         primo avvio su un computer nuovo: uguale a sync global. Con
-                           l'indirizzo Git o la cartella di un archivio esistente lo
-                           collega (un indirizzo viene clonato in ~/engramma-dati)
-  save <ws | global>       salva e invia subito le modifiche di un workspace o di global,
-                           con un commit dedicato, senza scaricare né toccare i repo
-  list [ws]                i workspace dell'archivio, con cartella e repo
-  tools [ws | global]      i programmi di mise e di requires.txt: installati e mancanti
-  tools install [ws|global]  mise installa i programmi mancanti, alla versione richiesta
-  agents                   mostra agenti selezionati e stato della memoria
-  integrations             le integrazioni degli agenti attive in global/integrations.txt
-                           (boost, caveman, code-review-graph, repomix) e cosa manca
-  new <ws> [cartella]      crea un workspace vuoto; cartella sotto ~/workspace (default: il nome)
-  add <ws> <url> [branch]  aggiunge un repo al workspace; eng sync lo clona
-  log                      mostra il log dell'ultima esecuzione
-  detach <ws|global|all>   sostituisce i collegamenti con copie indipendenti;
-                           dopo detach all l'archivio si può cancellare
+Commands
+  check [ws | global]      checks the local state: links, missing repos, changes to
+                           save or to push. It is the default command: eng alone
+                           checks this computer and the workspaces present, eng <ws>
+                           only that workspace, eng global only this computer
+  sync [ws | global]       receives the archive, updates the repos and links the context,
+                           then saves and pushes the notes and memory of the workspaces.
+                           Without a name it works on the workspaces already present.
+                           Use sync global to apply the configuration of this computer.
+  init [directory]         creates a new archive (default ~/engramma-data): Git, first
+                           commit and remembered path. Then link a private repository
+  setup [archive]          first run on a new computer: same as sync global. With the
+                           Git address or directory of an existing archive it links
+                           it (an address is cloned into ~/engramma-data)
+  save <ws | global>       saves and pushes the changes of a workspace or of global right
+                           away, in a dedicated commit, without downloading or touching repos
+  list [ws]                the workspaces of the archive, with directory and repos
+  tools [ws | global]      the mise and requires.txt tools: installed and missing
+  tools install [ws|global]  mise installs the missing tools, at the requested version
+  agents                   shows the selected agents and the memory state
+  integrations             the agent integrations enabled in global/integrations.txt
+                           (boost, caveman, code-review-graph, repomix) and what is missing
+  new <ws> [directory]     creates an empty workspace; directory under ~/workspace (default: the name)
+  add <ws> <url> [branch]  adds a repo to the workspace; eng sync clones it
+  log                      shows the log of the last run
+  detach <ws|global|all>   replaces the links with independent copies;
+                           after detach all the archive can be deleted
 
-Opzioni
-  --data-dir <dir>     prima del comando: usa un altro archivio solo per questa volta
-  -h, --help           aiuto generale o del singolo comando
-  --version            versione del programma, senza leggere l'archivio
-  --refresh            con check: aggiorna lo stato remoto e verifica SSH
-  --wizard             con setup: apre la configurazione guidata nel terminale
-  --agents <elenco>    con setup: claude, codex, copilot (separati da virgole) o none
-  --claude-memory on|off  con setup: abilita o disabilita la sincronizzazione della memoria
-  --plain              output statico senza colori
-  --non-interactive    evita domande interattive
-  -n, --dry-run        mostra cosa farebbe senza farlo (init, sync, setup, detach)
-  --uninstall          con detach all: rimuove anche i file di installazione intatti
-                       che Engramma ha registrato su questa postazione
-  -v, --verbose        mostra anche i controlli andati bene
-  --repo <cartella>     con sync di un workspace: aggiorna solo il repo indicato
-  --path <dir>         con sync di un solo workspace: dove stanno i suoi repo su questo
-                       computer (salvato in ~/.config/engramma/paths)
-  -j, --jobs <n>       con sync: quanti repo clonare o aggiornare insieme
-                       (default da ~/.config/engramma/config, altrimenti 3)
-  --prune              con sync: cancella senza chiedere i branch conclusi
-                       i cui commit sono presenti sul remoto
+Options
+  --data-dir <dir>     before the command: use another archive for this run only
+  -h, --help           general help or help for a single command
+  --version            program version, without reading the archive
+  --refresh            with check: update the remote state and verify SSH
+  --wizard             with setup: open the guided configuration in the terminal
+  --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
+  --claude-memory on|off  with setup: enable or disable memory sync
+  --plain              static output without colours
+  --non-interactive    avoid interactive questions
+  -n, --dry-run        show what it would do without doing it (init, sync, setup, detach)
+  --uninstall          with detach all: also remove the untouched installation files
+                       that Engramma recorded on this computer
+  -v, --verbose        also show the checks that passed
+  --repo <directory>   with sync of a workspace: update only the given repo
+  --path <dir>         with sync of a single workspace: where its repos live on this
+                       computer (saved in ~/.config/engramma/paths)
+  -j, --jobs <n>       with sync: how many repos to clone or update at once
+                       (default from ~/.config/engramma/config, otherwise 3)
+  --prune              with sync: delete finished branches without asking
+                       when their commits are on the remote
 
-Uscita: 0 se il comando è riuscito, 1 se c’è un problema, 2 per errori d’uso.
+Exit status: 0 if the command succeeded, 1 if there is a problem, 2 for usage errors.
 
-Workspace: $(available_workspaces)
+Workspaces: $(available_workspaces)
 EOF
 }
 
@@ -159,7 +159,7 @@ available_workspaces() {
 	for dir in "$ENGRAMMA_DIR"/workspaces/*/; do
 		[[ -d "$dir" ]] && names+=("$(basename "$dir")")
 	done
-	echo "${names[*]:-nessuno}"
+	echo "${names[*]:-none}"
 }
 
 is_workspace() {
@@ -170,33 +170,33 @@ command_help() {
 	local syntax example
 	case "$1" in
 		check) syntax='check [workspace ... | global] [--refresh] [-v]'; example='eng check demo' ;;
-		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <cartella> | --repo <cartella>] [-j <numero>] [--prune]'; example='eng sync demo --dry-run' ;;
-		setup) syntax='setup [<archivio> [<destinazione>]] [--agents <elenco>] [--claude-memory on|off] [-n] [-v] oppure setup --wizard [-n]'; example='eng setup --wizard' ;;
-		init) syntax='init [<cartella>] [-n]'; example='eng init ~/engramma-dati' ;;
-		detach) syntax='detach <workspace | global | all> [-n] [-v] [--uninstall con all]'; example='eng detach all --uninstall --dry-run' ;;
+		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]'; example='eng sync demo --dry-run' ;;
+		setup) syntax='setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [-n] [-v] or setup --wizard [-n]'; example='eng setup --wizard' ;;
+		init) syntax='init [<directory>] [-n]'; example='eng init ~/engramma-data' ;;
+		detach) syntax='detach <workspace | global | all> [-n] [-v] [--uninstall with all]'; example='eng detach all --uninstall --dry-run' ;;
 		list) syntax='list [workspace ...]'; example='eng list demo' ;;
 		tools) syntax='tools [install] [workspace ... | global]'; example='eng tools install global' ;;
 		agents) syntax='agents'; example='eng agents' ;;
 		integrations) syntax='integrations'; example='eng integrations' ;;
-		save) syntax='save <workspace | global> [<messaggio>]'; example='eng save demo "Aggiorna gli appunti"' ;;
-		new) syntax='new <workspace> [<cartella>]'; example='eng new demo clienti/demo' ;;
-		add) syntax='add <workspace> <url Git> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
+		save) syntax='save <workspace | global> [<message>]'; example='eng save demo "Update the notes"' ;;
+		new) syntax='new <workspace> [<directory>]'; example='eng new demo clienti/demo' ;;
+		add) syntax='add <workspace> <Git url> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
 		log) syntax='log'; example='eng log' ;;
 		session-start) syntax='session-start'; example='eng session-start' ;;
-		*) fail_usage "Comando sconosciuto: $1" ;;
+		*) fail_usage "Unknown command: $1" ;;
 	esac
-	printf 'Uso: eng %s\nEsempio: %s\n\nOpzioni comuni: --plain, --non-interactive, --version. Aiuto generale: eng --help\n' "$syntax" "$example"
+	printf 'Usage: eng %s\nExample: %s\n\nCommon options: --plain, --non-interactive, --version. General help: eng --help\n' "$syntax" "$example"
 	if [[ "$1" == sync ]]; then
-		printf '\nSenza nome, sincronizza i workspace presenti. Per la postazione usa eng setup o eng sync global.\n'
+		printf '\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync global.\n'
 	fi
 }
 
 fail_usage() {
 	echo "$1" >&2
 	if [[ -n "${EXPLICIT_COMMAND:-}" ]]; then
-		echo "Aiuto: eng $EXPLICIT_COMMAND --help" >&2
+		echo "Help: eng $EXPLICIT_COMMAND --help" >&2
 	else
-		echo "Aiuto: eng --help" >&2
+		echo "Help: eng --help" >&2
 	fi
 	exit 2
 }
@@ -225,7 +225,7 @@ case "${1:-}" in
 		case $# in
 			1) usage ;;
 			2) command_help "$2" ;;
-			*) fail_usage 'Uso: eng help [comando]' ;;
+			*) fail_usage 'Usage: eng help [command]' ;;
 		esac
 		exit 0
 		;;
@@ -251,23 +251,23 @@ while [[ $# -gt 0 ]]; do
 		-v | --verbose)
 			case "$COMMAND" in
 				check | sync | setup | detach) VERBOSE=true ;;
-				*) fail_usage "eng $COMMAND non accetta opzioni: $1" ;;
+				*) fail_usage "eng $COMMAND does not accept options: $1" ;;
 			esac
 			;;
 		--refresh) REFRESH=true ;;
 		--wizard)
-			[[ "$COMMAND" == setup ]] || fail_usage "--wizard vale solo con setup"
+			[[ "$COMMAND" == setup ]] || fail_usage "--wizard only works with setup"
 			REQUESTED_WIZARD=true
 			;;
 		--agents)
-			[[ "$COMMAND" == setup ]] || fail_usage "--agents vale solo con setup"
-			valid_agent_list "${2:-}" || fail_usage "Scegli claude, codex, copilot (separati da virgole) oppure none"
+			[[ "$COMMAND" == setup ]] || fail_usage "--agents only works with setup"
+			valid_agent_list "${2:-}" || fail_usage "Choose claude, codex, copilot (comma-separated) or none"
 			REQUESTED_AGENTS="$2"
 			shift
 			;;
 		--claude-memory)
-			[[ "$COMMAND" == setup ]] || fail_usage "--claude-memory vale solo con setup"
-			[[ "${2:-}" =~ ^(on|off)$ ]] || fail_usage "--claude-memory vuole on oppure off"
+			[[ "$COMMAND" == setup ]] || fail_usage "--claude-memory only works with setup"
+			[[ "${2:-}" =~ ^(on|off)$ ]] || fail_usage "--claude-memory needs on or off"
 			REQUESTED_CLAUDE_MEMORY="$2"
 			shift
 			;;
@@ -277,12 +277,12 @@ while [[ $# -gt 0 ]]; do
 			shift
 			;;
 		--path)
-			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Manca la cartella dopo --path"
+			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Missing directory after --path"
 			REQUESTED_PATH="$2"
 			shift
 			;;
 		-j | --jobs)
-			[[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || fail_usage "Manca il numero dopo $1 (es. $1 4)"
+			[[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || fail_usage "Missing number after $1 (e.g. $1 4)"
 			REQUESTED_JOBS="$2"
 			shift
 			;;
@@ -291,9 +291,9 @@ while [[ $# -gt 0 ]]; do
 		-*)
 			case "$COMMAND" in
 				save | new | add | init | log | integrations | agents | session-start)
-					fail_usage "eng $COMMAND non accetta opzioni: $1"
+					fail_usage "eng $COMMAND does not accept options: $1"
 					;;
-				*) fail_usage "Opzione sconosciuta: $1" ;;
+				*) fail_usage "Unknown option: $1" ;;
 			esac
 			;;
 		*) WORKSPACES+=("$1") ;;
@@ -305,26 +305,26 @@ use_output_style
 case "$COMMAND" in
 	sync | setup | detach) [[ "$MODE" == dry ]] || MODE=run ;;
 	init) ;;
-	*) [[ "$MODE" != dry ]] || fail_usage "--dry-run vale solo con init, sync, setup e detach" ;;
+	*) [[ "$MODE" != dry ]] || fail_usage "--dry-run only works with init, sync, setup and detach" ;;
 esac
 if $REQUESTED_UNINSTALL &&
 	[[ "$COMMAND" != detach || ${#WORKSPACES[@]} -ne 1 || "${WORKSPACES[0]:-}" != all ]]; then
-	fail_usage "--uninstall vale solo con detach all"
+	fail_usage "--uninstall works only with detach all"
 fi
 if $REFRESH && [[ "$COMMAND" != check ]]; then
-	fail_usage "--refresh vale solo con check"
+	fail_usage "--refresh only works with check"
 fi
 if [[ -n "$REQUESTED_JOBS" ]] || $PRUNE; then
-	[[ "$COMMAND" == sync && "${WORKSPACES[0]:-}" != global ]] || fail_usage "--jobs e --prune valgono solo con sync"
+	[[ "$COMMAND" == sync && "${WORKSPACES[0]:-}" != global ]] || fail_usage "--jobs and --prune only work with sync"
 fi
 if [[ -n "$REQUESTED_REPO" ]]; then
 	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] ||
-		fail_usage "--repo vale solo con sync di un workspace nominato"
+		fail_usage "--repo works only with sync of a named workspace"
 	[[ -z "$REQUESTED_PATH" ]] || fail_usage "--repo e --path si usano separatamente"
 fi
 if [[ -n "$REQUESTED_PATH" ]]; then
-	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] || fail_usage "--path vale solo con sync di un solo workspace"
-	[[ ! "$REQUESTED_PATH" =~ [[:space:]] ]] || fail_usage "La cartella non può contenere spazi: '$REQUESTED_PATH'"
+	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] || fail_usage "--path only works with sync of a single workspace"
+	[[ ! "$REQUESTED_PATH" =~ [[:space:]] ]] || fail_usage "The directory cannot contain spaces: '$REQUESTED_PATH'"
 fi
 
 if $NON_INTERACTIVE; then export GIT_TERMINAL_PROMPT=0; fi
@@ -336,21 +336,21 @@ fi
 
 if [[ "$REQUESTED_CLAUDE_MEMORY" == on && -n "$REQUESTED_AGENTS" ]] &&
 	! agent_in_list "$REQUESTED_AGENTS" claude; then
-	fail_usage "Per sincronizzare la memoria seleziona anche Claude"
+	fail_usage "To sync memory, also select Claude"
 fi
 
 case "$COMMAND" in
 	init)
-		((${#WORKSPACES[@]} <= 1)) || fail_usage "Uso: eng init [cartella]"
+		((${#WORKSPACES[@]} <= 1)) || fail_usage "Usage: eng init [directory]"
 		init_archive "${WORKSPACES[0]:-}"
 		exit $?
 		;;
 	setup)
-		((${#WORKSPACES[@]} <= 2)) || fail_usage "Uso: eng setup [<indirizzo o cartella> [destinazione]]"
+		((${#WORKSPACES[@]} <= 2)) || fail_usage "Usage: eng setup [<address or directory> [destination]]"
 		if $REQUESTED_WIZARD; then
-			$IS_INTERACTIVE || fail_usage "--wizard richiede un terminale interattivo"
+			$IS_INTERACTIVE || fail_usage "--wizard needs an interactive terminal"
 			[[ -z "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" && ${#WORKSPACES[@]} -eq 0 ]] ||
-				fail_usage "Con --wizard scegli archivio e agenti durante la guida"
+				fail_usage "With --wizard, choose the archive and agents during the guided setup"
 		fi
 		if $REQUESTED_WIZARD || automatic_setup_wizard; then run_setup_wizard; exit $?; fi
 		if ((${#WORKSPACES[@]})); then
@@ -359,12 +359,12 @@ case "$COMMAND" in
 		fi
 		;;
 	log | integrations | agents | session-start)
-		((${#WORKSPACES[@]} == 0)) || fail_usage "eng $COMMAND non accetta argomenti"
+		((${#WORKSPACES[@]} == 0)) || fail_usage "eng $COMMAND does not accept arguments"
 		;;
 	save | new | add)
 		case "$COMMAND:${#WORKSPACES[@]}" in
 			save:1 | save:2 | new:1 | new:2 | add:2 | add:3) ;;
-			*) fail_usage "Numero di argomenti non valido per eng $COMMAND" ;;
+			*) fail_usage "Invalid number of arguments for eng $COMMAND" ;;
 		esac
 		;;
 	tools)
@@ -374,7 +374,7 @@ case "$COMMAND" in
 		fi
 		;;
 	detach)
-		((${#WORKSPACES[@]} == 1)) || fail_usage "eng detach vuole un workspace, oppure global o all"
+		((${#WORKSPACES[@]} == 1)) || fail_usage "eng detach needs a workspace, or global or all"
 		;;
 esac
 
@@ -402,14 +402,14 @@ if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then resolve_agent_requ
 case "$COMMAND" in
 	agents) agents_command; exit $? ;;
 	save | new | add)
-		echo "Archivio: $ENGRAMMA_DIR"
+		echo "Archive: $ENGRAMMA_DIR"
 		case "$COMMAND" in
 			save)
 				start_log
 				log_line "Engramma · save ${WORKSPACES[0]}"
 				save_engramma "${WORKSPACES[@]}"
 				save_status=$?
-				log_line "Engramma · save · esito $save_status"
+				log_line "Engramma · save · result $save_status"
 				print_memory_inventory
 				exit "$save_status"
 				;;
@@ -425,13 +425,13 @@ esac
 HEADER="$COMMAND"
 for name in "${WORKSPACES[@]}"; do
 	[[ "$name" == global ]] || continue
-	((${#WORKSPACES[@]} == 1)) || fail_usage "global va da solo: eng $COMMAND global"
+	((${#WORKSPACES[@]} == 1)) || fail_usage "global must be used alone: eng $COMMAND global"
 	HEADER="$COMMAND global"
 	case "$COMMAND" in
 		sync | check) COMMAND=setup ;;
 		detach) COMMAND=detach-global ;;
 		tools) TOOLS_GLOBAL=true ;;
-		*) fail_usage "eng $COMMAND non accetta global" ;;
+		*) fail_usage "eng $COMMAND does not accept global" ;;
 	esac
 	WORKSPACES=()
 	break
@@ -444,7 +444,7 @@ if [[ "$COMMAND" == detach && "${WORKSPACES[0]}" == all ]]; then
 fi
 
 for name in "${WORKSPACES[@]}"; do
-	is_workspace "$name" || fail_usage "Workspace sconosciuto: '$name' (ci sono: $(available_workspaces))"
+	is_workspace "$name" || fail_usage "Unknown workspace: '$name' (available: $(available_workspaces))"
 done
 REPO_JOBS="${REQUESTED_JOBS:-$(configured_repo_jobs)}"
 
@@ -466,7 +466,7 @@ list_workspaces() {
 		if [[ -d "$WORKSPACE_DIR" ]]; then
 			where="$(path "$WORKSPACE_DIR")"
 		else
-			where="${DIM}$(tilde "$WORKSPACE_DIR") · non su questo computer${RESET}"
+			where="${DIM}$(tilde "$WORKSPACE_DIR") · not on this computer${RESET}"
 		fi
 		echo ""
 		echo " ${REPO}$name${RESET}  $where"
@@ -491,7 +491,7 @@ list_workspaces() {
 		done
 	done
 	echo ""
-	echo "   ${GREEN}●${RESET} ${DIM}clonato su questo computer   ${RESET}${DIM}○ non ancora clonato · auto = develop se esiste, altrimenti main${RESET}"
+	echo "   ${GREEN}●${RESET} ${DIM}cloned on this computer   ${RESET}${DIM}○ not cloned yet · auto = develop if it exists, otherwise main${RESET}"
 }
 
 # The workspaces already set up on this computer: their folder exists.
@@ -506,22 +506,22 @@ present_workspaces() {
 }
 
 setup_workstation() {
-	heading "POSTAZIONE"
+	heading "THIS COMPUTER"
 	block "engramma" "$(tilde "$ENGRAMMA_DIR")"
 	report_engramma
 	ensure_engramma_command
 	use_mise_tools
-	block "programmi" "mise · global/requires.txt" "programmi"
+	block "tools" "mise · global/requires.txt" "tool"
 	ensure_mise
 	check_global_commands
-	block "configurazione" "global/ · skills/" "file"
+	block "configuration" "global/ · skills/" "file"
 	if agent_enabled claude; then link_skills; fi
 	link_global
-	section "percorsi assoluti"
+	section "absolute paths"
 	check_absolute_paths "$GLOBAL_DIR" "$ENGRAMMA_DIR/skills"
-	heading "AGENTI"
+	heading "AGENTS"
 	if agent_enabled claude; then
-		block "claude code" "memoria: $CLAUDE_MEMORY" "controlli"
+		block "claude code" "memory: $CLAUDE_MEMORY" "check"
 		check_selected_agent claude
 		check_claude_marketplaces
 		check_claude_plugins
@@ -532,13 +532,13 @@ setup_workstation() {
 		setup_codex
 	fi
 	if agent_enabled copilot; then
-		block "copilot" "$(tilde "$COPILOT_HOME_DIR") · memoria su GitHub"
+		block "copilot" "$(tilde "$COPILOT_HOME_DIR") · memory on GitHub"
 		check_selected_agent copilot
 		setup_copilot
 	fi
 	if $EXPLICIT_AGENTS && [[ "$ACTIVE_AGENTS" == none ]]; then
-		block "agenti" "nessuno selezionato"
-		info "Scegli con eng setup --agents claude,codex,copilot"
+		block "agents" "none selected"
+		info "Choose with eng setup --agents claude,codex,copilot"
 	fi
 	block_end
 }
@@ -548,12 +548,12 @@ workspace_steps() {
 	block "$WORKSPACE_NAME${REQUESTED_REPO:+/$REQUESTED_REPO}" "$(tilde "$WORKSPACE_DIR")"
 	check_environment
 	if [[ -n "$REQUESTED_REPO" ]]; then
-		section "memoria di Claude"
-		link_memory "$REQUESTED_REPO" "$WORKSPACE_DIR/$REQUESTED_REPO" "memoria di $REQUESTED_REPO"
+		section "Claude memory"
+		link_memory "$REQUESTED_REPO" "$WORKSPACE_DIR/$REQUESTED_REPO" "memory of $REQUESTED_REPO"
 	else
 		link_workspace_notes
 		link_memories
-		section "percorsi assoluti"
+		section "absolute paths"
 		check_absolute_paths "$WORKSPACE_NOTES_DIR"
 	fi
 	process_repos
@@ -569,7 +569,7 @@ report_absent_workspaces() {
 		[[ -d "$WORKSPACE_DIR" ]] || absent+=("$WORKSPACE_NAME")
 	done
 	((${#absent[@]})) || return 0
-	block "non ancora su questo computer" "" ""
+	block "not yet on this computer" "" ""
 	BLOCK_EXPANDED=true
 	local name
 	for name in "${absent[@]}"; do
@@ -604,9 +604,9 @@ case "$COMMAND" in
 	detach-all | uninstall)
 		if [[ "$COMMAND" == uninstall ]]; then
 			print_header "detach all --uninstall"
-			block "installazione" "file registrati"
+			block "installation" "recorded files"
 			if has_other_saved_archive; then
-				problem "seleziona l’archivio attivo per disinstallare Engramma"
+				problem "select the active archive to uninstall Engramma"
 				finish
 			fi
 			remove_recorded_installation
@@ -614,18 +614,18 @@ case "$COMMAND" in
 		else
 			print_header "detach all"
 		fi
-		block "engramma" "comando, skill, configurazione"
+		block "engramma" "command, skills, configuration"
 		detach_skills
 		detach_global
 		for notes_dir in "$ENGRAMMA_DIR"/workspaces/*/; do
 			[[ -d "$notes_dir" ]] || continue
 			load_workspace "$(basename "$notes_dir")"
-			block "$WORKSPACE_NAME" "$(tilde "$WORKSPACE_DIR")" "collegamenti"
+			block "$WORKSPACE_NAME" "$(tilde "$WORKSPACE_DIR")" "links"
 			detach_workspace
 		done
-		block "engramma" "memoria nelle posizioni precedenti"
+		block "engramma" "memory in the previous locations"
 		detach_archive_memories
-		block "engramma" "comando e scelta dell’archivio"
+		block "engramma" "command and archive choice"
 		if ((PROBLEM_COUNT == 0)) && ! has_other_saved_archive; then
 			detach_engramma_command
 			if ((PROBLEM_COUNT == 0)) && [[ "$COMMAND" == uninstall && "$MODE" == run ]]; then
@@ -637,7 +637,7 @@ case "$COMMAND" in
 		;;
 	detach-global)
 		print_header "detach global"
-		block "global" "skill e configurazione"
+		block "global" "skills and configuration"
 		detach_skills
 		detach_global
 		finish
@@ -645,7 +645,7 @@ case "$COMMAND" in
 	detach)
 		load_workspace "${WORKSPACES[0]}"
 		print_header "detach $WORKSPACE_NAME"
-		block "$WORKSPACE_NAME" "$(tilde "$WORKSPACE_DIR")" "collegamenti"
+		block "$WORKSPACE_NAME" "$(tilde "$WORKSPACE_DIR")" "links"
 		detach_workspace
 		finish
 		;;
@@ -668,9 +668,9 @@ fi
 
 if (( ${#WORKSPACES[@]} )); then
 	for name in "${WORKSPACES[@]}"; do
-		if ! is_workspace "$name"; then problem "$name: workspace assente dopo la ricezione dell’archivio"; fi
+		if ! is_workspace "$name"; then problem "$name: workspace missing after receiving the archive"; fi
 	done
-	block "destinazioni" ""
+	block "destinations" ""
 	validate_project_destinations "${WORKSPACES[@]}"
 	block_end
 	((PROBLEM_COUNT == 0)) || finish
@@ -704,7 +704,7 @@ if [[ "$COMMAND" == sync ]]; then
 elif [[ "$COMMAND" == setup ]] || $ALL_WORKSPACES; then
 	setup_workstation
 elif $REFRESH; then
-	block "archivio" "$(tilde "$ENGRAMMA_DIR")"
+	block "archive" "$(tilde "$ENGRAMMA_DIR")"
 	report_engramma_updates
 fi
 [[ "$COMMAND" == setup ]] && finish

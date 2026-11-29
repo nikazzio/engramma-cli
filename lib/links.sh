@@ -13,7 +13,7 @@ ensure_link() {
 
 	for pending in "$link".engramma-*/original; do
 		[[ -d "$pending" ]] || continue
-		problem "${REF}$label${RESET}: acquisizione interrotta; cartella originale conservata in $(path "$pending")"
+		problem "${REF}$label${RESET}: adoption interrupted; original directory kept in $(path "$pending")"
 		return
 	done
 
@@ -21,7 +21,7 @@ ensure_link() {
 		if [[ "$(readlink "$link")" == "$target" ]]; then
 			fine "${REF}$label${RESET} → symlink ok"
 		else
-			problem "${REF}$label${RESET}: symlink verso $(path "$(readlink "$link")"), non verso engramma: non lo tocco"
+			problem "${REF}$label${RESET}: symlink to $(path "$(readlink "$link")"), not to engramma: leaving it alone"
 		fi
 		return
 	fi
@@ -38,13 +38,13 @@ ensure_link() {
 
 	if [[ -f "$link" && -f "$target" ]] && cmp -s "$link" "$target"; then
 		case "$MODE" in
-			dry) would "${REF}$label${RESET}: copia identica a engramma → la sostituirei con il symlink" ;;
-			check) problem "${REF}$label${RESET}: copia identica a engramma al posto del symlink ${DIM}(eng sync la sostituisce)${RESET}" ;;
+			dry) would "${REF}$label${RESET}: identical copy of engramma's file → would replace it with the symlink" ;;
+			check) problem "${REF}$label${RESET}: identical copy of engramma's file in place of the symlink ${DIM}(eng sync replaces it)${RESET}" ;;
 			*)
 				if replace_global_link "$target" "$link"; then
-					ok "${REF}$label${RESET}: copia identica sostituita dal symlink"
+					ok "${REF}$label${RESET}: identical copy replaced by the symlink"
 				else
-					problem "$label: impossibile sostituire la copia identica in $(path "$link")"
+					problem "$label: cannot replace the identical copy in $(path "$link")"
 				fi
 				;;
 		esac
@@ -52,20 +52,20 @@ ensure_link() {
 	fi
 
 	if [[ -e "$link" ]]; then
-		problem "${REF}$label${RESET}: file locale diverso da engramma, non lo sovrascrivo ${DIM}($(path "$link"))${RESET}"
-		fix_with 45 "${CMD}diff $(tilde "$link") $(tilde "$target")${RESET}: porta in engramma quello che serve, poi ${CMD}rm $(tilde "$link")${RESET} e rilancia"
+		problem "${REF}$label${RESET}: local file differs from engramma's, not overwriting it ${DIM}($(path "$link"))${RESET}"
+		fix_with 45 "${CMD}diff $(tilde "$link") $(tilde "$target")${RESET}: move what you need into engramma, then ${CMD}rm $(tilde "$link")${RESET} and run again"
 		return
 	fi
 
 	case "$MODE" in
-		dry) would "${REF}$label${RESET} → symlink a $(path "$target")" ;;
-		check) problem "${REF}$label${RESET}: symlink mancante" ;;
+		dry) would "${REF}$label${RESET} → symlink to $(path "$target")" ;;
+		check) problem "${REF}$label${RESET}: symlink missing" ;;
 		*)
 			if { [[ -e "$target" ]] || mkdir -p -- "$target"; } &&
 				mkdir -p -- "${link%/*}" && ln -sT -- "$target" "$link"; then
-				ok "${REF}$label${RESET} → symlink creato ${DIM}($(path "$target"))${RESET}"
+				ok "${REF}$label${RESET} → symlink created ${DIM}($(path "$target"))${RESET}"
 			else
-				problem "$label: impossibile creare il collegamento $(path "$link")"
+				problem "$label: cannot create the link $(path "$link")"
 			fi
 			;;
 	esac
@@ -76,10 +76,10 @@ ensure_link() {
 report_repo_in_place_of_link() {
 	local link="$1" label="$2" origin folder
 	origin="$(git -C "$link" remote get-url origin 2>/dev/null)"
-	problem "${REF}$label${RESET} è un clone git${origin:+ di $origin}, non gli appunti di engramma: non lo tocco"
+	problem "${REF}$label${RESET} is a git clone${origin:+ of $origin}, not engramma's notes: leaving it alone"
 	[[ -n "$origin" ]] || return 0
 	folder="$(suggested_repo_folder "$origin")"
-	next_step 44 "${CMD}mv $(tilde "$link") $(tilde "$(dirname "$link")")/$folder${RESET}, poi in $(path "$WORKSPACE_NOTES_DIR/repos.txt") aggiungi ${CMD}$folder $origin${RESET}"
+	next_step 44 "${CMD}mv $(tilde "$link") $(tilde "$(dirname "$link")")/$folder${RESET}, then in $(path "$WORKSPACE_NOTES_DIR/repos.txt") add ${CMD}$folder $origin${RESET}"
 }
 
 # A real folder where engramma wants a link (a memory written before the link
@@ -90,7 +90,7 @@ report_repo_in_place_of_link() {
 adopt_directory() {
 	local target="$1" link="$2" label="$3" adopt="$4" copied_var="${5:-}" relative new=() different=()
 	if [[ -n "$(find "$link" -mindepth 1 ! -type f ! -type d -print -quit)" ]]; then
-		problem "${REF}$label${RESET}: la cartella contiene collegamenti o elementi speciali; la lascio intatta"
+		problem "${REF}$label${RESET}: the directory contains links or special items; leaving it untouched"
 		return
 	fi
 	while IFS= read -r -d '' relative; do
@@ -103,32 +103,32 @@ adopt_directory() {
 	done < <(cd "$link" && find . -type f -print0 | LC_ALL=C sort -z)
 
 	if ((${#new[@]})) && [[ "$adopt" != adopt ]]; then
-		problem "${REF}$label${RESET}: cartella locale con ${#new[@]} file che engramma non ha, non la tocco ${DIM}($(path "$link"))${RESET}"
-		fix_with 45 "$(path "$link"): se è roba tua portala in engramma e rilancia, se è d'altro togli $label da engramma"
+		problem "${REF}$label${RESET}: local directory with ${#new[@]} files engramma does not have, leaving it alone ${DIM}($(path "$link"))${RESET}"
+		fix_with 45 "$(path "$link"): if it is yours, move it into engramma and run again; if it belongs to something else, remove $label from engramma"
 		return
 	fi
 
 	if ((${#different[@]})); then
-		problem "${REF}$label${RESET}: cartella locale con file diversi da engramma: ${REF}${different[*]:0:5}${RESET} ${DIM}($(path "$link"))${RESET}"
-		fix_with 45 "${CMD}diff -r $(tilde "$link") $(tilde "$target")${RESET}: porta in engramma quello che serve, poi ${CMD}rm -r $(tilde "$link")${RESET} e rilancia"
+		problem "${REF}$label${RESET}: local directory with files that differ from engramma's: ${REF}${different[*]:0:5}${RESET} ${DIM}($(path "$link"))${RESET}"
+		fix_with 45 "${CMD}diff -r $(tilde "$link") $(tilde "$target")${RESET}: move what you need into engramma, then ${CMD}rm -r $(tilde "$link")${RESET} and run again"
 		return
 	fi
 
 	case "$MODE" in
-		dry) would "${REF}$label${RESET}: unirei la cartella locale a engramma (${#new[@]} file nuovi), poi symlink" ;;
-		check) problem "${REF}$label${RESET}: cartella locale al posto del symlink ${DIM}(eng sync la unisce a engramma: ${#new[@]} file nuovi)${RESET}" ;;
+		dry) would "${REF}$label${RESET}: would merge the local directory into engramma (${#new[@]} new files), then symlink" ;;
+		check) problem "${REF}$label${RESET}: local directory in place of the symlink ${DIM}(eng sync merges it into engramma: ${#new[@]} new files)${RESET}" ;;
 		*)
 			local backup staging
 			backup="$BACKUP_DIR/adopted/$BACKUP_STAMP/$(claude_project_key "$link")"
 			if [[ -e "$backup" ]] || ! mkdir -p "$(dirname "$backup")" "$target" ||
 				! cp -a "$link" "$backup" || ! diff -qr "$link" "$backup" >/dev/null; then
-				problem "${REF}$label${RESET}: backup non riuscito o diverso dall'originale; cartella locale intatta"
+				problem "${REF}$label${RESET}: backup failed or differs from the original; local directory untouched"
 				return
 			fi
 			while IFS= read -r -d '' relative; do
 				relative="${relative#./}"
 				if ! mkdir -p -- "$target/$relative"; then
-					problem "${REF}$label${RESET}: impossibile copiare una cartella; cartella locale intatta, backup in $(path "$backup")"
+					problem "${REF}$label${RESET}: cannot copy a directory; local directory untouched, backup in $(path "$backup")"
 					return
 				fi
 			done < <(cd "$backup" && find . -mindepth 1 -type d -print0)
@@ -136,7 +136,7 @@ adopt_directory() {
 				if ! mkdir -p "$(dirname "$target/$relative")" ||
 					! cp -a -n -T -- "$link/$relative" "$target/$relative" ||
 					! cmp -s -- "$link/$relative" "$target/$relative"; then
-					problem "${REF}$label${RESET}: copia non riuscita o diversa dall'originale; cartella locale intatta, backup in $(path "$backup")"
+					problem "${REF}$label${RESET}: copy failed or differs from the original; local directory untouched, backup in $(path "$backup")"
 					return
 				fi
 				if [[ -n "$copied_var" ]]; then
@@ -145,36 +145,36 @@ adopt_directory() {
 				fi
 			done
 			if ! diff -qr "$link" "$backup" >/dev/null; then
-				problem "${REF}$label${RESET}: la cartella locale è cambiata durante la copia; la lascio intatta"
+				problem "${REF}$label${RESET}: the local directory changed during the copy; leaving it untouched"
 				return
 			fi
 			while IFS= read -r -d '' relative; do
 				relative="${relative#./}"
 				if ! cmp -s -- "$backup/$relative" "$target/$relative"; then
-					problem "${REF}$label${RESET}: verifica dei file non riuscita; cartella locale intatta, backup in $(path "$backup")"
+					problem "${REF}$label${RESET}: file check failed; local directory untouched, backup in $(path "$backup")"
 					return
 				fi
 			done < <(cd "$backup" && find . -type f -print0)
 			staging="$(mktemp -d "${link}.engramma-XXXXXXXX")" || {
-				problem "${REF}$label${RESET}: impossibile preparare il collegamento; cartella locale intatta"
+				problem "${REF}$label${RESET}: cannot prepare the link; local directory untouched"
 				return
 			}
 			if ! mv -- "$link" "$staging/original"; then
 				rmdir "$staging"
-				problem "${REF}$label${RESET}: impossibile spostare la cartella locale; resta intatta"
+				problem "${REF}$label${RESET}: cannot move the local directory; it stays untouched"
 				return
 			fi
 			if ! ln -sT -- "$target" "$link"; then
 				if mv -- "$staging/original" "$link"; then
 					rmdir "$staging"
-					problem "${REF}$label${RESET}: collegamento non creato; cartella locale ripristinata"
+					problem "${REF}$label${RESET}: link not created; local directory restored"
 				else
-					problem "${REF}$label${RESET}: collegamento non creato; cartella originale in $(path "$staging/original"), backup in $(path "$backup")"
+					problem "${REF}$label${RESET}: link not created; original directory in $(path "$staging/original"), backup in $(path "$backup")"
 				fi
 				return
 			fi
 			rm -rf "$staging"
-			ok "${REF}$label${RESET}: ${#new[@]} file nuovi uniti a engramma, ora è symlink ${DIM}(backup in $(path "$backup"))${RESET}"
+			ok "${REF}$label${RESET}: ${#new[@]} new files merged into engramma, now a symlink ${DIM}(backup in $(path "$backup"))${RESET}"
 			;;
 	esac
 }
@@ -198,7 +198,7 @@ ensure_excluded() {
 	local repo="$1" pattern="$2" exclude_file
 	if ! exclude_file="$(git -C "$repo" rev-parse --path-format=absolute --git-path info/exclude)" ||
 		[[ "$exclude_file" != /* ]]; then
-		problem "$pattern: impossibile trovare le esclusioni Git"
+		problem "$pattern: cannot find the Git exclusions"
 		return 1
 	fi
 
@@ -208,12 +208,12 @@ ensure_excluded() {
 
 	case "$MODE" in
 		dry) would "${FILE}$pattern${RESET} → .git/info/exclude" ;;
-		check) problem "${FILE}$pattern${RESET} non è in .git/info/exclude" ;;
+		check) problem "${FILE}$pattern${RESET} is not in .git/info/exclude" ;;
 		*)
 			if append_exclusion "$exclude_file" "$pattern"; then
 				ok "${FILE}$pattern${RESET} → .git/info/exclude"
 			else
-				problem "$pattern: impossibile aggiornare le esclusioni Git"
+				problem "$pattern: cannot update the Git exclusions"
 				return 1
 			fi
 			;;
@@ -242,39 +242,39 @@ ensure_repo_note() {
 	[[ -f "$note" ]] || return 0
 	if git -C "$repo" rev-parse --verify -q HEAD >/dev/null; then
 		committed="$(git -C "$repo" ls-tree HEAD -- "$REPO_NOTE_FILE")" || {
-			problem "${FILE}$REPO_NOTE_FILE${RESET}: impossibile leggere il commit corrente"
+			problem "${FILE}$REPO_NOTE_FILE${RESET}: cannot read the current commit"
 			return
 		}
 	fi
 	if ! tracked="$(git -C "$repo" ls-files -- ":(literal)$REPO_NOTE_FILE")" || [[ -n "$tracked$committed" ]]; then
-		problem "${FILE}$REPO_NOTE_FILE${RESET}: file del team o indice Git illeggibile, nota personale saltata"
+		problem "${FILE}$REPO_NOTE_FILE${RESET}: team file or Git index unreadable, personal note skipped"
 		return
 	fi
 	if [[ -L "$file" || ( -e "$file" && ! -f "$file" ) ]]; then
-		problem "${FILE}$REPO_NOTE_FILE${RESET}: destinazione della nota non valida"
+		problem "${FILE}$REPO_NOTE_FILE${RESET}: invalid note destination"
 		return
 	fi
 	if [[ -f "$file" && "$(cat "$file")" == "$expected" ]]; then
 		fine "${FILE}$REPO_NOTE_FILE${RESET} → @import ok"
 	elif [[ -f "$file" ]] && ! cmp -s -- "$file" "$note"; then
-		problem "${FILE}$REPO_NOTE_FILE${RESET} ha un contenuto suo: non lo sovrascrivo ${DIM}(spostalo in repo-notes/$name.md)${RESET}"
+		problem "${FILE}$REPO_NOTE_FILE${RESET} has its own content: not overwriting it ${DIM}(move it to repo-notes/$name.md)${RESET}"
 		return
 	else
 		case "$MODE" in
-			dry) would "${FILE}$REPO_NOTE_FILE${RESET} → @import della nota personale" ;;
+			dry) would "${FILE}$REPO_NOTE_FILE${RESET} → @import of the personal note" ;;
 			check)
 				if [[ -f "$file" ]]; then
-					problem "${FILE}$REPO_NOTE_FILE${RESET}: copia della nota al posto dell'@import ${DIM}(eng sync la sostituisce)${RESET}"
+					problem "${FILE}$REPO_NOTE_FILE${RESET}: copy of the note in place of the @import ${DIM}(eng sync replaces it)${RESET}"
 				else
-					problem "${FILE}$REPO_NOTE_FILE${RESET} mancante: Claude non carica la nota personale"
+					problem "${FILE}$REPO_NOTE_FILE${RESET} missing: Claude does not load the personal note"
 				fi
 				;;
 			*)
 				ensure_excluded "$repo" "$REPO_NOTE_FILE" || return
 				if write_repo_note "$file" "$expected"; then
-					ok "${FILE}$REPO_NOTE_FILE${RESET} aggiornato → @$(path "$note")"
+					ok "${FILE}$REPO_NOTE_FILE${RESET} updated → @$(path "$note")"
 				else
-					problem "${FILE}$REPO_NOTE_FILE${RESET}: scrittura della nota non riuscita"
+					problem "${FILE}$REPO_NOTE_FILE${RESET}: note write failed"
 				fi
 				return
 				;;
@@ -291,13 +291,13 @@ project_skills() {
 		[[ -d "$target" && ! -L "$target" && -f "$target/SKILL.md" ]] || continue
 		skill="${target##*/}"
 		if [[ ! "$skill" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
-			problem "Nome skill non valido: $skill"
+			problem "Invalid skill name: $skill"
 			continue
 		fi
 		rel=".agents/skills/$skill"
 		link="$repo/$rel"
 		if [[ -L "$repo/.agents" || -L "$repo/.agents/skills" ]]; then
-			problem "Cartella skill collegata altrove: $rel"
+			problem "Skill directory linked elsewhere: $rel"
 			continue
 		fi
 		if [[ "$action" == detach ]]; then
@@ -305,11 +305,11 @@ project_skills() {
 			continue
 		fi
 		if [[ -n "$(git -C "$repo" ls-files -- "$rel")" || ( -e "$link" && ! -L "$link" ) ]]; then
-			problem "Skill già presente nel progetto: $rel"
+			problem "Skill already present in the project: $rel"
 			continue
 		fi
 		if [[ -L "$link" && "$(readlink "$link")" != "$target" ]]; then
-			problem "Skill collegata altrove: $rel"
+			problem "Skill linked elsewhere: $rel"
 			continue
 		fi
 		ensure_excluded "$repo" "/$rel" || continue
@@ -331,7 +331,7 @@ ensure_repo_files() {
 		repo_agent_file_enabled "$file" || continue
 		# A file the team versions stays theirs: a link would show up as a change.
 		if [[ -n "$(git -C "$repo" ls-files -- ":(literal)$file" 2>/dev/null)" ]]; then
-			problem "${FILE}$file${RESET}: versionato nel repo, non lo collego ${DIM}(repo-files/$name/$file)${RESET}"
+			problem "${FILE}$file${RESET}: tracked in the repo, not linking it ${DIM}(repo-files/$name/$file)${RESET}"
 			continue
 		fi
 		ensure_excluded "$repo" "/$file" || continue
@@ -356,9 +356,9 @@ check_repo_env_vars() {
 
 	((${#missing[@]})) || return 0
 	if [[ -f "$repo/.env" ]]; then
-		problem ".env: variabili mancanti o vuote ${REF}${missing[*]}${RESET} ${DIM}(richieste da repo-files/$name)${RESET}"
+		problem ".env: missing or empty variables ${REF}${missing[*]}${RESET} ${DIM}(required by repo-files/$name)${RESET}"
 	else
-		problem ".env mancante, servono ${REF}${missing[*]}${RESET} ${DIM}(richieste da repo-files/$name, va ricreato a mano)${RESET}"
+		problem ".env missing, needs ${REF}${missing[*]}${RESET} ${DIM}(required by repo-files/$name, recreate it by hand)${RESET}"
 	fi
 }
 
@@ -370,16 +370,16 @@ ensure_repo_excludes() {
 }
 
 link_workspace_notes() {
-	section "appunti"
+	section "notes"
 	if [[ ! -d "$WORKSPACE_DIR" ]]; then
 		case "$MODE" in
 			dry) would "mkdir $(path "$WORKSPACE_DIR")" ;;
-			check) problem "$(path "$WORKSPACE_DIR") non esiste" ;;
+			check) problem "$(path "$WORKSPACE_DIR") does not exist" ;;
 			*)
 				if mkdir -p -- "$WORKSPACE_DIR"; then
 					ok "mkdir $(path "$WORKSPACE_DIR")"
 				else
-					problem "impossibile creare $(path "$WORKSPACE_DIR")"
+					problem "cannot create $(path "$WORKSPACE_DIR")"
 					return
 				fi
 				;;
@@ -392,17 +392,17 @@ link_workspace_notes() {
 		[[ -e "$WORKSPACE_NOTES_DIR/$entry" ]] || continue
 		ensure_link "$WORKSPACE_NOTES_DIR/$entry" "$WORKSPACE_DIR/$entry" "$entry"
 	done
-	check_codex_instructions_size "$WORKSPACE_NOTES_DIR/AGENTS.md" "AGENTS.md del workspace"
+	check_codex_instructions_size "$WORKSPACE_NOTES_DIR/AGENTS.md" "workspace AGENTS.md"
 
 	if agent_enabled claude && [[ -f "$WORKSPACE_DIR/CLAUDE.md" && -f "$WORKSPACE_NOTES_DIR/.claude/CLAUDE.md" ]]; then
-		problem "CLAUDE.md residuo nella cartella del workspace: Claude caricherebbe le regole due volte ${DIM}(da cancellare a mano)${RESET}"
+		problem "stale CLAUDE.md in the workspace directory: Claude would load the rules twice ${DIM}(delete it by hand)${RESET}"
 	fi
 }
 
 link_memories() {
-	section "memoria di Claude"
+	section "Claude memory"
 	if [[ "$(workspace_memory_setting)" == on ]]; then
-		link_memory _workspace "$WORKSPACE_DIR" "memoria del workspace"
+		link_memory _workspace "$WORKSPACE_DIR" "workspace memory"
 	fi
 
 	local name directory
@@ -410,7 +410,7 @@ link_memories() {
 	while read -r name _; do
 		[[ -n "$name" && ! -v 'registered[$name]' ]] || continue
 		registered[$name]=1
-		link_memory "$name" "$WORKSPACE_DIR/$name" "memoria di $name"
+		link_memory "$name" "$WORKSPACE_DIR/$name" "memory of $name"
 	done < <(repo_entries)
 	for directory in "$WORKSPACE_NOTES_DIR"/memory/* "$WORKSPACE_NOTES_DIR"/memory/.[!.]*; do
 		[[ -e "$directory" || -L "$directory" ]] || continue
@@ -426,7 +426,7 @@ link_memory() {
 }
 
 link_skills() {
-	section "skill"
+	section "skills"
 	link_agent_skills "$CLAUDE_HOME/skills" ""
 	report_unversioned_skills
 }
@@ -460,24 +460,24 @@ repo_agent_file_enabled() {
 
 link_shared_repo_context() {
 	local repo="$1" name="$2"
-	link_repo_context_file "$repo" "$WORKSPACE_NOTES_DIR/AGENTS.md" "$SHARED_WORKSPACE_RULES_FILE" "regole del workspace"
-	link_repo_context_file "$repo" "$WORKSPACE_NOTES_DIR/repo-notes/$name.md" "$SHARED_REPO_NOTE_FILE" "nota personale per gli agenti"
+	link_repo_context_file "$repo" "$WORKSPACE_NOTES_DIR/AGENTS.md" "$SHARED_WORKSPACE_RULES_FILE" "workspace rules"
+	link_repo_context_file "$repo" "$WORKSPACE_NOTES_DIR/repo-notes/$name.md" "$SHARED_REPO_NOTE_FILE" "personal note for agents"
 }
 
 link_repo_context_file() {
 	local repo="$1" source="$2" file="$3" label="$4" destination="$1/$3"
 	[[ -f "$source" ]] || return 0
 	if [[ -n "$(git -C "$repo" ls-files -- "$file")" ]]; then
-		problem "$file è già versionato nel repo, lascio intatto il file del team"
+		problem "$file is already tracked in the repo, leaving the team's file untouched"
 		return
 	fi
 	if [[ -L "$destination" ]]; then
 		if [[ "$(readlink "$destination")" != "$source" ]]; then
-			problem "$file è collegato altrove, lascio intatto il collegamento"
+			problem "$file is linked elsewhere, leaving the link untouched"
 			return
 		fi
 	elif [[ -e "$destination" ]] && ! cmp -s -- "$source" "$destination"; then
-		problem "$file è già presente e diverso, lascio intatta la copia locale"
+		problem "$file already exists and differs, leaving the local copy untouched"
 		return
 	fi
 	ensure_excluded "$repo" "/$file" || return
@@ -494,11 +494,11 @@ remove_orphan_skill_links() {
 		[[ "$target" == "$ENGRAMMA_DIR/skills/"* && ! -e "$target" ]] || continue
 		name="$(basename "$link")"
 		case "$MODE" in
-			dry) would "${REF}skill $name${RESET}$where: non è più in engramma → toglierei il symlink" ;;
-			check) problem "${REF}skill $name${RESET}$where: non è più in engramma, symlink rimasto ${DIM}(eng sync lo toglie)${RESET}" ;;
+			dry) would "${REF}skill $name${RESET}$where: is no longer in engramma → would remove the symlink" ;;
+			check) problem "${REF}skill $name${RESET}$where: is no longer in engramma, symlink left behind ${DIM}(eng sync removes it)${RESET}" ;;
 			*)
 				rm "$link"
-				ok "${REF}skill $name${RESET}$where: non è più in engramma, symlink tolto"
+				ok "${REF}skill $name${RESET}$where: is no longer in engramma, symlink removed"
 				;;
 		esac
 	done
@@ -511,7 +511,7 @@ report_unversioned_skills() {
 		name="$(basename "$dir")"
 		[[ -f "$dir/SKILL.md" && ! -L "$dir" ]] || continue
 		read_list_file "$ENGRAMMA_DIR/skills-ignore.txt" | awk '{ print $1 }' | grep -qxF "$name" && continue
-		info "skill $name non versionata ${DIM}(tua: spostala in skills/; di uno strumento: aggiungila a skills-ignore.txt)${RESET}"
+		info "skill $name not versioned ${DIM}(yours: move it to skills/; from a tool: add it to skills-ignore.txt)${RESET}"
 	done
 }
 
@@ -536,7 +536,7 @@ check_absolute_paths() {
 	local -A seen=() merged=()
 	while read -r file; do
 		merged["$GLOBAL_DIR/$file"]=1
-	done < <(awk '!/^[[:space:]]*#/ && $3 == "unisci" { print $1 }' "$GLOBAL_DIR/links.txt" 2>/dev/null)
+	done < <(awk '!/^[[:space:]]*#/ && $3 == "merge" { print $1 }' "$GLOBAL_DIR/links.txt" 2>/dev/null)
 	while IFS=: read -r file value; do
 		[[ -z "${merged[$file]:-}" ]] || continue
 		relative="${file#"$ENGRAMMA_DIR/"}" value="${value//\"/}"
@@ -545,9 +545,9 @@ check_absolute_paths() {
 			[[ -z "${seen[$found]:-}" ]] || continue
 			seen[$found]=1
 			if [[ "${BASH_REMATCH[2]}" == / ]]; then
-				warn "permesso ${FILE}$value${RESET} con una sola / iniziale, che Claude Code legge relativa alle impostazioni: scrivi ${CMD}${BASH_REMATCH[1]}(~${BASH_REMATCH[5]})${RESET} ${DIM}in $relative${RESET}"
+				warn "permission ${FILE}$value${RESET} with a single leading /, which Claude Code reads as relative to the settings file: write ${CMD}${BASH_REMATCH[1]}(~${BASH_REMATCH[5]})${RESET} ${DIM}in $relative${RESET}"
 			else
-				warn "permesso ${FILE}$value${RESET} valido solo su questo computer: scrivi ${CMD}${BASH_REMATCH[1]}(~${BASH_REMATCH[5]})${RESET} ${DIM}in $relative${RESET}"
+				warn "permission ${FILE}$value${RESET} valid only on this computer: write ${CMD}${BASH_REMATCH[1]}(~${BASH_REMATCH[5]})${RESET} ${DIM}in $relative${RESET}"
 			fi
 			continue
 		fi
@@ -557,9 +557,9 @@ check_absolute_paths() {
 		seen[$found]=1
 		[[ -e "$found" ]] && continue
 		if [[ "$value" == Bash\(* ]]; then
-			warn "regola ${FILE}$value${RESET}: ${FILE}$found${RESET} non esiste su questo computer ${DIM}(toglila se serviva a un comando una tantum) in $relative${RESET}"
+			warn "rule ${FILE}$value${RESET}: ${FILE}$found${RESET} does not exist on this computer ${DIM}(remove it if it was for a one-off command) in $relative${RESET}"
 		else
-			warn "${FILE}$found${RESET} non esiste su questo computer ${DIM}in $relative${RESET}"
+			warn "${FILE}$found${RESET} does not exist on this computer ${DIM}in $relative${RESET}"
 		fi
 	done < <(grep -rIoE --exclude-dir=.git --exclude-dir=memory --include='*.json' '"[^"]*(/home|/Users)/[^"]*"' "$@" 2>/dev/null | sort -u)
 	while IFS=: read -r file found; do
@@ -569,7 +569,7 @@ check_absolute_paths() {
 		seen[$found]=1
 		rest="${BASH_REMATCH[2]}"
 		absent=""
-		[[ -e "$found" ]] || absent=" ${DIM}· qui non esiste${RESET}"
-		warn "percorso assoluto ${FILE}$found${RESET}: scrivi ${CMD}~$rest${RESET}$absent ${DIM}in ${file#"$ENGRAMMA_DIR/"}${RESET}"
+		[[ -e "$found" ]] || absent=" ${DIM}· does not exist here${RESET}"
+		warn "absolute path ${FILE}$found${RESET}: write ${CMD}~$rest${RESET}$absent ${DIM}in ${file#"$ENGRAMMA_DIR/"}${RESET}"
 	done < <(grep -rIoE --exclude-dir=.git --exclude-dir=memory --exclude='*.json' '(/home|/Users)/[^][:space:]"'\''`<>()|,;[]+' "$@" 2>/dev/null | sort -u)
 }

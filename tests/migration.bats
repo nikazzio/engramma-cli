@@ -29,7 +29,7 @@ teardown() {
 	echo preserved >"$ENGRAMMA_DIR/backup/ignored.md"
 	echo prototype >"$old/prototype.md"
 	printf 'boost # legacy example\n' >"$config/integrations.txt"
-	printf 'claude/settings.json ${CLAUDE_HOME}/settings.json unisci\n' >"$config/links.txt"
+	printf 'claude/settings.json ${CLAUDE_HOME}/settings.json merge\n' >"$config/links.txt"
 	printf '{"theme":"dark","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"%s session-start"}]}]}}\n' "$hook_path" >"$config/claude/settings.json"
 	cp "$config/claude/settings.json" "$settings"
 	sed -i 's/"dark"/"light"/' "$settings"
@@ -118,7 +118,7 @@ teardown() {
 	cmp "$TEST_ROOT/backup/program/prototype.md" "$old/prototype.md"
 	run "$SYNC" --data-dir "$ENGRAMMA_DIR" setup --dry-run
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"puntano a un'altra copia del program"* ]]
+	[[ "$output" == *"point to another copy of the program"* ]]
 
 	record_links
 	mkdir -p "$TEST_ROOT/bin"
@@ -140,7 +140,7 @@ STOP
 	done
 	run "$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --non-interactive
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"theme: conflitto"* ]]
+	[[ "$output" == *"theme: conflict"* ]]
 	cmp "$settings" "$TEST_ROOT/settings-before"
 	cp "$settings" "$config/claude/settings.json"
 	run "$SYNC" setup --non-interactive

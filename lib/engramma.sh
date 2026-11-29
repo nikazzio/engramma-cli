@@ -65,16 +65,16 @@ pull_engramma() {
 	((behind)) || return 0
 	previous="$(engramma_git rev-parse HEAD)" || return 0
 	if ! engramma_git merge --ff-only --quiet '@{upstream}' 2>/dev/null; then
-		memory_git_changes ricezione bloccati "aggiornamento remoto non applicato" "$previous...@{upstream}" || true
+		memory_git_changes receive blocked "remote update not applied" "$previous...@{upstream}" || true
 		return 0
 	fi
-	memory_git_changes ricezione ricevuti "" "$previous" HEAD || true
+	memory_git_changes receive received "" "$previous" HEAD || true
 	if ! engramma_git diff --quiet "$previous" HEAD -- global skills skills-ignore.txt; then
 		ENGRAMMA_GLOBAL_RECEIVED=true
 	fi
 
 	stop_activity
-	put " engramma: fast-forward di $behind commit da $(engramma_git rev-parse --abbrev-ref '@{upstream}')$BADGE_MARK${BADGES[ok]}"
+	put " engramma: fast-forward of $(plural "$behind" commit) from $(engramma_git rev-parse --abbrev-ref '@{upstream}')$BADGE_MARK${BADGES[ok]}"
 	ENGRAMMA_UPDATED=$behind
 }
 
@@ -85,26 +85,26 @@ report_engramma() {
 }
 
 report_project_sync() {
-	block "archivio" "$(tilde "$ENGRAMMA_DIR")"
+	block "archive" "$(tilde "$ENGRAMMA_DIR")"
 	report_engramma
 	block_end
 
 	if [[ "$(readlink -f -- "$ENGRAMMA_SHORT_LINK")" != "$PROGRAM_DIR/bin/sync.sh" ]]; then
-		put " Configura la postazione con $(shell_path "$PROGRAM_DIR/bin/sync.sh") setup."
+		put " Set up this computer with $(shell_path "$PROGRAM_DIR/bin/sync.sh") setup."
 	elif $ENGRAMMA_GLOBAL_RECEIVED; then
-		put " Aggiornamenti globali ricevuti. Per applicarli: eng sync global."
+		put " Global updates received. To apply them: eng sync global."
 	else
-		put " Per aggiornare la configurazione della postazione: eng sync global."
+		put " To update the configuration of this computer: eng sync global."
 	fi
 }
 
 report_engramma_updates() {
 	if ! has_engramma_remote; then
-		info "nessun branch remoto configurato per engramma: aggiornamento automatico non disponibile"
+		info "no remote branch configured for engramma: automatic update not available"
 		return
 	fi
 	if [[ -n "${ENGRAMMA_UPDATED:-}" ]]; then
-		ok "fast-forward di $ENGRAMMA_UPDATED commit da upstream"
+		ok "fast-forward of $(plural "$ENGRAMMA_UPDATED" commit) from upstream"
 		return
 	fi
 	if [[ -z "$ENGRAMMA_FETCH" ]] && $NETWORK_CHECKS; then
@@ -112,30 +112,30 @@ report_engramma_updates() {
 		if fetch_engramma; then ENGRAMMA_FETCH=ok; else ENGRAMMA_FETCH=failed; fi
 	fi
 	if [[ "$ENGRAMMA_FETCH" == failed ]]; then
-		warn "git fetch fallito: impossibile verificare gli aggiornamenti di engramma; uso la copia locale ${DIM}(controlla rete e chiave SSH)${RESET}"
+		warn "git fetch failed: cannot check for engramma updates; using the local copy ${DIM}(check network and SSH key)${RESET}"
 		return
 	fi
 
 	local behind ahead
 	behind="$(engramma_count 'HEAD..@{upstream}')"
 	ahead="$(engramma_count '@{upstream}..HEAD')"
-	local remote_label="sul remoto" suffix=""
+	local remote_label="on the remote" suffix=""
 	if [[ "$ENGRAMMA_FETCH" != ok ]]; then
-		remote_label="nel riferimento Git locale"
-		suffix=" · ultimo stato noto"
+		remote_label="in the local Git reference"
+		suffix=" · last known state"
 	fi
 	if ((behind && ahead)); then
-		problem "engramma: $ahead commit solo su questo computer e $behind solo $remote_label; serve un rebase$suffix"
+		problem "engramma: $(plural "$ahead" commit) only on this computer and $behind only $remote_label; a rebase is needed$suffix"
 		fix_with 5 "${CMD}git -C $(tilde "$ENGRAMMA_DIR") pull --rebase && git -C $(tilde "$ENGRAMMA_DIR") push${RESET}"
 	elif ((behind)); then
 		if [[ "$MODE" == run ]]; then
-			warn "engramma: $behind commit sul remoto non applicati; git non ha potuto aggiornare la copia locale"
+			warn "engramma: $(plural "$behind" commit) on the remote not applied; git could not update the local copy"
 		else
-			warn "engramma: $behind commit $remote_label da scaricare ${DIM}(eng sync aggiorna la copia locale$suffix)${RESET}"
+			warn "engramma: $(plural "$behind" commit) $remote_label to download ${DIM}(eng sync updates the local copy$suffix)${RESET}"
 		fi
 		next_step 5 "${CMD}git -C $(tilde "$ENGRAMMA_DIR") pull${RESET}"
 	else
-		fine "allineato al riferimento remoto$suffix"
+		fine "in line with the remote reference$suffix"
 	fi
 }
 
@@ -144,17 +144,17 @@ report_engramma_unsaved() {
 	changed="$(engramma_changed_files)"
 	if ((changed)); then
 		if ((changed == 1)); then
-			local_work "1 file non committato ${DIM}(gli altri computer non lo vedono)${RESET}"
+			local_work "1 uncommitted file ${DIM}(other computers cannot see it)${RESET}"
 		else
-			local_work "$changed file non committati ${DIM}(gli altri computer non li vedono)${RESET}"
+			local_work "$(plural "$changed" "uncommitted file") ${DIM}(other computers cannot see them)${RESET}"
 		fi
 		fix_with 60 "$(engramma_save_commands)"
 	fi
 	has_engramma_remote || return 0
 	ahead="$(engramma_count '@{upstream}..HEAD')"
 	if ((ahead)); then
-		local_work "$ahead commit non inviati al remoto"
-		fix_with 61 "push di engramma: ${CMD}git -C $(tilde "$ENGRAMMA_DIR") push${RESET}"
+		local_work "$(plural "$ahead" commit) not pushed to the remote"
+		fix_with 61 "push engramma: ${CMD}git -C $(tilde "$ENGRAMMA_DIR") push${RESET}"
 	fi
 }
 
@@ -163,13 +163,13 @@ report_engramma_unsaved() {
 ensure_engramma_command() {
 	local entry file link target elsewhere=() fix=()
 	local wanted=(
-		"$PROGRAM_DIR/bin/sync.sh|$ENGRAMMA_COMMAND_LINK|comando engramma"
-		"$PROGRAM_DIR/bin/sync.sh|$ENGRAMMA_SHORT_LINK|comando eng"
+		"$PROGRAM_DIR/bin/sync.sh|$ENGRAMMA_COMMAND_LINK|engramma command"
+		"$PROGRAM_DIR/bin/sync.sh|$ENGRAMMA_SHORT_LINK|eng command"
 	)
 	for entry in "${ENGRAMMA_COMPLETIONS[@]}"; do
 		read -r file link <<<"$entry"
 		[[ -f "$PROGRAM_DIR/completions/$file" ]] || continue
-		wanted+=("$PROGRAM_DIR/completions/$file|$link|completamento $(basename "$link")")
+		wanted+=("$PROGRAM_DIR/completions/$file|$link|completion $(basename "$link")")
 	done
 	for entry in "${wanted[@]}"; do
 		IFS='|' read -r file link target <<<"$entry"
@@ -181,11 +181,11 @@ ensure_engramma_command() {
 		ensure_link "$file" "$link" "$target"
 	done
 	if ((${#elsewhere[@]})); then
-		problem "${REF}eng${RESET} ed ${REF}engramma${RESET} puntano a un'altra copia del programma: $(path "$(dirname "$(dirname "$(readlink "${elsewhere[0]}")")")") ${DIM}(non li tocco)${RESET}"
+		problem "${REF}eng${RESET} and ${REF}engramma${RESET} point to another copy of the program: $(path "$(dirname "$(dirname "$(readlink "${elsewhere[0]}")")")") ${DIM}(left untouched)${RESET}"
 		fix_with 5 "${CMD}$(printf '%s && ' "${fix[@]}" | sed 's/ && $//')${RESET}"
 	fi
 	if [[ -L "$ENGRAMMA_COMMAND_LINK" && ":$PATH:" != *":$(dirname "$ENGRAMMA_COMMAND_LINK"):"* ]]; then
-		warn "$(path "$(dirname "$ENGRAMMA_COMMAND_LINK")") non è nel PATH: eng ed engramma non si trovano"
+		warn "$(path "$(dirname "$ENGRAMMA_COMMAND_LINK")") is not in PATH: eng and engramma cannot be found"
 	fi
 }
 
@@ -200,11 +200,11 @@ detach_engramma_command() {
 		read -r file link <<<"$entry"
 		[[ -L "$link" && "$(readlink -- "$link")" == "$PROGRAM_DIR/$file" ]] || continue
 		if [[ "$MODE" == dry ]]; then
-			would "rimuoverei il symlink $(path "$link")"
+			would "would remove the symlink $(path "$link")"
 		elif rm -- "$link"; then
-			ok "rimosso il symlink $(path "$link")"
+			ok "removed the symlink $(path "$link")"
 		else
-			problem "impossibile rimuovere il symlink $(path "$link")"
+			problem "cannot remove the symlink $(path "$link")"
 		fi
 	done
 }
@@ -220,9 +220,9 @@ session_start_report() {
 		behind="$(engramma_count 'HEAD..@{upstream}')"
 		if ((behind)); then
 			if engramma_git merge --ff-only --quiet '@{upstream}' 2>/dev/null; then
-				echo "engramma: scaricati $behind commit dall'altro computer."
+				echo "engramma: downloaded $(plural "$behind" commit) from the other computer."
 			else
-				echo "engramma: $behind commit nuovi sul remoto non scaricati (conflitto con modifiche locali o commit non inviati)."
+				echo "engramma: $(plural "$behind" "new commit") on the remote not downloaded (conflict with local changes or unpushed commits)."
 			fi
 		fi
 	fi
@@ -232,17 +232,17 @@ session_start_report() {
 	local changed ahead=0
 	changed="$(engramma_changed_files)"
 	has_engramma_remote && ahead="$(engramma_count '@{upstream}..HEAD')"
-	((changed)) && echo "engramma ($ENGRAMMA_DIR): $changed file con modifiche non salvate."
-	((ahead)) && echo "engramma ($ENGRAMMA_DIR): $ahead commit non inviati."
+	((changed)) && echo "engramma ($ENGRAMMA_DIR): $(plural "$changed" file) with unsaved changes."
+	((ahead)) && echo "engramma ($ENGRAMMA_DIR): $(plural "$ahead" commit) not pushed."
 	return 0
 }
 
-# Merges the settings marked "unisci" in links.txt, without asking anything.
+# Merges the settings marked "merge" in links.txt, without asking anything.
 session_merge_report() {
 	[[ -n "$PYTHON" ]] && has_global_config || return 0
 	local source destination how kind path result applied=() adopted=() conflicts=() failed=()
 	while read -r source destination how _; do
-		[[ "$how" == unisci && -f "$GLOBAL_DIR/$source" ]] || continue
+		[[ "$how" == merge && -f "$GLOBAL_DIR/$source" ]] || continue
 		destination="$(expand_global_destination "$destination")" || continue
 		global_link_enabled "$source" "$destination" || continue
 		[[ -L "$destination" ]] && continue
@@ -255,17 +255,17 @@ session_merge_report() {
 			case "$kind" in
 				applied) applied+=("$path") ;;
 				adopted) adopted+=("$path") ;;
-				blocked) echo "engramma: merge di $source sospeso. $path." ;;
+				blocked) echo "engramma: merge of $source suspended. $path." ;;
 				*) conflicts+=("${path:-$source}") ;;
 			esac
 		done <<<"$result"
 	done < <(global_entries)
 
 	local IFS=,
-	((${#applied[@]})) && echo "engramma: impostazioni portate da engramma su questo computer: ${applied[*]}."
-	((${#adopted[@]})) && echo "engramma: impostazioni cambiate su questo computer copiate in engramma: ${adopted[*]}."
-	((${#conflicts[@]})) && echo "engramma: impostazioni cambiate sia qui sia in engramma (${conflicts[*]}): l'utente deve lanciare eng setup in un terminale per scegliere."
-	((${#failed[@]})) && echo "engramma: merge delle impostazioni non riuscito (${failed[*]}). Riprovare con eng setup."
+	((${#applied[@]})) && echo "engramma: settings brought from engramma to this computer: ${applied[*]}."
+	((${#adopted[@]})) && echo "engramma: settings changed on this computer copied into engramma: ${adopted[*]}."
+	((${#conflicts[@]})) && echo "engramma: settings changed both here and in engramma (${conflicts[*]}): the user must run eng setup in a terminal to choose."
+	((${#failed[@]})) && echo "engramma: settings merge failed (${failed[*]}). Retry with eng setup."
 	return 0
 }
 
@@ -286,7 +286,7 @@ engramma_save_commands() {
 	for area in "${areas[@]}"; do
 		commands+=("${CMD}eng save $area${RESET}")
 	done
-	$other && commands+=("aggiungi e committa manualmente i file di engramma fuori dai workspace in $(tilde "$ENGRAMMA_DIR")")
+	$other && commands+=("add and commit manually the engramma files outside the workspaces in $(tilde "$ENGRAMMA_DIR")")
 	local text="" command
 	for command in "${commands[@]}"; do
 		text+="${text:+ ${DIM}·${RESET} }$command"
@@ -298,23 +298,23 @@ engramma_save_commands() {
 repo_unsaved_work() {
 	local repo="$1" changed branch upstream track stashes detached
 	changed="$(git -C "$repo" status --porcelain 2>/dev/null | wc -l)"
-	((changed == 1)) && echo "1 file non committato"
-	((changed > 1)) && echo "$changed file non committati"
+	((changed == 1)) && echo "1 uncommitted file"
+	((changed > 1)) && echo "$changed uncommitted files"
 	if stashes="$(git -C "$repo" stash list --format=%gd 2>/dev/null)" && [[ -n "$stashes" ]]; then
 		local -a entries=()
 		mapfile -t entries <<<"$stashes"
-		echo "${#entries[@]} stash solo su questo computer"
+		echo "${#entries[@]} stash only on this computer"
 	fi
 	if ! git -C "$repo" symbolic-ref -q HEAD >/dev/null &&
 		detached="$(git -C "$repo" rev-list --max-count=1 HEAD --not --branches --remotes 2>/dev/null)" &&
 		[[ -n "$detached" ]]; then
-		echo "HEAD staccato: commit senza branch locale o remoto nei riferimenti Git di questo computer"
+		echo "detached HEAD: commits without a local or remote branch in the Git references of this computer"
 	fi
 	while IFS='|' read -r branch upstream track; do
 		if [[ -z "$upstream" ]]; then
-			is_on_any_remote "$repo" "$branch" || echo "branch $branch solo locale, mai pushato secondo i riferimenti Git di questo computer"
+			is_on_any_remote "$repo" "$branch" || echo "branch $branch is local only, never pushed according to the Git references of this computer"
 		elif [[ "$track" == *ahead* ]]; then
-			echo "branch $branch: $(sed -E 's/.*ahead ([0-9]+).*/\1/' <<<"$track") commit non pushati secondo i riferimenti Git di questo computer"
+			echo "branch $branch: $(plural "$(sed -E 's/.*ahead ([0-9]+).*/\1/' <<<"$track")" commit) not pushed according to the Git references of this computer"
 		fi
 	done < <(git -C "$repo" for-each-ref --format='%(refname:lstrip=2)|%(upstream)|%(upstream:track,nobracket)' refs/heads/)
 	return 0

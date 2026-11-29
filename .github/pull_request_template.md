@@ -1,7 +1,7 @@
-## Comportamento
+## Behavior
 
-Problema concreto e risultato della modifica. Collegare l'issue quando pertinente.
+Concrete problem and result of the change. Link the issue when relevant.
 
-## Verifica
+## Verification
 
-Comandi eseguiti e risultati osservati usando dati fittizi.
+Commands run and results observed using fictitious data.

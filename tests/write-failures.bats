@@ -30,7 +30,7 @@ EOF
 	run "$SYNC" detach demo
 	[ "$status" -eq 1 ]
 	[ "$(readlink "$WORKSPACE/docs")" = "$NOTES/docs" ]
-	[ "$(cat "$WORKSPACE/docs/guida.md")" = guida ]
+	[ "$(cat "$WORKSPACE/docs/guide.md")" = guide ]
 }
 
 @test "failed detach of a repo note keeps its import and reports failure" {
@@ -44,12 +44,12 @@ EOF
 
 @test "failed new workspace leaves no partial folder and can be retried" {
 	fail_publish "$ENGRAMMA_DIR/workspaces/fresh"
-	run "$SYNC" new fresh clienti/fresh
+	run "$SYNC" new fresh clients/fresh
 	[ "$status" -eq 1 ]
 	[ ! -e "$FAILED_DESTINATION" ]
 	[ -z "$(find "$ENGRAMMA_DIR/workspaces" -name '.new-*')" ]
 	export FAILED_DESTINATION=""
-	run "$SYNC" new fresh clienti/fresh
+	run "$SYNC" new fresh clients/fresh
 	[ "$status" -eq 0 ]
 	[ -f "$ENGRAMMA_DIR/workspaces/fresh/README.md" ]
 }
@@ -104,7 +104,7 @@ EOF
 	fail_publish "$XDG_CONFIG_HOME/engramma/paths"
 	run "$SYNC" sync demo --path "$HOME/new-demo"
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"impossibile salvare"* ]]
+	[[ "$output" == *"cannot save"* ]]
 	[ "$(cat "$XDG_CONFIG_HOME/engramma/paths")" = "demo $WORKSPACE" ]
 	[ ! -e "$HOME/new-demo" ]
 }
@@ -135,7 +135,7 @@ EOF
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"impossibile aggiornare le esclusioni Git"* ]]
+	[[ "$output" == *"cannot update the Git exclusions"* ]]
 	cmp "$exclude" "$TEST_ROOT/exclude-before"
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
 	[ ! -e "$WORKSPACE/alpha/personal.toml" ]
@@ -158,8 +158,8 @@ EOF
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"scrittura della nota non riuscita"* ]]
-	[[ "$output" != *"CLAUDE.local.md aggiornato"* ]]
+	[[ "$output" == *"note write failed"* ]]
+	[[ "$output" != *"CLAUDE.local.md updated"* ]]
 	cmp "$note" "$NOTES/repo-notes/alpha.md"
 
 	export FAILED_DESTINATION=""
@@ -178,7 +178,7 @@ EOF
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"file del team"*"nota personale saltata"* ]]
+	[[ "$output" == *"team file"*"personal note skipped"* ]]
 	cmp "$WORKSPACE/alpha/CLAUDE.local.md" "$NOTES/repo-notes/alpha.md"
 	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
 

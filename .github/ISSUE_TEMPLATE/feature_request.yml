@@ -1,17 +1,17 @@
-name: Proposta di miglioramento
-description: Un problema concreto e il comportamento desiderato.
+name: Feature request
+description: A concrete problem and the desired behavior.
 labels: [enhancement]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Quale problema vuoi risolvere?
+      label: Which problem do you want to solve?
     validations:
       required: true
   - type: textarea
     id: behavior
     attributes:
-      label: Che risultato ti aspetti?
-      description: Descrivi un esempio concreto e come verificarlo.
+      label: What result do you expect?
+      description: Describe a concrete example and how to verify it.
     validations:
       required: true

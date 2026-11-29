@@ -29,7 +29,7 @@ jobs:
       - name: Install test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bats shellcheck zsh
+          sudo apt-get install -y bats parallel shellcheck zsh
       - run: make lint
       - run: make test
       - name: Verify source distribution

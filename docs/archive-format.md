@@ -52,8 +52,8 @@ To give one workspace exclusive ownership of a shared folder’s Claude memory, 
 |---|---|
 | `agents-defaults.txt` | Initial agent choices for new workstations. A new archive starts with `none off`. |
 | `AGENTS.md` | General Codex and Copilot instructions. Declare an appropriate link to use them in Claude. |
-| `links.txt` | `<source> <destination> [unisci]` records for links or JSON merges |
-| `requires.txt` | `<command> [facoltativo] # installation hint` |
+| `links.txt` | `<source> <destination> [merge]` records for links or JSON merges |
+| `requires.txt` | `<command> [optional] # installation hint` |
 | `integrations.txt` | Active integrations and their installation hints |
 | `mise/config.toml` | Workstation tool versions |
 | `claude/CLAUDE.md`, `claude/settings.json` | Claude instructions and settings |
@@ -63,11 +63,11 @@ To give one workspace exclusive ownership of a shared folder’s Claude memory, 
 
 ```text
 claude/CLAUDE.md      ${CLAUDE_HOME}/CLAUDE.md
-claude/settings.json  ${CLAUDE_HOME}/settings.json  unisci
+claude/settings.json  ${CLAUDE_HOME}/settings.json  merge
 mise/config.toml      ${XDG_CONFIG_HOME}/mise/config.toml
 ```
 
-Supported placeholders are `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPILOT_HOME}`, and `${XDG_CONFIG_HOME}`. The `unisci` mode keeps a local JSON copy and merges it in both directions. See [Merged settings](multi-computer.md#merged-settings).
+Supported placeholders are `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPILOT_HOME}`, and `${XDG_CONFIG_HOME}`. The `merge` mode keeps a local JSON copy and merges it in both directions. See [Merged settings](multi-computer.md#merged-settings).
 
 ## Skills
 

@@ -13,6 +13,7 @@ Engramma uses Bash 5 and the Python standard library. Developer tools are separa
 
 ```bash
 make test
+make test-bats TESTS=tests/sync.bats FILTER='single repo'
 make lint
 python3 scripts/devtools.py install
 make check-tools
@@ -20,7 +21,7 @@ make check
 make dist
 ```
 
-Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint and Gitleaks checksums and installs both into `.tools/bin`. Tests use fake archives, HOME, XDG, agent directories, and remotes.
+Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint, Gitleaks and GNU parallel checksums and installs them into `.tools/bin`. With GNU parallel, `make test` runs Bats tests in parallel, one job per CPU (`JOBS` changes it). `TESTS` selects files and `FILTER` a regular expression on test names. Tests use fake archives, HOME, XDG, agent directories, and remotes.
 
 ## Documentation site
 
@@ -32,7 +33,7 @@ zensical build --clean --strict
 zensical serve
 ```
 
-CI checks the build and links. GitHub Pages uses GitHub Actions as the source. Deploy from the documentation workflow on `main` with the explicit deployment option.
+CI checks the build and links. GitHub Pages uses GitHub Actions as the source. Publishing a release deploys the site from the release tag. To deploy between releases, run the documentation workflow on `main` with the deployment option.
 
 ## Compatibility rehearsal
 
@@ -60,4 +61,4 @@ PRs and pushes to `main` run lint and tests on Ubuntu 22.04 and 24.04, validate 
 
 For a release, set `VERSION` and update the changelog. Run `make check` and `make dist`, review the packaged files and Git history, and verify the checksum and demo from the archive in `dist/`. The **Draft release** workflow expects an existing tag matching `v<VERSION>` and tests the extracted package before creating a draft.
 
-Download the archive and checksums from the draft and repeat the first-use check. Verify that the documentation matches the release revision. Before publishing, verify tag protection and enable private vulnerability reporting. GitHub release notes are generated from PR labels. Tagging, deploying documentation, and publishing the release are separate steps.
+Download the archive and checksums from the draft and repeat the first-use check. Verify that the documentation matches the release revision. Before publishing, verify tag protection and enable private vulnerability reporting. GitHub release notes are generated from PR labels. Publishing the release also deploys the documentation.

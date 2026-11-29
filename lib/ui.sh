@@ -167,6 +167,11 @@ live_progress() {
 }
 
 # Prints one line: through the zone when it is active, directly otherwise.
+# Prints a count with its noun, adding "s" unless the count is 1: plural 2 commit.
+plural() {
+	if (($1 == 1)); then printf '%s %s' "$1" "$2"; else printf '%s %ss' "$1" "$2"; fi
+}
+
 put() {
 	local text="$1"
 	[[ "$text" == *["$BADGE_MARK$DOTS_MARK"]* ]] && align_badge text
@@ -489,11 +494,11 @@ REPO_LINES=()
 REPO_KEYS=() REPO_NAMES=() REPO_BODIES=()
 
 # Starts a block: a title, a detail in grey, and the noun for the count shown when
-# everything is in place ("12 programmi").
+# everything is in place, in the singular ("program" prints "12 programs").
 block() {
 	block_end
 	BLOCK_OPEN=true BLOCK_FLUSHED=false
-	BLOCK_TITLE="$1" BLOCK_DETAIL="${2:-}" BLOCK_NOUN="${3:-controlli}"
+	BLOCK_TITLE="$1" BLOCK_DETAIL="${2:-}" BLOCK_NOUN="${3:-check}"
 	BLOCK_LINES=() BLOCK_HIDDEN=() BLOCK_LEVEL=0 BLOCK_FINE=0 BLOCK_ISSUES=0 BLOCK_WARNINGS=0 BLOCK_CHANGES=0
 	BLOCK_EXPANDED=$EXPAND_BLOCKS
 	GROUP_TITLE="" GROUP_SHOWN=false
@@ -714,14 +719,14 @@ block_header() {
 
 block_outcome() {
 	local warnings=""
-	((BLOCK_WARNINGS == 1)) && warnings="1 avviso"
-	((BLOCK_WARNINGS > 1)) && warnings="$BLOCK_WARNINGS avvisi"
+	((BLOCK_WARNINGS == 1)) && warnings="1 warning"
+	((BLOCK_WARNINGS > 1)) && warnings="$BLOCK_WARNINGS warnings"
 	if ((BLOCK_ISSUES)); then
-		echo "${YELLOW}$BLOCK_ISSUES da sistemare${RESET}${warnings:+ ${DIM}· $warnings${RESET}}"
+		echo "${YELLOW}$BLOCK_ISSUES to fix${RESET}${warnings:+ ${DIM}· $warnings${RESET}}"
 	elif [[ -n "$warnings" ]]; then
 		echo "${DIM}$warnings${RESET}"
 	elif ((BLOCK_LEVEL == LEVEL_FINE)); then
-		((BLOCK_FINE)) && echo "${DIM}$BLOCK_FINE $BLOCK_NOUN ok${RESET}" || echo "${DIM}ok${RESET}"
+		((BLOCK_FINE)) && echo "${DIM}$(plural "$BLOCK_FINE" "$BLOCK_NOUN") ok${RESET}" || echo "${DIM}ok${RESET}"
 	fi
 }
 
@@ -827,7 +832,7 @@ ask() {
 	return 0
 }
 
-# A part of the output (postazione, agenti, workspace): its title and a rule.
+# A part of the output (computer, agents, workspace): its title and a rule.
 heading() {
 	block_end
 	local rule
@@ -928,7 +933,7 @@ print_notes() {
 # The commands that belong to no message, in order.
 print_next_steps() {
 	((${#NEXT_STEPS[@]})) || return 0
-	put " ${BOLD}${TITLE}altri comandi${RESET}"
+	put " ${BOLD}${TITLE}other commands${RESET}"
 	local number=0 text
 	while IFS= read -r text; do
 		number=$((number + 1))
@@ -943,20 +948,20 @@ SLOW_REPOS=() FAILED_REPOS=()
 print_slow_and_failed() {
 	local text
 	if ! $VERBOSE; then
-		((${#FAILED_REPOS[@]})) && put " ${RED}$ICON_ERR${RESET} ${TITLE}repo falliti${RESET}  ${TEXT}$(name_list "${FAILED_REPOS[@]}")${RESET}"
+		((${#FAILED_REPOS[@]})) && put " ${RED}$ICON_ERR${RESET} ${TITLE}failed repos${RESET}  ${TEXT}$(name_list "${FAILED_REPOS[@]}")${RESET}"
 		if ((${#SLOW_REPOS[@]})); then
 			printf -v text '%s · ' "${SLOW_REPOS[@]}"
-			put " ${YELLOW}$ICON_WARN${RESET} ${TITLE}repo lenti${RESET}  ${DIM}oltre ${SLOW_REPO_SECONDS}s${RESET}  ${text% · }"
+			put " ${YELLOW}$ICON_WARN${RESET} ${TITLE}slow repos${RESET}  ${DIM}over ${SLOW_REPO_SECONDS}s${RESET}  ${text% · }"
 		fi
 		((${#FAILED_REPOS[@]} + ${#SLOW_REPOS[@]})) && put ""
 		return 0
 	fi
 	if ((${#FAILED_REPOS[@]})); then
-		put " ${TITLE}repo falliti${RESET}  ${TEXT}$(name_list "${FAILED_REPOS[@]}")${RESET}$DOTS_MARK${BADGES[err]}"
+		put " ${TITLE}failed repos${RESET}  ${TEXT}$(name_list "${FAILED_REPOS[@]}")${RESET}$DOTS_MARK${BADGES[err]}"
 	fi
 	if ((${#SLOW_REPOS[@]})); then
 		printf -v text '%s · ' "${SLOW_REPOS[@]}"
-		put " ${TITLE}repo lenti${RESET}  ${DIM}oltre ${SLOW_REPO_SECONDS}s${RESET}  ${text% · }$DOTS_MARK${BADGES[warn]}"
+		put " ${TITLE}slow repos${RESET}  ${DIM}over ${SLOW_REPO_SECONDS}s${RESET}  ${text% · }$DOTS_MARK${BADGES[warn]}"
 	fi
 	((${#FAILED_REPOS[@]} + ${#SLOW_REPOS[@]})) && put ""
 	return 0
@@ -990,17 +995,17 @@ print_summary_standard() {
 	print_slow_and_failed
 	print_memory_inventory
 	if ((PROBLEM_COUNT)); then
-		local noun="problemi da risolvere" icon="${YELLOW}$ICON_WARN${RESET}"
-		((PROBLEM_COUNT == 1)) && noun="problema da risolvere"
+		local noun="problems to solve" icon="${YELLOW}$ICON_WARN${RESET}"
+		((PROBLEM_COUNT == 1)) && noun="problem to solve"
 		((${#FAILED_REPOS[@]})) && icon="${RED}$ICON_ERR${RESET}"
 		put " $icon ${BOLD}$PROBLEM_COUNT $noun${RESET}  ${DIM}·${RESET} $elapsed"
 		[[ -n "$LOG_FILE" ]] && put "   ${DIM}log: $(tilde "$LOG_FILE")${RESET}"
 	elif [[ "$MODE" == dry ]]; then
-		put " ${CYAN}$ICON_DRY${RESET} ${BOLD}prova finita${RESET}  ${DIM}·${RESET} $elapsed"
+		put " ${CYAN}$ICON_DRY${RESET} ${BOLD}dry run finished${RESET}  ${DIM}·${RESET} $elapsed"
 	elif has_summary_warnings; then
-		put " ${YELLOW}$ICON_WARN ${BOLD}operazione conclusa con avvisi${RESET}  ${DIM}·${RESET} $elapsed"
+		put " ${YELLOW}$ICON_WARN ${BOLD}done with warnings${RESET}  ${DIM}·${RESET} $elapsed"
 	else
-		put " ${GREEN}$ICON_OK${RESET} ${BOLD}tutto a posto${RESET}  ${DIM}·${RESET} $elapsed"
+		put " ${GREEN}$ICON_OK${RESET} ${BOLD}all in place${RESET}  ${DIM}·${RESET} $elapsed"
 	fi
 	return 0
 }
@@ -1019,27 +1024,27 @@ print_summary() {
 	put " $separator"
 	put ""
 	if $HAS_TTY; then
-		print_notes problem "da sistemare" "$RED"
+		print_notes problem "to fix" "$RED"
 	else
-		print_notes problem "da sistemare" "$RED" >&2
+		print_notes problem "to fix" "$RED" >&2
 	fi
-	print_notes local "modifiche locali e repo non aggiornati" "$YELLOW"
-	print_notes warning "avvisi" "$BLUE"
+	print_notes local "local changes and outdated repos" "$YELLOW"
+	print_notes warning "warnings" "$BLUE"
 	print_next_steps
 	print_slow_and_failed
 	print_memory_inventory
 	local elapsed="${DIM}${SECONDS}s${RESET}"
 	if ((PROBLEM_COUNT)); then
-		local outcome="${BADGES[warn]}" noun="problemi da risolvere"
+		local outcome="${BADGES[warn]}" noun="problems to solve"
 		((${#FAILED_REPOS[@]})) && outcome="${BADGES[err]}"
-		((PROBLEM_COUNT == 1)) && noun="problema da risolvere"
-		put " ${BOLD}operazione conclusa: $PROBLEM_COUNT $noun${RESET}  ${DIM}·${RESET} $elapsed$DOTS_MARK$outcome"
+		((PROBLEM_COUNT == 1)) && noun="problem to solve"
+		put " ${BOLD}done: $PROBLEM_COUNT $noun${RESET}  ${DIM}·${RESET} $elapsed$DOTS_MARK$outcome"
 	elif [[ "$MODE" == dry ]]; then
-		put " ${BOLD}prova finita${RESET}  ${DIM}·${RESET} $elapsed$DOTS_MARK${BADGES[dry]}"
+		put " ${BOLD}dry run finished${RESET}  ${DIM}·${RESET} $elapsed$DOTS_MARK${BADGES[dry]}"
 	elif has_summary_warnings; then
-		put " ${BOLD}operazione conclusa con avvisi${RESET}  ${DIM}·${RESET} $elapsed$DOTS_MARK${BADGES[warn]}"
+		put " ${BOLD}done with warnings${RESET}  ${DIM}·${RESET} $elapsed$DOTS_MARK${BADGES[warn]}"
 	else
-		put " ${BOLD}tutto a posto${RESET}  ${DIM}·${RESET} $elapsed$DOTS_MARK${BADGES[fine]}"
+		put " ${BOLD}all in place${RESET}  ${DIM}·${RESET} $elapsed$DOTS_MARK${BADGES[fine]}"
 	fi
 	put ""
 	[[ -n "$LOG_FILE" ]] && put "   ${DIM}log: $(tilde "$LOG_FILE")${RESET}"
@@ -1070,25 +1075,25 @@ print_logo() {
 		done
 		put "   $text$RESET"
 	done
-	put "   ${DIM}contesto personale per gli agenti, versionato e proiettato su ogni macchina${RESET}"
+	put "   ${DIM}personal context for agents, versioned and projected onto every machine${RESET}"
 }
 
 print_header() {
 	local mode_label
 	case "$MODE" in
-		dry) mode_label="${CYAN}--dry-run${RESET} ${DIM}anteprima locale${RESET}" ;;
+		dry) mode_label="${CYAN}--dry-run${RESET} ${DIM}local preview${RESET}" ;;
 		check)
 			if $REFRESH; then
-				mode_label="${DIM}controllo con aggiornamento remoto${RESET}"
+				mode_label="${DIM}check with remote refresh${RESET}"
 			else
-				mode_label="${DIM}controllo locale${RESET}"
+				mode_label="${DIM}local check${RESET}"
 			fi
 			;;
 		*) mode_label="" ;;
 	esac
 	# Standard: the logo only when setting up, a line of title otherwise.
 	if ! $VERBOSE && [[ "$1" != setup* ]]; then
-		local where="senza archivio"
+		local where="no archive"
 		[[ -n "$ENGRAMMA_DIR" ]] && where="$(tilde "$ENGRAMMA_DIR")"
 		put ""
 		put " $(brand ◆) $(brand engramma)  ${TITLE}$1${RESET}${mode_label:+  ${RULE}·${RESET} $mode_label}  ${RULE}·${RESET} ${DIM}$(hostname -s 2>/dev/null) · $where${RESET}"
@@ -1100,15 +1105,15 @@ print_header() {
 	put ""
 	put " $(brand ◆)  ${TITLE}$1${RESET}${mode_label:+  ${RULE}·${RESET} $mode_label}  ${RULE}·${RESET} ${DIM}$(hostname -s 2>/dev/null) · ${REF}$(engramma_revision)${RESET}"
 	if [[ -n "$ENGRAMMA_DIR" ]]; then
-		put "    ${DIM}archivio: $(tilde "$ENGRAMMA_DIR")${RESET}"
+		put "    ${DIM}archive: $(tilde "$ENGRAMMA_DIR")${RESET}"
 	else
-		put "    ${DIM}archivio: ${RESET}${RED}non disponibile${RESET}"
+		put "    ${DIM}archive: ${RESET}${RED}not available${RESET}"
 	fi
-	$VERBOSE || put "    ${DIM}una riga per sezione, riepilogo in fondo; eng <workspace> o -v per i dettagli${RESET}"
+	$VERBOSE || put "    ${DIM}one line per section, summary at the end; eng <workspace> or -v for details${RESET}"
 	start_activity
 }
 
 engramma_revision() {
-	[[ -n "$ENGRAMMA_DIR" ]] || { echo "senza archivio"; return; }
-	git -C "$ENGRAMMA_DIR" log -1 --format='%h · %cs' 2>/dev/null || echo "senza git"
+	[[ -n "$ENGRAMMA_DIR" ]] || { echo "no archive"; return; }
+	git -C "$ENGRAMMA_DIR" log -1 --format='%h · %cs' 2>/dev/null || echo "no git"
 }

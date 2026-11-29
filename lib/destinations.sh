@@ -22,16 +22,16 @@ local_remote_path() {
 validate_checkout() {
 	local repo="$1" expected="$2" top origin resolved local_origin local_expected
 	if [[ ! -e "$repo/.git" && ! -L "$repo/.git" ]]; then
-		if [[ -L "$repo" ]]; then problem "$(path "$repo"): destinazione del clone collegata altrove"; fi
+		if [[ -L "$repo" ]]; then problem "$(path "$repo"): clone destination linked elsewhere"; fi
 		return 0
 	fi
 	if ! top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" ||
 		[[ "$top" != "$(realpath -e -- "$repo")" ]]; then
-		problem "$(path "$repo"): la destinazione non è la radice di un checkout Git"
+		problem "$(path "$repo"): the destination is not the root of a Git checkout"
 		return
 	fi
 	if ! origin="$(git -C "$repo" remote get-url origin 2>/dev/null)"; then
-		problem "$(path "$repo"): origin mancante, atteso $expected"
+		problem "$(path "$repo"): origin missing, expected $expected"
 		return
 	fi
 	if [[ "$expected" != *:* && "$expected" != /* ]] &&
@@ -46,7 +46,7 @@ validate_checkout() {
 	if local_origin="$(local_remote_path "$origin" "$repo" 2>/dev/null)" &&
 		local_expected="$(local_remote_path "$resolved" "$PWD" 2>/dev/null)" &&
 		[[ "$local_origin" == "$local_expected" ]]; then return 0; fi
-	problem "$(path "$repo"): origin diverso, trovato $origin, atteso $expected"
+	problem "$(path "$repo"): different origin, found $origin, expected $expected"
 }
 
 destination_owner_selected() {
@@ -64,7 +64,7 @@ claim_destination() {
 		canonical="$(realpath -m -- "$destination")"
 	fi
 	if [[ "$canonical" == "$ENGRAMMA_DIR" || "$canonical" == "$ENGRAMMA_DIR/"* ]]; then
-		if destination_owner_selected "$owner"; then problem "$owner: destinazione nell’archivio $(path "$canonical")"; fi
+		if destination_owner_selected "$owner"; then problem "$owner: destination inside the archive $(path "$canonical")"; fi
 		return
 	fi
 	[[ "$kind" == directory ]] || {
@@ -85,7 +85,7 @@ claim_destination() {
 destination_conflict() {
 	local destination="$1" first="$2" second="$3"
 	if destination_owner_selected "$first" || destination_owner_selected "$second"; then
-		problem "destinazione contesa $(path "$destination") tra $first e $second"
+		problem "contested destination $(path "$destination") between $first and $second"
 	fi
 }
 
@@ -126,29 +126,29 @@ validate_workspace_destinations() {
 	local -a locations=()
 	if [[ -L "$WORKSPACE_NOTES_DIR" || -L "$manifest" ||
 		( -e "$manifest" && ( ! -f "$manifest" || ! -r "$manifest" ) ) ]]; then
-		if $active; then problem "$WORKSPACE_NAME: lista dei repo non valida in $(path "$manifest")"; fi
+		if $active; then problem "$WORKSPACE_NAME: invalid repo list in $(path "$manifest")"; fi
 		return
 	fi
 	if [[ -L "$location_file" || ( -e "$location_file" && ( ! -f "$location_file" || ! -r "$location_file" ) ) ]]; then
-		if $active; then problem "$WORKSPACE_NAME: posizione non valida in $(path "$location_file")"; fi
+		if $active; then problem "$WORKSPACE_NAME: invalid location in $(path "$location_file")"; fi
 		return
 	fi
 	mapfile -t locations < <(read_list_entries "$location_file")
 	if [[ "${#locations[@]}" -gt 1 || "${locations[0]:-}" =~ (^|/)(\.\.?)(/|$)|^/|[[:space:][:cntrl:]] ]]; then
-		if $active; then problem "$WORKSPACE_NAME: posizione non valida in $(path "$location_file")"; fi
+		if $active; then problem "$WORKSPACE_NAME: invalid location in $(path "$location_file")"; fi
 		return
 	fi
 	if [[ -L "$memory_file" || ( -e "$memory_file" && ( ! -f "$memory_file" || ! -r "$memory_file" ) ) ]]; then
-		if $active; then problem "$WORKSPACE_NAME: scelta della memoria non valida in $(path "$memory_file")"; fi
+		if $active; then problem "$WORKSPACE_NAME: invalid memory choice in $(path "$memory_file")"; fi
 		return
 	fi
 	memory_setting="$(workspace_memory_setting)"
 	if [[ ! "$memory_setting" =~ ^(on|off)$ ]]; then
-		if $active; then problem "$WORKSPACE_NAME: in $(path "$memory_file") usa on oppure off"; fi
+		if $active; then problem "$WORKSPACE_NAME: in $(path "$memory_file") use on or off"; fi
 		return
 	fi
 	if [[ "$WORKSPACE_DIR" != /* || "$WORKSPACE_DIR" =~ [[:cntrl:]] ]]; then
-		if $active; then problem "$WORKSPACE_NAME: cartella non valida $(path "$WORKSPACE_DIR")"; fi
+		if $active; then problem "$WORKSPACE_NAME: invalid directory $(path "$WORKSPACE_DIR")"; fi
 		return
 	fi
 
@@ -166,11 +166,11 @@ validate_workspace_destinations() {
 		if [[ "$folder" == -* || "$folder" == */* || "$folder" =~ [[:cntrl:]] ||
 			"$folder" == . || "$folder" == .. || "$folder" == .git || "$folder" == _workspace || -z "$url" || "$url" == -* || -n "$extra" || "$url" =~ [[:cntrl:]] ]] ||
 			{ [[ -n "$branch" ]] && { [[ "$branch" == -* ]] || ! git check-ref-format "refs/heads/$branch"; }; }; then
-			if $active; then problem "$WORKSPACE_NAME: voce non valida in $(path "$manifest"): $folder"; fi
+			if $active; then problem "$WORKSPACE_NAME: invalid entry in $(path "$manifest"): $folder"; fi
 			continue
 		fi
 		if [[ -v 'folders[$folder]' ]]; then
-			if $active; then problem "$WORKSPACE_NAME: cartella di repo ripetuta in $(path "$manifest"): $folder"; fi
+			if $active; then problem "$WORKSPACE_NAME: repo directory repeated in $(path "$manifest"): $folder"; fi
 			continue
 		fi
 		folders[$folder]=1
@@ -190,7 +190,7 @@ validate_workspace_destinations() {
 		fi
 	done < <(repo_entries)
 	if $active && [[ -n "$REQUESTED_REPO" ]] && ! $selected_repo_found; then
-		problem "$WORKSPACE_NAME: repo '$REQUESTED_REPO' assente o non valido in $(path "$manifest")"
+		problem "$WORKSPACE_NAME: repo '$REQUESTED_REPO' missing or invalid in $(path "$manifest")"
 	fi
 }
 
