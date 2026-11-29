@@ -33,7 +33,7 @@ zensical build --clean --strict
 zensical serve
 ```
 
-CI checks the build and links. GitHub Pages uses GitHub Actions as the source. Publishing a release deploys the site from the release tag. To deploy between releases, run the documentation workflow on `main` with the deployment option.
+CI checks the build and links. GitHub Pages uses GitHub Actions as the source. Each release deploys the site. To deploy between releases, run the documentation workflow on `main` with the deployment option.
 
 ## Compatibility rehearsal
 
@@ -59,6 +59,6 @@ On both test profiles, verify that a new session reads a team rule, a personal n
 
 PRs and pushes to `main` run lint and tests on Ubuntu 22.04 and 24.04, validate repository workflows and secrets, and build the documentation. Both Linux jobs check the source distribution checksum, version, and demo from the extracted package.
 
-For a release, set `VERSION` and update the changelog. Run `make check` and `make dist`, review the packaged files and Git history, and verify the checksum and demo from the archive in `dist/`. The **Draft release** workflow expects an existing tag matching `v<VERSION>` and tests the extracted package before creating a draft.
+Releases are automated with release-please. Commit messages follow Conventional Commits: `feat`, `fix`, `perf`, and `refactor` appear in the changelog, other types are hidden. After each merge to `main`, release-please updates a release PR that bumps `VERSION` and adds the changelog entry. Versions stay in the `0.1.0-beta.N` series.
 
-Download the archive and checksums from the draft and repeat the first-use check. Verify that the documentation matches the release revision. Before publishing, verify tag protection and enable private vulnerability reporting. GitHub release notes are generated from PR labels. Publishing the release also deploys the documentation.
+Merging the release PR creates a draft release and its tag. The **Release** workflow then runs `make check`, builds the package, verifies the checksum, version, and demo from the extracted archive, attaches the archive and checksums, publishes the release, and deploys the documentation. If a check fails, the release stays a draft.

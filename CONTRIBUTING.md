@@ -6,4 +6,4 @@ To report a bug, describe what happens, what you expected and how to reproduce i
 
 In the PR, explain what changes for people who use the program and how you verified it. Update the tests and the relevant guide. While working, run focused tests, and before delivery run `make check`. Tests use temporary archives and Git remotes. Use invented examples in reports and attached logs too.
 
-Use clear commits, preferably `fix:`, `feat:`, `docs:` and `test:`. For releases follow the [procedure](docs/development.md#ci-and-releases).
+Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `test:`, `ci:`, `chore:`. They drive the version and the changelog. Releases are published by merging the release PR, see [CI and releases](docs/development.md#ci-and-releases).
