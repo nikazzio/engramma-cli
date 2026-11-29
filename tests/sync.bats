@@ -1145,3 +1145,47 @@ stable_output() {
 	[ "$(readlink "$foreign")" = "$other" ]
 	[ -z "$(find "$ENGRAMMA_CLAUDE_HOME/projects" -name memory -type l -lname "$ENGRAMMA_DIR/*")" ]
 }
+
+@test "detaching a workspace leaves the other owner's links in a shared directory" {
+	local other="$ENGRAMMA_DIR/workspaces/other"
+	mkdir -p "$other"
+	printf 'demo\n' >"$other/location.txt"
+	printf 'off\n' >"$other/workspace-memory.txt"
+	printf 'gamma %s\n' "$(remote_path beta)" >"$other/repos.txt"
+	printf '# Other workspace\n' >"$other/AGENTS.md"
+	"$SYNC" sync demo other >/dev/null
+
+	run "$SYNC" detach other
+	[ "$status" -eq 0 ]
+	[ "$(readlink "$WORKSPACE/docs")" = "$NOTES/docs" ]
+	[ "$(readlink "$WORKSPACE/.claude")" = "$NOTES/.claude" ]
+	[ "$(readlink "$(memory_dir_for "$WORKSPACE")")" = "$NOTES/memory/_workspace" ]
+	[ ! -L "$WORKSPACE/AGENTS.md" ]
+	[ "$(cat "$WORKSPACE/AGENTS.md")" = '# Other workspace' ]
+}
+
+@test "sync fast-forwards the configured branch even when a tag has the same name" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$WORKSPACE/alpha" tag develop
+	local tagged="$(git -C "$WORKSPACE/alpha" rev-parse refs/tags/develop)"
+	push_to_remote alpha develop "after the tag"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$WORKSPACE/alpha" symbolic-ref HEAD)" = refs/heads/develop ]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse refs/heads/develop)" ]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse refs/tags/develop)" = "$tagged" ]
+}
+
+@test "a second sync accepts a relative local remote whose dot git suffix Git inferred" {
+	cd "$TEST_ROOT"
+	sed -i 's|^alpha .*|alpha remotes/alpha|' "$NOTES/repos.txt"
+	"$SYNC" sync demo >/dev/null
+
+	run "$SYNC" check demo
+	[ "$status" -eq 0 ]
+	push_to_remote alpha develop "remote update"
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse refs/heads/develop)" ]
+}

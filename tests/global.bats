@@ -758,3 +758,20 @@ json_value() {
 	run "$SYNC" log
 	[[ "$output" != *"$sentinel"* && "$output" != *"theme: conflitto"* ]]
 }
+
+@test "an equivalent spelling of the source keeps the same settings merge base" {
+	use_merged_settings
+	"$SYNC" setup >/dev/null
+
+	sed -i 's|^claude/|./claude/|' "$GLOBAL/links.txt"
+	echo '{"theme": "light"}' >"$GLOBAL/claude/settings.json"
+	run "$SYNC" sync global
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
+
+	sed -i 's|^./claude/|claude/|' "$GLOBAL/links.txt"
+	echo '{"theme": "blue"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" setup
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"blue"' ]
+}

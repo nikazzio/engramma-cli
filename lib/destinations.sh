@@ -3,12 +3,19 @@
 # Git resolves configured URL rewrites without a connection. Local paths can
 # also identify the same repository through symlinks or a file:// URL.
 local_remote_path() {
-	local url="$1" base="$2"
+	local url="$1" base="$2" candidate git_dir
 	case "$url" in
 		file:///*) url="${url#file://}"; [[ "$url" != *%* ]] || return 1 ;;
 		*:*) return 1 ;;
 	esac
 	[[ "$url" == /* ]] || url="$base/$url"
+	# Use the same directory suffixes and precedence as Git's local clone.
+	for candidate in "$url/.git" "$url" "$url.git/.git" "$url.git"; do
+		if git_dir="$(git rev-parse --resolve-git-dir "$candidate" 2>/dev/null)"; then
+			realpath -e -- "$git_dir"
+			return
+		fi
+	done
 	realpath -e -- "$url"
 }
 

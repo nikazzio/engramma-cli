@@ -152,7 +152,8 @@ def settings_base(archive, source, destination, state):
     destination = Path(destination)
     local_file = destination.parent.resolve() / destination.name
     local_key = hashlib.sha256(os.fsencode(local_file)).hexdigest()
-    source_key = hashlib.sha256(os.fsencode(Path(archive).resolve()) + b"\0" + os.fsencode(source)).hexdigest()
+    source_path = Path(source).resolve()
+    source_key = hashlib.sha256(os.fsencode(Path(archive).resolve()) + b"\0" + os.fsencode(source_path)).hexdigest()
     return Path(state) / "merge" / local_key / f"{source_key}.json"
 
 

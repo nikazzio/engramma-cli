@@ -316,7 +316,7 @@ repo_unsaved_work() {
 		elif [[ "$track" == *ahead* ]]; then
 			echo "branch $branch: $(sed -E 's/.*ahead ([0-9]+).*/\1/' <<<"$track") commit non pushati secondo i riferimenti Git di questo computer"
 		fi
-	done < <(git -C "$repo" for-each-ref --format='%(refname:short)|%(upstream)|%(upstream:track,nobracket)' refs/heads/)
+	done < <(git -C "$repo" for-each-ref --format='%(refname:lstrip=2)|%(upstream)|%(upstream:track,nobracket)' refs/heads/)
 	return 0
 }
 

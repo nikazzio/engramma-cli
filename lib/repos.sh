@@ -33,7 +33,7 @@ quiet_git() {
 default_branch_of() {
 	if [[ -n "${2:-}" ]]; then
 		echo "$2"
-	elif git -C "$1" rev-parse --verify --quiet origin/develop >/dev/null; then
+	elif git -C "$1" rev-parse --verify --quiet refs/remotes/origin/develop >/dev/null; then
 		echo develop
 	else
 		echo main
@@ -47,7 +47,7 @@ is_upstream_gone() {
 }
 
 is_merged_into() {
-	git -C "$1" merge-base --is-ancestor "refs/heads/$2" "origin/$3"
+	git -C "$1" merge-base --is-ancestor "refs/heads/$2" "refs/remotes/origin/$3"
 }
 
 is_branch_finished() {
@@ -59,7 +59,7 @@ stale_branches_of() {
 	while read -r branch; do
 		[[ "$branch" == "$default_branch" || "$branch" == main || "$branch" == develop ]] && continue
 		is_branch_finished "$repo" "$branch" "$default_branch" && echo "$branch"
-	done < <(git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads/)
+	done < <(git -C "$repo" for-each-ref --format='%(refname:lstrip=2)' refs/heads/)
 }
 
 # A branch whose commits are all on the remote: merged into the main branch, or
@@ -218,10 +218,11 @@ align_repo() {
 	fi
 
 	local default_branch current_branch before
-	if ! current_branch="$(git -C "$repo" symbolic-ref -q --short HEAD)"; then
+	if ! current_branch="$(git -C "$repo" symbolic-ref -q HEAD)"; then
 		repo_status skip "HEAD staccato @ $(short_head "$repo"): checkout lasciato sul commit attuale"
 		return
 	fi
+	current_branch="${current_branch#refs/heads/}"
 	default_branch="$(default_branch_of "$repo" "$branch")"
 	before="$(short_head "$repo")"
 
@@ -239,12 +240,13 @@ align_repo() {
 	fi
 
 	activity "$BLOCK_TITLE › $REPO_NAME › git merge --ff-only"
-	if ! git -C "$repo" checkout --quiet "$default_branch" 2>/dev/null; then
+	if [[ "$current_branch" != "$default_branch" ]] &&
+		! git -C "$repo" checkout --quiet "$default_branch" 2>/dev/null; then
 		repo_problem err "git checkout $default_branch fallito"
 		return
 	fi
 
-	if ! git -C "$repo" merge --ff-only --quiet "origin/$default_branch" 2>/dev/null; then
+	if ! git -C "$repo" merge --ff-only --quiet "refs/remotes/origin/$default_branch" 2>/dev/null; then
 		repo_problem warn "$default_branch locale e remoto hanno commit diversi: aggiornamento automatico impossibile"
 		return
 	fi

@@ -4,6 +4,9 @@ load helpers
 
 setup() {
 	setup_sandbox
+	mkdir -p "$HOME/.local/bin"
+	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
+	chmod +x "$HOME/.local/bin/claude"
 }
 
 teardown() {
