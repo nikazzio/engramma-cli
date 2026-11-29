@@ -19,7 +19,7 @@ Engramma keeps agent instructions, notes, and skills in a private Git archive. I
 
 ## Quickstart
 
-**Status:** `0.1.0-beta.1` candidate. **Platforms:** Linux and WSL. Requires Bash 5+, Python 3.10+, Git, OpenSSH, `flock`, and [mise](https://mise.jdx.dev).
+**Status:** beta. **Platforms:** Linux and WSL. Requires Bash 5+, Python 3.10+, Git, OpenSSH, `flock`, and [mise](https://mise.jdx.dev).
 
 ```bash
 git clone https://github.com/nikazzio/engramma-cli.git ~/engramma-cli
@@ -59,4 +59,4 @@ Replace `studio` with your workspace name. See the [command reference](docs/comm
 
 ## Project links
 
-[Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
