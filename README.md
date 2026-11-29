@@ -9,7 +9,7 @@ Engramma keeps agent instructions, notes, and skills in a private Git archive. I
 [![GitHub release](https://img.shields.io/github/v/release/nikazzio/engramma-cli?include_prereleases&label=release)](https://github.com/nikazzio/engramma-cli/releases)
 [![License](https://img.shields.io/github/license/nikazzio/engramma-cli)](LICENSE)
 
-[**Read the docs**](https://nikazzio.github.io/engramma-cli/) · [**Run the demo**](docs/tutorial.md) · [**Quickstart**](docs/getting-started.md)
+[**Read the docs**](https://nikazzio.github.io/engramma-cli/) · [**Quickstart**](docs/getting-started.md)
 
 ![Terminal demo showing an Engramma preview, project sync, a failed push and a successful retry](docs/assets/engramma-demo.gif)
 
@@ -22,15 +22,17 @@ Engramma keeps agent instructions, notes, and skills in a private Git archive. I
 **Status:** `0.1.0-beta.1` candidate. **Platforms:** Linux and WSL. Requires Bash 5+, Python 3.10+, Git, OpenSSH, `flock`, and [mise](https://mise.jdx.dev).
 
 ```bash
-git clone git@github.com:nikazzio/engramma-cli.git ~/engramma
-~/engramma/bin/sync.sh setup --wizard
+git clone https://github.com/nikazzio/engramma-cli.git ~/engramma-cli
+~/engramma-cli/bin/sync.sh setup --wizard
 ```
 
-| Starting point | Next step |
-|---|---|
-| New to Engramma | [Create a private archive and set up your workstation](docs/getting-started.md). |
-| Already have an archive | [Attach your existing archive](docs/getting-started.md#choose-an-archive). |
-| Moving from the old installation | [Rehearse the migration and rollback](docs/migration.md). |
+The wizard creates a private archive or attaches the one you already have. See the [quickstart](docs/getting-started.md).
+
+Try it first with fake data and local remotes. Nothing outside a temporary directory is touched.
+
+```bash
+~/engramma-cli/scripts/demo.sh
+```
 
 ## Common commands
 
@@ -43,7 +45,7 @@ eng save studio            # Commit and push workspace changes, or retry an earl
 eng sync global            # Apply workstation settings and install declared agent plugins
 ```
 
-Use `studio` from the [runnable demo](docs/tutorial.md) or substitute your workspace name. See the [command reference](docs/commands.md) for network and write effects.
+Replace `studio` with your workspace name. See the [command reference](docs/commands.md) for network and write effects.
 
 ## Agents
 
@@ -57,4 +59,4 @@ Use `studio` from the [runnable demo](docs/tutorial.md) or substitute your works
 
 ## Project links
 
-[Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Roadmap](docs/roadmap.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)

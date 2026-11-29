@@ -13,7 +13,7 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng global`, `eng check global` | Check workstation configuration. |
 | `eng check --refresh` | Fetch archive references and check SSH access to the repositories. |
 | `eng list [ws...]` | Show workspace paths and checkout status. |
-| `eng tools [ws \| global]` | List installed and missing tools. |
+| <code>eng tools [ws &#124; global]</code> | List installed and missing tools. |
 | `eng agents` | Show selected agents and Claude memory settings. |
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
@@ -34,11 +34,11 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
 | `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
 | `eng save global [message]` | Commit changes under `global/` and `skills/`, then push the archive branch. |
-| `eng tools install [ws \| global]` | Install missing tool versions managed by mise. |
+| <code>eng tools install [ws &#124; global]</code> | Install missing tool versions managed by mise. |
 | `eng new <ws> [location]` | Create a workspace definition. The project directory appears on its first sync. |
 | `eng add <ws> <url> [branch]` | Add a repository to the workspace. The next sync clones it. |
 | `eng detach all --uninstall [-n]` | Detach the active archive and remove unchanged workstation files recorded by Engramma. See [Uninstall Engramma](faq.md#uninstall-engramma). |
-| `eng detach <ws \| global \| all>` | Replace managed links with independent copies. See [Detach Engramma](faq.md#detach-engramma). |
+| <code>eng detach &lt;ws &#124; global &#124; all&gt;</code> | Replace managed links with independent copies. See [Detach Engramma](faq.md#detach-engramma). |
 
 Use `eng setup` for first-time workstation configuration and `eng sync global` to apply global settings, skills, and agent plugins. Workspace sync reports how to apply global updates. Existing links can reflect files received from the archive immediately. Syncing a workspace with the program’s full path also works before the command links are installed.
 
@@ -75,7 +75,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--uninstall` | Detach all | Remove unchanged files recorded by Engramma during installation. |
 | `--wizard` | Setup | Open interactive setup. With `-n`, stop after preview. |
 | `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
-| `--claude-memory on\|off` | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
+| <code>--claude-memory on&#124;off</code> | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
 | `-v`, `--verbose` | Check, sync, setup, detach | Show full details and successful checks. |
 | `--repo <folder>` | Sync of one named workspace | Update only this registered repository. Use separately from `--path`. |
 | `--path <dir>` | Sync of one workspace | Set and remember its local directory. |

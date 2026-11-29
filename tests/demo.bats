@@ -12,10 +12,8 @@ teardown() {
 	teardown_sandbox
 }
 
-@test "the guide tutorial runs end to end with local remotes" {
-	cd "$BATS_TEST_DIRNAME/.."
-	sed -n '/^<!-- demo-start -->$/,/^<!-- demo-end -->$/{ /^<!--/d; /^```/d; p; }' docs/tutorial.md >"$TEST_ROOT/tutorial.bash"
-	run bash "$TEST_ROOT/tutorial.bash"
+@test "the demo runs end to end with local remotes" {
+	run "$BATS_TEST_DIRNAME/../scripts/demo.sh"
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"local preview"* ]]
 	[[ "$output" == *"push failed"* ]]
