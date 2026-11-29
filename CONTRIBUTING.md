@@ -1,6 +1,6 @@
 # Contributing
 
-Use Linux/WSL with Bash 5, Python 3.10+, Git, Bats, ShellCheck, zsh and Make. `python3 scripts/devtools.py install` adds actionlint and Gitleaks only to `.tools/bin`, with versions and checksums recorded in `tools.lock.json`.
+Use Linux/WSL with Bash 5, Python 3.10+, Git, Bats, ShellCheck, zsh and Make. `python3 scripts/devtools.py install` adds actionlint, Gitleaks and GNU parallel only to `.tools/bin`, with versions and checksums recorded in `tools.lock.json`.
 
 To report a bug, describe what happens, what you expected and how to reproduce it with fictitious data. To propose a feature or change a behavior, open an issue with the expected result.
 

@@ -13,6 +13,7 @@ Engramma uses Bash 5 and the Python standard library. Developer tools are separa
 
 ```bash
 make test
+make test-bats TESTS=tests/sync.bats FILTER='single repo'
 make lint
 python3 scripts/devtools.py install
 make check-tools
@@ -20,7 +21,7 @@ make check
 make dist
 ```
 
-Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint and Gitleaks checksums and installs both into `.tools/bin`. Tests use fake archives, HOME, XDG, agent directories, and remotes.
+Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint, Gitleaks and GNU parallel checksums and installs them into `.tools/bin`. With GNU parallel, `make test` runs Bats tests in parallel, one job per CPU (`JOBS` changes it). `TESTS` selects files and `FILTER` a regular expression on test names. Tests use fake archives, HOME, XDG, agent directories, and remotes.
 
 ## Documentation site
 

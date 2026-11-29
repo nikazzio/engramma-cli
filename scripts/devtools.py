@@ -23,7 +23,7 @@ def install(name, entry, target):
     archive = result.stdout
     if hashlib.sha256(archive).hexdigest() != entry["sha256"]:
         raise ValueError(f"Invalid checksum: {name}")
-    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as package:
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as package:
         members = [m for m in package.getmembers() if m.isfile() and Path(m.name).name == name]
         if len(members) != 1:
             raise ValueError(f"Executable ambiguous or missing: {name}")
@@ -45,7 +45,7 @@ def install(name, entry, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["install"])
-    parser.add_argument("tools", nargs="*", choices=["actionlint", "gitleaks"])
+    parser.add_argument("tools", nargs="*", choices=["actionlint", "gitleaks", "parallel"])
     args = parser.parse_args()
     machine = {"x86_64": "x64", "aarch64": "arm64"}.get(platform.machine())
     if platform.system() != "Linux" or machine is None:
