@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.0-beta.1 (2026-11-29)
+
+
+### ✨ Features
+
+* document and check the settings of this computer ([4cc7526](https://github.com/nikazzio/engramma-cli/commit/4cc752622271c70ddc8a547bc05a5a9baeae7531))
+* document and check the settings of this computer ([ae0f80f](https://github.com/nikazzio/engramma-cli/commit/ae0f80f1f6b82f3b631b33179f5cbd159a9429b9))
+* switch the user interface to English ([9213950](https://github.com/nikazzio/engramma-cli/commit/9213950b7274737fd90b3327de78d6ed5275ecd6))
+* sync a single workspace repository ([c60c3b2](https://github.com/nikazzio/engramma-cli/commit/c60c3b218bede7a92755dfeb837dd1fe95b59aea))
+
+
+### 🐛 Bug Fixes
+
+* resolve uninstall review findings ([e02ba31](https://github.com/nikazzio/engramma-cli/commit/e02ba310214d7bebb9e0f39e9a2fe41f0dad2903))
+* translate the --repo usage errors ([d34ef4f](https://github.com/nikazzio/engramma-cli/commit/d34ef4f657b4cf429f543439d634b3925edbff74))
+
 ## 0.1.0-beta.1 · candidate
 
 - `eng config` shows the settings of this computer with value, origin and meaning. New settings: `theme`, `workspaces_root` and `logs_keep`. `eng check` reports unknown keys and invalid values, which fall back to the default.
