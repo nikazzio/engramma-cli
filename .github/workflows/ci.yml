@@ -40,6 +40,7 @@ jobs:
           version="$(cat ../VERSION)"
           tar -xzf "engramma-$version.tar.gz"
           test "$("./engramma-$version/bin/sync.sh" --version)" = "Engramma $version"
+          bats "engramma-$version/tests/tutorial.bats"
 
   contracts:
     name: Contracts and repository checks

@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.1 · candidata
 
+- Sync di progetto aggiorna i workspace selezionati. Per applicare impostazioni, skill generali e plugin della postazione usa `eng setup` o `eng sync global`.
+
+- Le scritture di note, esclusioni Git e impostazioni riportano gli errori e lasciano copie utilizzabili per un nuovo tentativo. Le note già tracciate restano del team.
+- Il merge separa le basi per archivio e destinazione. Il log registra chiavi ed esiti. L’inventario distingue memoria collegata, salvata, inviata e da reinviare.
+- Sync conserva i checkout con HEAD staccato. Il controllo segnala gli stash e lo scollegamento completo converte in copie anche i link alle memorie rimasti nei percorsi precedenti.
+- La guida include una prova con remoti locali e il collaudo della migrazione con interruzione, retry e ritorno. La CI prova il setup dal pacchetto estratto.
+- La sincronizzazione controlla i remoti dei checkout e le destinazioni contese prima di aggiornare i progetti. La memoria della cartella condivisa può essere assegnata a un solo workspace.
 - Inventario per file della memoria di Claude nel log e riepilogo per operazione. Anche il salvataggio manuale registra il commit locale e l’esito dell’invio.
 - Setup guidato con scelta di archivio, agenti e memoria, anteprima e sincronizzazione facoltativa del primo workspace.
 - Scelta locale fra Claude Code, Codex e Copilot CLI con `eng setup --agents` e riepilogo con `eng agents`.
