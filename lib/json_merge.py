@@ -40,7 +40,7 @@ def load(path):
 
 def describe(value):
     if value is MISSING:
-        return "assente"
+        return "missing"
     text = json.dumps(value, ensure_ascii=True)
     return text if len(text) <= 80 else text[:77] + "..."
 

@@ -22,7 +22,7 @@ run_without_archive() {
 	fi
 
 	case "$command" in
-		check | sync | setup)
+		check | setup)
 			heading "THIS COMPUTER"
 			block "program" "$(tilde "$PROGRAM_DIR")" "check"
 			ensure_engramma_command

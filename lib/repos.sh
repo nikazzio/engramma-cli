@@ -348,7 +348,7 @@ start_repo_jobs() {
 				REPO_JOB_KIND["$workspace/$name"]=clone
 			fi
 			specs+=("$workspace"$'\x1f'"$name"$'\x1f'"$url"$'\x1f'"$branch"$'\x1f'"$WORKSPACE_DIR"$'\x1f'"${REPO_JOB_KIND[$workspace/$name]}")
-		done < <(repo_entries)
+		done < <(selected_repo_entries)
 	done
 	((${#specs[@]})) || return 0
 	REPO_JOBS_DIR="$(mktemp -d)"
@@ -490,7 +490,7 @@ process_repos() {
 		parked_levels[$name]=$REPO_LEVEL
 		REPO_NAME=""
 		touch "$(repo_job_id "$WORKSPACE_NAME" "$name").linked"
-	done 3< <(repo_entries)
+	done 3< <(selected_repo_entries)
 
 	while read -r name url branch <&3; do
 		if is_reserved_repo_folder "$name"; then
@@ -508,7 +508,7 @@ process_repos() {
 		if [[ "$kind" == clone && -e "$WORKSPACE_DIR/$name/.git" ]]; then
 			link_repo_personal_files "$WORKSPACE_DIR/$name" "$name"
 		fi
-	done 3< <(repo_entries)
+	done 3< <(selected_repo_entries)
 	repo_end
 	prune_stale_branches
 }

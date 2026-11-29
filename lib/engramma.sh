@@ -191,13 +191,14 @@ ensure_engramma_command() {
 
 # The links would point into the engramma folder about to be deleted.
 detach_engramma_command() {
-	local link entry
-	local links=("$ENGRAMMA_COMMAND_LINK" "$ENGRAMMA_SHORT_LINK")
+	local link entry file
+	local entries=("bin/sync.sh $ENGRAMMA_COMMAND_LINK" "bin/sync.sh $ENGRAMMA_SHORT_LINK")
 	for entry in "${ENGRAMMA_COMPLETIONS[@]}"; do
-		links+=("${entry#* }")
+		entries+=("completions/$entry")
 	done
-	for link in "${links[@]}"; do
-		[[ -L "$link" && "$(readlink "$link")" == "$PROGRAM_DIR/"* ]] || continue
+	for entry in "${entries[@]}"; do
+		read -r file link <<<"$entry"
+		[[ -L "$link" && "$(readlink -- "$link")" == "$PROGRAM_DIR/$file" ]] || continue
 		if [[ "$MODE" == dry ]]; then
 			would "would remove the symlink $(path "$link")"
 		elif rm -- "$link"; then

@@ -27,12 +27,23 @@ else
 		option_list+=('--refresh:update the remote state')
 	elif [[ $words[offset] == setup ]]; then
 		option_list+=('--wizard:guided configuration' '--agents:agents to configure' '--claude-memory:Claude memory sync')
+	elif [[ $words[offset] == detach && $words[offset+1] == all ]]; then
+		option_list+=('--uninstall:remove the installation files')
 	elif [[ $words[offset] == sync ]]; then
-		option_list+=('--path:directory of the repos' '-j:repos at once' '--jobs:repos at once' '--prune:delete stale branches')
+		option_list+=('--repo:sync a single repo' '--path:directory of the repos' '-j:repos at once' '--jobs:repos at once' '--prune:delete stale branches')
 	fi
 fi
 
 case $words[CURRENT-1] in
+	--repo)
+		local workspace=$words[offset+1]
+		if [[ -n $dir && $workspace =~ ^[a-z0-9][a-z0-9._-]*$ && -f "$dir/workspaces/$workspace/repos.txt" ]]; then
+			local -a repos
+			repos=("${(@f)$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/workspaces/$workspace/repos.txt")}")
+			compadd -- $repos
+		fi
+		return
+		;;
 	--path | --data-dir) _files -/; return ;;
 	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;

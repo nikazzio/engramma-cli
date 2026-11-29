@@ -5,6 +5,7 @@ detach_link() {
 	local link="$1" label="$2" expected="${3:-}" target staging
 	[[ -L "$link" ]] && target="$(readlink -- "$link")" || return 0
 	[[ "$target" == "$ENGRAMMA_DIR/"* && ( -z "$expected" || "$target" == "$expected" ) ]] || return 0
+	if skip_uninstall_link "$link"; then return 0; fi
 
 	if [[ ! -e "$target" ]]; then
 		problem "${REF}$label${RESET}: broken symlink to $(path "$target"), leaving it"

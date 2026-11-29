@@ -64,14 +64,14 @@ check_node_version() {
 				next_step 20 "activate Node $required for $name and check with ${CMD}cd $(tilde "$repo") && node --version${RESET}"
 			fi
 		fi
-	done < <(repo_entries)
+	done < <(selected_repo_entries)
 }
 
 ssh_hosts_of_repos() {
 	local url
 	while read -r _ url; do
 		[[ "$url" =~ ^([^@/]+@[^:/]+): ]] && echo "${BASH_REMATCH[1]}"
-	done < <(repo_entries) | sort -u
+	done < <(selected_repo_entries) | sort -u
 }
 
 SSH_PROBE_DIR=""

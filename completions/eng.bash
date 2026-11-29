@@ -19,6 +19,13 @@ _eng() {
 		workspaces="$(cd "$dir/workspaces" 2>/dev/null && for entry in */; do [[ -d "$entry" ]] && printf '%s ' "${entry%/}"; done)"
 	fi
 	case "$previous" in
+		--repo)
+			local workspace="${COMP_WORDS[offset + 1]}"
+			if [[ -n "$dir" && "$workspace" =~ ^[a-z0-9][a-z0-9._-]*$ && -f "$dir/workspaces/$workspace/repos.txt" ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/workspaces/$workspace/repos.txt")" -- "$current")
+			fi
+			return 0
+			;;
 		--path | --data-dir)
 			mapfile -t COMPREPLY < <(compgen -d -- "$current")
 			return 0
@@ -47,9 +54,12 @@ _eng() {
 			((offset == 1)) && words+=" --data-dir"
 		else
 			case "${COMP_WORDS[offset]}" in
-				sync) words+=" -v --verbose -n --dry-run --path -j --jobs --prune" ;;
+				sync) words+=" -v --verbose -n --dry-run --path --repo -j --jobs --prune" ;;
 				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory" ;;
-				detach) words+=" -v --verbose -n --dry-run" ;;
+				detach)
+					words+=" -v --verbose -n --dry-run"
+					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
+					;;
 				init) words+=" -n --dry-run" ;;
 				check | global) words+=" -v --verbose --refresh" ;;
 			esac

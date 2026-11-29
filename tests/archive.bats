@@ -232,7 +232,7 @@ teardown() {
 @test "commands that need the archive stop with the same screen and write nothing" {
 	rm "$XDG_CONFIG_HOME/engramma/archive"
 	unset ENGRAMMA_DIR
-	for command in "list" "save demo" "new demo" "tools" "integrations"; do
+	for command in "list" "save demo" "new demo" "tools" "integrations" "sync demo --repo alpha"; do
 		# shellcheck disable=SC2086
 		run "$SYNC" $command
 		[ "$status" -eq 1 ]

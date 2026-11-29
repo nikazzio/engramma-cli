@@ -432,11 +432,17 @@ link_skills() {
 }
 
 link_agent_skills() {
-	local destination="$1" label="$2" source
+	local destination="$1" label="$2" source link fresh
 	for source in "$ENGRAMMA_DIR"/skills/*/; do
 		[[ -d "$source" ]] || continue
 		source="${source%/}"
-		ensure_link "$source" "$destination/${source##*/}" "skill ${source##*/}${label:+ ($label)}"
+		link="$destination/${source##*/}"
+		fresh=false
+		if [[ "$MODE" == run && ! -e "$link" && ! -L "$link" ]]; then fresh=true; fi
+		ensure_link "$source" "$link" "skill ${source##*/}${label:+ ($label)}"
+		if $fresh && [[ -L "$link" && "$(readlink -- "$link")" == "$source" ]]; then
+			track_installed_file "$link" absent
+		fi
 	done
 	remove_orphan_skill_links "$destination" "${label:+ ($label)}"
 }

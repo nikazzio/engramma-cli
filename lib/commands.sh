@@ -14,8 +14,24 @@ workspace_save_paths() {
 	fi
 }
 
+workspace_sync_paths() {
+	local area="$1" repo="$2" base="workspaces/$1" spec changed
+	if [[ -z "$repo" ]]; then
+		workspace_save_paths "$area"
+		return
+	fi
+
+	local scopes=("$base/repo-notes/$repo.md" "$base/repo-files/$repo" "$base/skills/$repo")
+	if [[ "$CLAUDE_MEMORY" == on ]]; then scopes+=("$base/memory/$repo"); fi
+	for spec in "${scopes[@]}"; do
+		spec=":(top,literal)$spec"
+		changed="$(engramma_git status --porcelain -- "$spec")" || return 1
+		if [[ -n "$changed" ]]; then printf '%s\n' "$spec"; fi
+	done
+}
+
 has_unsynced_claude_memory() {
-	[[ "$CLAUDE_MEMORY" == off && -n "$(engramma_git status --porcelain -- "workspaces/$1/memory")" ]]
+	[[ "$CLAUDE_MEMORY" == off && -n "$(engramma_git status --porcelain -- ":(top,literal)workspaces/$1/memory${2:+/$2}")" ]]
 }
 
 # Commits, and pushes, only the files of one workspace (or of the global part):
@@ -68,13 +84,19 @@ save_engramma() {
 # Exchange only the selected workspace data. Git pushes earlier commits on
 # the same branch too, including a commit left by an interrupted sync.
 send_workspace_updates() {
-	local area paths=() changed ahead behind
+	local area paths=() selected_paths changed ahead behind
 	[[ "$(engramma_git rev-parse --show-toplevel 2>/dev/null)" == "$ENGRAMMA_DIR" ]] || return 0
 	for area in "$@"; do
-		mapfile -t -O "${#paths[@]}" paths < <(workspace_save_paths "$area")
-		if has_unsynced_claude_memory "$area"; then
-			warn "Claude memory excluded from the save of $area"
-			memory_worktree_changes "$area" excluded "memory sync is off"
+		if ! selected_paths="$(workspace_sync_paths "$area" "$REQUESTED_REPO")"; then
+			problem "Cannot read the archive changes"
+			return
+		fi
+		if [[ -n "$selected_paths" ]]; then
+			mapfile -t -O "${#paths[@]}" paths <<<"$selected_paths"
+		fi
+		if has_unsynced_claude_memory "$area" "$REQUESTED_REPO"; then
+			warn "Claude memory excluded from the save of $area${REQUESTED_REPO:+/$REQUESTED_REPO}"
+			memory_worktree_changes "$area" excluded "memory sync is off" "$REQUESTED_REPO"
 		fi
 	done
 	if [[ -n "$(engramma_git ls-files -u)" ]] || engramma_git rev-parse -q --verify MERGE_HEAD >/dev/null; then

@@ -32,6 +32,17 @@ A successful detach replaces managed links with independent local copies. `detac
 
 Use `eng detach <workspace>` for one workspace or `eng detach global` for workstation configuration. To reconnect after `detach all`, copy any changes from the local copies back into the archive, run `~/engramma/bin/sync.sh setup ~/engramma-data`, then sync again.
 
+## Uninstall Engramma
+
+```bash
+eng detach all --uninstall --dry-run
+eng detach all --uninstall
+```
+
+Uninstall detaches the active archive and removes unchanged workstation files recorded by Engramma. It preserves the program checkout, private archive, project checkouts, local edits, and plugins managed by the agents. Workspace notes and memory become independent local copies. For older installations, Engramma detaches existing managed links and keeps workstation files whose origin it cannot verify.
+
+To reinstall, use `~/engramma/bin/sync.sh setup <archive>` and then sync the workspace. Reconcile any edits to the detached copies with the archive first.
+
 ## Update the program
 
 ```bash

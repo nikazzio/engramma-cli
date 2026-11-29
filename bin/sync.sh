@@ -66,6 +66,8 @@ source "$LIB_DIR/environment.sh"
 source "$LIB_DIR/repos.sh"
 # shellcheck source=../lib/detach.sh
 source "$LIB_DIR/detach.sh"
+# shellcheck source=../lib/installation.sh
+source "$LIB_DIR/installation.sh"
 # shellcheck source=../lib/global.sh
 source "$LIB_DIR/global.sh"
 # shellcheck source=../lib/codex.sh
@@ -135,7 +137,10 @@ Options
   --plain              static output without colours
   --non-interactive    avoid interactive questions
   -n, --dry-run        show what it would do without doing it (init, sync, setup, detach)
+  --uninstall          with detach all: also remove the untouched installation files
+                       that Engramma recorded on this computer
   -v, --verbose        also show the checks that passed
+  --repo <directory>   with sync of a workspace: update only the given repo
   --path <dir>         with sync of a single workspace: where its repos live on this
                        computer (saved in ~/.config/engramma/paths)
   -j, --jobs <n>       with sync: how many repos to clone or update at once
@@ -165,10 +170,10 @@ command_help() {
 	local syntax example
 	case "$1" in
 		check) syntax='check [workspace ... | global] [--refresh] [-v]'; example='eng check demo' ;;
-		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <directory>] [-j <number>] [--prune]'; example='eng sync demo --dry-run' ;;
+		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]'; example='eng sync demo --dry-run' ;;
 		setup) syntax='setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [-n] [-v] or setup --wizard [-n]'; example='eng setup --wizard' ;;
 		init) syntax='init [<directory>] [-n]'; example='eng init ~/engramma-data' ;;
-		detach) syntax='detach <workspace | global | all> [-n] [-v]'; example='eng detach all --dry-run' ;;
+		detach) syntax='detach <workspace | global | all> [-n] [-v] [--uninstall with all]'; example='eng detach all --uninstall --dry-run' ;;
 		list) syntax='list [workspace ...]'; example='eng list demo' ;;
 		tools) syntax='tools [install] [workspace ... | global]'; example='eng tools install global' ;;
 		agents) syntax='agents'; example='eng agents' ;;
@@ -203,7 +208,9 @@ REQUESTED_WIZARD=false
 REQUESTED_AGENTS=""
 REQUESTED_CLAUDE_MEMORY=""
 REQUESTED_PATH=""
+REQUESTED_REPO=""
 REQUESTED_JOBS=""
+REQUESTED_UNINSTALL=false
 PRUNE=false
 REFRESH=false
 TOOLS_INSTALL=false
@@ -264,6 +271,11 @@ while [[ $# -gt 0 ]]; do
 			REQUESTED_CLAUDE_MEMORY="$2"
 			shift
 			;;
+		--repo)
+			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Manca il nome dopo --repo"
+			REQUESTED_REPO="$2"
+			shift
+			;;
 		--path)
 			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Missing directory after --path"
 			REQUESTED_PATH="$2"
@@ -274,6 +286,7 @@ while [[ $# -gt 0 ]]; do
 			REQUESTED_JOBS="$2"
 			shift
 			;;
+		--uninstall) REQUESTED_UNINSTALL=true ;;
 		--prune) PRUNE=true ;;
 		-*)
 			case "$COMMAND" in
@@ -294,11 +307,20 @@ case "$COMMAND" in
 	init) ;;
 	*) [[ "$MODE" != dry ]] || fail_usage "--dry-run only works with init, sync, setup and detach" ;;
 esac
+if $REQUESTED_UNINSTALL &&
+	[[ "$COMMAND" != detach || ${#WORKSPACES[@]} -ne 1 || "${WORKSPACES[0]:-}" != all ]]; then
+	fail_usage "--uninstall works only with detach all"
+fi
 if $REFRESH && [[ "$COMMAND" != check ]]; then
 	fail_usage "--refresh only works with check"
 fi
 if [[ -n "$REQUESTED_JOBS" ]] || $PRUNE; then
 	[[ "$COMMAND" == sync && "${WORKSPACES[0]:-}" != global ]] || fail_usage "--jobs and --prune only work with sync"
+fi
+if [[ -n "$REQUESTED_REPO" ]]; then
+	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] ||
+		fail_usage "--repo works only with sync of a named workspace"
+	[[ -z "$REQUESTED_PATH" ]] || fail_usage "--repo e --path si usano separatamente"
 fi
 if [[ -n "$REQUESTED_PATH" ]]; then
 	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] || fail_usage "--path only works with sync of a single workspace"
@@ -417,6 +439,7 @@ done
 
 if [[ "$COMMAND" == detach && "${WORKSPACES[0]}" == all ]]; then
 	COMMAND=detach-all
+	if $REQUESTED_UNINSTALL; then COMMAND=uninstall; fi
 	WORKSPACES=()
 fi
 
@@ -522,12 +545,17 @@ setup_workstation() {
 
 workspace_steps() {
 	load_workspace "$1"
-	block "$WORKSPACE_NAME" "$(tilde "$WORKSPACE_DIR")"
+	block "$WORKSPACE_NAME${REQUESTED_REPO:+/$REQUESTED_REPO}" "$(tilde "$WORKSPACE_DIR")"
 	check_environment
-	link_workspace_notes
-	link_memories
-	section "absolute paths"
-	check_absolute_paths "$WORKSPACE_NOTES_DIR"
+	if [[ -n "$REQUESTED_REPO" ]]; then
+		section "Claude memory"
+		link_memory "$REQUESTED_REPO" "$WORKSPACE_DIR/$REQUESTED_REPO" "memory of $REQUESTED_REPO"
+	else
+		link_workspace_notes
+		link_memories
+		section "absolute paths"
+		check_absolute_paths "$WORKSPACE_NOTES_DIR"
+	fi
 	process_repos
 	block_end
 }
@@ -573,8 +601,19 @@ case "$COMMAND" in
 		if agent_enabled claude; then session_start_report; fi
 		exit 0
 		;;
-	detach-all)
-		print_header "detach all"
+	detach-all | uninstall)
+		if [[ "$COMMAND" == uninstall ]]; then
+			print_header "detach all --uninstall"
+			block "installation" "recorded files"
+			if has_other_saved_archive; then
+				problem "select the active archive to uninstall Engramma"
+				finish
+			fi
+			remove_recorded_installation
+			((PROBLEM_COUNT == 0)) || finish
+		else
+			print_header "detach all"
+		fi
 		block "engramma" "command, skills, configuration"
 		detach_skills
 		detach_global
@@ -589,6 +628,9 @@ case "$COMMAND" in
 		block "engramma" "command and archive choice"
 		if ((PROBLEM_COUNT == 0)) && ! has_other_saved_archive; then
 			detach_engramma_command
+			if ((PROBLEM_COUNT == 0)) && [[ "$COMMAND" == uninstall && "$MODE" == run ]]; then
+				forget_installation_receipts
+			fi
 			((PROBLEM_COUNT)) || forget_archive
 		fi
 		finish

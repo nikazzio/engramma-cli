@@ -3,6 +3,8 @@
 ## 0.1.0-beta.1 · candidate
 
 - Project sync updates the selected workspaces. To apply this computer's settings, general skills and plugins, use `eng setup` or `eng sync global`.
+- `eng sync <ws> --repo <directory>` updates a single repo of the workspace and links its context. The local archive commit contains only that repo's data.
+- `eng detach all --uninstall` removes the recorded, untouched files of this computer, with a `--dry-run` preview. It keeps local changes, even those written during the removal, and lets you repeat the command or reinstall from another clone.
 
 - Writes of notes, Git exclusions and settings report errors and leave usable copies for a retry. Notes already tracked stay with the team.
 - The merge keeps separate bases per archive and destination. The log records keys and results. The inventory tells apart linked, saved, pushed and to-be-pushed-again memory.
