@@ -8,6 +8,7 @@ is_engramma_link() {
 detach_link() {
 	local link="$1" label="$2" target staging
 	is_engramma_link "$link" || return 0
+	if skip_uninstall_link "$link"; then return 0; fi
 	target="$(readlink "$link")"
 
 	if [[ ! -e "$target" ]]; then

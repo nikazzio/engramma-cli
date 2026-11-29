@@ -9,6 +9,7 @@
 | Destination checks | Wrong remotes, contested paths, worktrees, and manifests received from the archive |
 | Safe writes | Failed exclusions and settings writes, team note protection, and retry |
 | Settings and memory reporting | Isolated merge bases, value-free logs, and retry of earlier archive commits |
+| Uninstall | Preview, removal, and reinstall with modified settings and dirty checkouts protected |
 | Checkout and detach | Detached checkouts, stash reporting, and memory copies at moved paths |
 | Compatibility rehearsal | Switch, interruption, retry, and rollback with a fake legacy archive |
 | Documentation and packaging | Runnable tutorial, strict documentation build, and first-use test from the extracted package |
@@ -25,5 +26,4 @@
 
 - Add versioned JSON output for `check` and `list`.
 - Measure elapsed time and Git calls on small and large sets of workspaces.
-- Expand the installation inventory for removal and reinstall while preserving local changes.
 - Investigate Codex’s memory formats and an explicit, recoverable import workflow for Copilot.
