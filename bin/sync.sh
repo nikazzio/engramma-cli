@@ -48,6 +48,8 @@ for argument in "$@"; do
 	esac
 done
 
+# shellcheck source=../lib/config.sh
+source "$LIB_DIR/config.sh"
 # shellcheck source=../lib/ui.sh
 source "$LIB_DIR/ui.sh"
 # shellcheck source=../lib/agents.sh
@@ -88,7 +90,7 @@ source "$LIB_DIR/tools.sh"
 source "$LIB_DIR/integrations.sh"
 
 # Names a workspace cannot take: eng <name> would run the command instead.
-RESERVED_NAMES="check sync setup init list tools integrations agents save new add log detach help session-start global all"
+RESERVED_NAMES="check sync setup init list tools integrations agents save new add log config detach help session-start global all"
 
 
 usage() {
@@ -120,9 +122,11 @@ Commands
   agents                   shows the selected agents and the memory state
   integrations             the agent integrations enabled in global/integrations.txt
                            (boost, caveman, code-review-graph, repomix) and what is missing
-  new <ws> [directory]     creates an empty workspace; directory under ~/workspace (default: the name)
+  new <ws> [directory]     creates an empty workspace; directory under the workspaces root
+                           (workspaces_root, default ~/workspace; default: the name)
   add <ws> <url> [branch]  adds a repo to the workspace; eng sync clones it
   log                      shows the log of the last run
+  config                   the settings of this computer: value, origin and meaning
   detach <ws|global|all>   replaces the links with independent copies;
                            after detach all the archive can be deleted
 
@@ -182,6 +186,7 @@ command_help() {
 		new) syntax='new <workspace> [<directory>]'; example='eng new demo clienti/demo' ;;
 		add) syntax='add <workspace> <Git url> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
 		log) syntax='log'; example='eng log' ;;
+		config) syntax='config'; example='eng config' ;;
 		session-start) syntax='session-start'; example='eng session-start' ;;
 		*) fail_usage "Unknown command: $1" ;;
 	esac
@@ -229,7 +234,7 @@ case "${1:-}" in
 		esac
 		exit 0
 		;;
-	check | sync | setup | init | detach | list | session-start | tools | save | new | add | log | integrations | agents)
+	check | sync | setup | init | detach | list | session-start | tools | save | new | add | log | config | integrations | agents)
 		COMMAND="$1"
 		EXPLICIT_COMMAND="$1"
 		shift
@@ -272,7 +277,7 @@ while [[ $# -gt 0 ]]; do
 			shift
 			;;
 		--repo)
-			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Manca il nome dopo --repo"
+			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Missing directory after --repo"
 			REQUESTED_REPO="$2"
 			shift
 			;;
@@ -290,7 +295,7 @@ while [[ $# -gt 0 ]]; do
 		--prune) PRUNE=true ;;
 		-*)
 			case "$COMMAND" in
-				save | new | add | init | log | integrations | agents | session-start)
+				save | new | add | init | log | config | integrations | agents | session-start)
 					fail_usage "eng $COMMAND does not accept options: $1"
 					;;
 				*) fail_usage "Unknown option: $1" ;;
@@ -320,7 +325,7 @@ fi
 if [[ -n "$REQUESTED_REPO" ]]; then
 	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] ||
 		fail_usage "--repo works only with sync of a named workspace"
-	[[ -z "$REQUESTED_PATH" ]] || fail_usage "--repo e --path si usano separatamente"
+	[[ -z "$REQUESTED_PATH" ]] || fail_usage "--repo and --path cannot be used together"
 fi
 if [[ -n "$REQUESTED_PATH" ]]; then
 	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] || fail_usage "--path only works with sync of a single workspace"
@@ -358,7 +363,7 @@ case "$COMMAND" in
 			exit $?
 		fi
 		;;
-	log | integrations | agents | session-start)
+	log | config | integrations | agents | session-start)
 		((${#WORKSPACES[@]} == 0)) || fail_usage "eng $COMMAND does not accept arguments"
 		;;
 	save | new | add)
@@ -379,6 +384,7 @@ case "$COMMAND" in
 esac
 
 if [[ "$COMMAND" == log ]]; then show_last_log; exit $?; fi
+if [[ "$COMMAND" == config ]]; then show_config; exit $?; fi
 if ! $HAS_ARCHIVE; then
 	if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then
 		say_fail "$ARCHIVE_ERROR"
@@ -510,6 +516,7 @@ setup_workstation() {
 	block "engramma" "$(tilde "$ENGRAMMA_DIR")"
 	report_engramma
 	ensure_engramma_command
+	report_config
 	use_mise_tools
 	block "tools" "mise · global/requires.txt" "tool"
 	ensure_mise

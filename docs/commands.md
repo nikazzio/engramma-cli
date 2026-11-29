@@ -17,6 +17,7 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng agents` | Show selected agents and Claude memory settings. |
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
+| `eng config` | Show every setting of this computer with its value, origin and meaning. |
 
 Check reports uncommitted files, stashes, and work that appears local according to the available Git references.
 
@@ -86,15 +87,9 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--version` | Anywhere | Print the version before reading the archive. |
 | `-h`, `--help` | All | Show command syntax and help. |
 
-Set workstation defaults in `~/.config/engramma/config` or under `$XDG_CONFIG_HOME`.
+## Configuration
 
-```ini
-parallel = true
-threads = 3
-icons = nerd
-```
-
-Use `parallel = false` to run one job at a time. Icon styles are `nerd`, `unicode`, and `ascii`. `ENGRAMMA_ICONS` overrides the style.
+Settings of this computer live in `~/.config/engramma/config`. `eng config` shows the value in use for each key. See [Configuration](configuration.md) for the keys and for what lives in the archive instead.
 
 ## Reserved names
 
@@ -127,4 +122,5 @@ The inventory tracks local acquisition and linking, receipt from the archive rem
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | Workstation choices, completions, and logs or backup state. |
 | `ENGRAMMA_MISE`, `ENGRAMMA_NO_MISE` | Override the mise executable or disable automatic mise environment discovery. |
 | `ENGRAMMA_HOSTS_FILE` | Override the hosts file checked by the program. |
-| `ENGRAMMA_VERBOSE`, `ENGRAMMA_ICONS` | Default detail and icon style. |
+| `ENGRAMMA_VERBOSE` | Default detail. |
+| `ENGRAMMA_ICONS`, `ENGRAMMA_THEME` | Icon style and color theme, over the configuration file. |

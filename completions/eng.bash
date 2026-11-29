@@ -65,7 +65,7 @@ _eng() {
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="check sync setup init detach list tools integrations agents save new add log help global $workspaces"
+		words="check sync setup init detach list tools integrations agents save new add log config help global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then
 		words="all global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == tools ]]; then
@@ -76,7 +76,7 @@ _eng() {
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(init|setup)$ ]]; then
 		mapfile -t COMPREPLY < <(compgen -d -- "$current")
 		return 0
-	elif [[ "${COMP_WORDS[offset]}" =~ ^(new|log|integrations|agents|help)$ ]] || { [[ "${COMP_WORDS[offset]}" == add ]] && ((COMP_CWORD > offset + 1)); }; then
+	elif [[ "${COMP_WORDS[offset]}" =~ ^(new|log|config|integrations|agents|help)$ ]] || { [[ "${COMP_WORDS[offset]}" == add ]] && ((COMP_CWORD > offset + 1)); }; then
 		return 0
 	else
 		words="$workspaces"

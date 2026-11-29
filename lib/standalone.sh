@@ -26,6 +26,7 @@ run_without_archive() {
 			heading "THIS COMPUTER"
 			block "program" "$(tilde "$PROGRAM_DIR")" "check"
 			ensure_engramma_command
+			report_config
 			use_mise_tools
 			block "programs" "mise · git" "program"
 			ensure_mise

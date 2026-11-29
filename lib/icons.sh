@@ -3,24 +3,16 @@
 
 # The symbols of the outcomes, in three sets: nerd (Nerd Font glyphs, codes in
 # the Font Awesome range of the font), unicode (ordinary symbols) and ascii.
-# ENGRAMMA_ICONS or the line "icons = <set>" of ~/.config/engramma/config picks
-# one. Without a choice: unicode in a terminal, ascii in a pipe or a log, where a
-# private glyph would be a stray character. Every icon takes one column.
-
-# The set named in the configuration file, empty when there is none.
-configured_icons() {
-	local file="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/config"
-	[[ -f "$file" ]] || return 0
-	sed -nE 's/^[[:space:]]*icons[[:space:]]*=[[:space:]]*([a-z]*).*/\1/p' "$file" | tail -n 1
-}
+# The "icons" setting (lib/config.sh) picks one. With auto: unicode in a
+# terminal, ascii in a pipe or a log, where a private glyph would be a stray
+# character. Every icon takes one column.
 
 load_icons() {
-	local set="${ENGRAMMA_ICONS:-}"
-	[[ -n "$set" ]] || set="$(configured_icons)"
-	case "$set" in
-		nerd | unicode | ascii) ;;
-		*) if [[ -t 1 ]] && ! $PLAIN; then set=unicode; else set=ascii; fi ;;
-	esac
+	local set
+	set="$(config_value icons)"
+	if [[ "$set" == auto ]]; then
+		if [[ -t 1 ]] && ! $PLAIN; then set=unicode; else set=ascii; fi
+	fi
 	ICON_SET="$set"
 	case "$set" in
 		nerd)

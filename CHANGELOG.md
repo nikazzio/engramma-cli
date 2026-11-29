@@ -2,6 +2,7 @@
 
 ## 0.1.0-beta.1 · candidate
 
+- `eng config` shows the settings of this computer with value, origin and meaning. New settings: `theme`, `workspaces_root` and `logs_keep`. `eng check` reports unknown keys and invalid values, which fall back to the default.
 - Project sync updates the selected workspaces. To apply this computer's settings, general skills and plugins, use `eng setup` or `eng sync global`.
 - `eng sync <ws> --repo <directory>` updates a single repo of the workspace and links its context. The local archive commit contains only that repo's data.
 - `eng detach all --uninstall` removes the recorded, untouched files of this computer, with a `--dry-run` preview. It keeps local changes, even those written during the removal, and lets you repeat the command or reinstall from another clone.

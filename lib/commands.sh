@@ -149,7 +149,7 @@ new_workspace() (
 		root="$(realpath -m -- "$DEFAULT_WORKSPACES_ROOT")" || return 1
 		destination="$(realpath -m -- "$root/$location")" || return 1
 		if [[ "$location" = /* || "$location" =~ [[:space:]#] || "/$location/" = */../* || "$destination" != "$root/"* ]]; then
-			fail_usage "The directory must be relative to ~/workspace, without spaces, # or .."
+			fail_usage "The directory must be relative to $(tilde "$DEFAULT_WORKSPACES_ROOT"), without spaces, # or .."
 		fi
 	fi
 	dir="$ENGRAMMA_DIR/workspaces/$name"
@@ -170,7 +170,7 @@ new_workspace() (
 | Repo | What | Main branch |
 |---|---|---|
 
-Directory: \`~/workspace/${location:-$name}\`.
+Directory: \`${location:-$name}\` under the workspaces root (\`eng config\`).
 EOF
 	then
 		say_fail "writing the workspace description failed"
@@ -226,6 +226,29 @@ add_repo() (
 )
 
 # The log of the last run: in the pager in a terminal, printed otherwise.
+# eng config: every setting with the value in use, where it comes from and what
+# it does, then the lines of the file that are not valid.
+show_config() {
+	local key problem CONFIG_VALUE CONFIG_SOURCE
+	echo " ${TITLE}configuration${RESET}  ${DIM}$(tilde "$CONFIG_FILE")${RESET}"
+	for key in "${CONFIG_KEYS[@]}"; do
+		config_setting "$key"
+		printf '   %s%-16s%s %s%-14s%s %s%-14s %s%s\n' "$TEXT" "$key" "$RESET" "$REF" "$CONFIG_VALUE" "$RESET" \
+			"$DIM" "$CONFIG_SOURCE" "${CONFIG_DESCRIPTIONS[$key]}" "$RESET"
+	done
+	while IFS= read -r problem; do
+		echo "   ${YELLOW}$ICON_WARN${RESET} $problem"
+	done < <(config_problems)
+}
+
+# In check, sync and setup: the configuration lines that are not valid.
+report_config() {
+	local problem
+	while IFS= read -r problem; do
+		warn "configuration: $problem"
+	done < <(config_problems)
+}
+
 show_last_log() {
 	local last
 	IFS= read -r -d '' last < <(logs_newest_first) || last=""
