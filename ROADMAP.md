@@ -12,7 +12,7 @@
 | Uninstall | Preview, removal, retry, and reinstall from another clone with edits, concurrent writes, and dirty checkouts protected |
 | Checkout and detach | Detached checkouts, stash reporting, and memory copies at moved paths |
 | Compatibility rehearsal | Switch, interruption, retry, and rollback with a fake legacy archive |
-| Documentation and packaging | Runnable tutorial, strict documentation build, and first-use test from the extracted package |
+| Documentation and packaging | Runnable demo script, strict documentation build, and first-use test from the extracted package |
 
 ## Current work
 

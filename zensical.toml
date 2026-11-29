@@ -10,8 +10,6 @@ extra_css = ["stylesheets/engramma.css"]
 nav = [
   { "Home" = "README.md" },
   { "Quickstart" = "getting-started.md" },
-  { "Run the demo" = "tutorial.md" },
-  { "Migration" = "migration.md" },
   { "Everyday use" = [
     { "Sync across computers" = "multi-computer.md" },
     { "Agents" = "agents.md" },
@@ -27,7 +25,6 @@ nav = [
   ] },
   { "Project" = [
     { "Development" = "development.md" },
-    { "Roadmap" = "roadmap.md" },
   ] },
 ]
 
@@ -38,18 +35,18 @@ icon.logo = "lucide/terminal"
 features = ["navigation.sections", "navigation.top", "navigation.footer", "content.code.copy"]
 
 [[project.theme.palette]]
-media = "(prefers-color-scheme: light)"
-scheme = "default"
-primary = "indigo"
-toggle.icon = "lucide/sun"
-toggle.name = "Switch to dark mode"
-
-[[project.theme.palette]]
-media = "(prefers-color-scheme: dark)"
 scheme = "slate"
-primary = "indigo"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
 
 [project.markdown_extensions]
 attr_list = {}

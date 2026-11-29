@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "df7747a1012fdd41220d16e50ef300a173c4c597",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "version-file": "VERSION",
+      "release-as": "0.1.0-beta.1",
+      "versioning": "prerelease",
+      "prerelease-type": "beta",
+      "prerelease": true,
+      "draft": true,
+      "force-tag-creation": true,
+      "include-component-in-tag": false,
+      "changelog-sections": [
+        { "type": "feat", "section": "✨ Features" },
+        { "type": "fix", "section": "🐛 Bug Fixes" },
+        { "type": "perf", "section": "⚡ Performance" },
+        { "type": "refactor", "section": "♻️ Refactoring" },
+        { "type": "docs", "section": "📚 Documentation", "hidden": true },
+        { "type": "chore", "section": "🔧 Maintenance", "hidden": true }
+      ]
+    }
+  }
+}
