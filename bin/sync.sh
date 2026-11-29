@@ -66,6 +66,8 @@ source "$LIB_DIR/environment.sh"
 source "$LIB_DIR/repos.sh"
 # shellcheck source=../lib/detach.sh
 source "$LIB_DIR/detach.sh"
+# shellcheck source=../lib/installation.sh
+source "$LIB_DIR/installation.sh"
 # shellcheck source=../lib/global.sh
 source "$LIB_DIR/global.sh"
 # shellcheck source=../lib/codex.sh
@@ -135,6 +137,8 @@ Opzioni
   --plain              output statico senza colori
   --non-interactive    evita domande interattive
   -n, --dry-run        mostra cosa farebbe senza farlo (init, sync, setup, detach)
+  --uninstall          con detach all: rimuove anche i file di installazione intatti
+                       che Engramma ha registrato su questa postazione
   -v, --verbose        mostra anche i controlli andati bene
   --repo <cartella>     con sync di un workspace: aggiorna solo il repo indicato
   --path <dir>         con sync di un solo workspace: dove stanno i suoi repo su questo
@@ -169,7 +173,7 @@ command_help() {
 		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <cartella> | --repo <cartella>] [-j <numero>] [--prune]'; example='eng sync demo --dry-run' ;;
 		setup) syntax='setup [<archivio> [<destinazione>]] [--agents <elenco>] [--claude-memory on|off] [-n] [-v] oppure setup --wizard [-n]'; example='eng setup --wizard' ;;
 		init) syntax='init [<cartella>] [-n]'; example='eng init ~/engramma-dati' ;;
-		detach) syntax='detach <workspace | global | all> [-n] [-v]'; example='eng detach all --dry-run' ;;
+		detach) syntax='detach <workspace | global | all> [-n] [-v] [--uninstall con all]'; example='eng detach all --uninstall --dry-run' ;;
 		list) syntax='list [workspace ...]'; example='eng list demo' ;;
 		tools) syntax='tools [install] [workspace ... | global]'; example='eng tools install global' ;;
 		agents) syntax='agents'; example='eng agents' ;;
@@ -206,6 +210,7 @@ REQUESTED_CLAUDE_MEMORY=""
 REQUESTED_PATH=""
 REQUESTED_REPO=""
 REQUESTED_JOBS=""
+REQUESTED_UNINSTALL=false
 PRUNE=false
 REFRESH=false
 TOOLS_INSTALL=false
@@ -281,6 +286,7 @@ while [[ $# -gt 0 ]]; do
 			REQUESTED_JOBS="$2"
 			shift
 			;;
+		--uninstall) REQUESTED_UNINSTALL=true ;;
 		--prune) PRUNE=true ;;
 		-*)
 			case "$COMMAND" in
@@ -301,6 +307,10 @@ case "$COMMAND" in
 	init) ;;
 	*) [[ "$MODE" != dry ]] || fail_usage "--dry-run vale solo con init, sync, setup e detach" ;;
 esac
+if $REQUESTED_UNINSTALL &&
+	[[ "$COMMAND" != detach || ${#WORKSPACES[@]} -ne 1 || "${WORKSPACES[0]:-}" != all ]]; then
+	fail_usage "--uninstall vale solo con detach all"
+fi
 if $REFRESH && [[ "$COMMAND" != check ]]; then
 	fail_usage "--refresh vale solo con check"
 fi
@@ -429,6 +439,7 @@ done
 
 if [[ "$COMMAND" == detach && "${WORKSPACES[0]}" == all ]]; then
 	COMMAND=detach-all
+	if $REQUESTED_UNINSTALL; then COMMAND=uninstall; fi
 	WORKSPACES=()
 fi
 
@@ -590,8 +601,19 @@ case "$COMMAND" in
 		if agent_enabled claude; then session_start_report; fi
 		exit 0
 		;;
-	detach-all)
-		print_header "detach all"
+	detach-all | uninstall)
+		if [[ "$COMMAND" == uninstall ]]; then
+			print_header "detach all --uninstall"
+			block "installazione" "file registrati"
+			if has_other_saved_archive; then
+				problem "seleziona l’archivio attivo per disinstallare Engramma"
+				finish
+			fi
+			remove_recorded_installation
+			((PROBLEM_COUNT == 0)) || finish
+		else
+			print_header "detach all"
+		fi
 		block "engramma" "comando, skill, configurazione"
 		detach_skills
 		detach_global
@@ -606,6 +628,9 @@ case "$COMMAND" in
 		block "engramma" "comando e scelta dell’archivio"
 		if ((PROBLEM_COUNT == 0)) && ! has_other_saved_archive; then
 			detach_engramma_command
+			if ((PROBLEM_COUNT == 0)) && [[ "$COMMAND" == uninstall && "$MODE" == run ]]; then
+				forget_installation_receipts
+			fi
 			((PROBLEM_COUNT)) || forget_archive
 		fi
 		finish

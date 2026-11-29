@@ -25,13 +25,13 @@ repo_selected() {
 selected_repo_entries() {
 	local entry name
 	if [[ -z "${REQUESTED_REPO:-}" ]]; then
-		repo_entries
+		repo_entries "$WORKSPACE_NOTES_DIR"
 		return
 	fi
 	while IFS= read -r entry; do
 		read -r name _ <<<"$entry"
 		if repo_selected "$name"; then printf '%s\n' "$entry"; fi
-	done < <(repo_entries)
+	done < <(repo_entries "$WORKSPACE_NOTES_DIR")
 }
 
 workspace_memory_setting() {

@@ -93,6 +93,7 @@ link_global_file() {
 				problem "${FILE}$name${RESET}: impossibile creare il collegamento $(path "$link")"
 				return 1
 			fi
+			track_installed_file "$link" absent
 			ok "${FILE}$name${RESET} → symlink creato ${DIM}($(path "$link"))${RESET}"
 			;;
 	esac
@@ -178,7 +179,8 @@ ENGRAMMA_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/engramma"
 # merges it with the file of the computer, in both directions (lib/json_merge.py).
 merge_global_file() {
 	local name="$1" destination="$2"
-	local target="$GLOBAL_DIR/$name" base="$ENGRAMMA_STATE_DIR/global/$name"
+	local target="$GLOBAL_DIR/$name" base="$ENGRAMMA_STATE_DIR/global/$name" before=""
+	if [[ "$MODE" == run ]]; then before="$(installation_fingerprint "$destination")" || before=""; fi
 
 	if [[ -z "$PYTHON" ]]; then
 		problem "${FILE}$name${RESET}: merge impossibile senza python3 ${DIM}(sudo apt install python3)${RESET}"
@@ -196,6 +198,7 @@ merge_global_file() {
 			*)
 				local conversion
 				if conversion="$(run_json_merge "$target" "$destination" "$base" convert)" && [[ -z "$conversion" ]]; then
+					track_installed_file "$destination" "$before"
 					ok "${FILE}$name${RESET}: symlink → copia con merge a 3 vie ${DIM}($(path "$destination"))${RESET}"
 				else
 					problem "$name: conversione delle impostazioni non riuscita, collegamento conservato"
@@ -237,6 +240,7 @@ merge_global_file() {
 		report_json_merge_failure "$name" "$result"
 		return
 	fi
+	if [[ "$MODE" == run ]]; then track_installed_file "$destination" "$before"; fi
 	if [[ -z "$result" ]]; then
 		fine "${FILE}$name${RESET}: merge a 3 vie, nessuna differenza"
 		return

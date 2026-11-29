@@ -56,7 +56,10 @@ _eng() {
 			case "${COMP_WORDS[offset]}" in
 				sync) words+=" -v --verbose -n --dry-run --path --repo -j --jobs --prune" ;;
 				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory" ;;
-				detach) words+=" -v --verbose -n --dry-run" ;;
+				detach)
+					words+=" -v --verbose -n --dry-run"
+					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
+					;;
 				init) words+=" -n --dry-run" ;;
 				check | global) words+=" -v --verbose --refresh" ;;
 			esac
