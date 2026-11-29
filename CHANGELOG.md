@@ -1,42 +1,44 @@
 # Changelog
 
-## 0.1.0-beta.1 · candidate
+## 0.1.0-beta.1 (2026-11-29)
 
-- `eng config` shows the settings of this computer with value, origin and meaning. New settings: `theme`, `workspaces_root` and `logs_keep`. `eng check` reports unknown keys and invalid values, which fall back to the default.
-- Project sync updates the selected workspaces. To apply this computer's settings, general skills and plugins, use `eng setup` or `eng sync global`.
-- `eng sync <ws> --repo <directory>` updates a single repo of the workspace and links its context. The local archive commit contains only that repo's data.
-- `eng detach all --uninstall` removes the recorded, untouched files of this computer, with a `--dry-run` preview. It keeps local changes, even those written during the removal, and lets you repeat the command or reinstall from another clone.
+First beta. Engramma keeps agent instructions, notes, skills, and Claude Code memory in a private Git archive and links them into your projects on Linux and WSL.
 
-- Writes of notes, Git exclusions and settings report errors and leave usable copies for a retry. Notes already tracked stay with the team.
-- The merge keeps separate bases per archive and destination. The log records keys and results. The inventory tells apart linked, saved, pushed and to-be-pushed-again memory.
-- Sync preserves checkouts with a detached HEAD. The check reports stashes, and a full detach also converts memory links left in earlier paths into copies.
-- The guide includes a trial with local remotes and the migration acceptance test with interruption, retry and rollback. CI tests the setup from the extracted package.
-- Sync checks the checkouts' remotes and contested destinations before updating projects. The shared directory memory can be assigned to only one workspace.
-- Per-file inventory of Claude memory in the log and a summary per operation. A manual save also records the local commit and the push result.
-- Guided setup with a choice of archive, agents and memory, a preview, and optional sync of the first workspace.
-- Local choice among Claude Code, Codex and Copilot CLI with `eng setup --agents` and a summary with `eng agents`.
-- Copilot CLI receives personal instructions, skills and repo context. Claude memory can be turned off without losing the memories already linked.
-- Local checks and previews, `check --refresh` to verify the remote, per-command help and distinct codes for usage errors.
-- Paths saved atomically, a lock per archive, and a detach that forgets the archive after success.
-- `--prune` keeps branches with local-only commits.
-- Static output with `--plain`, common Unicode by default and a `--non-interactive` option.
-- Browsable documentation with Zensical and a GitHub Pages workflow.
-- Program separate from the private archive, with the archive chosen per computer or per single run.
-- Native Claude memory with verified capture, backup and handling of interruptions.
-- Retryable save and push of local commits.
-- Isolated tests and tools for CI and releases.
-- `eng <ws>` and `eng global` check without changing anything; `global` is used like a workspace with check, sync, save and detach.
-- `eng tools` and `eng tools install`: mise programs and `requires.txt` programs, with mise required and a `mise.toml` per workspace.
-- `eng integrations` and `global/integrations.txt`: boost, caveman, code-review-graph and repomix active only if listed.
-- Backups live in `~/.local/state/engramma/backup/`, outside the archive.
-- Command names, `global` and `all` cannot be used as workspace names.
-- A team file is not replaced by a personal file with the same name; failed copies and backups no longer delete the local file; conflicts in merged files are chosen per key; an emptied `settings.json` does not empty the archive.
-- Documentation reorganized in `docs/`.
-- `eng tools` shows mise errors and suggests activation with the executable present on the computer.
-- `eng integrations` aligns symbols to the columns and checks the state of the installed Claude plugins.
-- Bash and zsh completion follows the command's arguments. `--version` also works after the other options.
-- Detach reports failed copies and replacements. The guide describes how to verify the memory exchange between two installations.
-- `eng` also starts without an archive: it shows the screen, reports the problem and checks the `eng`, mise and git commands. `eng setup` creates the commands in that case too.
-- `eng init` creates a new archive from an example. `eng setup <address or directory>` links or clones an existing archive. Both remember the path and overwrite nothing.
-- Standard output is shorter: one line per section with the result icon, problems listed once at the end with the command that fixes them, the logo only with `eng setup`. `-v` keeps the full output. Icons `nerd`, `unicode` or `ascii` with `ENGRAMMA_ICONS` or `icons` in the configuration file.
-- The `eng` and `engramma` links that point to another copy of the program are a single problem, with the command to bring them back here.
+### ✨ Features
+
+#### Setup and agents
+
+* Guided setup: choose a new archive, an existing directory, or a private Git URL, then the agents and Claude memory. A preview comes before any change, and the first workspace can be synced right away. `--agents` and `--non-interactive` cover scripted setups.
+* Claude Code, Codex, and GitHub Copilot CLI, chosen per computer with `eng setup --agents`. `eng agents` shows the selection. Copilot CLI receives personal instructions, skills, and repo context.
+* The program lives apart from the private archive. The archive is chosen per computer, or per run with `--data-dir`.
+
+#### Sync
+
+* `eng sync <ws>` clones and updates the workspace repositories and links their notes, files, skills, and memory. `--dry-run` previews from local state.
+* `eng sync <ws> --repo <directory>` updates a single repository. The archive commit contains only its data.
+* `eng setup` and `eng sync global` apply this computer's settings, general skills, and declared plugins.
+* `eng save` commits and pushes. The next save retries a failed push.
+* Sync checks remotes and contested destinations before updating projects, keeps checkouts with a detached HEAD, and `--prune` keeps branches with local-only commits.
+
+#### Claude Code memory
+
+* Optional memory sync through the archive, with verified capture, backup, and handling of interruptions.
+* A per-file inventory in the log tells apart linked, saved, pushed, and to-be-pushed memory. Memory sync can be turned off without losing the memories already linked.
+
+#### Checks and configuration
+
+* `eng`, `eng <ws>`, and `eng global` check without changing anything. `eng check --refresh` verifies the remote. Checks report uncommitted files, stashes, and local-only work.
+* `eng config` shows every setting of this computer with its value, origin, and meaning: `threads`, `parallel`, `icons`, `theme`, `workspaces_root`, and `logs_keep`. `eng check` warns about unknown keys and invalid values.
+* `eng tools` and `eng tools install` handle programs from mise and `requires.txt`. `eng integrations` reports boost, caveman, code-review-graph, and repomix when listed in the archive.
+* `eng detach` turns managed links into independent copies. `eng detach all --uninstall` also removes the untouched files recorded at installation. It keeps local changes, even those written during the removal, can be repeated after a failure, and allows a reinstall from another clone.
+
+#### Safety
+
+* Divergent data is never overwritten. A team file is not replaced by a personal file with the same name, failed copies and backups keep the local file, merged settings conflicts are chosen per key, and an emptied `settings.json` does not empty the archive.
+* Settings merges keep separate bases per archive and destination. Paths are saved atomically, each archive has a lock, and backups live in `~/.local/state/engramma/backup/`.
+
+#### Interface and documentation
+
+* English interface with per-command help and distinct exit codes for usage errors. `--plain` prints static output.
+* Documentation site and `scripts/demo.sh`, a full sync with fake data in a temporary directory.
+
