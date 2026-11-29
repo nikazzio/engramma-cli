@@ -17,10 +17,10 @@ teardown() {
 	sed -n '/^<!-- demo-start -->$/,/^<!-- demo-end -->$/{ /^<!--/d; /^```/d; p; }' docs/tutorial.md >"$TEST_ROOT/tutorial.bash"
 	run bash "$TEST_ROOT/tutorial.bash"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"anteprima locale"* ]]
-	[[ "$output" == *"push fallito"* ]]
-	[[ "$output" == *"1 commit già salvati da inviare al remoto"* ]]
-	[[ "$output" == *"push fatto: gli altri computer lo ricevono con eng sync"* ]]
+	[[ "$output" == *"local preview"* ]]
+	[[ "$output" == *"push failed"* ]]
+	[[ "$output" == *"1 commit already saved, to push to the remote"* ]]
+	[[ "$output" == *"pushed: the other computers receive it with eng sync"* ]]
 	[[ "${lines[-1]}" == "Demo note" ]]
 	if [[ -n "${ENGRAMMA_DEMO_TRANSCRIPT:-}" ]]; then printf '%s\n' "$output" >"$ENGRAMMA_DEMO_TRANSCRIPT"; fi
 }

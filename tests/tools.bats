@@ -10,7 +10,7 @@ setup() {
 	printf '[tools]\nphp = "8.3"\n' >"$NOTES/mise.toml"
 	cat >"$GLOBAL/requires.txt" <<'EOF'
 git
-manca-qui   # apt install manca-qui
+missing-here   # apt install missing-here
 EOF
 	export FAKE_MISE_LOG="$TEST_ROOT/mise.log" FAKE_MISE_LS="$TEST_ROOT/mise-ls.json"
 	cat >"$FAKE_MISE_LS" <<EOF
@@ -18,7 +18,7 @@ EOF
   "node": [{"version": "22.23.3", "requested_version": "22", "installed": true, "source": {"path": "$GLOBAL/mise/config.toml"}}],
   "jq": [{"version": "1.7.1", "requested_version": "1.7.1", "installed": false, "source": {"path": "$GLOBAL/mise/config.toml"}}],
   "php": [{"version": "8.3.20", "requested_version": "8.3", "installed": false, "source": {"path": "$NOTES/mise.toml"}}],
-  "estraneo": [{"version": "1", "requested_version": "1", "installed": false, "source": {"path": "$TEST_ROOT/altro/mise.toml"}}]
+  "stranger": [{"version": "1", "requested_version": "1", "installed": false, "source": {"path": "$TEST_ROOT/other/mise.toml"}}]
 }
 EOF
 	cat >"$ENGRAMMA_MISE" <<'EOF'
@@ -46,12 +46,12 @@ teardown() {
 	before="$(snapshot)"
 	run "$SYNC" tools
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"global"*"jq"*"node"*"git"*"manca-qui"* ]]
+	[[ "$output" == *"global"*"jq"*"node"*"git"*"missing-here"* ]]
 	[[ "$output" == *"demo"*"php"* ]]
-	[[ "$output" != *"estraneo"* ]]
-	[[ "$output" == *"2 installati"*"3 mancanti"* ]]
+	[[ "$output" != *"stranger"* ]]
+	[[ "$output" == *"2 installed"*"3 missing"* ]]
 	[[ "$output" == *"eng tools install"* ]]
-	[[ "$output" == *"apt install manca-qui"* ]]
+	[[ "$output" == *"apt install missing-here"* ]]
 	[ ! -e "$FAKE_MISE_LOG" ]
 	[ "$(snapshot)" = "$before" ]
 }
@@ -61,9 +61,9 @@ teardown() {
 	[[ "$output" == *"php"* && "$output" != *"jq"* ]]
 	run "$SYNC" tools global
 	[[ "$output" == *"jq"* && "$output" != *"php"* ]]
-	run "$SYNC" tools nessuno
+	run "$SYNC" tools nobody
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"Workspace sconosciuto"* ]]
+	[[ "$output" == *"Unknown workspace"* ]]
 }
 
 @test "tools install asks mise for the missing versions only" {
@@ -75,32 +75,32 @@ teardown() {
 	grep -qx "jq@1.7.1" "$FAKE_MISE_LOG"
 	grep -qx "php@8.3" "$FAKE_MISE_LOG"
 	! grep -q "node" "$FAKE_MISE_LOG"
-	[[ "$output" == *"apt install manca-qui"* ]]
+	[[ "$output" == *"apt install missing-here"* ]]
 }
 
 @test "a missing mise is a problem, with the official install command" {
-	export ENGRAMMA_MISE="$TEST_ROOT/nessuno/mise"
+	export ENGRAMMA_MISE="$TEST_ROOT/nobody/mise"
 	run "$SYNC" check global
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"mise non installato"* ]]
+	[[ "$output" == *"mise not installed"* ]]
 	[[ "$output" == *"curl https://mise.run | sh"* ]]
 	run "$SYNC" tools
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"mise non installato"* ]]
+	[[ "$output" == *"mise not installed"* ]]
 }
 
 @test "in a terminal setup offers to install a missing mise" {
-	command -v script >/dev/null || skip "script non installato"
+	command -v script >/dev/null || skip "script not installed"
 	local stub="$ENGRAMMA_MISE"
 	export ENGRAMMA_MISE="$TEST_ROOT/nuovo/mise"
 	# The official installer, replaced by one that puts the stub in place.
 	printf '#!/bin/sh\necho "mkdir -p %s && cp %s %s"\n' "$(dirname "$ENGRAMMA_MISE")" "$stub" "$ENGRAMMA_MISE" >"$TEST_ROOT/bin/curl"
 	chmod +x "$TEST_ROOT/bin/curl"
 
-	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 's\n' "$SYNC" setup
-	[[ "$output" == *"installo mise"* ]]
+	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'y\n' "$SYNC" setup
+	[[ "$output" == *"install it now"* ]]
 	[ -x "$ENGRAMMA_MISE" ]
-	[[ "$output" == *"mise installato"* ]]
+	[[ "$output" == *"mise installed"* ]]
 }
 
 @test "detach turns the mise.toml of a workspace into a copy" {
@@ -130,13 +130,13 @@ STUB
 		run "$SYNC" "${args[@]}"
 		[ "$status" -eq 1 ]
 		[[ "$output" == *"mise: invalid workspace configuration"* ]]
-		[[ "$output" == *"demo: impossibile leggere i programmi di mise"* ]]
-		[[ "$output" != *"niente da installare"* ]]
+		[[ "$output" == *"demo: cannot read the mise programs"* ]]
+		[[ "$output" != *"nothing to install"* ]]
 		[ ! -e "$FAKE_MISE_LOG" ]
 	done
 
 	echo 'not JSON' >"$FAKE_MISE_LS"
 	run "$SYNC" tools global
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"global: impossibile leggere i programmi di mise"* ]]
+	[[ "$output" == *"global: cannot read the mise programs"* ]]
 }

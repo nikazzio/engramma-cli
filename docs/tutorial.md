@@ -60,6 +60,6 @@ From the Engramma source directory, run the following block. The demo creates it
 
 The preview leaves the projects directory empty. Sync creates the checkout and check verifies it. The first save creates a commit and the demo remote rejects its push. The second save retries that same commit. The final line, `Demo note`, comes from the remote.
 
-The path printed by `init` identifies the temporary demo directory if you want to inspect it. The CLI output is in Italian. For instance, `push fallito` is a failed push and `push fatto` confirms the retry.
+The path printed by `init` identifies the temporary demo directory if you want to inspect it. `push failed` marks the rejected push and `pushed` confirms the retry.
 
 Use [Quickstart](getting-started.md) to connect your own private archive, or read [Sync across computers](multi-computer.md) for the save and retry workflow.

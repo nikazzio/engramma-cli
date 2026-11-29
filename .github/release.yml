@@ -1,10 +1,10 @@
 changelog:
   categories:
-    - title: Funzionalità
+    - title: Features
       labels: [enhancement]
-    - title: Correzioni
+    - title: Fixes
       labels: [bug]
-    - title: Documentazione
+    - title: Documentation
       labels: [documentation]
-    - title: Altre modifiche
+    - title: Other changes
       labels: ['*']

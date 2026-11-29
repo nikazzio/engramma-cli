@@ -10,7 +10,7 @@ select_archive() {
 	ARCHIVE_LEGACY=false
 	if [[ "${1:-}" == --data-dir ]]; then
 		[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || {
-			echo "Manca la cartella dopo --data-dir" >&2
+			echo "Missing directory after --data-dir" >&2
 			return 1
 		}
 		selected="$2"
@@ -28,7 +28,7 @@ select_archive() {
 	if [[ -z "$selected" ]]; then
 		# Not an error of the command line: the caller shows it and still runs the
 		# steps that need no archive.
-		ARCHIVE_ERROR="Archivio non configurato: eng init ne crea uno nuovo, eng setup <indirizzo o cartella> ne collega uno esistente"
+		ARCHIVE_ERROR="Archive not configured: eng init creates a new one, eng setup <address or directory> links an existing one"
 		ENGRAMMA_DIR=""
 		return 2
 	fi
@@ -38,14 +38,14 @@ select_archive() {
 validate_archive() {
 	local root
 	if [[ ! -d "$ENGRAMMA_DIR/workspaces" ]]; then
-		ARCHIVE_ERROR="Archivio non valido: $ENGRAMMA_DIR (manca workspaces/)"
+		ARCHIVE_ERROR="Invalid archive: $ENGRAMMA_DIR (workspaces/ is missing)"
 		return 1
 	fi
 	# Preserve the legacy directory-only usage; the separated archive is Git.
 	$ARCHIVE_LEGACY && return 0
 	root="$(git -C "$ENGRAMMA_DIR" rev-parse --show-toplevel 2>/dev/null)" || root=""
 	if [[ -z "$root" || "$(realpath -- "$root")" != "$(realpath -- "$ENGRAMMA_DIR")" ]]; then
-		ARCHIVE_ERROR="Archivio non valido: $ENGRAMMA_DIR (serve la radice di un repository Git)"
+		ARCHIVE_ERROR="Invalid archive: $ENGRAMMA_DIR (it must be the root of a Git repository)"
 		return 1
 	fi
 }
@@ -55,7 +55,7 @@ validate_archive() {
 lock_archive() {
 	local archive_fd
 	if ! exec {archive_fd}<"$ENGRAMMA_DIR" || ! flock -x -w 5 "$archive_fd"; then
-		echo "Archivio occupato o inaccessibile: $ENGRAMMA_DIR. Riprova tra poco." >&2
+		echo "Archive busy or inaccessible: $ENGRAMMA_DIR. Try again shortly." >&2
 		return 1
 	fi
 }

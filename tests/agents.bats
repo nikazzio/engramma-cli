@@ -6,11 +6,11 @@ setup() {
 	setup_sandbox
 	GLOBAL="$ENGRAMMA_DIR/global"
 	mkdir -p "$GLOBAL/claude" "$ENGRAMMA_DIR/skills/demo-workflow" "$HOME/.local/bin"
-	printf '# Regole di prova\n' >"$GLOBAL/claude/CLAUDE.md"
+	printf '# Test rules\n' >"$GLOBAL/claude/CLAUDE.md"
 	printf '{}\n' >"$GLOBAL/claude/settings.json"
-	printf 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md\nclaude/settings.json ${CLAUDE_HOME}/settings.json unisci\n' >"$GLOBAL/links.txt"
-	printf '# Skill fittizia\n' >"$ENGRAMMA_DIR/skills/demo-workflow/SKILL.md"
-	printf '# Regole del workspace\n' >"$NOTES/AGENTS.md"
+	printf 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md\nclaude/settings.json ${CLAUDE_HOME}/settings.json merge\n' >"$GLOBAL/links.txt"
+	printf '# Fake skill\n' >"$ENGRAMMA_DIR/skills/demo-workflow/SKILL.md"
+	printf '# Workspace rules\n' >"$NOTES/AGENTS.md"
 	printf 'claude\n' >"$GLOBAL/requires.txt"
 	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
 	cp "$HOME/.local/bin/claude" "$HOME/.local/bin/copilot"
@@ -36,7 +36,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	run "$SYNC" agents
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"claude   disattivato"* && "$output" == *"sincronizzazione disattivata"* ]]
+	[[ "$output" == *"claude   disabled"* && "$output" == *"sync disabled"* ]]
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME" ]
@@ -49,7 +49,7 @@ teardown() {
 	[ "$status" -eq 2 ]
 	run "$SYNC" setup --agents copilot --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"salverei la scelta"* && "$output" == *"istruzioni personali di Copilot"* ]]
+	[[ "$output" == *"would save the selection"* && "$output" == *"Copilot personal instructions"* ]]
 	[ ! -e "$COPILOT_HOME" ]
 	[ ! -e "$XDG_CONFIG_HOME/engramma/agent-profiles" ]
 }
@@ -60,8 +60,8 @@ teardown() {
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	run "$SYNC" agents
-	[[ "$output" == *"claude   disattivato"* && "$output" == *"copilot  attivo"* ]]
-	grep -q 'Regole di prova' "$COPILOT_HOME/copilot-instructions.md"
+	[[ "$output" == *"claude   disabled"* && "$output" == *"copilot  active"* ]]
+	grep -q 'Test rules' "$COPILOT_HOME/copilot-instructions.md"
 	[ -L "$COPILOT_HOME/skills/demo-workflow" ]
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME" ]
 	[ ! -e "$CODEX_HOME" ]
@@ -83,9 +83,9 @@ teardown() {
 	printf 'none off\n' >"$other/global/agents-defaults.txt"
 	run "$SYNC" --data-dir "$other" agents
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"copilot  disattivato"* ]]
+	[[ "$output" == *"copilot  disabled"* ]]
 	run "$SYNC" agents
-	[[ "$output" == *"copilot  attivo"* ]]
+	[[ "$output" == *"copilot  active"* ]]
 }
 
 @test "Copilot and Codex can be selected without Claude and each sees the shared rules" {
@@ -93,28 +93,28 @@ teardown() {
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$CODEX_HOME/config.toml"
 	run "$SYNC" setup --agents codex,copilot
 	[ "$status" -eq 0 ]
-	grep -q 'Regole di prova' "$CODEX_HOME/AGENTS.md"
-	grep -q 'Regole di prova' "$COPILOT_HOME/copilot-instructions.md"
+	grep -q 'Test rules' "$CODEX_HOME/AGENTS.md"
+	grep -q 'Test rules' "$COPILOT_HOME/copilot-instructions.md"
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME" ]
 }
 
 @test "Copilot personal instructions and team-owned context are preserved" {
 	mkdir -p "$COPILOT_HOME"
-	printf '# Istruzioni scritte a mano\n' >"$COPILOT_HOME/copilot-instructions.md"
+	printf '# Hand-written instructions\n' >"$COPILOT_HOME/copilot-instructions.md"
 	run "$SYNC" setup --agents copilot
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"scritto a mano"* ]]
-	grep -qx '# Istruzioni scritte a mano' "$COPILOT_HOME/copilot-instructions.md"
+	[[ "$output" == *"written by hand"* ]]
+	grep -qx '# Hand-written instructions' "$COPILOT_HOME/copilot-instructions.md"
 	local seed="$TEST_ROOT/seeds/alpha"
 	git -C "$seed" switch -q develop
-	printf '# Regole del team\n' >"$seed/.engramma-workspace.md"
+	printf '# Team rules\n' >"$seed/.engramma-workspace.md"
 	git -C "$seed" add .engramma-workspace.md
-	git -C "$seed" commit -qm 'Regola del team'
+	git -C "$seed" commit -qm 'Team rule'
 	git -C "$seed" push -q "$(remote_path alpha)" develop
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"lascio intatto il file del team"* ]]
-	grep -qx '# Regole del team' "$WORKSPACE/alpha/.engramma-workspace.md"
+	[[ "$output" == *"leaving the team's file untouched"* ]]
+	grep -qx '# Team rules' "$WORKSPACE/alpha/.engramma-workspace.md"
 	! grep -qF '/.engramma-workspace.md' "$WORKSPACE/alpha/.git/info/exclude"
 }
 
@@ -132,10 +132,10 @@ teardown() {
 	cmp "$memory/MEMORY.md" "$NOTES/memory/alpha/MEMORY.md"
 	cmp "$old/MEMORY.md" "$NOTES/memory/alpha/MEMORY.md"
 	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
-	printf 'nuova memoria locale\n' >>"$memory/MEMORY.md"
+	printf 'new local memory\n' >>"$memory/MEMORY.md"
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	! grep -q 'nuova memoria locale' "$NOTES/memory/alpha/MEMORY.md"
+	! grep -q 'new local memory' "$NOTES/memory/alpha/MEMORY.md"
 }
 
 @test "an existing failure during detach leaves memory enabled and untouched" {
@@ -148,30 +148,30 @@ teardown() {
 	[ "$status" -eq 1 ]
 	[ -L "$memory" ]
 	run "$SYNC" agents
-	[[ "$output" == *"Memoria di Claude: sincronizzata"* ]]
+	[[ "$output" == *"Claude memory: synced"* ]]
 }
 
 @test "when memory is off save and sync commit project notes without pending memory files" {
 	git -C "$ENGRAMMA_DIR" init -q
 	git -C "$ENGRAMMA_DIR" add -A
-	git -C "$ENGRAMMA_DIR" commit -qm 'Archivio di prova'
+	git -C "$ENGRAMMA_DIR" commit -qm 'Test archive'
 	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" push -qu origin main
 	"$SYNC" setup --agents copilot >/dev/null
-	printf 'memoria da lasciare locale\n' >>"$NOTES/memory/alpha/MEMORY.md"
-	printf 'nota sincronizzata\n' >>"$NOTES/repo-notes/alpha.md"
+	printf 'memory to keep local\n' >>"$NOTES/memory/alpha/MEMORY.md"
+	printf 'synced note\n' >>"$NOTES/repo-notes/alpha.md"
 	run "$SYNC" save demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"memoria di Claude esclusa"* ]]
-	[[ "$(git -C "$TEST_ROOT/archive.git" show main:workspaces/demo/memory/alpha/MEMORY.md)" != *"memoria da lasciare locale"* ]]
-	printf 'seconda nota\n' >>"$NOTES/repo-notes/alpha.md"
+	[[ "$output" == *"Claude memory excluded from the save of demo"* ]]
+	[[ "$(git -C "$TEST_ROOT/archive.git" show main:workspaces/demo/memory/alpha/MEMORY.md)" != *"memory to keep local"* ]]
+	printf 'second note\n' >>"$NOTES/repo-notes/alpha.md"
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"memoria di Claude esclusa"* ]]
-	[[ "$(git -C "$TEST_ROOT/archive.git" show main:workspaces/demo/repo-notes/alpha.md)" == *"seconda nota"* ]]
-	[[ "$(git -C "$TEST_ROOT/archive.git" show main:workspaces/demo/memory/alpha/MEMORY.md)" != *"memoria da lasciare locale"* ]]
-	grep -q 'memoria da lasciare locale' "$NOTES/memory/alpha/MEMORY.md"
+	[[ "$output" == *"Claude memory excluded from the save of demo"* ]]
+	[[ "$(git -C "$TEST_ROOT/archive.git" show main:workspaces/demo/repo-notes/alpha.md)" == *"second note"* ]]
+	[[ "$(git -C "$TEST_ROOT/archive.git" show main:workspaces/demo/memory/alpha/MEMORY.md)" != *"memory to keep local"* ]]
+	grep -q 'memory to keep local' "$NOTES/memory/alpha/MEMORY.md"
 }
 
 @test "detaching all preserves Copilot skills and context as local copies" {

@@ -131,7 +131,7 @@ def publish(changes):
                 published.append(label)
         except (OSError, UnicodeError):
             detail = ", ".join(published)
-            detail = f"già aggiornati: {detail}" if detail else "copie originali conservate"
+            detail = f"already updated: {detail}" if detail else "original copies kept"
             print(f"failed\t\t{detail}")
             return False
     return True
@@ -172,7 +172,7 @@ def main(arguments):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return merge_settings(engramma_path, computer_path, base, mode, options, legacy_base)
     except (OSError, RuntimeError):
-        print("failed\t\timpossibile accedere allo stato del merge")
+        print("failed\t\tcannot access the merge state")
         return 1
 
 
@@ -180,36 +180,36 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
     try:
         engramma, computer, base = load(engramma_path), load(computer_path), load(base_path)
     except ValueError:
-        print("invalid\t\tfile illeggibile come JSON")
+        print("invalid\t\tfile not readable as JSON")
         return 0
     except OSError:
-        print("failed\t\timpossibile leggere le copie")
+        print("failed\t\tcannot read the copies")
         return 1
     if engramma is MISSING:
-        print(f"invalid\t\t{engramma_path} non esiste")
+        print(f"invalid\t\t{engramma_path} does not exist")
         return 0
     if legacy_base is not None and base is MISSING:
         if any(path != base_path for path in base_path.parent.glob("*.json")):
-            print("blocked\t\timpostazioni già gestite da un’altra origine; scegli una destinazione separata")
+            print("blocked\t\tsettings already managed from another source; choose a separate destination")
             return 0
         if os.path.lexists(legacy_base) and mode != "convert" and computer is not MISSING and computer != engramma:
-            print("blocked\t\tbase precedente senza origine verificabile; confronta e allinea le due copie")
+            print("blocked\t\tprevious base without a verifiable source; compare and align the two copies")
             return 0
 
     original_computer, original_base = computer, base
     if mode == "convert":
         if not os.path.islink(computer_path) or os.path.realpath(computer_path) != os.path.realpath(engramma_path):
-            print("failed\t\til collegamento è cambiato")
+            print("failed\t\tthe link has changed")
             return 1
         try:
             with open(engramma_path, "rb") as source:
                 original_bytes = source.read()
         except OSError:
-            print("failed\t\timpossibile leggere la copia dell’archivio")
+            print("failed\t\tcannot read the archive copy")
             return 1
         return 0 if publish([
             ("base", base_path, engramma),
-            ("postazione", computer_path, original_bytes),
+            ("computer", computer_path, original_bytes),
         ]) else 1
     if computer is MISSING:
         computer, base = engramma, engramma
@@ -222,8 +222,8 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
         changes = [
             (label, path, after)
             for label, path, before, after in (
-                ("archivio", engramma_path, engramma, new_engramma),
-                ("postazione", computer_path, original_computer, new_computer),
+                ("archive", engramma_path, engramma, new_engramma),
+                ("computer", computer_path, original_computer, new_computer),
                 ("base", base_path, original_base, new_base),
             )
             if after is not MISSING and before != after

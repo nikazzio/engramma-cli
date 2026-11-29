@@ -26,7 +26,7 @@ Check reports uncommitted files, stashes, and work that appears local according 
 |---|---|
 | `eng sync [ws...]` | Receive the archive, clone or update the selected repositories, and link workspace context. Then commit workspace changes and push the archive branch. Without a name, includes workspaces already present here. |
 | `eng sync global` | Receive the archive and apply workstation configuration. |
-| `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-dati`. |
+| `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-data`. |
 | `eng setup` | Configure the workstation. Opens the wizard on first interactive use. |
 | `eng setup --wizard` | Open the setup wizard and review the plan before applying it. |
 | `eng setup <directory>` | Validate and attach an existing archive, then configure the workstation. |
@@ -97,7 +97,7 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 ## Output and logs
 
-The CLI prints Italian messages. Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
+Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
 
 ### Memory inventory
 

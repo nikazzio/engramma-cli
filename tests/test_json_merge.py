@@ -74,7 +74,7 @@ class JsonMergeTest(unittest.TestCase):
         with patch("os.replace", side_effect=fail_second_write), contextlib.redirect_stdout(output):
             self.assertEqual(entry([*map(str, paths), "run"]), 1)
 
-        self.assertIn("già aggiornati: archivio", output.getvalue())
+        self.assertIn("already updated: archive", output.getvalue())
         engramma, computer, base = map(self.read, paths)
         self.assertEqual(engramma, {"archived": 1, "local": 2})
         self.assertEqual(computer, {"archived": 0, "local": 2})

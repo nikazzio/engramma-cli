@@ -12,7 +12,7 @@ setup() {
 	chmod +x "$HOME/.local/bin/claude"
 	git -C "$SOURCE" init -q
 	git -C "$SOURCE" add -A
-	git -C "$SOURCE" commit -qm 'Archivio di prova'
+	git -C "$SOURCE" commit -qm 'Test archive'
 	git clone -q --bare "$SOURCE" "$TEST_ROOT/archive.git"
 	git -C "$SOURCE" remote add origin "$TEST_ROOT/archive.git"
 	git -C "$SOURCE" push -qu origin main
@@ -25,38 +25,38 @@ teardown() {
 @test "first setup in a terminal opens the wizard and q leaves the workstation untouched" {
 	run_in_terminal 110 'q\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Configurazione guidata di Engramma"*"Configurazione annullata"* ]]
+	[[ "$output" == *"Engramma guided setup"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
-	[ ! -e "$HOME/engramma-dati" ]
+	[ ! -e "$HOME/engramma-data" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
 	[ ! -d "$XDG_STATE_HOME/engramma" ]
 }
 
 @test "first wizard setup creates an archive with Claude and defaults memory to off" {
-	run_in_terminal 110 '\n\nclaude\n\ns\n' '"$SYNC" setup --plain'
+	run_in_terminal 110 '\n\nclaude\n\ny\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1. Archivio"*"2. Agenti"*"3. Memoria di Claude"*"4. Anteprima"* ]]
-	[[ "$output" == *"Memoria di Claude: disattivata"* ]]
-	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/engramma-dati" ]
+	[[ "$output" == *"1. Archive"*"2. Agents"*"3. Claude memory"*"4. Preview"* ]]
+	[[ "$output" == *"Claude memory: off"* ]]
+	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/engramma-data" ]
 	[ -L "$HOME/.local/bin/eng" ]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
 	run "$SYNC" agents
-	[[ "$output" == *"claude   attivo"* && "$output" == *"sincronizzazione disattivata"* ]]
+	[[ "$output" == *"claude   active"* && "$output" == *"sync disabled"* ]]
 }
 
 @test "the wizard can go back and change agent choice before cancelling at review" {
-	run_in_terminal 110 '\n\nclaude\ni\nnone\ni\nnone\nn\n' '"$SYNC" setup --plain'
+	run_in_terminal 110 '\n\nclaude\nb\nnone\ne\nnone\nn\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"3. Memoria di Claude"*"2. Agenti"*"Agenti: none"*"4. Anteprima"*"Configurazione annullata"* ]]
+	[[ "$output" == *"3. Claude memory"*"2. Agents"*"Agents: none"*"4. Preview"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
-	[ ! -e "$HOME/engramma-dati" ]
+	[ ! -e "$HOME/engramma-data" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
 }
 
 @test "wizard preview on an existing local archive writes neither settings nor logs" {
 	run_in_terminal 110 "2\n$SOURCE\nnone\nn\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"4. Anteprima"*"prova finita"*"Configurazione annullata"* ]]
+	[[ "$output" == *"4. Preview"*"dry run finished"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -d "$XDG_STATE_HOME/engramma" ]
 	[ ! -e "$XDG_CONFIG_HOME/engramma/agent-profiles" ]
@@ -66,41 +66,41 @@ teardown() {
 @test "the guided dry run stops at review and does not clone the remote" {
 	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n\nnone\n" '"$SYNC" setup --wizard -n --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"4. Anteprima"*"clonerei"* ]]
-	[[ "$output" != *"Applicare la configurazione?"* ]]
+	[[ "$output" == *"4. Preview"*"would clone"* ]]
+	[[ "$output" != *"Apply the setup?"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
-	[ ! -e "$HOME/engramma-dati" ]
+	[ ! -e "$HOME/engramma-data" ]
 }
 
 @test "the wizard clones a remote to a path with spaces and syncs the chosen workspace" {
-	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n$HOME/dati di prova\nnone\ns\ndemo\n" '"$SYNC" setup --wizard --plain'
+	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n$HOME/my data\nnone\ny\ndemo\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"archivio clonato"*"5. Primo workspace"* ]]
-	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/dati di prova" ]
+	[[ "$output" == *"archive cloned"*"5. First workspace"* ]]
+	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/my data" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 }
 
 @test "an archive created through init is guided once and the wizard can be reopened" {
 	"$SYNC" init >/dev/null
-	run_in_terminal 110 '\nnone\ns\n\n' '"$SYNC" setup --plain'
+	run_in_terminal 110 '\nnone\ny\n\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Archivio selezionato: ~/engramma-dati"* ]]
+	[[ "$output" == *"Selected archive: ~/engramma-data"* ]]
 	run_in_terminal 110 '' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" != *"Configurazione guidata di Engramma"* ]]
+	[[ "$output" != *"Engramma guided setup"* ]]
 	run_in_terminal 110 'q\n' '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Configurazione guidata di Engramma"*"Configurazione annullata"* ]]
+	[[ "$output" == *"Engramma guided setup"*"Setup cancelled"* ]]
 }
 
 @test "direct setup flags and noninteractive mode do not start the wizard" {
 	run_in_terminal 110 '' '"$SYNC" setup --non-interactive --plain'
 	[ "$status" -eq 1 ]
-	[[ "$output" != *"Configurazione guidata di Engramma"* ]]
+	[[ "$output" != *"Engramma guided setup"* ]]
 	run "$SYNC" setup --wizard --non-interactive
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"richiede un terminale interattivo"* ]]
+	[[ "$output" == *"needs an interactive terminal"* ]]
 	run_in_terminal 110 '' '"$SYNC" setup --agents none --plain'
 	[ "$status" -eq 1 ]
-	[[ "$output" != *"Configurazione guidata di Engramma"* ]]
+	[[ "$output" != *"Engramma guided setup"* ]]
 }

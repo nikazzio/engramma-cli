@@ -1,9 +1,9 @@
-# Contribuire
+# Contributing
 
-Usare Linux/WSL con Bash 5, Python 3.10+, Git, Bats, ShellCheck, zsh e Make. `python3 scripts/devtools.py install` aggiunge actionlint e Gitleaks soltanto a `.tools/bin`, con versioni e checksum registrati in `tools.lock.json`.
+Use Linux/WSL with Bash 5, Python 3.10+, Git, Bats, ShellCheck, zsh and Make. `python3 scripts/devtools.py install` adds actionlint and Gitleaks only to `.tools/bin`, with versions and checksums recorded in `tools.lock.json`.
 
-Per segnalare un bug, descrivi cosa succede, cosa ti aspettavi e come riprodurlo con dati fittizi. Per proporre una funzione o cambiare un comportamento, apri una issue con il risultato atteso.
+To report a bug, describe what happens, what you expected and how to reproduce it with fictitious data. To propose a feature or change a behavior, open an issue with the expected result.
 
-Nella PR spiega cosa cambia per chi usa il programma e come l’hai verificato. Aggiorna i test e la guida interessata. Durante il lavoro esegui i test mirati e prima della consegna lancia `make check`. I test usano archivi e remoti Git temporanei. Usa esempi inventati anche nelle segnalazioni e nei log allegati.
+In the PR, explain what changes for people who use the program and how you verified it. Update the tests and the relevant guide. While working, run focused tests, and before delivery run `make check`. Tests use temporary archives and Git remotes. Use invented examples in reports and attached logs too.
 
-Usa commit chiari, preferibilmente `fix:`, `feat:`, `docs:` e `test:`. Per le release segui la [procedura](docs/development.md#ci-and-releases).
+Use clear commits, preferably `fix:`, `feat:`, `docs:` and `test:`. For releases follow the [procedure](docs/development.md#ci-and-releases).

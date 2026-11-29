@@ -32,19 +32,19 @@ global_entries() {
 
 link_global() {
 	has_global_config || return 0
-	section "file globali"
+	section "global files"
 
 	local source destination how
 	while read -r source destination how _; do
 		[[ -n "$destination" ]] || continue
 		if ! destination="$(expand_global_destination "$destination")"; then
-			problem "${FILE}$source${RESET}: segnaposto non ammesso nella destinazione ${DIM}(usa i percorsi documentati)${RESET}"
+			problem "${FILE}$source${RESET}: placeholder not allowed in the destination ${DIM}(use the documented paths)${RESET}"
 			continue
 		fi
 		global_link_enabled "$source" "$destination" || continue
 		if [[ ! -f "$GLOBAL_DIR/$source" ]]; then
-			problem "${FILE}$source${RESET}: elencato in global/links.txt ma assente in global/"
-		elif [[ "$how" == unisci ]]; then
+			problem "${FILE}$source${RESET}: listed in global/links.txt but missing from global/"
+		elif [[ "$how" == merge ]]; then
 			merge_global_file "$source" "$destination"
 		else
 			ensure_global_link "$source" "$destination"
@@ -61,7 +61,7 @@ ensure_global_link() {
 		if [[ "$(readlink "$link")" == "$target" ]]; then
 			fine "${FILE}$name${RESET} → symlink ok"
 		else
-			problem "${FILE}$name${RESET}: symlink verso $(path "$(readlink "$link")"), non verso engramma: non lo tocco"
+			problem "${FILE}$name${RESET}: symlink to $(path "$(readlink "$link")"), not to engramma: leaving it alone"
 		fi
 		return
 	fi
@@ -71,12 +71,12 @@ ensure_global_link() {
 	elif cmp -s "$target" "$link"; then
 		if [[ "$MODE" == run ]]; then
 			if replace_global_link "$target" "$link"; then
-				ok "${FILE}$name${RESET}: copia identica sostituita dal collegamento"
+				ok "${FILE}$name${RESET}: identical copy replaced by the link"
 			else
-				problem "${FILE}$name${RESET}: impossibile sostituire la copia identica in $(path "$link")"
+				problem "${FILE}$name${RESET}: cannot replace the identical copy in $(path "$link")"
 			fi
 		else
-			link_global_file "$name" "$target" "$link" "copia identica → symlink"
+			link_global_file "$name" "$target" "$link" "identical copy → symlink"
 		fi
 	else
 		resolve_global_difference "$name" "$target" "$link"
@@ -87,13 +87,13 @@ link_global_file() {
 	local name="$1" target="$2" link="$3" dry_message="$4"
 	case "$MODE" in
 		dry) would "${FILE}$name${RESET}: $dry_message ${DIM}($(path "$link"))${RESET}" ;;
-		check) problem "${FILE}$name${RESET}: symlink mancante ${DIM}($(path "$link"))${RESET}" ;;
+		check) problem "${FILE}$name${RESET}: symlink missing ${DIM}($(path "$link"))${RESET}" ;;
 		*)
 			if ! mkdir -p -- "$(dirname "$link")" || ! ln -sT -- "$target" "$link"; then
-				problem "${FILE}$name${RESET}: impossibile creare il collegamento $(path "$link")"
+				problem "${FILE}$name${RESET}: cannot create the link $(path "$link")"
 				return 1
 			fi
-			ok "${FILE}$name${RESET} → symlink creato ${DIM}($(path "$link"))${RESET}"
+			ok "${FILE}$name${RESET} → symlink created ${DIM}($(path "$link"))${RESET}"
 			;;
 	esac
 }
@@ -119,11 +119,11 @@ copy_global_file() (
 resolve_global_difference() {
 	local name="$1" target="$2" link="$3" answer="" conflict backup
 
-	problem "${FILE}$name${RESET}: un programma ha sostituito il symlink con un file diverso ${DIM}($(path "$link"))${RESET}"
+	problem "${FILE}$name${RESET}: a program replaced the symlink with a different file ${DIM}($(path "$link"))${RESET}"
 	conflict=$LAST_NOTE
 	if [[ "$MODE" == run ]] && $IS_INTERACTIVE; then
 		while true; do
-			ask "tengo [c] il file del computer (copiato in engramma) · [e] quello di engramma (backup del locale) · [d] diff · [s] salto?"
+			ask "keep [c] this computer's file (copied into engramma) · [e] engramma's file (local one backed up) · [d] diff · [s] skip?"
 			answer="$ASK_ANSWER"
 			[[ "$answer" == d ]] || break
 			local line
@@ -137,30 +137,30 @@ resolve_global_difference() {
 		c)
 			backup="$BACKUP_DIR/global/$BACKUP_STAMP/archive/$name"
 			if ! { mkdir -p -- "$(dirname "$backup")" && cp -a -- "$target" "$backup"; } 2>/dev/null; then
-				problem "${FILE}$name${RESET}: backup dell’archivio non riuscito, copie conservate"
+				problem "${FILE}$name${RESET}: archive backup failed, copies kept"
 				return
 			fi
 			if ! copy_global_file "$link" "$target" 2>/dev/null; then
-				problem "${FILE}$name${RESET}: copia in engramma non riuscita, file del computer lasciato com'è ${DIM}($(path "$link"))${RESET}"
+				problem "${FILE}$name${RESET}: copy into engramma failed, this computer's file left as it is ${DIM}($(path "$link"))${RESET}"
 				return
 			fi
-			ok "${FILE}$name${RESET}: file del computer copiato in engramma"
+			ok "${FILE}$name${RESET}: this computer's file copied into engramma"
 			;;
 		e)
 			backup="$BACKUP_DIR/global/$BACKUP_STAMP/$name"
 			if ! { mkdir -p "$(dirname "$backup")" && cp -a "$link" "$backup"; } 2>/dev/null; then
-				problem "${FILE}$name${RESET}: backup non riuscito, file del computer lasciato com'è ${DIM}($(path "$link"))${RESET}"
+				problem "${FILE}$name${RESET}: backup failed, this computer's file left as it is ${DIM}($(path "$link"))${RESET}"
 				return
 			fi
-			ok "${FILE}$name${RESET}: tenuto engramma, backup del locale in $(path "$backup")"
+			ok "${FILE}$name${RESET}: kept engramma's file, local backup in $(path "$backup")"
 			;;
 		*)
-			next_step 30 "${CMD}eng setup${RESET} in un terminale interattivo: diff di $name e scelta della copia da tenere"
+			next_step 30 "${CMD}eng setup${RESET} in an interactive terminal: diff of $name and choice of the copy to keep"
 			return
 			;;
 	esac
 	if ! replace_global_link "$target" "$link"; then
-		problem "${FILE}$name${RESET}: collegamento fallito, copia locale conservata in $(path "$link")"
+		problem "${FILE}$name${RESET}: link failed, local copy kept in $(path "$link")"
 		return
 	fi
 	PROBLEM_COUNT=$((PROBLEM_COUNT - 1))
@@ -168,7 +168,7 @@ resolve_global_difference() {
 	unset 'NOTES[conflict]'
 	NOTES=("${NOTES[@]}")
 	LAST_NOTE=$(("${#NOTES[@]}" - 1))
-	ok "${FILE}$name${RESET} → symlink creato ${DIM}($(path "$link"))${RESET}"
+	ok "${FILE}$name${RESET} → symlink created ${DIM}($(path "$link"))${RESET}"
 }
 
 ENGRAMMA_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/engramma"
@@ -181,24 +181,24 @@ merge_global_file() {
 	local target="$GLOBAL_DIR/$name" base="$ENGRAMMA_STATE_DIR/global/$name"
 
 	if [[ -z "$PYTHON" ]]; then
-		problem "${FILE}$name${RESET}: merge impossibile senza python3 ${DIM}(sudo apt install python3)${RESET}"
+		problem "${FILE}$name${RESET}: cannot merge without python3 ${DIM}(sudo apt install python3)${RESET}"
 		return
 	fi
 
 	if [[ -L "$destination" ]]; then
 		if [[ "$(readlink "$destination")" != "$target" ]]; then
-			problem "${FILE}$name${RESET}: symlink verso $(path "$(readlink "$destination")"), non verso engramma: non lo tocco"
+			problem "${FILE}$name${RESET}: symlink to $(path "$(readlink "$destination")"), not to engramma: leaving it alone"
 			return
 		fi
 		case "$MODE" in
-			dry) would "${FILE}$name${RESET}: symlink → copia con merge a 3 vie ${DIM}($(path "$destination"))${RESET}" ;;
-			check) problem "${FILE}$name${RESET} è ancora un symlink: Claude Code lo riscrive e lo spezza ${DIM}(eng setup passa al merge a 3 vie)${RESET}" ;;
+			dry) would "${FILE}$name${RESET}: symlink → copy with 3-way merge ${DIM}($(path "$destination"))${RESET}" ;;
+			check) problem "${FILE}$name${RESET} is still a symlink: Claude Code rewrites it and breaks it ${DIM}(eng setup switches to the 3-way merge)${RESET}" ;;
 			*)
 				local conversion
 				if conversion="$(run_json_merge "$target" "$destination" "$base" convert)" && [[ -z "$conversion" ]]; then
-					ok "${FILE}$name${RESET}: symlink → copia con merge a 3 vie ${DIM}($(path "$destination"))${RESET}"
+					ok "${FILE}$name${RESET}: symlink → copy with 3-way merge ${DIM}($(path "$destination"))${RESET}"
 				else
-					problem "$name: conversione delle impostazioni non riuscita, collegamento conservato"
+					problem "$name: settings conversion failed, link kept"
 				fi
 				;;
 		esac
@@ -223,9 +223,9 @@ merge_global_file() {
 		local conflict key answer
 		for conflict in "${conflicts[@]}"; do
 			key="${conflict%%$'\t'*}"
-			warn "${FILE}$name${RESET} ${REF}$key${RESET}: modificato su entrambi i lati"
+			warn "${FILE}$name${RESET} ${REF}$key${RESET}: changed on both sides"
 			printf '     %s\n' "${conflict#*$'\t'}" >/dev/tty
-			ask "tengo [c] computer · [e] engramma · [s] salto?"
+			ask "keep [c] this computer · [e] engramma · [s] skip?"
 			answer="$ASK_ANSWER"
 			# By key, not by position: the file may change while the user answers.
 			[[ "$answer" == c ]] && choices+=(--choose "$key=computer")
@@ -238,23 +238,23 @@ merge_global_file() {
 		return
 	fi
 	if [[ -z "$result" ]]; then
-		fine "${FILE}$name${RESET}: merge a 3 vie, nessuna differenza"
+		fine "${FILE}$name${RESET}: 3-way merge, no differences"
 		return
 	fi
 	while IFS=$'\t' read -r kind path detail; do
 		case "$kind:$MODE" in
-			blocked:*) problem "$name: merge sospeso. $path" ;;
-			invalid:*) problem "${FILE}$name${RESET}: JSON non valido, merge saltato ${DIM}($detail)${RESET}" ;;
+			blocked:*) problem "$name: merge suspended. $path" ;;
+			invalid:*) problem "${FILE}$name${RESET}: invalid JSON, merge skipped ${DIM}($detail)${RESET}" ;;
 			conflict:*)
-				problem "${FILE}$name${RESET} ${REF}$path${RESET}: conflitto, modificato su entrambi i lati$($VERBOSE && echo " ${DIM}$detail${RESET}")"
-				fix_with 30 "${CMD}eng setup${RESET} in un terminale interattivo: risolvi i conflitti di $name"
+				problem "${FILE}$name${RESET} ${REF}$path${RESET}: conflict, changed on both sides$($VERBOSE && echo " ${DIM}$detail${RESET}")"
+				fix_with 30 "${CMD}eng setup${RESET} in an interactive terminal: resolve the conflicts in $name"
 				;;
 			applied:run) ok "${FILE}$name${RESET} ${REF}$path${RESET} ← engramma ${DIM}$detail${RESET}" ;;
 			adopted:run) ok "${FILE}$name${RESET} ${REF}$path${RESET} → engramma ${DIM}$detail${RESET}" ;;
 			applied:dry) would "${FILE}$name${RESET} ${REF}$path${RESET} ← engramma ${DIM}$detail${RESET}" ;;
 			adopted:dry) would "${FILE}$name${RESET} ${REF}$path${RESET} → engramma ${DIM}$detail${RESET}" ;;
-			applied:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} ← engramma, da applicare ${DIM}$detail${RESET}" ;;
-			adopted:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} → engramma, da adottare ${DIM}$detail${RESET}" ;;
+			applied:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} ← engramma, to apply ${DIM}$detail${RESET}" ;;
+			adopted:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} → engramma, to adopt ${DIM}$detail${RESET}" ;;
 		esac
 	done <<<"$result"
 }
@@ -266,7 +266,7 @@ run_json_merge() {
 report_json_merge_failure() {
 	local name="$1" result="$2" detail=""
 	if [[ "$result" == failed$'\t\t'* ]]; then detail=" (${result#*$'\t\t'})"; fi
-	problem "$name: merge delle impostazioni non riuscito$detail. Riprova con eng setup"
+	problem "$name: settings merge failed$detail. Try again with eng setup"
 }
 
 # Makes the tools installed with mise visible even when the shell running the
@@ -320,9 +320,9 @@ check_global_commands() {
 	local index
 	for index in "${!MISSING_HINTS[@]}"; do
 		if [[ -n "${MISSING_HINTS[index]}" ]]; then
-			next_step 10 "${CMD}${MISSING_HINTS[index]}${RESET} ${DIM}(installa ${MISSING_COMMANDS[index]})${RESET}"
+			next_step 10 "${CMD}${MISSING_HINTS[index]}${RESET} ${DIM}(install ${MISSING_COMMANDS[index]})${RESET}"
 		else
-			next_step 10 "installa ${MISSING_COMMANDS[index]} ${DIM}(global/requires.txt non dice come)${RESET}"
+			next_step 10 "install ${MISSING_COMMANDS[index]} ${DIM}(global/requires.txt does not say how)${RESET}"
 		fi
 	done
 
@@ -337,10 +337,10 @@ report_global_command() {
 	if command -v "$command" >/dev/null; then
 		fine "${REF}$command${RESET}"
 		report_global_copies "$command" "$hint"
-	elif [[ "$optional" == facoltativo ]]; then
-		fine "${REF}$command${RESET} assente, facoltativo$how"
+	elif [[ "$optional" == optional ]]; then
+		fine "${REF}$command${RESET} missing, optional$how"
 	else
-		problem "${REF}$command${RESET} non installato$how"
+		problem "${REF}$command${RESET} not installed$how"
 		remember_missing_command "$command" "$hint"
 	fi
 }
@@ -389,16 +389,16 @@ report_global_copies() {
 	keep="$(copy_to_keep "$copies" "$hint")"
 
 	if [[ "$keep" == "$(head -n 1 <<<"$copies")" ]]; then
-		warn "${REF}$command${RESET}: $(wc -l <<<"$copies") installazioni trovate; quella prevista è la prima rilevata"
+		warn "${REF}$command${RESET}: $(wc -l <<<"$copies") installations found; the expected one is the first detected"
 	else
-		problem "${REF}$command${RESET}: $(wc -l <<<"$copies") installazioni trovate; quella prevista non è la prima rilevata"
+		problem "${REF}$command${RESET}: $(wc -l <<<"$copies") installations found; the expected one is not the first detected"
 	fi
 	while read -r path; do
 		if [[ "$path" == "$keep" ]]; then
-			info "${DIM}$(path "$path")${RESET} ${GREEN}copia prevista${RESET}"
+			info "${DIM}$(path "$path")${RESET} ${GREEN}expected copy${RESET}"
 		else
-			info "${DIM}$(path "$path")${RESET} ${YELLOW}altra copia${RESET}"
-			next_step 40 "facoltativo, rimuovi la copia aggiuntiva di $command: $(removal_command "$path")"
+			info "${DIM}$(path "$path")${RESET} ${YELLOW}other copy${RESET}"
+			next_step 40 "optional, remove the extra copy of $command: $(removal_command "$path")"
 			suggest_credential_fix "$command" "$path"
 		fi
 	done <<<"$copies"
@@ -409,7 +409,7 @@ removal_command() {
 	local path="$1" package prefix
 	case "$path" in
 		"$HOME"/.nvm/*)
-			echo "${CMD}rm -rf ~/.nvm${RESET} ${DIM}(tutto nvm, con le sue node e i pacchetti installati lì; togli anche le sue righe dalla configurazione della shell, se ci sono)${RESET}"
+			echo "${CMD}rm -rf ~/.nvm${RESET} ${DIM}(all of nvm, with its node versions and the packages installed there; also remove its lines from the shell configuration, if any)${RESET}"
 			;;
 		*/lib/node_modules/*)
 			prefix="${path%%/lib/node_modules/*}"
@@ -436,14 +436,14 @@ removal_command() {
 			if [[ -n "$package" ]]; then
 				echo "${CMD}sudo apt remove $package${RESET}"
 			else
-				echo "togli ${CMD}$path${RESET} con lo strumento che l'ha installato"
+				echo "remove ${CMD}$path${RESET} with the tool that installed it"
 			fi
 			;;
 		"$HOME"/*)
 			echo "${CMD}rm $(tilde "$path")${RESET}"
 			;;
 		*)
-			echo "togli ${CMD}$path${RESET} con lo strumento che l'ha installato"
+			echo "remove ${CMD}$path${RESET} with the tool that installed it"
 			;;
 	esac
 }
@@ -459,7 +459,7 @@ suggest_credential_fix() {
 	local command="$1" path="$2" key value
 	while read -r key value; do
 		[[ -n "$key" && "$value" == *"$path"* ]] || continue
-		next_step 41 "${CMD}git config --global --replace-all $key '${value//$path/$command}' '$path'${RESET} ${DIM}(il credential helper deve puntare al $command che resta)${RESET}"
+		next_step 41 "${CMD}git config --global --replace-all $key '${value//$path/$command}' '$path'${RESET} ${DIM}(the credential helper must point to the $command that stays)${RESET}"
 	done < <(git config --global --get-regexp '^credential\..*helper$' 2>/dev/null)
 }
 
@@ -481,10 +481,10 @@ check_mise_activation() {
 	if grep -qs 'mise activate' "$rc"; then
 		fine "mise activate in $(path "$rc")"
 	else
-		problem "mise non attivato in $(path "$rc"): la shell potrebbe non usare la versione richiesta dal progetto"
+		problem "mise not activated in $(path "$rc"): the shell may not use the version the project asks for"
 		# shellcheck disable=SC2016 # the rc must evaluate the command at shell startup
 		printf -v activation 'eval "$(%q activate %s)"' "$mise" "$shell_name"
-		fix_with 20 "${CMD}printf '%s\\n' '${activation//\'/\'\\\'\'}' >> $(tilde "$rc")${RESET}, poi apri un terminale nuovo"
+		fix_with 20 "${CMD}printf '%s\\n' '${activation//\'/\'\\\'\'}' >> $(tilde "$rc")${RESET}, then open a new terminal"
 	fi
 }
 
@@ -499,8 +499,8 @@ check_zoxide_init() {
 	if grep -qs 'zoxide init' "$rc"; then
 		fine "zoxide init in $(path "$rc")"
 	else
-		problem "zoxide non attivato in $(path "$rc"): il comando z per cambiare cartella non è disponibile"
-		fix_with 21 "${CMD}echo 'eval \"\$(zoxide init $shell_name)\"' >> $(tilde "$rc")${RESET}, poi apri un terminale nuovo"
+		problem "zoxide not activated in $(path "$rc"): the z command to change directory is not available"
+		fix_with 21 "${CMD}echo 'eval \"\$(zoxide init $shell_name)\"' >> $(tilde "$rc")${RESET}, then open a new terminal"
 	fi
 }
 
@@ -510,9 +510,9 @@ check_code_graph_servers() {
 	agent_enabled claude || return 0
 	integration_enabled code-review-graph && command -v code-review-graph >/dev/null || return 0
 	if grep -qs '"code-review-graph"' "$HOME/.claude.json"; then
-		fine "MCP code-review-graph registrato in Claude Code"
+		fine "MCP code-review-graph registered in Claude Code"
 	else
-		problem "MCP code-review-graph non registrato in Claude Code"
+		problem "MCP code-review-graph not registered in Claude Code"
 		# shellcheck disable=SC2088 # shown to the user, who runs it in a shell
 		fix_with 50 "${CMD}claude mcp add -s user code-review-graph -- ~/.local/share/mise/shims/code-review-graph serve --auto-watch${RESET}"
 	fi
@@ -528,7 +528,7 @@ check_claude_plugins() {
 	while IFS=$'\t' read -r kind plugin detail; do
 		case "$kind:$MODE" in
 			missing:dry) would "claude plugin install $plugin" ;;
-			missing:check) problem "${REF}$plugin${RESET}: abilitato in settings.json, non installato ${DIM}(eng setup lo installa)${RESET}" ;;
+			missing:check) problem "${REF}$plugin${RESET}: enabled in settings.json, not installed ${DIM}(eng setup installs it)${RESET}" ;;
 			missing:run) install_claude_plugin "$plugin" ;;
 			error:*) problem "${REF}$plugin${RESET}: ${DIM}$detail${RESET}" ;;
 			fine:*) fine "${REF}$plugin${RESET}" ;;
@@ -559,11 +559,11 @@ install_claude_plugin() {
 	add_claude_marketplace "${plugin#*@}" || return 0
 	if output="$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" timeout 300 claude plugin install "$plugin" 2>&1 </dev/null)"; then
 		log_output "$output"
-		ok "${REF}$plugin${RESET} installato ${DIM}(attivo con /reload-plugins o alla prossima sessione)${RESET}"
+		ok "${REF}$plugin${RESET} installed ${DIM}(active after /reload-plugins or in the next session)${RESET}"
 	else
 		log_output "$output"
-		problem "claude plugin install $plugin fallito: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
-		ssh_agent_has_keys || next_step 15 "carica la chiave nell'agent SSH: apri un terminale (keychain chiede la passphrase), poi rilancia"
+		problem "claude plugin install $plugin failed: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
+		ssh_agent_has_keys || next_step 15 "load the key into the SSH agent: open a terminal (keychain asks for the passphrase), then run again"
 	fi
 }
 
@@ -579,14 +579,14 @@ check_claude_marketplaces() {
 		[[ -n "$name" ]] || continue
 		if [[ " $registered " != *" $name "* ]]; then
 			case "$MODE" in
-				dry) would "marketplace ${REF}$name${RESET}: lo registrerei in Claude Code" ;;
-				check) problem "marketplace ${REF}$name${RESET} dichiarato in settings.json ma non registrato in Claude Code ${DIM}(eng setup lo registra)${RESET}" ;;
+				dry) would "marketplace ${REF}$name${RESET}: would register it in Claude Code" ;;
+				check) problem "marketplace ${REF}$name${RESET} declared in settings.json but not registered in Claude Code ${DIM}(eng setup registers it)${RESET}" ;;
 				*) add_claude_marketplace "$name" ;;
 			esac
 		elif [[ "$auto" == true ]]; then
-			fine "marketplace ${REF}$name${RESET} · aggiornamento automatico"
+			fine "marketplace ${REF}$name${RESET} · automatic update"
 		else
-			info "marketplace ${REF}$name${RESET}: aggiornamento automatico spento ${DIM}(si aggiorna solo con /plugin marketplace update $name)${RESET}"
+			info "marketplace ${REF}$name${RESET}: automatic update off ${DIM}(updates only with /plugin marketplace update $name)${RESET}"
 		fi
 	done < <("$PYTHON" -c '
 import json, sys
@@ -612,12 +612,12 @@ print(source.get("url") or source.get("repo") or source.get("path") or "")
 	entry="$("$PYTHON" -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1], encoding="utf-8"))["extraKnownMarketplaces"][sys.argv[2]]))' "$CLAUDE_HOME/settings.json" "$name")"
 	if output="$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" timeout 300 claude plugin marketplace add "$source" 2>&1 </dev/null)"; then
 		log_output "$output"
-		ok "marketplace ${REF}$name${RESET} registrato in Claude Code"
+		ok "marketplace ${REF}$name${RESET} registered in Claude Code"
 		restore_claude_marketplace_entry "$name" "$entry"
 	else
 		log_output "$output"
-		problem "claude plugin marketplace add $source fallito: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
-		ssh_agent_has_keys || next_step 15 "carica la chiave nell'agent SSH: apri un terminale (keychain chiede la passphrase), poi rilancia"
+		problem "claude plugin marketplace add $source failed: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
+		ssh_agent_has_keys || next_step 15 "load the key into the SSH agent: open a terminal (keychain asks for the passphrase), then run again"
 		return 1
 	fi
 }
@@ -644,13 +644,13 @@ check_claude_hooks() {
 		[[ -n "$path" && ! -e "$path" ]] || continue
 		owner="$(hook_owner "$path")"
 		if [[ -z "$owner" ]]; then
-			problem "hook di Claude Code verso $(path "$path"): file inesistente, ogni evento darà errore"
-			fix_with 35 "$(path "$path") mancante: installa ciò che lo fornisce, oppure togli l'hook con ${CMD}/hooks${RESET} in Claude Code"
+			problem "Claude Code hook to $(path "$path"): file does not exist, every event will fail"
+			fix_with 35 "$(path "$path") missing: install what provides it, or remove the hook with ${CMD}/hooks${RESET} in Claude Code"
 		elif command -v "$owner" >/dev/null; then
-			problem "hook di Claude Code verso $(path "$path"): file inesistente, lo installa $owner"
-			fix_with 35 "reinstalla gli hook di $owner: ${CMD}$(global_requirement_hint "$owner")${RESET}"
+			problem "Claude Code hook to $(path "$path"): file does not exist, $owner installs it"
+			fix_with 35 "reinstall the hooks of $owner: ${CMD}$(global_requirement_hint "$owner")${RESET}"
 		else
-			problem "hook di Claude Code verso $(path "$path"): file inesistente, arriva con $owner"
+			problem "Claude Code hook to $(path "$path"): file does not exist, it comes with $owner"
 		fi
 	done < <(claude_settings_files | while read -r settings; do claude_hook_paths "$settings"; done | sort -u)
 }
@@ -685,7 +685,7 @@ hook_owner() {
 
 detach_global() {
 	has_global_config || return 0
-	section "file globali"
+	section "global files"
 
 	local source destination
 	while read -r source destination _; do

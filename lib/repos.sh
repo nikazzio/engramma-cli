@@ -17,7 +17,7 @@ quiet_git() {
 	GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=15}" GIT_TERMINAL_PROMPT=0 \
 		"$@" 2>"$errors" </dev/null
 	status=$?
-	((status == 124)) && echo "timeout: interrotto dopo il tempo massimo" >>"$errors"
+	((status == 124)) && echo "timeout: stopped after the maximum time" >>"$errors"
 	while IFS= read -r line; do
 		log_line "     │ $line"
 	done <"$errors"
@@ -77,11 +77,11 @@ list_stale_branches() {
 	local repo="$1" default_branch="$2" branch stale where note
 	stale="$(stale_branches_of "$repo" "$default_branch")"
 	[[ -n "$stale" ]] || return 0
-	info "branch locali mergiati in $default_branch o rimossi dal remoto:"
+	info "local branches merged into $default_branch or removed from the remote:"
 	while read -r branch; do
 		where=pushed note=""
 		if ! is_branch_pushed "$repo" "$branch"; then
-			where=local note=" ${YELLOW}· commit non presenti sul remoto${RESET}"
+			where=local note=" ${YELLOW}· commits not on the remote${RESET}"
 		fi
 		JOB_STALE+="$branch $where"$'\n'
 		say "    ${MAGENTA}•${RESET} ${REF}$branch${RESET} ${DIM}$(git -C "$repo" log -1 --format='%ad %s' --date=short "refs/heads/$branch")${RESET}$note"
@@ -103,18 +103,18 @@ check_git_lock() {
 	local repo="$1" lock="$1/.git/index.lock"
 	[[ -f "$lock" ]] || return 0
 	if [[ -z "$(find "$lock" -mmin +1 2>/dev/null)" ]] || git_running_in "$repo"; then
-		info "git al lavoro in questo momento ${DIM}($(path "$lock"))${RESET}"
+		info "git is working right now ${DIM}($(path "$lock"))${RESET}"
 		return 0
 	fi
 	case "$MODE" in
-		dry) would "blocco di git rimasto da un'operazione interrotta: toglierei $(path "$lock")" ;;
+		dry) would "git lock left by an interrupted operation: would remove $(path "$lock")" ;;
 		check)
-			problem "blocco di git rimasto da un'operazione interrotta: commit e checkout falliscono ${DIM}(eng sync lo toglie)${RESET}"
+			problem "git lock left by an interrupted operation: commit and checkout fail ${DIM}(eng sync removes it)${RESET}"
 			fix_with 46 "${CMD}rm $(tilde "$lock")${RESET}"
 			;;
 		*)
 			rm -f "$lock"
-			ok "blocco di git rimasto da un'operazione interrotta: tolto ${DIM}($(path "$lock"))${RESET}"
+			ok "git lock left by an interrupted operation: removed ${DIM}($(path "$lock"))${RESET}"
 			;;
 	esac
 }
@@ -142,12 +142,12 @@ clone_repo() {
 	fi
 
 	if ! ssh_url_authenticated "$url"; then
-		repo_problem err "clone saltato: SSH verso $(ssh_host_of_url "$url") non autenticato"
+		repo_problem err "clone skipped: SSH to $(ssh_host_of_url "$url") not authenticated"
 		return
 	fi
 
 	if ! quiet_git "git clone" timeout "$CLONE_TIMEOUT_SECONDS" git clone --quiet "$url" "$repo"; then
-		repo_problem err "git clone fallito ${DIM}($url)${RESET}"
+		repo_problem err "git clone failed ${DIM}($url)${RESET}"
 		rmdir "$repo" 2>/dev/null
 		return
 	fi
@@ -155,10 +155,10 @@ clone_repo() {
 	local default_branch
 	default_branch="$(default_branch_of "$repo" "$branch")"
 	if ! git -C "$repo" checkout --quiet "$default_branch" 2>/dev/null; then
-		repo_problem warn "clonato, ma git checkout $default_branch fallito"
+		repo_problem warn "cloned, but git checkout $default_branch failed"
 		return
 	fi
-	repo_status ok "clonato · $default_branch @ $(short_head "$repo")"
+	repo_status ok "cloned · $default_branch @ $(short_head "$repo")"
 }
 
 # Read-only: where the repo stands, and the work that exists only here.
@@ -168,13 +168,13 @@ check_repo() {
 	current_branch="$(git -C "$repo" branch --show-current)"
 	unsaved="$(repo_unsaved_work "$repo")"
 	if [[ -z "$unsaved" ]]; then
-		repo_status fine "${current_branch:-HEAD staccato}"
+		repo_status fine "${current_branch:-detached HEAD}"
 		return
 	fi
 	while IFS= read -r item; do
 		local_work "$item"
 	done <<<"$unsaved"
-	repo_status warn "${current_branch:-HEAD staccato} · lavoro solo su questo computer"
+	repo_status warn "${current_branch:-detached HEAD} · work only on this computer"
 }
 
 # A repo already cloned: fetch, then, once its personal files are linked, back
@@ -184,18 +184,18 @@ update_repo() {
 	check_git_lock "$repo"
 
 	if [[ "$MODE" == dry ]]; then
-		would "git fetch origin per controllare gli aggiornamenti"
+		would "git fetch origin to check for updates"
 		align_repo "$repo" "$branch"
 		return
 	fi
 
 	if ! ssh_url_authenticated "$(git -C "$repo" remote get-url origin 2>/dev/null)"; then
-		repo_problem err "fetch saltato: SSH verso origin non autenticato"
+		repo_problem err "fetch skipped: SSH to origin not authenticated"
 		return
 	fi
 
 	if ! quiet_git "git fetch" timeout "$FETCH_TIMEOUT_SECONDS" git -C "$repo" fetch --prune --quiet origin; then
-		repo_problem err "git fetch fallito: non lo tocco"
+		repo_problem err "git fetch failed: leaving it untouched"
 		return
 	fi
 
@@ -212,14 +212,14 @@ align_repo() {
 	local repo="$1" branch="$2"
 
 	if [[ -n "$(git -C "$repo" status --porcelain 2>/dev/null)" ]]; then
-		repo_status skip "file con modifiche non committate: aggiornamento saltato"
-		note local "file con modifiche non committate: aggiornamento saltato"
+		repo_status skip "files with uncommitted changes: update skipped"
+		note local "files with uncommitted changes: update skipped"
 		return
 	fi
 
 	local default_branch current_branch before
 	if ! current_branch="$(git -C "$repo" symbolic-ref -q HEAD)"; then
-		repo_status skip "HEAD staccato @ $(short_head "$repo"): checkout lasciato sul commit attuale"
+		repo_status skip "detached HEAD @ $(short_head "$repo"): checkout left on the current commit"
 		return
 	fi
 	current_branch="${current_branch#refs/heads/}"
@@ -228,8 +228,8 @@ align_repo() {
 
 	if [[ "$current_branch" != "$default_branch" ]] &&
 		! is_branch_finished "$repo" "$current_branch" "$default_branch"; then
-		repo_status skip "branch ${REF}$current_branch${RESET} ancora in corso: aggiornamento saltato"
-		note local "branch ${REF}$current_branch${RESET} ancora in corso: aggiornamento saltato"
+		repo_status skip "branch ${REF}$current_branch${RESET} still in progress: update skipped"
+		note local "branch ${REF}$current_branch${RESET} still in progress: update skipped"
 		return
 	fi
 
@@ -242,22 +242,22 @@ align_repo() {
 	activity "$BLOCK_TITLE › $REPO_NAME › git merge --ff-only"
 	if [[ "$current_branch" != "$default_branch" ]] &&
 		! git -C "$repo" checkout --quiet "$default_branch" 2>/dev/null; then
-		repo_problem err "git checkout $default_branch fallito"
+		repo_problem err "git checkout $default_branch failed"
 		return
 	fi
 
 	if ! git -C "$repo" merge --ff-only --quiet "refs/remotes/origin/$default_branch" 2>/dev/null; then
-		repo_problem warn "$default_branch locale e remoto hanno commit diversi: aggiornamento automatico impossibile"
+		repo_problem warn "local and remote $default_branch have different commits: cannot update automatically"
 		return
 	fi
 
 	list_stale_branches "$repo" "$default_branch"
 	if [[ "$current_branch $before" == "$default_branch $(short_head "$repo")" ]]; then
-		repo_status fine "$default_branch, già aggiornato"
+		repo_status fine "$default_branch, already up to date"
 	elif [[ "$current_branch" == "$default_branch" ]]; then
 		repo_status ok "$default_branch ${DIM}$before → $(short_head "$repo")${RESET}"
 	else
-		repo_status ok "${current_branch:-HEAD staccato} → $default_branch @ $(short_head "$repo")"
+		repo_status ok "${current_branch:-detached HEAD} → $default_branch @ $(short_head "$repo")"
 	fi
 }
 
@@ -310,8 +310,8 @@ suggested_repo_folder() {
 reserved_repo_folder_problem() {
 	local name="$1" url="$2"
 	repo_begin "$name"
-	repo_problem err "cartella riservata agli appunti del workspace, repo non toccato ${DIM}($url)${RESET}"
-	fix_with 44 "in $(path "$WORKSPACE_NOTES_DIR/repos.txt") rinomina la cartella del repo: ${CMD}$(suggested_repo_folder "$url") $url${RESET}"
+	repo_problem err "directory reserved for the workspace notes, repo untouched ${DIM}($url)${RESET}"
+	fix_with 44 "in $(path "$WORKSPACE_NOTES_DIR/repos.txt") rename the repo directory: ${CMD}$(suggested_repo_folder "$url") $url${RESET}"
 }
 
 # ── repos in background jobs ──────────────────────────────────────────────────
@@ -432,7 +432,7 @@ collect_repo_job() {
 	done
 	[[ -f "$id.log" && -n "$LOG_FD" ]] && cat "$id.log" >&"$LOG_FD"
 	if [[ ! -f "$id.result" ]]; then
-		repo_problem err "job interrotto prima della fine"
+		repo_problem err "job stopped before the end"
 		FAILED_REPOS+=("$WORKSPACE_NAME/$name")
 		return
 	fi
@@ -443,7 +443,7 @@ collect_repo_job() {
 	counts="${result[*]:2:6} $line_count"
 	if [[ ! -e "$id.done" || ! "${result[2]:-}" =~ ^[0-5]$ || ! "$counts" =~ ^(0|[1-9][0-9]*)(\ (0|[1-9][0-9]*)){6}$ ]] ||
 		((${#result[@]} < 10 + line_count)); then
-		repo_problem err "risultato incompleto"
+		repo_problem err "incomplete result"
 		FAILED_REPOS+=("$WORKSPACE_NAME/$name")
 		return
 	fi
@@ -524,7 +524,7 @@ check_repos() {
 		repo="$WORKSPACE_DIR/$name"
 		repo_begin "$name"
 		if [[ ! -e "$repo/.git" ]]; then
-			repo_problem err "non clonato ${DIM}· eng sync lo clona${RESET}"
+			repo_problem err "not cloned ${DIM}· eng sync clones it${RESET}"
 			continue
 		fi
 		link_repo_personal_files "$repo" "$name"
@@ -550,30 +550,30 @@ prune_stale_branches() {
 		fi
 	done
 	close_repos
-	section "branch mergiati o rimossi dal remoto"
+	section "branches merged or removed from the remote"
 	report_unpushed_branches "$kept"
 	((${#candidates[@]})) || return 0
 	if $PRUNE; then
 		chosen=("${candidates[@]}")
 	elif ! $IS_INTERACTIVE; then
 		if ((${#candidates[@]} == 1)); then
-			info "1 branch lasciato: eng sync $WORKSPACE_NAME --prune lo cancella"
+			info "1 branch left: eng sync $WORKSPACE_NAME --prune deletes it"
 		else
-			info "${#candidates[@]} branch lasciati: eng sync $WORKSPACE_NAME --prune li cancella"
+			info "${#candidates[@]} branches left: eng sync $WORKSPACE_NAME --prune deletes them"
 		fi
 		return 0
 	else
-		ask "Cancello i ${#candidates[@]} branch locali elencati con commit presenti sul remoto (${#repos[@]} repo)? [s] sì · [n] no · [c] scelgo per repo"
-		case "$ASK_ANSWER" in
-			s | si | sì) chosen=("${candidates[@]}") ;;
+		ask "Delete the ${#candidates[@]} listed local branches whose commits are on the remote (${#repos[@]} repos)? [y] yes · [n] no · [c] choose per repo"
+		case "${ASK_ANSWER,,}" in
+			y | yes) chosen=("${candidates[@]}") ;;
 			c)
 				for name in "${repos[@]}"; do
 					local branches=()
 					for entry in "${candidates[@]}"; do
 						[[ "${entry%% *}" == "$name" ]] && branches+=("${entry#* }")
 					done
-				ask "$name: cancello i branch locali ${branches[*]}? [s/N]"
-					[[ "$ASK_ANSWER" == s ]] || continue
+				ask "$name: delete the local branches ${branches[*]}? [y/N]"
+					[[ "${ASK_ANSWER,,}" == y || "${ASK_ANSWER,,}" == yes ]] || continue
 					for branch in "${branches[@]}"; do
 						chosen+=("$name $branch")
 					done
@@ -582,17 +582,17 @@ prune_stale_branches() {
 		esac
 	fi
 	if ((${#chosen[@]} == 0)); then
-		info "branch locali lasciati"
+		info "local branches left"
 		return 0
 	fi
 	for entry in "${chosen[@]}"; do
 		name="${entry%% *}" branch="${entry#* }"
 		if ! is_branch_pushed "$WORKSPACE_DIR/$name" "$branch"; then
-			warn "$name: branch $branch lasciato, i commit non risultano sul remoto"
+			warn "$name: branch $branch left, its commits are not on the remote"
 		elif git -C "$WORKSPACE_DIR/$name" branch -D "$branch" >/dev/null 2>&1; then
-			ok "${TEXT}$name${RESET}: branch locale ${REF}$branch${RESET} eliminato"
+			ok "${TEXT}$name${RESET}: local branch ${REF}$branch${RESET} deleted"
 		else
-			warn "${TEXT}$name${RESET} git branch -D $branch fallito ${DIM}(checkout in un altro worktree?)${RESET}"
+			warn "${TEXT}$name${RESET} git branch -D $branch failed ${DIM}(checked out in another worktree?)${RESET}"
 		fi
 	done
 }
@@ -607,6 +607,6 @@ report_unpushed_branches() {
 	for name in "${names[@]}"; do
 		branches="$(awk -v name="$name" '$1 == name { printf "%s ", $2 }' <<<"$1")"
 		branches="${branches% }"
-		info "${TEXT}$name${RESET} lasciati ${REF}$branches${RESET}: commit non presenti sul remoto"
+		info "${TEXT}$name${RESET} left ${REF}$branches${RESET}: commits not on the remote"
 	done
 }

@@ -1,3 +1,3 @@
-# Workspace dimostrativo
+# Demo workspace
 
-Questo workspace contiene soltanto progetti e ricordi fittizi per le prove di Engramma.
+This workspace contains only fictitious projects and memories for trying out Engramma.

@@ -21,35 +21,35 @@ teardown() {
 push_from_other_computer() {
 	local other="$TEST_ROOT/other"
 	[[ -d "$other" ]] || git clone --quiet "$TEST_ROOT/remotes/engramma.git" "$other"
-	echo "$1" >>"$other/workspaces/demo/docs/guida.md"
+	echo "$1" >>"$other/workspaces/demo/docs/guide.md"
 	git -C "$other" commit --quiet -am "$1"
 	git -C "$other" push --quiet
 }
 
 @test "downloads the commits of the other computer before syncing" {
-	push_from_other_computer "dall'altro computer"
+	push_from_other_computer "from the other computer"
 
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"engramma: fast-forward di 1 commit da"* ]]
-	[[ "$output" == *"fast-forward di 1 commit da upstream"* ]]
-	grep -q "dall'altro computer" "$NOTES/docs/guida.md"
+	[[ "$output" == *"engramma: fast-forward of 1 commit"*"from"* ]]
+	[[ "$output" == *"fast-forward of 1 commit"*"from upstream"* ]]
+	grep -q "from the other computer" "$NOTES/docs/guide.md"
 }
 
 @test "local check and dry run leave refs unchanged, refresh fetches without merging" {
-	push_from_other_computer "dall'altro computer"
+	push_from_other_computer "from the other computer"
 	local before upstream
 	before="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	upstream="$(git -C "$ENGRAMMA_DIR" rev-parse '@{upstream}')"
 
 	run "$SYNC" check
-	[[ "$output" == *"controllo locale"* ]]
+	[[ "$output" == *"local check"* ]]
 	run "$SYNC" sync demo --dry-run
-	[[ "$output" == *"anteprima locale"* ]]
+	[[ "$output" == *"local preview"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse '@{upstream}')" = "$upstream" ]
 
 	run "$SYNC" check --refresh
-	[[ "$output" == *"1 commit sul remoto da scaricare"* ]]
+	[[ "$output" == *"1 commit"*"on the remote to download"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse '@{upstream}')" != "$upstream" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
 }
@@ -62,25 +62,25 @@ push_from_other_computer() {
 }
 
 @test "reports changes of engramma not saved or not sent" {
-	echo "nuova nota" >>"$NOTES/docs/guida.md"
+	echo "new note" >>"$NOTES/docs/guide.md"
 	run "$SYNC" setup
-	[[ "$output" == *"1 file non committato"* ]]
+	[[ "$output" == *"1 uncommitted file"* ]]
 	[[ "$output" == *"eng save demo"* ]]
-	[[ "$output" != *"push di engramma:"* ]]
+	[[ "$output" != *"push engramma:"* ]]
 
-	git -C "$ENGRAMMA_DIR" commit --quiet -am "nota"
+	git -C "$ENGRAMMA_DIR" commit --quiet -am "note"
 	run "$SYNC" setup
-	[[ "$output" == *"1 commit non inviati al remoto"* ]]
-	[[ "$output" == *"push di engramma:"* ]]
+	[[ "$output" == *"1 commit"*"not pushed to the remote"* ]]
+	[[ "$output" == *"push engramma:"* ]]
 	[[ "$output" != *"eng save demo"* ]]
 }
 
 @test "does not stop when the remote of engramma cannot be reached" {
-	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/manca.git"
+	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/missing.git"
 
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"git fetch fallito"* ]]
+	[[ "$output" == *"git fetch failed"* ]]
 }
 
 @test "links the engramma command and removes it when detaching" {
@@ -100,28 +100,28 @@ push_from_other_computer() {
 	[ "$status" -eq 0 ]
 	[ -z "$output" ]
 
-	push_from_other_computer "dall'altro computer"
-	echo "nuova nota" >>"$NOTES/repo-notes/alpha.md"
+	push_from_other_computer "from the other computer"
+	echo "new note" >>"$NOTES/repo-notes/alpha.md"
 	run "$SYNC" session-start
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"scaricati 1 commit dall'altro computer"* ]]
-	[[ "$output" == *"1 file con modifiche non salvate"* ]]
-	grep -q "dall'altro computer" "$NOTES/docs/guida.md"
+	[[ "$output" == *"downloaded 1 commit"*"from the other computer"* ]]
+	[[ "$output" == *"1 file"*"with unsaved changes"* ]]
+	grep -q "from the other computer" "$NOTES/docs/guide.md"
 }
 
 @test "status lists the work not saved or not sent in every workspace, without changing anything" {
 	"$SYNC" setup >/dev/null
 	"$SYNC" sync demo >/dev/null
-	echo "modifica" >"$WORKSPACE/alpha/nuovo.txt"
-	git -C "$WORKSPACE/beta" switch --quiet -c solo-qui
-	git -C "$WORKSPACE/beta" commit --quiet --allow-empty -m "lavoro locale"
+	echo "change" >"$WORKSPACE/alpha/new.txt"
+	git -C "$WORKSPACE/beta" switch --quiet -c local-only
+	git -C "$WORKSPACE/beta" commit --quiet --allow-empty -m "local work"
 	local before
 	before="$(snapshot)"
 
 	run "$SYNC" check
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha"*"1 file non committato"* ]]
-	[[ "$output" == *"beta"*"branch solo-qui solo locale, mai pushato"* ]]
+	[[ "$output" == *"alpha"*"1 uncommitted file"* ]]
+	[[ "$output" == *"beta"*"branch local-only is local only, never pushed"* ]]
 	[ "$(snapshot)" = "$before" ]
 }
 
@@ -131,7 +131,7 @@ push_from_other_computer() {
 
 	run "$SYNC" check
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"tutto a posto"* ]]
+	[[ "$output" == *"all in place"* ]]
 }
 
 @test "links the completion of the names for bash and zsh, and removes it when detaching" {
@@ -176,29 +176,29 @@ complete_eng() {
 }
 
 @test "save commits and pushes only the files of one workspace" {
-	echo "nota" >"$NOTES/docs/nuova.md"
+	echo "note" >"$NOTES/docs/new.md"
 	mkdir -p "$ENGRAMMA_DIR/global"
-	echo "altro" >"$ENGRAMMA_DIR/global/altro.txt"
+	echo "other" >"$ENGRAMMA_DIR/global/other.txt"
 
 	run "$SYNC" save demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1 file in un commit"*"docs(demo): update notes and memory"* ]]
-	[[ "$output" == *"push fatto"* ]]
+	[[ "$output" == *"1 file"*"in one commit"*"docs(demo): update notes and memory"* ]]
+	[[ "$output" == *"pushed"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s origin/main)" = "docs(demo): update notes and memory" ]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain -- workspaces/demo)" ]
 	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain -- global)" ]
 
 	run "$SYNC" save demo
-	[[ "$output" == *"niente da salvare"* ]]
+	[[ "$output" == *"nothing to save"* ]]
 }
 
 @test "save, new and add refuse options instead of storing them as data" {
 	run "$SYNC" save demo --dry-run
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"--dry-run vale solo"* ]]
-	run "$SYNC" new prova -n
+	[[ "$output" == *"--dry-run only works"* ]]
+	run "$SYNC" new trial -n
 	[ "$status" -eq 2 ]
-	[ ! -e "$ENGRAMMA_DIR/workspaces/prova" ]
+	[ ! -e "$ENGRAMMA_DIR/workspaces/trial" ]
 	run "$SYNC" add demo git@example.com:team/x.git -n
 	[ "$status" -eq 2 ]
 	! grep -q -- "-n" "$NOTES/repos.txt"
@@ -206,7 +206,7 @@ complete_eng() {
 
 @test "save global works without a skills folder" {
 	mkdir -p "$ENGRAMMA_DIR/global"
-	echo "nuovo" >"$ENGRAMMA_DIR/global/file.txt"
+	echo "new" >"$ENGRAMMA_DIR/global/file.txt"
 	[ ! -e "$ENGRAMMA_DIR/skills" ]
 	run "$SYNC" save global
 	[ "$status" -eq 0 ]
@@ -214,17 +214,17 @@ complete_eng() {
 }
 
 @test "save retries a failed push when there are no new files" {
-	echo "nota" >"$NOTES/docs/nuova.md"
-	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/manca.git"
+	echo "note" >"$NOTES/docs/new.md"
+	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/missing.git"
 	run "$SYNC" save demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"push fallito"* ]]
+	[[ "$output" == *"push failed"* ]]
 	local saved
 	saved="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/engramma.git"
 	run "$SYNC" save demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"commit già salvati da inviare"*"push fatto"* ]]
+	[[ "$output" == *"1 commit already saved, to push"*"pushed"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$saved" ]
 	[ "$(git -C "$TEST_ROOT/remotes/engramma.git" rev-parse main)" = "$saved" ]
 }
@@ -234,16 +234,16 @@ complete_eng() {
 	git clone --quiet "$TEST_ROOT/remotes/engramma.git" "$other"
 	"$SYNC" sync demo >/dev/null
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
-	echo "ricordo dal primo computer" >"$memory/MEMORY.md"
+	echo "memory from the first computer" >"$memory/MEMORY.md"
 	"$SYNC" sync demo >/dev/null
 	git -C "$other" pull --quiet --ff-only
-	[ "$(cat "$other/workspaces/demo/memory/alpha/MEMORY.md")" = "ricordo dal primo computer" ]
-	echo "ricordo dal secondo computer" >"$other/workspaces/demo/memory/alpha/MEMORY.md"
+	[ "$(cat "$other/workspaces/demo/memory/alpha/MEMORY.md")" = "memory from the first computer" ]
+	echo "memory from the second computer" >"$other/workspaces/demo/memory/alpha/MEMORY.md"
 	git -C "$other" commit --quiet -am "second computer"
 	git -C "$other" push --quiet
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[ "$(cat "$memory/MEMORY.md")" = "ricordo dal secondo computer" ]
+	[ "$(cat "$memory/MEMORY.md")" = "memory from the second computer" ]
 }
 
 @test "conflicting local memory survives an update from another computer" {
@@ -251,34 +251,34 @@ complete_eng() {
 	local memory other="$TEST_ROOT/other"
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
 	git clone --quiet "$TEST_ROOT/remotes/engramma.git" "$other"
-	echo "ricordo locale" >"$memory/MEMORY.md"
-	echo "ricordo remoto" >"$other/workspaces/demo/memory/alpha/MEMORY.md"
+	echo "local memory" >"$memory/MEMORY.md"
+	echo "remote memory" >"$other/workspaces/demo/memory/alpha/MEMORY.md"
 	git -C "$other" commit --quiet -am "second computer"
 	git -C "$other" push --quiet
 	run "$SYNC" sync demo
-	[[ "$output" == *"non applicati"* ]]
-	[ "$(cat "$memory/MEMORY.md")" = "ricordo locale" ]
-	[ "$(git -C "$ENGRAMMA_DIR" show origin/main:workspaces/demo/memory/alpha/MEMORY.md)" = "ricordo remoto" ]
+	[[ "$output" == *"not applied"* ]]
+	[ "$(cat "$memory/MEMORY.md")" = "local memory" ]
+	[ "$(git -C "$ENGRAMMA_DIR" show origin/main:workspaces/demo/memory/alpha/MEMORY.md)" = "remote memory" ]
 }
 
 @test "new creates an empty workspace and add puts a repo in it" {
-	run "$SYNC" new prova clienti/prova
+	run "$SYNC" new trial clients/trial
 	[ "$status" -eq 0 ]
-	[ "$(cat "$ENGRAMMA_DIR/workspaces/prova/location.txt")" = clienti/prova ]
-	[ -f "$ENGRAMMA_DIR/workspaces/prova/README.md" ]
+	[ "$(cat "$ENGRAMMA_DIR/workspaces/trial/location.txt")" = clients/trial ]
+	[ -f "$ENGRAMMA_DIR/workspaces/trial/README.md" ]
 
-	run "$SYNC" add prova git@example.com:team/prova-api.git main
+	run "$SYNC" add trial git@example.com:team/trial-api.git main
 	[ "$status" -eq 0 ]
-	grep -qx 'prova-api git@example.com:team/prova-api.git main' "$ENGRAMMA_DIR/workspaces/prova/repos.txt"
+	grep -qx 'trial-api git@example.com:team/trial-api.git main' "$ENGRAMMA_DIR/workspaces/trial/repos.txt"
 
-	run "$SYNC" add prova https://example.com/team/prova-api.git
+	run "$SYNC" add trial https://example.com/team/trial-api.git
 	[ "$status" -eq 1 ]
 
-	printf 'prova-web git@example.com:team/prova-web.git' >>"$ENGRAMMA_DIR/workspaces/prova/repos.txt"
-	run "$SYNC" add prova git@example.com:team/prova-docs.git
-	grep -qx 'prova-web git@example.com:team/prova-web.git' "$ENGRAMMA_DIR/workspaces/prova/repos.txt"
-	grep -qx 'prova-docs git@example.com:team/prova-docs.git' "$ENGRAMMA_DIR/workspaces/prova/repos.txt"
-	run "$SYNC" new prova
+	printf 'trial-web git@example.com:team/trial-web.git' >>"$ENGRAMMA_DIR/workspaces/trial/repos.txt"
+	run "$SYNC" add trial git@example.com:team/trial-docs.git
+	grep -qx 'trial-web git@example.com:team/trial-web.git' "$ENGRAMMA_DIR/workspaces/trial/repos.txt"
+	grep -qx 'trial-docs git@example.com:team/trial-docs.git' "$ENGRAMMA_DIR/workspaces/trial/repos.txt"
+	run "$SYNC" new trial
 	[ "$status" -eq 1 ]
 }
 
@@ -287,7 +287,7 @@ complete_eng() {
 	for name in sync check global all help; do
 		run "$SYNC" new "$name"
 		[ "$status" -eq 2 ]
-		[[ "$output" == *"riservato"* ]]
+		[[ "$output" == *"reserved"* ]]
 		[ ! -e "$ENGRAMMA_DIR/workspaces/$name" ]
 	done
 }
@@ -295,9 +295,9 @@ complete_eng() {
 @test "help names check as the default command, in plain words" {
 	run "$SYNC" --help
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"check"*"controlla"* ]]
+	[[ "$output" == *"check"*"checks"* ]]
 	[[ "$output" == *"global"* ]]
-	[[ "$output" != *"drift"* && "$output" != *"proiettato"* ]]
+	[[ "$output" != *"drift"* && "$output" != *"projected"* ]]
 
 	run "$SYNC" --session-start
 	[ "$status" -eq 2 ]
@@ -311,16 +311,16 @@ complete_eng() {
 }
 
 @test "sync retries offline workspace changes without committing other workspaces" {
-	mkdir -p "$ENGRAMMA_DIR/workspaces/altro"
-	echo privata >"$ENGRAMMA_DIR/workspaces/altro/nota.md"
-	echo locale >"$NOTES/docs/nuova.md"
+	mkdir -p "$ENGRAMMA_DIR/workspaces/other"
+	echo private >"$ENGRAMMA_DIR/workspaces/other/note.md"
+	echo local >"$NOTES/docs/new.md"
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/missing.git"
 	run "$SYNC" sync demo
 	[ "$status" -ne 0 ]
 	local saved
 	saved="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
-	[ "$(git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/docs/nuova.md)" = locale ]
-	! git -C "$ENGRAMMA_DIR" cat-file -e HEAD:workspaces/altro/nota.md
+	[ "$(git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/docs/new.md)" = local ]
+	! git -C "$ENGRAMMA_DIR" cat-file -e HEAD:workspaces/other/note.md
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/engramma.git"
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]

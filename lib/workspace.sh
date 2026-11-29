@@ -70,31 +70,31 @@ resolve_workspace_dir() {
 
 	if [[ -n "$REQUESTED_PATH" ]]; then
 		WORKSPACE_DIR="$(realpath -m "$REQUESTED_PATH")"
-		WORKSPACE_DIR_SOURCE="scelta con --path"
+		WORKSPACE_DIR_SOURCE="chosen with --path"
 	elif [[ -n "$saved" ]]; then
 		WORKSPACE_DIR="$saved"
-		WORKSPACE_DIR_SOURCE="salvata in $PATHS_FILE"
+		WORKSPACE_DIR_SOURCE="saved in $PATHS_FILE"
 	else
 		WORKSPACE_DIR="$(default_workspace_path)"
-		WORKSPACE_DIR_SOURCE="predefinita"
+		WORKSPACE_DIR_SOURCE="default"
 	fi
 }
 
 remember_workspace_path() {
 	[[ -n "$REQUESTED_PATH" && "$WORKSPACE_DIR" != "$SAVED_WORKSPACE_DIR" ]] || return 0
 
-	section "cartella"
+	section "directory"
 	if [[ -n "$SAVED_WORKSPACE_DIR" ]]; then
-		warn "prima era $(path "$SAVED_WORKSPACE_DIR"): non viene né spostata né cancellata"
+		warn "was $(path "$SAVED_WORKSPACE_DIR") before: it is neither moved nor deleted"
 	fi
 
 	case "$MODE" in
-		dry) would "salverei $(path "$WORKSPACE_DIR") in $(path "$PATHS_FILE")" ;;
+		dry) would "save $(path "$WORKSPACE_DIR") in $(path "$PATHS_FILE")" ;;
 		*)
 			if save_workspace_path; then
-				ok "$(path "$WORKSPACE_DIR") salvata in $(path "$PATHS_FILE")"
+				ok "$(path "$WORKSPACE_DIR") saved in $(path "$PATHS_FILE")"
 			else
-				problem "impossibile salvare $(path "$WORKSPACE_DIR") in $(path "$PATHS_FILE")"
+				problem "cannot save $(path "$WORKSPACE_DIR") in $(path "$PATHS_FILE")"
 				return 1
 			fi
 			;;
