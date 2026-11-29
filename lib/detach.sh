@@ -8,19 +8,19 @@ detach_link() {
 	if skip_uninstall_link "$link"; then return 0; fi
 
 	if [[ ! -e "$target" ]]; then
-		problem "${REF}$label${RESET}: symlink rotto verso $(path "$target"), lo lascio"
+		problem "${REF}$label${RESET}: broken symlink to $(path "$target"), leaving it"
 		return
 	fi
 
 	if [[ "$MODE" == dry ]]; then
-		would "${REF}$label${RESET}: symlink → copia di $(path "$target")"
+		would "${REF}$label${RESET}: symlink → copy of $(path "$target")"
 		return
 	fi
 
-	staging="$(mktemp -d -- "$link.engramma-XXXXXXXX")" || { problem "${REF}$label${RESET}: impossibile preparare la copia"; return; }
+	staging="$(mktemp -d -- "$link.engramma-XXXXXXXX")" || { problem "${REF}$label${RESET}: cannot prepare the copy"; return; }
 	if ! cp -aH -- "$target" "$staging/copy" || ! diff -qr --no-dereference -- "$target" "$staging/copy" >/dev/null; then
 		rm -rf -- "$staging"
-		problem "${REF}$label${RESET}: copia fallita, il symlink resta"
+		problem "${REF}$label${RESET}: copy failed, the symlink stays"
 		return
 	fi
 	# A directory cannot replace a symlink with rename. Keep the original
@@ -28,25 +28,25 @@ detach_link() {
 	if [[ -d "$staging/copy" ]]; then
 		if ! mv -T -- "$link" "$staging/original"; then
 			rm -rf -- "$staging"
-			problem "${REF}$label${RESET}: impossibile spostare il symlink"
+			problem "${REF}$label${RESET}: cannot move the symlink"
 			return
 		fi
 		if ! mv -Tn -- "$staging/copy" "$link" || [[ -e "$staging/copy" ]]; then
 			if ln -sT -- "$target" "$link"; then
 				rm -rf -- "$staging"
-				problem "${REF}$label${RESET}: sostituzione fallita, symlink ripristinato"
+				problem "${REF}$label${RESET}: replacement failed, symlink restored"
 			else
-				problem "${REF}$label${RESET}: sostituzione fallita, collegamento originale in $(path "$staging/original")"
+				problem "${REF}$label${RESET}: replacement failed, original link in $(path "$staging/original")"
 			fi
 			return
 		fi
 	elif ! mv -T -- "$staging/copy" "$link"; then
 		rm -rf -- "$staging"
-		problem "${REF}$label${RESET}: sostituzione fallita, il symlink resta"
+		problem "${REF}$label${RESET}: replacement failed, the symlink stays"
 		return
 	fi
 	rm -rf -- "$staging"
-	ok "${REF}$label${RESET}: symlink → copia indipendente"
+	ok "${REF}$label${RESET}: symlink → independent copy"
 }
 
 detach_repo_note() {
@@ -57,18 +57,18 @@ detach_repo_note() {
 	[[ -f "$file" && -f "$note" && "$(cat "$file")" == "@$note" ]] || return 0
 
 	if [[ "$MODE" == dry ]]; then
-		would "${FILE}$REPO_NOTE_FILE${RESET}: @import → testo della nota"
+		would "${FILE}$REPO_NOTE_FILE${RESET}: @import → note text"
 		return
 	fi
 
-	staging="$(mktemp -d -- "$file.engramma-XXXXXXXX")" || { problem "${FILE}$REPO_NOTE_FILE${RESET}: impossibile preparare la nota"; return; }
+	staging="$(mktemp -d -- "$file.engramma-XXXXXXXX")" || { problem "${FILE}$REPO_NOTE_FILE${RESET}: cannot prepare the note"; return; }
 	if ! cp -- "$note" "$staging/copy" || ! mv -T -- "$staging/copy" "$file"; then
 		rm -rf -- "$staging"
-		problem "${FILE}$REPO_NOTE_FILE${RESET}: copia della nota fallita, il riferimento originale resta"
+		problem "${FILE}$REPO_NOTE_FILE${RESET}: note copy failed, the original reference stays"
 		return
 	fi
 	rmdir -- "$staging"
-	ok "${FILE}$REPO_NOTE_FILE${RESET}: @import → testo della nota"
+	ok "${FILE}$REPO_NOTE_FILE${RESET}: @import → note text"
 }
 
 detach_repo_files() {
@@ -86,23 +86,23 @@ detach_repo_files() {
 detach_workspace() {
 	local entry name
 
-	section "appunti"
+	section "notes"
 	for entry in .claude docs AGENTS.md mise.toml; do
 		detach_link "$WORKSPACE_DIR/$entry" "$entry" "$WORKSPACE_NOTES_DIR/$entry"
 	done
 
-	section "memoria di Claude"
-	detach_workspace_memory _workspace "$WORKSPACE_DIR" "memoria del workspace"
+	section "Claude memory"
+	detach_workspace_memory _workspace "$WORKSPACE_DIR" "workspace memory"
 	while read -r name _; do
-		detach_workspace_memory "$name" "$WORKSPACE_DIR/$name" "memoria di $name"
+		detach_workspace_memory "$name" "$WORKSPACE_DIR/$name" "memory of $name"
 	done < <(repo_entries)
 
 	while read -r name _; do
 		[[ -e "$WORKSPACE_DIR/$name/.git" ]] || continue
 		repo_begin "$name"
 		detach_repo_note "$WORKSPACE_DIR/$name" "$name"
-		detach_link "$WORKSPACE_DIR/$name/$SHARED_REPO_NOTE_FILE" "nota personale per gli agenti"
-		detach_link "$WORKSPACE_DIR/$name/$SHARED_WORKSPACE_RULES_FILE" "regole del workspace"
+		detach_link "$WORKSPACE_DIR/$name/$SHARED_REPO_NOTE_FILE" "personal note for agents"
+		detach_link "$WORKSPACE_DIR/$name/$SHARED_WORKSPACE_RULES_FILE" "workspace rules"
 		detach_repo_files "$WORKSPACE_DIR/$name" "$name"
 	done < <(repo_entries)
 }
@@ -130,7 +130,7 @@ detach_archive_memories() {
 		target="$(readlink "$entry")"
 		case "$target" in
 			"$ENGRAMMA_DIR"/workspaces/*/memory/*)
-				detach_link "$entry" "memoria di Claude in $(tilde "$entry")"
+				detach_link "$entry" "Claude memory in $(tilde "$entry")"
 				;;
 		esac
 	done
@@ -160,8 +160,8 @@ detach_workspace_agent_files() {
 		[[ -d "$notes" ]] || continue
 		load_workspace "$(basename "$notes")"
 		case "$agent" in
-			claude) detach_link "$WORKSPACE_DIR/.claude" "configurazione Claude del workspace" "$WORKSPACE_NOTES_DIR/.claude" ;;
-			shared) detach_link "$WORKSPACE_DIR/AGENTS.md" "regole del workspace" "$WORKSPACE_NOTES_DIR/AGENTS.md" ;;
+			claude) detach_link "$WORKSPACE_DIR/.claude" "workspace Claude configuration" "$WORKSPACE_NOTES_DIR/.claude" ;;
+			shared) detach_link "$WORKSPACE_DIR/AGENTS.md" "workspace rules" "$WORKSPACE_NOTES_DIR/AGENTS.md" ;;
 		esac
 		while read -r name _; do
 			repo="$WORKSPACE_DIR/$name"
@@ -171,15 +171,15 @@ detach_workspace_agent_files() {
 					detach_repo_note "$repo" "$name"
 					for filename in .claude CLAUDE.md CLAUDE.local.md; do detach_link "$repo/$filename" "$filename" "$WORKSPACE_NOTES_DIR/repo-files/$name/$filename"; done
 					;;
-				codex) detach_link "$repo/.codex" "configurazione Codex" "$WORKSPACE_NOTES_DIR/repo-files/$name/.codex" ;;
-				copilot) detach_link "$repo/.copilot" "configurazione Copilot" "$WORKSPACE_NOTES_DIR/repo-files/$name/.copilot" ;;
+				codex) detach_link "$repo/.codex" "Codex configuration" "$WORKSPACE_NOTES_DIR/repo-files/$name/.codex" ;;
+				copilot) detach_link "$repo/.copilot" "Copilot configuration" "$WORKSPACE_NOTES_DIR/repo-files/$name/.copilot" ;;
 				shared)
 					project_skills "$repo" "$name" detach
 					for filename in .agents AGENTS.md AGENTS.override.md; do detach_link "$repo/$filename" "$filename" "$WORKSPACE_NOTES_DIR/repo-files/$name/$filename"; done
 					;&
 				context)
-					detach_link "$repo/$SHARED_REPO_NOTE_FILE" "nota personale per gli agenti" "$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
-					detach_link "$repo/$SHARED_WORKSPACE_RULES_FILE" "regole del workspace" "$WORKSPACE_NOTES_DIR/AGENTS.md"
+					detach_link "$repo/$SHARED_REPO_NOTE_FILE" "personal note for agents" "$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
+					detach_link "$repo/$SHARED_WORKSPACE_RULES_FILE" "workspace rules" "$WORKSPACE_NOTES_DIR/AGENTS.md"
 					;;
 			esac
 		done < <(repo_entries)

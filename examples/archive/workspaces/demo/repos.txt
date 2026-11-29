@@ -1,1 +1,1 @@
-# <cartella> <url Git del progetto fittizio> [branch]
+# <directory> <Git URL of the fictitious project> [branch]

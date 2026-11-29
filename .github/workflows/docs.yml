@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build:
-    name: Build e verifica dei link
+    name: Build and check links
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

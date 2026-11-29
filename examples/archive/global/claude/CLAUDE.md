@@ -1,3 +1,3 @@
-# Regole generali
+# General rules
 
-Regole valide in ogni progetto, su ogni computer.
+Rules that apply in every project, on every computer.

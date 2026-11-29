@@ -13,7 +13,7 @@ The program lives in its own checkout. Keep the archive that contains your perso
 
 ## Choose an archive
 
-1. **Archive.** Create an archive, attach an existing directory, or clone a private Git URL. The default for new archives and clones is `~/engramma-dati`. The wizard offers to reuse the archive already selected. To replace that selection, see [Detach Engramma](faq.md#detach-engramma).
+1. **Archive.** Create an archive, attach an existing directory, or clone a private Git URL. The default for new archives and clones is `~/engramma-data`. The wizard offers to reuse the archive already selected. To replace that selection, see [Detach Engramma](faq.md#detach-engramma).
 2. **Agents.** Select `claude`, `codex`, and `copilot` in any combination, or choose `none`.
 3. **Claude memory.** When Claude is selected, you can enable memory sync. A new archive defaults to off.
 4. **Preview.** Press `s` to apply, `i` to revise, or Enter to cancel. Press `q` in the earlier prompts to quit. A remote archive is inspected after cloning.
@@ -28,8 +28,8 @@ The wizard opens automatically on first interactive setup, including after `init
 Create an empty private Git repository. Replace `ACCOUNT/PRIVATE-ARCHIVE` and update the local path if needed.
 
 ```bash
-git -C ~/engramma-dati remote add origin git@github.com:ACCOUNT/PRIVATE-ARCHIVE.git
-git -C ~/engramma-dati push -u origin main
+git -C ~/engramma-data remote add origin git@github.com:ACCOUNT/PRIVATE-ARCHIVE.git
+git -C ~/engramma-data push -u origin main
 ```
 
 The upstream set by `git push -u` lets Engramma exchange commits between computers. See the [archive format](archive-format.md) for the directory layout.

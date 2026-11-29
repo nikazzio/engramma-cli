@@ -11,15 +11,15 @@ teardown() {
 }
 
 @test "fails with an unknown workspace" {
-	run "$SYNC" sync sconosciuto
+	run "$SYNC" sync unknown
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"Workspace sconosciuto"* ]]
+	[[ "$output" == *"Unknown workspace"* ]]
 }
 
 @test "fails with an unknown option" {
 	run "$SYNC" sync demo --boh
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"Opzione sconosciuta"* ]]
+	[[ "$output" == *"Unknown option"* ]]
 }
 
 @test "sets up a fresh workspace from scratch" {
@@ -57,7 +57,7 @@ teardown() {
 	run "$SYNC" sync demo --dry-run
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"git clone"* ]]
-	[[ "$output" == *"symlink a"* ]]
+	[[ "$output" == *"symlink to"* ]]
 	[ ! -e "$WORKSPACE" ]
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME" ]
 }
@@ -65,25 +65,25 @@ teardown() {
 @test "check fails on a fresh machine and passes after setup" {
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"da sistemare"* ]]
+	[[ "$output" == *"to fix"* ]]
 	[ ! -e "$WORKSPACE" ]
 
 	"$SYNC" sync demo >/dev/null
 
 	run "$SYNC" check demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"tutto a posto"* ]]
+	[[ "$output" == *"all in place"* ]]
 }
 
 @test "never overwrites a real folder where a link should be" {
 	mkdir -p "$WORKSPACE/docs"
-	echo "mio" >"$WORKSPACE/docs/vecchio.md"
+	echo "mine" >"$WORKSPACE/docs/old.md"
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"docs: cartella locale con 1 file che engramma non ha"* ]]
+	[[ "$output" == *"docs: local directory with 1 files engramma does not have"* ]]
 	[ ! -L "$WORKSPACE/docs" ]
-	[ "$(cat "$WORKSPACE/docs/vecchio.md")" = mio ]
+	[ "$(cat "$WORKSPACE/docs/old.md")" = mine ]
 
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
@@ -91,21 +91,21 @@ teardown() {
 
 @test "never overwrites a personal note with its own content" {
 	git clone --quiet "$(remote_path alpha)" "$WORKSPACE/alpha"
-	echo "appunti miei" >"$WORKSPACE/alpha/CLAUDE.local.md"
+	echo "my notes" >"$WORKSPACE/alpha/CLAUDE.local.md"
 	echo CLAUDE.local.md >>"$WORKSPACE/alpha/.git/info/exclude"
 
 	run "$SYNC" sync demo
-	[[ "$output" == *"ha un contenuto suo"* ]]
-	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "appunti miei" ]
+	[[ "$output" == *"has its own content"* ]]
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "my notes" ]
 }
 
 @test "warns about a leftover CLAUDE.md in the workspace folder" {
 	"$SYNC" sync demo >/dev/null
-	echo "# vecchio" >"$WORKSPACE/CLAUDE.md"
+	echo "# old" >"$WORKSPACE/CLAUDE.md"
 
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"CLAUDE.md residuo"* ]]
+	[[ "$output" == *"stale CLAUDE.md"* ]]
 	[ -f "$WORKSPACE/CLAUDE.md" ]
 }
 
@@ -115,69 +115,69 @@ teardown() {
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
 	rm "$memory"
 	mkdir -p "$memory"
-	echo "- ricordo" >"$memory/MEMORY.md"
+	echo "- memory" >"$memory/MEMORY.md"
 
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"memoria di alpha: cartella locale con file diversi da engramma: MEMORY.md"* ]]
-	[ "$(grep -c "memoria di alpha" <<<"${output%%────*}")" -eq 1 ]
+	[[ "$output" == *"memory of alpha: local directory with files that differ from engramma's: MEMORY.md"* ]]
+	[ "$(grep -c "memory of alpha" <<<"${output%%────*}")" -eq 1 ]
 
 	run "$SYNC" sync demo
 	[ -d "$memory" ] && [ ! -L "$memory" ]
-	[ "$(cat "$NOTES/memory/alpha/MEMORY.md")" = "- memoria alpha" ]
+	[ "$(cat "$NOTES/memory/alpha/MEMORY.md")" = "- alpha memory" ]
 }
 
 @test "leaves a link pointing elsewhere untouched" {
-	mkdir -p "$WORKSPACE" "$TEST_ROOT/altrove"
-	ln -s "$TEST_ROOT/altrove" "$WORKSPACE/docs"
+	mkdir -p "$WORKSPACE" "$TEST_ROOT/elsewhere"
+	ln -s "$TEST_ROOT/elsewhere" "$WORKSPACE/docs"
 
 	run "$SYNC" sync demo
-	[[ "$output" == *"non verso engramma: non lo tocco"* ]]
-	[ "$(readlink "$WORKSPACE/docs")" = "$TEST_ROOT/altrove" ]
+	[[ "$output" == *"not to engramma: leaving it alone"* ]]
+	[ "$(readlink "$WORKSPACE/docs")" = "$TEST_ROOT/elsewhere" ]
 }
 
 @test "skips a repo with uncommitted changes" {
 	"$SYNC" sync demo >/dev/null
 	git -C "$WORKSPACE/alpha" switch --quiet main
-	echo modifica >"$WORKSPACE/alpha/file.txt"
+	echo change >"$WORKSPACE/alpha/file.txt"
 
 	run "$SYNC" sync demo
-	[[ "$output" == *"file con modifiche non committate: aggiornamento saltato"* ]]
+	[[ "$output" == *"files with uncommitted changes: update skipped"* ]]
 	[ "$(current_branch alpha)" = main ]
 }
 
 @test "skips a repo on a branch still in progress" {
 	"$SYNC" sync demo >/dev/null
-	push_to_remote alpha issue/in-corso "lavoro in corso"
+	push_to_remote alpha issue/in-progress "work in progress"
 	git -C "$WORKSPACE/alpha" fetch --quiet origin
-	git -C "$WORKSPACE/alpha" switch --quiet issue/in-corso
+	git -C "$WORKSPACE/alpha" switch --quiet issue/in-progress
 
 	run "$SYNC" sync demo
-	[[ "$output" == *"branch issue/in-corso ancora in corso: aggiornamento saltato"* ]]
-	[ "$(current_branch alpha)" = issue/in-corso ]
+	[[ "$output" == *"branch issue/in-progress still in progress: update skipped"* ]]
+	[ "$(current_branch alpha)" = issue/in-progress ]
 }
 
 @test "moves a finished branch back to develop and fast-forwards it" {
 	"$SYNC" sync demo >/dev/null
-	git -C "$WORKSPACE/alpha" switch --quiet -c issue/finita
-	push_to_remote alpha develop "nuovo lavoro su develop"
+	git -C "$WORKSPACE/alpha" switch --quiet -c issue/finished
+	push_to_remote alpha develop "new work on develop"
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	[ "$(current_branch alpha)" = develop ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse develop)" ]
-	[[ "$output" == *"issue/finita"* ]]
-	[[ "$output" == *"1 branch lasciato: eng sync demo --prune lo cancella"* ]]
-	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finita
+	[[ "$output" == *"issue/finished"* ]]
+	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
+	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
 @test "uses location.txt to find a workspace nested in another folder" {
-	echo "clienti/demo" >"$NOTES/location.txt"
+	echo "clients/demo" >"$NOTES/location.txt"
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[ -d "$HOME/workspace/clienti/demo/alpha/.git" ]
-	[ "$(readlink "$HOME/workspace/clienti/demo/docs")" = "$NOTES/docs" ]
+	[ -d "$HOME/workspace/clients/demo/alpha/.git" ]
+	[ "$(readlink "$HOME/workspace/clients/demo/docs")" = "$NOTES/docs" ]
 	[ ! -e "$WORKSPACE" ]
 }
 
@@ -200,20 +200,20 @@ teardown() {
 	"$SYNC" sync demo >/dev/null
 	echo "services: {}" >"$WORKSPACE/beta/compose.yaml"
 	git -C "$WORKSPACE/beta" add compose.yaml
-	git -C "$WORKSPACE/beta" commit --quiet -m "compose del team"
+	git -C "$WORKSPACE/beta" commit --quiet -m "team compose"
 	mkdir -p "$NOTES/repo-files/beta"
 	echo "services: {}" >"$NOTES/repo-files/beta/compose.yaml"
 
 	run "$SYNC" sync demo
 	[ ! -L "$WORKSPACE/beta/compose.yaml" ]
 	[ -z "$(git -C "$WORKSPACE/beta" status --porcelain)" ]
-	[[ "$output" == *"compose.yaml"*"versionato nel repo"* ]]
+	[[ "$output" == *"compose.yaml"*"tracked in the repo"* ]]
 }
 
 @test "excludes local-only files listed in excludes.txt" {
 	echo "beta .env" >"$NOTES/excludes.txt"
 	"$SYNC" sync demo >/dev/null
-	echo "SEGRETO=1" >"$WORKSPACE/beta/.env"
+	echo "SECRET=1" >"$WORKSPACE/beta/.env"
 
 	[ -z "$(git -C "$WORKSPACE/beta" status --porcelain)" ]
 	! grep -qxF .env "$WORKSPACE/alpha/.git/info/exclude"
@@ -225,25 +225,25 @@ teardown() {
 	echo "services: {}" >"$NOTES/repo-files/beta/compose.yaml"
 
 	run "$SYNC" sync demo
-	[[ "$output" != *"file con modifiche non committate: aggiornamento saltato"* ]]
+	[[ "$output" != *"files with uncommitted changes: update skipped"* ]]
 }
 
 @test "any SSH server that accepts the key counts as authenticated, whatever it prints" {
 	mkdir -p "$TEST_ROOT/bin"
-	printf '#!/bin/sh\necho "logged in as utente"\nexit 0\n' >"$TEST_ROOT/bin/ssh"
+	printf '#!/bin/sh\necho "logged in as user"\nexit 0\n' >"$TEST_ROOT/bin/ssh"
 	chmod +x "$TEST_ROOT/bin/ssh"
-	echo "remoto git@example.test:team/remoto.git" >>"$NOTES/repos.txt"
+	echo "remote git@example.test:team/remote.git" >>"$NOTES/repos.txt"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check demo --refresh
-	[[ "$output" == *"ssh example.test autenticato"* ]]
+	[[ "$output" == *"ssh example.test authenticated"* ]]
 
 	printf '#!/bin/sh\necho "Permission denied (publickey)." >&2\nexit 255\n' >"$TEST_ROOT/bin/ssh"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check demo --refresh
-	[[ "$output" == *"ssh example.test non autenticato"*"Permission denied"* ]]
+	[[ "$output" == *"ssh example.test not authenticated"*"Permission denied"* ]]
 }
 
 @test "a comment at the end of a line is not a field" {
-	sed -i "s#^beta .*#beta $(remote_path beta)   \# repo di prova#" "$NOTES/repos.txt"
-	echo "demo.test   # sito locale" >"$NOTES/hosts.txt"
+	sed -i "s#^beta .*#beta $(remote_path beta)   \# sample repo#" "$NOTES/repos.txt"
+	echo "demo.test   # local site" >"$NOTES/hosts.txt"
 	echo "127.0.0.1 demo.test" >"$ENGRAMMA_HOSTS_FILE"
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
@@ -251,18 +251,18 @@ teardown() {
 }
 
 @test "uses the main branch given in repos.txt" {
-	push_to_remote beta release "lavoro su release"
+	push_to_remote beta release "work on release"
 	sed -i "s#^beta .*#beta $(remote_path beta) release#" "$NOTES/repos.txt"
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	[ "$(current_branch beta)" = release ]
 
-	push_to_remote beta release "altro lavoro su release"
+	push_to_remote beta release "altro work on release"
 	run "$SYNC" sync demo
 	[ "$(current_branch beta)" = release ]
 	[ "$(git -C "$WORKSPACE/beta" rev-parse HEAD)" = "$(git -C "$(remote_path beta)" rev-parse release)" ]
-	[[ "$output" != *"ancora in corso: aggiornamento saltato"* ]]
+	[[ "$output" != *"still in progress: update skipped"* ]]
 }
 
 @test "warns about a missing hostname" {
@@ -270,7 +270,7 @@ teardown() {
 
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"localhost.demo.test non è nel file hosts"* ]]
+	[[ "$output" == *"localhost.demo.test is not in the hosts file"* ]]
 }
 
 @test "moves into engramma a Claude memory written before it was versioned" {
@@ -278,16 +278,16 @@ teardown() {
 	local unversioned
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned"
-	echo "- ricordo" >"$unversioned/MEMORY.md"
+	echo "- memory" >"$unversioned/MEMORY.md"
 
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"memoria di beta: cartella locale al posto del symlink"* ]]
+	[[ "$output" == *"memory of beta: local directory in place of the symlink"* ]]
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$unversioned")" = "$NOTES/memory/beta" ]
-	[ "$(cat "$NOTES/memory/beta/MEMORY.md")" = "- ricordo" ]
+	[ "$(cat "$NOTES/memory/beta/MEMORY.md")" = "- memory" ]
 	ls "$XDG_STATE_HOME"/engramma/backup/adopted/*/* >/dev/null
 	[ ! -e "$ENGRAMMA_DIR/backup" ]
 }
@@ -297,7 +297,7 @@ teardown() {
 	local unversioned
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned" "$TEST_ROOT/bin"
-	echo "ricordo originale" >"$unversioned/MEMORY.md"
+	echo "original memory" >"$unversioned/MEMORY.md"
 	cat >"$TEST_ROOT/bin/cp" <<'EOF'
 #!/bin/bash
 for arg in "$@"; do
@@ -308,9 +308,9 @@ EOF
 	chmod +x "$TEST_ROOT/bin/cp"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"backup non riuscito o diverso dall'originale"* ]]
+	[[ "$output" == *"backup failed or differs from the original"* ]]
 	[ ! -L "$unversioned" ]
-	[ "$(cat "$unversioned/MEMORY.md")" = "ricordo originale" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 	[ ! -e "$NOTES/memory/beta/MEMORY.md" ]
 }
 
@@ -319,22 +319,22 @@ EOF
 	local unversioned
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned" "$TEST_ROOT/bin"
-	echo "ricordo originale" >"$unversioned/MEMORY.md"
+	echo "original memory" >"$unversioned/MEMORY.md"
 	cat >"$TEST_ROOT/bin/cp" <<'EOF'
 #!/bin/bash
 /bin/cp "$@" || exit "$?"
 for arg in "$@"; do
 	if [[ "$arg" == */backup/adopted/* ]]; then
-		echo "backup incompleto" >"$arg/MEMORY.md"
+		echo "incomplete backup" >"$arg/MEMORY.md"
 	fi
 done
 EOF
 	chmod +x "$TEST_ROOT/bin/cp"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"backup non riuscito o diverso dall'originale"* ]]
+	[[ "$output" == *"backup failed or differs from the original"* ]]
 	[ ! -L "$unversioned" ]
-	[ "$(cat "$unversioned/MEMORY.md")" = "ricordo originale" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 	[ ! -e "$NOTES/memory/beta/MEMORY.md" ]
 }
 
@@ -343,7 +343,7 @@ EOF
 	local unversioned
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned" "$TEST_ROOT/bin"
-	echo "ricordo originale" >"$unversioned/MEMORY.md"
+	echo "original memory" >"$unversioned/MEMORY.md"
 	cat >"$TEST_ROOT/bin/cp" <<'EOF'
 #!/bin/bash
 for arg in "$@"; do
@@ -354,9 +354,9 @@ EOF
 	chmod +x "$TEST_ROOT/bin/cp"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"copia non riuscita"* ]]
+	[[ "$output" == *"copy failed"* ]]
 	[ ! -L "$unversioned" ]
-	[ "$(cat "$unversioned/MEMORY.md")" = "ricordo originale" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 	[ -n "$(find "$XDG_STATE_HOME/engramma/backup/adopted" -name MEMORY.md -type f)" ]
 }
 
@@ -365,12 +365,12 @@ EOF
 	local unversioned
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned" "$TEST_ROOT/bin"
-	echo "ricordo originale" >"$unversioned/MEMORY.md"
+	echo "original memory" >"$unversioned/MEMORY.md"
 	cat >"$TEST_ROOT/bin/cp" <<'EOF'
 #!/bin/bash
 for arg in "$@"; do
 	if [[ "$arg" == */memory/beta/MEMORY.md ]]; then
-		echo "nuovo ricordo" >"$arg"
+		echo "new memory" >"$arg"
 		break
 	fi
 done
@@ -379,10 +379,10 @@ EOF
 	chmod +x "$TEST_ROOT/bin/cp"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"copia non riuscita o diversa dall'originale"* ]]
+	[[ "$output" == *"copy failed or differs from the original"* ]]
 	[ ! -L "$unversioned" ]
-	[ "$(cat "$unversioned/MEMORY.md")" = "ricordo originale" ]
-	[ "$(cat "$NOTES/memory/beta/MEMORY.md")" = "nuovo ricordo" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
+	[ "$(cat "$NOTES/memory/beta/MEMORY.md")" = "new memory" ]
 }
 
 @test "restores the original memory if creating its link fails" {
@@ -390,7 +390,7 @@ EOF
 	local unversioned
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned" "$TEST_ROOT/bin"
-	echo "ricordo originale" >"$unversioned/MEMORY.md"
+	echo "original memory" >"$unversioned/MEMORY.md"
 	cat >"$TEST_ROOT/bin/ln" <<'EOF'
 #!/bin/bash
 for arg in "$@"; do
@@ -401,9 +401,9 @@ EOF
 	chmod +x "$TEST_ROOT/bin/ln"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"cartella locale ripristinata"* ]]
+	[[ "$output" == *"local directory restored"* ]]
 	[ ! -L "$unversioned" ]
-	[ "$(cat "$unversioned/MEMORY.md")" = "ricordo originale" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 }
 
 @test "keeps the original memory and its backup if interrupted while linking" {
@@ -411,7 +411,7 @@ EOF
 	local unversioned original
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned" "$TEST_ROOT/bin"
-	echo "ricordo originale" >"$unversioned/MEMORY.md"
+	echo "original memory" >"$unversioned/MEMORY.md"
 	cat >"$TEST_ROOT/bin/ln" <<'EOF'
 #!/bin/bash
 for arg in "$@"; do
@@ -427,24 +427,24 @@ EOF
 	[ "$status" -ne 0 ]
 	original="$(find "$(dirname "$unversioned")" -path '*/memory.engramma-*/original/MEMORY.md' -type f -print -quit)"
 	[ -n "$original" ]
-	[ "$(cat "$original")" = "ricordo originale" ]
+	[ "$(cat "$original")" = "original memory" ]
 	[ -n "$(find "$XDG_STATE_HOME/engramma/backup/adopted" -name MEMORY.md -type f)" ]
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"acquisizione interrotta; cartella originale conservata"* ]]
+	[[ "$output" == *"adoption interrupted; original directory kept"* ]]
 	[ ! -e "$unversioned" ]
 }
 
 @test "ignores memory of projects not listed in the workspace" {
 	"$SYNC" sync demo >/dev/null
 	local other
-	other="$(memory_dir_for "$WORKSPACE/altro-progetto")"
+	other="$(memory_dir_for "$WORKSPACE/other-project")"
 	mkdir -p "$other"
-	echo "- ricordo" >"$other/MEMORY.md"
+	echo "- memory" >"$other/MEMORY.md"
 
 	run "$SYNC" check demo
 	[ "$status" -eq 0 ]
-	[[ "$output" != *"non versionata"* ]]
+	[[ "$output" != *"not versioned"* ]]
 }
 
 @test "does not link a workspace memory that engramma does not have" {
@@ -456,7 +456,7 @@ EOF
 }
 
 @test "clones into the folder given with --path and remembers it" {
-	local custom="$HOME/progetti/demo"
+	local custom="$HOME/projects/demo"
 
 	run "$SYNC" sync demo --path "$custom"
 	[ "$status" -eq 0 ]
@@ -468,36 +468,36 @@ EOF
 
 	run "$SYNC" check demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"~/progetti/demo"* ]]
+	[[ "$output" == *"~/projects/demo"* ]]
 }
 
 @test "dry run with --path does not save the folder" {
-	run "$SYNC" sync demo --path "$HOME/progetti/demo" --dry-run
+	run "$SYNC" sync demo --path "$HOME/projects/demo" --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"salverei"* ]]
+	[[ "$output" == *"save ~/projects/demo in"* ]]
 	[ ! -e "$HOME/.config/engramma/paths" ]
-	[ ! -e "$HOME/progetti" ]
+	[ ! -e "$HOME/projects" ]
 }
 
 @test "changing --path keeps other workspaces and leaves the old folder in place" {
-	echo "altro /da/qualche/parte" >"$HOME/.config-tmp"
+	echo "other /from/somewhere" >"$HOME/.config-tmp"
 	mkdir -p "$HOME/.config/engramma"
 	mv "$HOME/.config-tmp" "$HOME/.config/engramma/paths"
-	"$SYNC" sync demo --path "$HOME/vecchia/demo" >/dev/null
+	"$SYNC" sync demo --path "$HOME/old/demo" >/dev/null
 
-	run "$SYNC" sync demo --path "$HOME/nuova/demo"
-	[[ "$output" == *"prima era"* ]]
-	[ -d "$HOME/vecchia/demo/alpha/.git" ]
-	[ -d "$HOME/nuova/demo/alpha/.git" ]
-	grep -qxF "altro /da/qualche/parte" "$HOME/.config/engramma/paths"
-	grep -qxF "demo $HOME/nuova/demo" "$HOME/.config/engramma/paths"
+	run "$SYNC" sync demo --path "$HOME/new/demo"
+	[[ "$output" == *"was"* ]]
+	[ -d "$HOME/old/demo/alpha/.git" ]
+	[ -d "$HOME/new/demo/alpha/.git" ]
+	grep -qxF "other /from/somewhere" "$HOME/.config/engramma/paths"
+	grep -qxF "demo $HOME/new/demo" "$HOME/.config/engramma/paths"
 	[ "$(grep -c '^demo ' "$HOME/.config/engramma/paths")" -eq 1 ]
 }
 
 @test "fails when an option has no value" {
 	run "$SYNC" sync demo --path
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"Manca la cartella dopo --path"* ]]
+	[[ "$output" == *"Missing directory after --path"* ]]
 }
 
 @test "checks only git when the workspace has no requires.txt" {
@@ -507,24 +507,24 @@ EOF
 }
 
 @test "checks the commands listed in requires.txt" {
-	printf 'git\ncomando-che-non-esiste   # serve per il deploy\n' >"$NOTES/requires.txt"
+	printf 'git\nnonexistent-command   # needed for the deploy\n' >"$NOTES/requires.txt"
 	"$SYNC" sync demo >/dev/null || true
 
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"comando-che-non-esiste non installato"* ]]
+	[[ "$output" == *"nonexistent-command not installed"* ]]
 	[ "$(grep -cE "^ +git +\[  OK  \]$" <<<"$output")" -eq 1 ]
 }
 
 @test "warns without failing when node does not match .nvmrc" {
-	command -v node >/dev/null || skip "node non installato"
+	command -v node >/dev/null || skip "node not installed"
 	"$SYNC" sync demo >/dev/null
 	echo "v1.0.0" >"$WORKSPACE/alpha/.nvmrc"
 
 	run "$SYNC" check demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha richiede Node 1, ma nel progetto risulta Node "* ]]
-	[[ "$output" == *"attiva Node 1 per alpha"* ]]
+	[[ "$output" == *"alpha requires Node 1, but the project has Node "* ]]
+	[[ "$output" == *"activate Node 1 for alpha"* ]]
 }
 
 @test "checks the Node version through mise without installing it during workspace sync" {
@@ -541,54 +541,54 @@ EOF
 	unset ENGRAMMA_NO_MISE
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha: Node 22 richiesto e disponibile nel progetto"* ]]
-	[[ "$output" != *"alpha richiede Node 22, ma"* ]]
+	[[ "$output" == *"alpha: Node 22 required and available in the project"* ]]
+	[[ "$output" != *"alpha requires Node 22, but"* ]]
 }
 
 @test "reports a missing optional command without failing" {
-	printf 'comando-che-non-esiste facoltativo  # solo per il deploy\n' >"$NOTES/requires.txt"
+	printf 'nonexistent-command optional  # only for the deploy\n' >"$NOTES/requires.txt"
 	"$SYNC" sync demo >/dev/null
 
 	run "$SYNC" check demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"comando-che-non-esiste assente, facoltativo"* ]]
+	[[ "$output" == *"nonexistent-command missing, optional"* ]]
 }
 
 @test "reads .nvmrc files without a trailing newline" {
-	command -v node >/dev/null || skip "node non installato"
+	command -v node >/dev/null || skip "node not installed"
 	"$SYNC" sync demo >/dev/null
 	printf '1' >"$WORKSPACE/alpha/.nvmrc"
 	printf '1' >"$WORKSPACE/beta/.nvmrc"
 
 	run "$SYNC" check demo
-	[[ "$output" == *"alpha richiede Node 1"* ]]
-	[[ "$output" == *"beta richiede Node 1"* ]]
+	[[ "$output" == *"alpha requires Node 1"* ]]
+	[[ "$output" == *"beta requires Node 1"* ]]
 }
 
 @test "reports a missing .env for variables used by personal files" {
 	mkdir -p "$NOTES/repo-files/beta"
-	printf 'services:\n  app:\n    environment:\n      A: "${PRIMA}"\n      B: "${SECONDA:-predefinita}"\n      C: "${TERZA}"\n' >"$NOTES/repo-files/beta/compose.yaml"
+	printf 'services:\n  app:\n    environment:\n      A: "${FIRST}"\n      B: "${SECOND:-default}"\n      C: "${THIRD}"\n' >"$NOTES/repo-files/beta/compose.yaml"
 	"$SYNC" sync demo >/dev/null || true
 
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *".env mancante, servono PRIMA TERZA"* ]]
-	[[ "$output" != *"SECONDA"* ]]
+	[[ "$output" == *".env missing, needs FIRST THIRD"* ]]
+	[[ "$output" != *"SECOND"* ]]
 
-	printf 'PRIMA=valore\nTERZA=\n' >"$WORKSPACE/beta/.env"
+	printf 'FIRST=value\nTHIRD=\n' >"$WORKSPACE/beta/.env"
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *".env: variabili mancanti o vuote TERZA"* ]]
+	[[ "$output" == *".env: missing or empty variables THIRD"* ]]
 
-	printf 'PRIMA=valore\nTERZA=altro\n' >"$WORKSPACE/beta/.env"
+	printf 'FIRST=value\nTHIRD=other\n' >"$WORKSPACE/beta/.env"
 	run "$SYNC" check demo
 	[[ "$output" != *".env"* ]]
 }
 
 @test "ignores variables in personal files that are not Docker Compose files" {
 	mkdir -p "$NOTES/repo-files/beta/.claude"
-	echo 'const x = `${index}`' >"$NOTES/repo-files/beta/.claude/esempio.md"
-	echo 'valore: ${NON_COMPOSE}' >"$NOTES/repo-files/beta/altro.yaml"
+	echo 'const x = `${index}`' >"$NOTES/repo-files/beta/.claude/example.md"
+	echo 'value: ${NON_COMPOSE}' >"$NOTES/repo-files/beta/altro.yaml"
 	"$SYNC" sync demo >/dev/null
 
 	run "$SYNC" check demo
@@ -596,62 +596,62 @@ EOF
 }
 
 @test "links shared skills into Claude Code during global sync" {
-	mkdir -p "$ENGRAMMA_DIR/skills/esempio"
-	printf -- '---\nname: esempio\n---\n' >"$ENGRAMMA_DIR/skills/esempio/SKILL.md"
+	mkdir -p "$ENGRAMMA_DIR/skills/example"
+	printf -- '---\nname: example\n---\n' >"$ENGRAMMA_DIR/skills/example/SKILL.md"
 
 	run "$SYNC" sync global
 	[ "$status" -eq 0 ]
-	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/skills/esempio")" = "$ENGRAMMA_DIR/skills/esempio" ]
+	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/skills/example")" = "$ENGRAMMA_DIR/skills/example" ]
 
 	run "$SYNC" check global
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"skill esempio → symlink ok"* ]]
+	[[ "$output" == *"skill example → symlink ok"* ]]
 }
 
 @test "never overwrites a real skill folder with the same name" {
-	mkdir -p "$ENGRAMMA_DIR/skills/esempio" "$ENGRAMMA_CLAUDE_HOME/skills/esempio"
-	echo "mia" >"$ENGRAMMA_CLAUDE_HOME/skills/esempio/SKILL.md"
+	mkdir -p "$ENGRAMMA_DIR/skills/example" "$ENGRAMMA_CLAUDE_HOME/skills/example"
+	echo "mine" >"$ENGRAMMA_CLAUDE_HOME/skills/example/SKILL.md"
 
 	run "$SYNC" sync global
-	[[ "$output" == *"skill esempio: cartella locale con 1 file che engramma non ha"* ]]
-	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/skills/esempio/SKILL.md")" = mia ]
+	[[ "$output" == *"skill example: local directory with 1 files engramma does not have"* ]]
+	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/skills/example/SKILL.md")" = mine ]
 }
 
 @test "reports unversioned skills without failing, unless ignored" {
-	mkdir -p "$ENGRAMMA_CLAUDE_HOME/skills/mia" "$ENGRAMMA_CLAUDE_HOME/skills/strumento" "$ENGRAMMA_CLAUDE_HOME/skills/cartella-senza-skill"
-	touch "$ENGRAMMA_CLAUDE_HOME/skills/mia/SKILL.md" "$ENGRAMMA_CLAUDE_HOME/skills/strumento/SKILL.md"
-	echo "strumento  # installata da uno strumento" >"$ENGRAMMA_DIR/skills-ignore.txt"
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME/skills/mine" "$ENGRAMMA_CLAUDE_HOME/skills/tool" "$ENGRAMMA_CLAUDE_HOME/skills/folder-without-skill"
+	touch "$ENGRAMMA_CLAUDE_HOME/skills/mine/SKILL.md" "$ENGRAMMA_CLAUDE_HOME/skills/tool/SKILL.md"
+	echo "tool  # installed by a tool" >"$ENGRAMMA_DIR/skills-ignore.txt"
 	"$SYNC" sync global >/dev/null
 
 	run "$SYNC" check global
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"skill mia non versionata"* ]]
-	[[ "$output" != *"skill strumento"* ]]
-	[[ "$output" != *"cartella-senza-skill"* ]]
+	[[ "$output" == *"skill mine not versioned"* ]]
+	[[ "$output" != *"skill tool"* ]]
+	[[ "$output" != *"folder-without-skill"* ]]
 }
 
 @test "removes the link of a skill removed from engramma, and only that" {
-	mkdir -p "$ENGRAMMA_DIR/skills/esempio" "$TEST_ROOT/altrove/esterna" "$ENGRAMMA_CLAUDE_HOME/skills"
-	echo skill >"$ENGRAMMA_DIR/skills/esempio/SKILL.md"
+	mkdir -p "$ENGRAMMA_DIR/skills/example" "$TEST_ROOT/elsewhere/external" "$ENGRAMMA_CLAUDE_HOME/skills"
+	echo skill >"$ENGRAMMA_DIR/skills/example/SKILL.md"
 	"$SYNC" sync global >/dev/null
-	rm -r "$ENGRAMMA_DIR/skills/esempio"
-	ln -s "$TEST_ROOT/altrove/esterna" "$ENGRAMMA_CLAUDE_HOME/skills/esterna"
-	ln -s "$TEST_ROOT/altrove/sparita" "$ENGRAMMA_CLAUDE_HOME/skills/sparita"
+	rm -r "$ENGRAMMA_DIR/skills/example"
+	ln -s "$TEST_ROOT/elsewhere/external" "$ENGRAMMA_CLAUDE_HOME/skills/external"
+	ln -s "$TEST_ROOT/elsewhere/vanished" "$ENGRAMMA_CLAUDE_HOME/skills/vanished"
 
 	run "$SYNC" check global
-	[[ "$output" == *"skill esempio: non è più in engramma, symlink rimasto"* ]]
-	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/esempio" ]
+	[[ "$output" == *"skill example: is no longer in engramma, symlink left behind"* ]]
+	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 
 	run "$SYNC" sync global -n
-	[[ "$output" == *"skill esempio: non è più in engramma → toglierei il symlink"* ]]
-	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/esempio" ]
+	[[ "$output" == *"skill example: is no longer in engramma → would remove the symlink"* ]]
+	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 
 	run "$SYNC" sync global
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"skill esempio: non è più in engramma, symlink tolto"* ]]
-	[ ! -L "$ENGRAMMA_CLAUDE_HOME/skills/esempio" ]
-	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/esterna" ]
-	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/sparita" ]
+	[[ "$output" == *"skill example: is no longer in engramma, symlink removed"* ]]
+	[ ! -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
+	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/external" ]
+	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/vanished" ]
 }
 
 engramma_links_under_home() {
@@ -659,9 +659,9 @@ engramma_links_under_home() {
 }
 
 setup_full_workspace() {
-	mkdir -p "$NOTES/repo-files/beta" "$ENGRAMMA_DIR/skills/esempio"
+	mkdir -p "$NOTES/repo-files/beta" "$ENGRAMMA_DIR/skills/example"
 	echo "services: {}" >"$NOTES/repo-files/beta/compose.yaml"
-	echo "skill" >"$ENGRAMMA_DIR/skills/esempio/SKILL.md"
+	echo "skill" >"$ENGRAMMA_DIR/skills/example/SKILL.md"
 	"$SYNC" setup >/dev/null
 	"$SYNC" sync demo >/dev/null
 }
@@ -673,15 +673,15 @@ setup_full_workspace() {
 	[ "$status" -eq 0 ]
 
 	[ ! -L "$WORKSPACE/docs" ]
-	[ "$(cat "$WORKSPACE/docs/guida.md")" = guida ]
+	[ "$(cat "$WORKSPACE/docs/guide.md")" = guide ]
 	[ ! -L "$WORKSPACE/.claude" ]
 	[ ! -L "$(memory_dir_for "$WORKSPACE/alpha")" ]
-	[ "$(cat "$(memory_dir_for "$WORKSPACE/alpha")/MEMORY.md")" = "- memoria alpha" ]
+	[ "$(cat "$(memory_dir_for "$WORKSPACE/alpha")/MEMORY.md")" = "- alpha memory" ]
 	[ ! -L "$WORKSPACE/beta/compose.yaml" ]
-	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "nota alpha" ]
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "alpha note" ]
 	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
 	[ -z "$(git -C "$WORKSPACE/beta" status --porcelain)" ]
-	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/esempio" ]
+	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 }
 
 @test "after detach-all engramma can be deleted without breaking anything" {
@@ -692,10 +692,10 @@ setup_full_workspace() {
 	[ -z "$(engramma_links_under_home)" ]
 
 	rm -rf "$ENGRAMMA_DIR"
-	[ "$(cat "$WORKSPACE/docs/guida.md")" = guida ]
+	[ "$(cat "$WORKSPACE/docs/guide.md")" = guide ]
 	[ "$(cat "$WORKSPACE/beta/compose.yaml")" = "services: {}" ]
-	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/skills/esempio/SKILL.md")" = skill ]
-	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "nota alpha" ]
+	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/skills/example/SKILL.md")" = skill ]
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "alpha note" ]
 }
 
 @test "detach with --dry-run changes nothing" {
@@ -704,17 +704,17 @@ setup_full_workspace() {
 
 	run "$SYNC" detach all --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"symlink → copia"* ]]
+	[[ "$output" == *"symlink → copy"* ]]
 	[ "$(snapshot)" = "$before" ]
 }
 
 @test "detach leaves links that do not point into engramma untouched" {
-	mkdir -p "$WORKSPACE" "$TEST_ROOT/altrove"
-	ln -s "$TEST_ROOT/altrove" "$WORKSPACE/docs"
+	mkdir -p "$WORKSPACE" "$TEST_ROOT/elsewhere"
+	ln -s "$TEST_ROOT/elsewhere" "$WORKSPACE/docs"
 
 	run "$SYNC" detach demo
 	[ "$status" -eq 0 ]
-	[ "$(readlink "$WORKSPACE/docs")" = "$TEST_ROOT/altrove" ]
+	[ "$(readlink "$WORKSPACE/docs")" = "$TEST_ROOT/elsewhere" ]
 }
 
 @test "detach is idempotent" {
@@ -733,7 +733,7 @@ setup_full_workspace() {
 }
 
 @test "detach-all refuses a workspace name, --path or --skip" {
-	run "$SYNC" detach all --path "$HOME/altrove"
+	run "$SYNC" detach all --path "$HOME/elsewhere"
 	[ "$status" -eq 2 ]
 	run "$SYNC" detach all demo
 	[ "$status" -eq 2 ]
@@ -742,14 +742,14 @@ setup_full_workspace() {
 }
 
 @test "detach-all uses the folder saved for each workspace" {
-	mkdir -p "$ENGRAMMA_DIR/skills/esempio"
-	echo skill >"$ENGRAMMA_DIR/skills/esempio/SKILL.md"
+	mkdir -p "$ENGRAMMA_DIR/skills/example"
+	echo skill >"$ENGRAMMA_DIR/skills/example/SKILL.md"
 	"$SYNC" sync demo --path "$HOME/dev/demo" >/dev/null
 
 	run "$SYNC" detach all
 	[ "$status" -eq 0 ]
 	[ ! -L "$HOME/dev/demo/docs" ]
-	[ "$(cat "$HOME/dev/demo/docs/guida.md")" = guida ]
+	[ "$(cat "$HOME/dev/demo/docs/guide.md")" = guide ]
 }
 
 
@@ -759,7 +759,7 @@ setup_full_workspace() {
 	run "$SYNC" demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"demo"* ]]
-	[[ "$output" != *"POSTAZIONE"* ]]
+	[[ "$output" != *"THIS COMPUTER"* ]]
 	[ "$(snapshot)" = "$before" ]
 	[ ! -e "$WORKSPACE/alpha" ]
 
@@ -772,10 +772,10 @@ setup_full_workspace() {
 	"$SYNC" setup >/dev/null
 	run "$SYNC"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"non ancora su questo computer"*"eng sync demo"* ]]
+	[[ "$output" == *"not yet on this computer"*"eng sync demo"* ]]
 
 	"$SYNC" sync demo >/dev/null
-	push_to_remote beta main "nuovo lavoro"
+	push_to_remote beta main "new work"
 	run "$SYNC" sync
 	[ "$status" -eq 0 ]
 	[ "$(git -C "$WORKSPACE/beta" rev-parse HEAD)" = "$(git -C "$(remote_path beta)" rev-parse main)" ]
@@ -787,8 +787,8 @@ setup_full_workspace() {
 	ENGRAMMA_VERBOSE= run "$SYNC" check
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"symlink ok"* ]]
-	[[ "$output" =~ " o demo "+[0-9]+" controlli ok  ~/workspace/demo" ]]
-	[[ "$output" == *"tutto a posto"* ]]
+	[[ "$output" =~ " o demo "+[0-9]+" checks ok  ~/workspace/demo" ]]
+	[[ "$output" == *"all in place"* ]]
 
 	ENGRAMMA_VERBOSE= run "$SYNC" check -v
 	[[ "$output" == *"symlink ok"* ]]
@@ -797,7 +797,7 @@ setup_full_workspace() {
 @test "rejects the old options with a pointer to the help" {
 	run "$SYNC" --global
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"Opzione sconosciuta: --global"* ]]
+	[[ "$output" == *"Unknown option: --global"* ]]
 	[[ "$output" == *"eng --help"* ]]
 
 	run "$SYNC" check demo --dry-run
@@ -811,16 +811,16 @@ setup_full_workspace() {
 	echo codex >"$ENGRAMMA_DIR/global/requires.txt"
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
-	echo "regole del workspace" >"$NOTES/AGENTS.md"
+	echo "workspace rules" >"$NOTES/AGENTS.md"
 	echo "@../AGENTS.md" >"$NOTES/.claude/CLAUDE.md"
 	head -c 40000 /dev/zero | tr '\0' 'x' >"$TEST_ROOT/seeds/alpha/AGENTS.md"
 	git -C "$TEST_ROOT/seeds/alpha" add AGENTS.md
-	push_to_remote alpha develop "istruzioni del team"
+	push_to_remote alpha develop "team instructions"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$(readlink "$WORKSPACE/AGENTS.md")" = "$NOTES/AGENTS.md" ]
-	[[ "$output" == *"AGENTS.md: 39 KB, oltre i 32 KB di project_doc_max_bytes"* ]]
-	[[ "$output" != *"AGENTS.md del workspace"* ]]
+	[[ "$output" == *"AGENTS.md: 39 KB, over the 32 KB of project_doc_max_bytes"* ]]
+	[[ "$output" != *"workspace AGENTS.md"* ]]
 	[ ! -e "$WORKSPACE/alpha/AGENTS.override.md" ]
 }
 
@@ -830,8 +830,8 @@ setup_full_workspace() {
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"docs"*"cartella riservata agli appunti del workspace, repo non toccato"* ]]
-	[[ "$output" == *"rinomina la cartella del repo: remotes-docs $(remote_path docs)"* ]]
+	[[ "$output" == *"docs"*"directory reserved for the workspace notes, repo untouched"* ]]
+	[[ "$output" == *"rename the repo directory: remotes-docs $(remote_path docs)"* ]]
 	[ ! -e "$WORKSPACE/docs" ]
 }
 
@@ -842,8 +842,8 @@ setup_full_workspace() {
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"docs è un clone git di $(remote_path docs), non gli appunti di engramma: non lo tocco"* ]]
-	[[ "$output" == *"mv ~/workspace/demo/docs ~/workspace/demo/remotes-docs"*"aggiungi remotes-docs $(remote_path docs)"* ]]
+	[[ "$output" == *"docs is a git clone of $(remote_path docs), not engramma's notes: leaving it alone"* ]]
+	[[ "$output" == *"mv ~/workspace/demo/docs ~/workspace/demo/remotes-docs"*"add remotes-docs $(remote_path docs)"* ]]
 	[ -d "$WORKSPACE/docs/.git" ]
 }
 
@@ -858,9 +858,9 @@ stable_output() {
 		echo "$name $(remote_path "$name")" >>"$NOTES/repos.txt"
 	done
 	"$SYNC" sync demo >/dev/null
-	push_to_remote beta main "nuovo lavoro su beta"
-	git -C "$WORKSPACE/gamma" switch --quiet -c issue/aperta
-	git -C "$WORKSPACE/gamma" commit --quiet --allow-empty -m "lavoro in corso"
+	push_to_remote beta main "new work su beta"
+	git -C "$WORKSPACE/gamma" switch --quiet -c issue/open
+	git -C "$WORKSPACE/gamma" commit --quiet --allow-empty -m "work in progress"
 	local first second
 
 	first="$(stable_output sync demo -j 1)"
@@ -868,88 +868,88 @@ stable_output() {
 	second="$(stable_output sync demo --jobs 4)"
 	[ "$first" = "$second" ]
 	[[ "$first" == *"beta"*"main"*"→"* ]]
-	[[ "$first" == *"gamma"*"issue/aperta"*"ancora in corso"* ]]
+	[[ "$first" == *"gamma"*"issue/open"*"still in progress"* ]]
 
 	git -C "$WORKSPACE/beta" reset --quiet --hard HEAD~1
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	echo "parallel = false  # uno alla volta" >"$XDG_CONFIG_HOME/engramma/config"
+	echo "parallel = false  # one at a time" >"$XDG_CONFIG_HOME/engramma/config"
 	[ "$(stable_output sync demo)" = "$first" ]
 }
 
 @test "--prune deletes the merged branches without asking" {
 	"$SYNC" sync demo >/dev/null
-	git -C "$WORKSPACE/alpha" branch issue/finita
+	git -C "$WORKSPACE/alpha" branch issue/finished
 
 	run "$SYNC" sync demo --prune
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha: branch locale issue/finita eliminato"* ]]
-	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finita
+	[[ "$output" == *"alpha: local branch issue/finished deleted"* ]]
+	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
 @test "names the slow repos and the failed ones in the summary" {
-	echo "rotto $TEST_ROOT/remotes/manca.git" >>"$NOTES/repos.txt"
+	echo "broken $TEST_ROOT/remotes/manca.git" >>"$NOTES/repos.txt"
 
 	ENGRAMMA_SLOW_REPO_SECONDS=-1 run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"repo falliti  demo/rotto"* ]]
-	[[ "$output" =~ "repo lenti  oltre -1s  demo/alpha "[0-9]+"s · demo/beta "[0-9]+"s" ]]
+	[[ "$output" == *"failed repos  demo/broken"* ]]
+	[[ "$output" =~ "slow repos  over -1s  demo/alpha "[0-9]+"s · demo/beta "[0-9]+"s" ]]
 }
 
 @test "--jobs wants a number, and --jobs and --prune work only with sync" {
 	run "$SYNC" sync demo -j
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"Manca il numero dopo -j"* ]]
-	run "$SYNC" sync demo --jobs tre
+	[[ "$output" == *"Missing number after -j"* ]]
+	run "$SYNC" sync demo --jobs three
 	[ "$status" -eq 2 ]
 	run "$SYNC" setup --prune
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"--jobs e --prune valgono solo con sync"* ]]
+	[[ "$output" == *"--jobs and --prune only work with sync"* ]]
 }
 
 @test "warns about absolute paths in engramma and proposes the ~/ form" {
-	echo 'Leggi /home/nessuno-qui/progetto/README.md, poi /home/nessuno-qui/progetto/**' >"$NOTES/AGENTS.md"
-	echo 'Read($HOME/x) e /home' >>"$NOTES/AGENTS.md"
-	echo '{"permissions": {"allow": ["Read(/home/nessuno-qui/dati/**)"]}}' >"$NOTES/.claude/settings.json"
-	echo '- /home/nessuno-qui/ricordo' >>"$NOTES/memory/alpha/MEMORY.md"
+	echo 'Read /home/nobody-here/project/README.md, then /home/nobody-here/project/**' >"$NOTES/AGENTS.md"
+	echo 'Read($HOME/x) and /home' >>"$NOTES/AGENTS.md"
+	echo '{"permissions": {"allow": ["Read(/home/nobody-here/data/**)"]}}' >"$NOTES/.claude/settings.json"
+	echo '- /home/nobody-here/memory' >>"$NOTES/memory/alpha/MEMORY.md"
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"percorso assoluto /home/nessuno-qui/progetto/README.md: scrivi ~/progetto/README.md · qui non esiste in workspaces/demo/AGENTS.md"* ]]
-	[[ "$output" == *"percorso assoluto /home/nessuno-qui/progetto: scrivi ~/progetto · qui non esiste"* ]]
-	[[ "$output" == *"permesso Read(/home/nessuno-qui/dati/**) con una sola / iniziale"*"scrivi Read(~/dati/**) in workspaces/demo/.claude/settings.json"* ]]
-	[ "$(grep -c 'percorso assoluto\|una sola /' <<<"${output%%────*}")" -eq 3 ]
+	[[ "$output" == *"absolute path /home/nobody-here/project/README.md: write ~/project/README.md · does not exist here in workspaces/demo/AGENTS.md"* ]]
+	[[ "$output" == *"absolute path /home/nobody-here/project: write ~/project · does not exist here"* ]]
+	[[ "$output" == *"permission Read(/home/nobody-here/data/**) with a single leading /"*"write Read(~/data/**) in workspaces/demo/.claude/settings.json"* ]]
+	[ "$(grep -c 'absolute path /\|single leading /' <<<"${output%%────*}")" -eq 3 ]
 }
 
 @test "a branch removed on origin with commits never pushed is preserved even with --prune" {
 	"$SYNC" sync demo >/dev/null
 	git -C "$WORKSPACE/alpha" switch --quiet -c feat/locale
 	git -C "$WORKSPACE/alpha" push --quiet -u origin feat/locale
-	git -C "$WORKSPACE/alpha" commit --quiet --allow-empty -m "lavoro mai pushato"
+	git -C "$WORKSPACE/alpha" commit --quiet --allow-empty -m "work never pushed"
 	git -C "$WORKSPACE/alpha" switch --quiet develop
 	git -C "$(remote_path alpha)" branch --quiet -D feat/locale
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha lasciati feat/locale: commit non presenti sul remoto"* ]]
+	[[ "$output" == *"alpha left feat/locale: commits not on the remote"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/feat/locale
 
 	run "$SYNC" sync demo --prune
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha lasciati feat/locale: commit non presenti sul remoto"* ]]
+	[[ "$output" == *"alpha left feat/locale: commits not on the remote"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/feat/locale
 }
 
 @test "list shows the workspaces with their folder and repos, changing nothing" {
 	run "$SYNC" list
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"demo"*"non su questo computer"*"alpha"* ]]
+	[[ "$output" == *"demo"*"not on this computer"*"alpha"* ]]
 	[ ! -d "$WORKSPACE" ]
 
 	"$SYNC" sync demo >/dev/null
 	run "$SYNC" list demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"● alpha"* ]]
-	[[ "$output" != *"non su questo computer"* ]]
+	[[ "$output" != *"not on this computer"* ]]
 }
 
 @test "a git lock left by an interrupted operation is reported, then removed" {
@@ -957,11 +957,11 @@ stable_output() {
 	touch -d '-5 minutes' "$WORKSPACE/alpha/.git/index.lock" 2>/dev/null || touch -t 202001010000 "$WORKSPACE/alpha/.git/index.lock"
 
 	run "$SYNC" check demo
-	[[ "$output" == *"blocco di git rimasto da un'operazione interrotta"* ]]
+	[[ "$output" == *"git lock left by an interrupted operation"* ]]
 	[ -f "$WORKSPACE/alpha/.git/index.lock" ]
 
 	run "$SYNC" sync demo
-	[[ "$output" == *"blocco di git rimasto da un'operazione interrotta: tolto"* ]]
+	[[ "$output" == *"git lock left by an interrupted operation: removed"* ]]
 	[ ! -f "$WORKSPACE/alpha/.git/index.lock" ]
 }
 
@@ -992,10 +992,10 @@ stable_output() {
 	"$SYNC" sync demo >/dev/null
 	local before
 	before="$(git -C "$WORKSPACE/alpha" rev-parse origin/develop)"
-	push_to_remote alpha develop "nuovo commit"
+	push_to_remote alpha develop "new commit"
 	run "$SYNC" sync demo --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"git fetch origin per controllare gli aggiornamenti"* ]]
+	[[ "$output" == *"git fetch origin to check for updates"* ]]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse origin/develop)" = "$before" ]
 }
 
@@ -1010,10 +1010,10 @@ stable_output() {
 
 	run "$SYNC" check demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"origin diverso"* ]]
+	[[ "$output" == *"different origin"* ]]
 	run "$SYNC" sync demo --dry-run
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"origin diverso"* ]]
+	[[ "$output" == *"different origin"* ]]
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
 	run "$SYNC" sync
@@ -1047,7 +1047,7 @@ stable_output() {
 	: >"$other/repos.txt"
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"destinazione contesa"*demo*other* ]]
+	[[ "$output" == *"contested destination"*demo*other* ]]
 	run "$SYNC" sync
 	[ "$status" -eq 1 ]
 	[ ! -e "$WORKSPACE/docs" ]
@@ -1089,7 +1089,7 @@ stable_output() {
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"cartella di repo ripetuta"* ]]
+	[[ "$output" == *"repo directory repeated"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s)" = 'duplicate repo' ]
 	[ ! -e "$WORKSPACE" ]
 }
@@ -1101,7 +1101,7 @@ stable_output() {
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"origin diverso"* ]]
+	[[ "$output" == *"different origin"* ]]
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
 }
 
@@ -1118,11 +1118,11 @@ stable_output() {
 
 	run "$SYNC" check demo --refresh
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"1 stash solo su questo computer"* ]]
-	[[ "$output" == *"HEAD staccato: commit senza branch locale o remoto"* ]]
+	[[ "$output" == *"1 stash only on this computer"* ]]
+	[[ "$output" == *"detached HEAD: commits without a local or remote branch"* ]]
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"checkout lasciato sul commit attuale"* ]]
+	[[ "$output" == *"checkout left on the current commit"* ]]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$before" ]
 	[ -z "$(current_branch alpha)" ]
 	[ "$(git -C "$WORKSPACE/alpha" stash list --format=%gd)" = 'stash@{0}' ]
@@ -1141,7 +1141,7 @@ stable_output() {
 	run "$SYNC" detach all
 	[ "$status" -eq 0 ]
 	[ ! -L "$old" ]
-	[ "$(cat "$old/MEMORY.md")" = '- memoria alpha' ]
+	[ "$(cat "$old/MEMORY.md")" = '- alpha memory' ]
 	[ "$(readlink "$foreign")" = "$other" ]
 	[ -z "$(find "$ENGRAMMA_CLAUDE_HOME/projects" -name memory -type l -lname "$ENGRAMMA_DIR/*")" ]
 }
@@ -1210,7 +1210,7 @@ stable_output() {
 @test "single repo sync rejects unknown repos and arguments outside one workspace" {
 	run "$SYNC" sync demo --repo missing
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"repo 'missing' assente"* ]]
+	[[ "$output" == *"repo 'missing' missing or invalid"* ]]
 	run "$SYNC" sync --repo alpha
 	[ "$status" -eq 2 ]
 	run "$SYNC" sync global --repo alpha

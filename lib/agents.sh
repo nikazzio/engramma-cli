@@ -57,14 +57,14 @@ load_agent_profile() {
 		[[ -e "$source" ]] || return 0
 	fi
 	if ! mapfile -t entries <"$source" || ((${#entries[@]} != 1)); then
-		say_fail "impossibile leggere la scelta degli agenti in $source"
+		say_fail "cannot read the agent selection in $source"
 		return 1
 	fi
 	read -r ACTIVE_AGENTS CLAUDE_MEMORY extra <<<"${entries[0]}"
 	if ! valid_agent_list "$ACTIVE_AGENTS" ||
 		[[ -n "$extra" || ! "$CLAUDE_MEMORY" =~ ^(on|off)$ ]] ||
 		{ [[ "$CLAUDE_MEMORY" == on ]] && ! agent_in_list "$ACTIVE_AGENTS" claude; }; then
-		say_fail "scelta degli agenti non valida in $source"
+		say_fail "invalid agent selection in $source"
 		return 1
 	fi
 	EXPLICIT_AGENTS=true
@@ -89,14 +89,14 @@ resolve_agent_request() {
 	fi
 	NEXT_CLAUDE_MEMORY="${REQUESTED_CLAUDE_MEMORY:-$CLAUDE_MEMORY}"
 	if ! agent_in_list "$NEXT_AGENTS" claude; then
-		[[ "$REQUESTED_CLAUDE_MEMORY" != on ]] || fail_usage "Per sincronizzare la memoria seleziona anche Claude"
+		[[ "$REQUESTED_CLAUDE_MEMORY" != on ]] || fail_usage "To sync memory, also select Claude"
 		NEXT_CLAUDE_MEMORY=off
 	fi
 }
 
 apply_agent_request() {
 	local agent before="$PROBLEM_COUNT"
-	block "scelta degli agenti" "questa postazione"
+	block "agent selection" "this computer"
 	for agent in "${KNOWN_AGENTS[@]}"; do
 		if agent_enabled "$agent" && ! agent_in_list "$NEXT_AGENTS" "$agent"; then
 			detach_agent_configuration "$agent"
@@ -112,12 +112,12 @@ apply_agent_request() {
 	fi
 	((PROBLEM_COUNT == before)) || return 1
 	if [[ "$MODE" == dry ]]; then
-		would "salverei la scelta per questa postazione"
+		would "would save the selection for this computer"
 	elif ! save_agent_profile "$NEXT_AGENTS" "$NEXT_CLAUDE_MEMORY"; then
-		problem "impossibile salvare la scelta degli agenti"
+		problem "cannot save the agent selection"
 		return 1
 	else
-		ok "scelta salvata per questa postazione"
+		ok "selection saved for this computer"
 	fi
 	ACTIVE_AGENTS="$NEXT_AGENTS"
 	CLAUDE_MEMORY="$NEXT_CLAUDE_MEMORY"
@@ -128,21 +128,21 @@ agents_command() {
 	local agent status
 	for agent in "${KNOWN_AGENTS[@]}"; do
 		if agent_enabled "$agent"; then
-			status="attivo"
-			command -v "$agent" >/dev/null || status+=" · programma da installare"
+			status="active"
+			command -v "$agent" >/dev/null || status+=" · program to install"
 		else
-			status="disattivato"
+			status="disabled"
 		fi
 		printf '  %-8s %s\n' "$agent" "$status"
 	done
 	if [[ "$CLAUDE_MEMORY" == on ]]; then
-		echo "  Memoria di Claude: sincronizzata per i workspace gestiti"
+		echo "  Claude memory: synced for managed workspaces"
 	else
-		echo "  Memoria di Claude: sincronizzazione disattivata"
+		echo "  Claude memory: sync disabled"
 	fi
-	echo "  Memoria di Codex: fuori dalla sincronizzazione"
-	echo "  Memoria di Copilot: gestita da GitHub"
-	echo "  Cambia la scelta con eng setup --agents claude,codex,copilot --claude-memory off"
+	echo "  Codex memory: not synced"
+	echo "  Copilot memory: managed by GitHub"
+	echo "  Change the selection with eng setup --agents claude,codex,copilot --claude-memory off"
 }
 
 # Recognize explicit placeholders, private configuration directories and the
@@ -177,12 +177,12 @@ check_selected_agent() {
 		codex) help=https://github.com/openai/codex ;;
 		copilot) help=https://docs.github.com/copilot/how-tos/copilot-cli/install-copilot-cli ;;
 	esac
-	problem "$agent selezionato, programma assente"
-	fix_with 10 "Installa $agent: $help"
+	problem "$agent selected, program missing"
+	fix_with 10 "Install $agent: $help"
 }
 
 print_managed_context_instructions() {
-	echo 'Prima di lavorare in un repository, rispetta le istruzioni del team del repository. Leggi anche .engramma-workspace.md e .engramma-notes.md se sono presenti nella sua radice. Contengono rispettivamente le regole del workspace e le note personali.'
+	echo 'Before working in a repository, follow the repository team instructions. Also read .engramma-workspace.md and .engramma-notes.md if they are present in its root. They contain the workspace rules and the personal notes, respectively.'
 }
 
 shared_agent_rules() {

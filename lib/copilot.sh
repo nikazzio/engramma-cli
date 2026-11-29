@@ -13,7 +13,7 @@ setup_copilot() {
 			printf '\n\n'
 		fi
 		print_managed_context_instructions
-	)" || { problem "impossibile leggere le regole per Copilot"; return 1; }
-	write_generated_instructions "$COPILOT_HOME_DIR/copilot-instructions.md" "$content" "istruzioni personali di Copilot" "$COPILOT_INSTRUCTIONS_MARKER"
+	)" || { problem "cannot read the rules for Copilot"; return 1; }
+	write_generated_instructions "$COPILOT_HOME_DIR/copilot-instructions.md" "$content" "Copilot personal instructions" "$COPILOT_INSTRUCTIONS_MARKER"
 	link_agent_skills "$COPILOT_HOME_DIR/skills" "Copilot"
 }

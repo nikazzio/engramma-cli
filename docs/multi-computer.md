@@ -53,7 +53,7 @@ The optional hook runs `eng session-start`. It fetches the archive, merges confi
 
 ## Merged settings
 
-Use `unisci` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, the values are preserved and interactive setup asks which to keep.
+Use `merge` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, the values are preserved and interactive setup asks which to keep.
 
 JSON objects merge by key. An array is one value. An empty local object restores keys from the archive. Engramma keeps bases for each archive and destination. Give archives separate destinations when they manage different settings. If a previous base has uncertain origin and the copies differ, Engramma preserves both and asks you to compare them. Compare values in the interactive terminal. Persistent logs record keys, direction, and outcome.
 

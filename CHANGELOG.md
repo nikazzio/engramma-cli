@@ -1,41 +1,41 @@
 # Changelog
 
-## 0.1.0-beta.1 · candidata
+## 0.1.0-beta.1 · candidate
 
-- Sync di progetto aggiorna i workspace selezionati. Per applicare impostazioni, skill generali e plugin della postazione usa `eng setup` o `eng sync global`.
-- `eng sync <ws> --repo <cartella>` aggiorna un solo repo del workspace e ne collega il contesto. Il commit locale dell’archivio contiene solo i dati di quel repo.
-- `eng detach all --uninstall` rimuove i file della postazione registrati e rimasti intatti, con anteprima `--dry-run`. Conserva modifiche locali, anche se scritte durante la rimozione, e permette di ripetere il comando o reinstallare da un altro clone.
+- Project sync updates the selected workspaces. To apply this computer's settings, general skills and plugins, use `eng setup` or `eng sync global`.
+- `eng sync <ws> --repo <directory>` updates a single repo of the workspace and links its context. The local archive commit contains only that repo's data.
+- `eng detach all --uninstall` removes the recorded, untouched files of this computer, with a `--dry-run` preview. It keeps local changes, even those written during the removal, and lets you repeat the command or reinstall from another clone.
 
-- Le scritture di note, esclusioni Git e impostazioni riportano gli errori e lasciano copie utilizzabili per un nuovo tentativo. Le note già tracciate restano del team.
-- Il merge separa le basi per archivio e destinazione. Il log registra chiavi ed esiti. L’inventario distingue memoria collegata, salvata, inviata e da reinviare.
-- Sync conserva i checkout con HEAD staccato. Il controllo segnala gli stash e lo scollegamento completo converte in copie anche i link alle memorie rimasti nei percorsi precedenti.
-- La guida include una prova con remoti locali e il collaudo della migrazione con interruzione, retry e ritorno. La CI prova il setup dal pacchetto estratto.
-- La sincronizzazione controlla i remoti dei checkout e le destinazioni contese prima di aggiornare i progetti. La memoria della cartella condivisa può essere assegnata a un solo workspace.
-- Inventario per file della memoria di Claude nel log e riepilogo per operazione. Anche il salvataggio manuale registra il commit locale e l’esito dell’invio.
-- Setup guidato con scelta di archivio, agenti e memoria, anteprima e sincronizzazione facoltativa del primo workspace.
-- Scelta locale fra Claude Code, Codex e Copilot CLI con `eng setup --agents` e riepilogo con `eng agents`.
-- Copilot CLI riceve istruzioni personali, skill e contesto dei repo. La memoria di Claude può essere disattivata senza perdere i ricordi già collegati.
-- Controlli e anteprime locali, `check --refresh` per verificare il remoto, aiuto per comando e codici distinti per errori d’uso.
-- Percorsi salvati in modo atomico, blocco per archivio e scollegamento che dimentica l’archivio dopo il successo.
-- `--prune` conserva i branch con commit solo locali.
-- Output statico con `--plain`, Unicode comune di default e opzione `--non-interactive`.
-- Documentazione navigabile con Zensical e workflow GitHub Pages.
-- Programma separato dall'archivio privato, con scelta dell'archivio per postazione o per singola esecuzione.
-- Memoria nativa Claude con acquisizione verificata, backup e gestione delle interruzioni.
-- Salvataggio e invio ritentabile dei commit locali.
-- Test isolati e strumenti per CI e release.
-- `eng <ws>` ed `eng global` controllano senza cambiare niente; `global` si usa come un workspace con check, sync, save e detach.
-- `eng tools` e `eng tools install`: programmi di mise e di `requires.txt`, con mise obbligatorio e `mise.toml` per workspace.
-- `eng integrations` e `global/integrations.txt`: boost, caveman, code-review-graph e repomix attivi solo se elencati.
-- I backup stanno in `~/.local/state/engramma/backup/`, fuori dall'archivio.
-- I nomi dei comandi, `global` e `all` non si possono usare come nomi di workspace.
-- Un file del team non viene sostituito da un file personale con lo stesso nome; copie e backup falliti non cancellano più il file locale; i conflitti dei file uniti si scelgono per chiave; un `settings.json` svuotato non svuota l'archivio.
-- Documentazione riorganizzata in `docs/`.
-- `eng tools` mostra gli errori di mise e suggerisce l’attivazione con l’eseguibile presente sul computer.
-- `eng integrations` allinea i simboli alle colonne e verifica lo stato dei plugin di Claude installato.
-- Il completamento Bash e zsh segue gli argomenti del comando. `--version` funziona anche dopo le altre opzioni.
-- Lo scollegamento segnala copie e sostituzioni fallite. La guida descrive come verificare lo scambio della memoria fra due installazioni.
-- `eng` parte anche senza archivio: mostra la schermata, segnala il problema e controlla i comandi `eng`, mise e git. `eng setup` crea i comandi anche in quel caso.
-- `eng init` crea un archivio nuovo da un esempio. `eng setup <indirizzo o cartella>` collega o clona un archivio esistente. Entrambi ricordano il percorso e non sovrascrivono niente.
-- L'output standard è più breve: una riga per sezione con l'icona dell'esito, i problemi elencati una sola volta in fondo con il comando che li risolve, il logo solo con `eng setup`. `-v` mantiene l'output completo. Icone `nerd`, `unicode` o `ascii` con `ENGRAMMA_ICONS` o `icons` nel file di configurazione.
-- I collegamenti `eng` ed `engramma` che puntano a un'altra copia del programma sono un solo problema, con il comando per riportarli qui.
+- Writes of notes, Git exclusions and settings report errors and leave usable copies for a retry. Notes already tracked stay with the team.
+- The merge keeps separate bases per archive and destination. The log records keys and results. The inventory tells apart linked, saved, pushed and to-be-pushed-again memory.
+- Sync preserves checkouts with a detached HEAD. The check reports stashes, and a full detach also converts memory links left in earlier paths into copies.
+- The guide includes a trial with local remotes and the migration acceptance test with interruption, retry and rollback. CI tests the setup from the extracted package.
+- Sync checks the checkouts' remotes and contested destinations before updating projects. The shared directory memory can be assigned to only one workspace.
+- Per-file inventory of Claude memory in the log and a summary per operation. A manual save also records the local commit and the push result.
+- Guided setup with a choice of archive, agents and memory, a preview, and optional sync of the first workspace.
+- Local choice among Claude Code, Codex and Copilot CLI with `eng setup --agents` and a summary with `eng agents`.
+- Copilot CLI receives personal instructions, skills and repo context. Claude memory can be turned off without losing the memories already linked.
+- Local checks and previews, `check --refresh` to verify the remote, per-command help and distinct codes for usage errors.
+- Paths saved atomically, a lock per archive, and a detach that forgets the archive after success.
+- `--prune` keeps branches with local-only commits.
+- Static output with `--plain`, common Unicode by default and a `--non-interactive` option.
+- Browsable documentation with Zensical and a GitHub Pages workflow.
+- Program separate from the private archive, with the archive chosen per computer or per single run.
+- Native Claude memory with verified capture, backup and handling of interruptions.
+- Retryable save and push of local commits.
+- Isolated tests and tools for CI and releases.
+- `eng <ws>` and `eng global` check without changing anything; `global` is used like a workspace with check, sync, save and detach.
+- `eng tools` and `eng tools install`: mise programs and `requires.txt` programs, with mise required and a `mise.toml` per workspace.
+- `eng integrations` and `global/integrations.txt`: boost, caveman, code-review-graph and repomix active only if listed.
+- Backups live in `~/.local/state/engramma/backup/`, outside the archive.
+- Command names, `global` and `all` cannot be used as workspace names.
+- A team file is not replaced by a personal file with the same name; failed copies and backups no longer delete the local file; conflicts in merged files are chosen per key; an emptied `settings.json` does not empty the archive.
+- Documentation reorganized in `docs/`.
+- `eng tools` shows mise errors and suggests activation with the executable present on the computer.
+- `eng integrations` aligns symbols to the columns and checks the state of the installed Claude plugins.
+- Bash and zsh completion follows the command's arguments. `--version` also works after the other options.
+- Detach reports failed copies and replacements. The guide describes how to verify the memory exchange between two installations.
+- `eng` also starts without an archive: it shows the screen, reports the problem and checks the `eng`, mise and git commands. `eng setup` creates the commands in that case too.
+- `eng init` creates a new archive from an example. `eng setup <address or directory>` links or clones an existing archive. Both remember the path and overwrite nothing.
+- Standard output is shorter: one line per section with the result icon, problems listed once at the end with the command that fixes them, the logo only with `eng setup`. `-v` keeps the full output. Icons `nerd`, `unicode` or `ascii` with `ENGRAMMA_ICONS` or `icons` in the configuration file.
+- The `eng` and `engramma` links that point to another copy of the program are a single problem, with the command to bring them back here.

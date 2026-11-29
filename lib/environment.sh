@@ -20,7 +20,7 @@ hosts_files_to_check() {
 required_commands() {
 	{
 		echo git
-		read_list_file "$WORKSPACE_NOTES_DIR/requires.txt" | awk '{ print $1, ($2 == "facoltativo" ? "facoltativo" : "") }'
+		read_list_file "$WORKSPACE_NOTES_DIR/requires.txt" | awk '{ print $1, ($2 == "optional" ? "optional" : "") }'
 	} | awk '!seen[$1]++'
 }
 
@@ -29,10 +29,10 @@ check_commands() {
 	while read -r command optional; do
 		if command -v "$command" >/dev/null; then
 			fine "${REF}$command${RESET}"
-		elif [[ "$optional" == facoltativo ]]; then
-			fine "${REF}$command${RESET} assente, facoltativo"
+		elif [[ "$optional" == optional ]]; then
+			fine "${REF}$command${RESET} missing, optional"
 		else
-			problem "${REF}$command${RESET} non installato"
+			problem "${REF}$command${RESET} not installed"
 		fi
 	done < <(required_commands)
 }
@@ -52,16 +52,16 @@ check_node_version() {
 		fi
 		installed="$(sed -nE 's/^v([0-9]+).*/\1/p' <<<"$version")"
 		if [[ "$required" == "$installed" ]]; then
-			fine "$name: Node $installed richiesto e disponibile nel progetto"
+			fine "$name: Node $installed required and available in the project"
 		elif [[ -z "$installed" ]]; then
-			warn "$name richiede Node $required; impossibile verificare la versione nel progetto"
-			[[ -n "$mise" ]] && next_step 20 "verifica Node in $name: ${CMD}cd $(tilde "$repo") && mise exec -- node --version${RESET}"
+			warn "$name requires Node $required; cannot verify the version in the project"
+			[[ -n "$mise" ]] && next_step 20 "check Node in $name: ${CMD}cd $(tilde "$repo") && mise exec -- node --version${RESET}"
 		else
-			warn "$name richiede Node $required, ma nel progetto risulta Node $installed"
+			warn "$name requires Node $required, but the project has Node $installed"
 			if [[ -n "$mise" ]]; then
-				next_step 20 "verifica la versione Node configurata per $name: ${CMD}cd $(tilde "$repo") && mise ls node${RESET}"
+				next_step 20 "check the Node version configured for $name: ${CMD}cd $(tilde "$repo") && mise ls node${RESET}"
 			else
-				next_step 20 "attiva Node $required per $name e verifica con ${CMD}cd $(tilde "$repo") && node --version${RESET}"
+				next_step 20 "activate Node $required for $name and check with ${CMD}cd $(tilde "$repo") && node --version${RESET}"
 			fi
 		fi
 	done < <(selected_repo_entries)
@@ -118,10 +118,10 @@ check_ssh() {
 		activity "$BLOCK_TITLE › ssh -T ${host#*@}"
 		output="$(ssh_probe "$host")"
 		if ssh_probe_accepted "$host"; then
-			fine "ssh ${host#*@} autenticato"
+			fine "ssh ${host#*@} authenticated"
 		else
-			problem "ssh ${REF}${host#*@}${RESET} non autenticato ${DIM}($(tail -n 1 <<<"${output:-nessuna risposta}"))${RESET}: clone e fetch dei suoi repo saltati"
-			ssh_agent_has_keys || next_step 15 "carica la chiave nell'agent SSH: apri un terminale (keychain chiede la passphrase), poi rilancia"
+			problem "ssh ${REF}${host#*@}${RESET} not authenticated ${DIM}($(tail -n 1 <<<"${output:-no response}"))${RESET}: clone and fetch of its repos skipped"
+			ssh_agent_has_keys || next_step 15 "load the key into the SSH agent: open a terminal (keychain asks for the passphrase), then run again"
 		fi
 	done < <(ssh_hosts_of_repos)
 }
@@ -166,15 +166,15 @@ check_hosts() {
 	hosts_file="$(hosts_files_to_check)"
 	while read -r hostname; do
 		if [[ -r "$hosts_file" ]] && grep -qE "^[^#]*[[:space:]]$hostname([[:space:]]|$)" "$hosts_file"; then
-			fine "$hostname nel file hosts"
+			fine "$hostname in the hosts file"
 		else
-			problem "$hostname non è nel file hosts ${DIM}($hosts_file)${RESET}: aggiungi ${REF}127.0.0.1 $hostname${RESET} da amministratore"
+			problem "$hostname is not in the hosts file ${DIM}($hosts_file)${RESET}: add ${REF}127.0.0.1 $hostname${RESET} as administrator"
 		fi
 	done < <(read_list_entries "$WORKSPACE_NOTES_DIR/hosts.txt")
 }
 
 check_environment() {
-	section "ambiente"
+	section "environment"
 	check_commands
 	check_node_version
 	if $NETWORK_CHECKS; then check_ssh; fi

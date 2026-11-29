@@ -31,7 +31,7 @@ teardown() {
 	[ "$(cat "$XDG_CONFIG_HOME/engramma/archive")" = "$ARCHIVE" ]
 	run "$SYNC" --print-data-dir
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Archivio non valido"* ]]
+	[[ "$output" == *"Invalid archive"* ]]
 	[ ! -e "$TEST_ROOT/missing" ]
 }
 
@@ -62,7 +62,7 @@ teardown() {
 	before="$(snapshot)"
 	run "$SYNC" list
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Archivio non configurato"* ]]
+	[[ "$output" == *"Archive not configured"* ]]
 	run "$SYNC" --help
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"--data-dir"* ]]
@@ -80,7 +80,7 @@ teardown() {
 	mkdir -p "$ARCHIVE/nested/workspaces"
 	run "$SYNC" --data-dir "$ARCHIVE/nested" list
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"radice di un repository Git"* ]]
+	[[ "$output" == *"root of a Git repository"* ]]
 }
 
 @test "saved archive configuration is literal text rather than executable shell" {
@@ -100,7 +100,7 @@ teardown() {
 	[ ! -e "$program/global" ]
 	run "$program/bin/sync.sh" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Configura la postazione con "* ]]
+	[[ "$output" == *"Set up this computer with "* ]]
 	[ ! -e "$HOME/.local/bin/eng" ]
 
 	run "$program/bin/sync.sh" setup
@@ -113,13 +113,13 @@ teardown() {
 	run "$HOME/.local/bin/eng" detach all
 	[ "$status" -eq 0 ]
 	[ ! -L "$memory" ]
-	[ "$(cat "$memory/MEMORY.md")" = "- memoria alpha" ]
+	[ "$(cat "$memory/MEMORY.md")" = "- alpha memory" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
 	[ -f "$program/bin/sync.sh" ]
 }
 
 @test "zsh completion uses an explicit archive without changing the default" {
-	command -v zsh >/dev/null || skip "zsh non installato"
+	command -v zsh >/dev/null || skip "zsh not installed"
 	mkdir -p "$TEST_ROOT/bin" "$ENGRAMMA_DIR/workspaces/explicit-only"
 	ln -s "$(realpath "$SYNC")" "$TEST_ROOT/bin/eng"
 	run env PATH="$TEST_ROOT/bin:$PATH" zsh -f -c '
@@ -150,7 +150,7 @@ teardown() {
 	# Select the first archive explicitly; the saved default is the second clone.
 	"$SYNC" --data-dir "$ENGRAMMA_DIR" sync demo >/dev/null
 	first_memory="$(memory_dir_for "$WORKSPACE/alpha")"
-	echo "ricordo dal primo computer" >"$first_memory/MEMORY.md"
+	echo "memory from the first computer" >"$first_memory/MEMORY.md"
 	"$SYNC" --data-dir "$ENGRAMMA_DIR" sync demo >/dev/null
 	# Both machines exchange through the same bare remote.
 	env HOME="$other_home" XDG_CONFIG_HOME="$other_home/.config" XDG_DATA_HOME="$other_home/.local/share" \
@@ -158,7 +158,7 @@ teardown() {
 		"$SYNC" --data-dir "$ARCHIVE" sync demo >/dev/null
 	second_memory="$other_home/.claude/projects/$(printf '%s' "$other_home/workspace/demo/alpha" | sed 's#[^A-Za-z0-9]#-#g')/memory"
 	[ -L "$second_memory" ]
-	[ "$(cat "$second_memory/MEMORY.md")" = "ricordo dal primo computer" ]
+	[ "$(cat "$second_memory/MEMORY.md")" = "memory from the first computer" ]
 	[ "$(sha256sum "$SYNC")" = "$program_before" ]
 	[ "$(cat "$XDG_CONFIG_HOME/engramma/archive")" = "$ARCHIVE" ]
 }
@@ -196,9 +196,9 @@ teardown() {
 	before="$(snapshot)"
 	run "$SYNC"
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"archivio:"*"non disponibile"* ]]
-	[[ "$output" == *"Archivio non configurato"* ]]
-	[[ "$output" == *"POSTAZIONE"* ]]
+	[[ "$output" == *"archive:"*"not available"* ]]
+	[[ "$output" == *"Archive not configured"* ]]
+	[[ "$output" == *"THIS COMPUTER"* ]]
 	[ ! -e "$HOME/.local/bin/eng" ]
 	[ "$(snapshot)" = "$before" ]
 }
@@ -208,7 +208,7 @@ teardown() {
 	unset ENGRAMMA_DIR
 	run "$SYNC" setup
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Archivio non configurato"* ]]
+	[[ "$output" == *"Archive not configured"* ]]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$(realpath "$SYNC")" ]
 	[ "$(readlink "$HOME/.local/bin/engramma")" = "$(realpath "$SYNC")" ]
 }
@@ -225,8 +225,8 @@ teardown() {
 	printf '%s\n' "$TEST_ROOT/missing" >"$XDG_CONFIG_HOME/engramma/archive"
 	run "$SYNC"
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Archivio non valido: $TEST_ROOT/missing"* ]]
-	[[ "$output" == *"POSTAZIONE"* ]]
+	[[ "$output" == *"Invalid archive: $TEST_ROOT/missing"* ]]
+	[[ "$output" == *"THIS COMPUTER"* ]]
 }
 
 @test "commands that need the archive stop with the same screen and write nothing" {
@@ -236,8 +236,8 @@ teardown() {
 		# shellcheck disable=SC2086
 		run "$SYNC" $command
 		[ "$status" -eq 1 ]
-		[[ "$output" == *"Archivio non configurato"* ]]
-		[[ "$output" != *"POSTAZIONE"* ]]
+		[[ "$output" == *"Archive not configured"* ]]
+		[[ "$output" != *"THIS COMPUTER"* ]]
 	done
 	[ ! -e "$HOME/.local/bin/eng" ]
 }
@@ -246,6 +246,6 @@ teardown() {
 	rm "$XDG_CONFIG_HOME/engramma/archive"
 	unset ENGRAMMA_DIR
 	run "$SYNC" log
-	[[ "$output" == *"nessun log"* ]]
-	[[ "$output" != *"Archivio non configurato"* ]]
+	[[ "$output" == *"no log"* ]]
+	[[ "$output" != *"Archive not configured"* ]]
 }

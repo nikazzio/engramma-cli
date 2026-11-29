@@ -13,24 +13,24 @@ dir=$("${commands[$service]}" "${archive_args[@]}" --print-data-dir 2>/dev/null)
 local -a workspaces option_list
 workspaces=()
 [[ -n $dir ]] && workspaces=($dir/workspaces/*(N/:t))
-option_list=('--version:versione del programma' '--plain:output statico' '--non-interactive:salta le domande' '-h:aiuto' '--help:aiuto')
+option_list=('--version:program version' '--plain:static output' '--non-interactive:skip the questions' '-h:help' '--help:help')
 if (( CURRENT == offset )); then
-	option_list+=('-v:mostra anche i controlli passati' '--verbose:mostra anche i controlli passati' '--refresh:aggiorna lo stato remoto')
-	(( offset == 2 )) && option_list+=('--data-dir:archivio per questa esecuzione')
+	option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed' '--refresh:update the remote state')
+	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
 else
 	case $words[offset] in
-		init) option_list+=('-n:mostra senza eseguire' '--dry-run:mostra senza eseguire') ;;
-		sync|setup|detach) option_list+=('-n:mostra senza eseguire' '--dry-run:mostra senza eseguire') ;&
-		check) option_list+=('-v:mostra anche i controlli passati' '--verbose:mostra anche i controlli passati') ;;
+		init) option_list+=('-n:show without running' '--dry-run:show without running') ;;
+		sync|setup|detach) option_list+=('-n:show without running' '--dry-run:show without running') ;&
+		check) option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed') ;;
 	esac
 	if [[ $words[offset] == (check|global) ]]; then
-		option_list+=('--refresh:aggiorna lo stato remoto')
+		option_list+=('--refresh:update the remote state')
 	elif [[ $words[offset] == setup ]]; then
-		option_list+=('--wizard:configurazione guidata' '--agents:agenti da configurare' '--claude-memory:sincronizzazione memoria Claude')
+		option_list+=('--wizard:guided configuration' '--agents:agents to configure' '--claude-memory:Claude memory sync')
 	elif [[ $words[offset] == detach && $words[offset+1] == all ]]; then
-		option_list+=('--uninstall:rimuove i file di installazione')
+		option_list+=('--uninstall:remove the installation files')
 	elif [[ $words[offset] == sync ]]; then
-		option_list+=('--repo:sincronizza un solo repo' '--path:cartella dei repo' '-j:repo insieme' '--jobs:repo insieme' '--prune:cancella i branch obsoleti')
+		option_list+=('--repo:sync a single repo' '--path:directory of the repos' '-j:repos at once' '--jobs:repos at once' '--prune:delete stale branches')
 	fi
 fi
 
@@ -45,16 +45,16 @@ case $words[CURRENT-1] in
 		return
 		;;
 	--path | --data-dir) _files -/; return ;;
-	--agents) _values -s , 'agenti' claude codex copilot none; return ;;
+	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;
-	-j | --jobs) _message 'numero di repo insieme'; return ;;
+	-j | --jobs) _message 'number of repos at once'; return ;;
 esac
 
 if [[ $PREFIX == -* ]]; then
-	_describe 'opzione' option_list
+	_describe 'option' option_list
 elif (( CURRENT == offset )); then
-	local -a command_list=('check:controlla senza cambiare niente' 'sync:scarica, sistema e aggiorna i repo' 'setup:primo avvio del computer, o collega un archivio' 'init:crea un archivio nuovo' 'list:workspace e repo' 'tools:programmi installati e mancanti' 'integrations:integrazioni degli agenti' 'agents:agenti selezionati e memoria' 'save:salva e invia un workspace' 'new:nuovo workspace' 'add:aggiunge un repo' 'log:ultimo log' 'detach:collegamenti in copie' 'help:aiuto' 'global:configurazione del computer')
-	_describe 'comando' command_list
+	local -a command_list=('check:check without changing anything' 'sync:download, fix and update the repos' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'tools:installed and missing tools' 'integrations:agent integrations' 'agents:selected agents and memory' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:last log' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
+	_describe 'command' command_list
 	_describe 'workspace' workspaces
 elif [[ $words[offset] == detach ]]; then
 	compadd all global $workspaces

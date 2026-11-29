@@ -67,7 +67,7 @@ save_installation_receipt() (
 
 track_installed_file() {
 	if ! save_installation_receipt "$@"; then
-		warn "impossibile registrare $(path "$1") per la disinstallazione"
+		warn "cannot record $(path "$1") for the uninstall"
 	fi
 }
 
@@ -84,7 +84,7 @@ remove_unchanged_file() {
 	fi
 	# A hard link never replaces a file written at the original path.
 	if ! { ln -PT -- "$staged" "$file" 2>/dev/null && rm -- "$staged"; }; then
-		problem "copia precedente di $(path "$file") conservata in $(path "$staged")"
+		problem "previous copy of $(path "$file") kept in $(path "$staged")"
 	fi
 	[[ "$current" == "$expected" ]] && return 1
 	return 2
@@ -92,11 +92,11 @@ remove_unchanged_file() {
 
 remove_recorded_installation() {
 	local directory receipt file expected current key removal
-	directory="$(installation_directory)" || { problem "registro di installazione inaccessibile"; return; }
+	directory="$(installation_directory)" || { problem "installation record not accessible"; return; }
 	# An unreadable registry would look empty and leave installed files behind.
 	if [[ -e "$directory" || -L "$directory" ]] &&
 		! [[ -d "$directory" && ! -L "$directory" && -r "$directory" && -x "$directory" ]]; then
-		problem "registro di installazione illeggibile in $(path "$directory")"
+		problem "installation record unreadable in $(path "$directory")"
 		return
 	fi
 	for receipt in "$directory"/*; do
@@ -105,11 +105,11 @@ remove_recorded_installation() {
 			! key="$(installation_key "$file")" || [[ "${receipt##*/}" != "$key" ]] ||
 			[[ "$file" != "$(installation_path "$file")" ||
 				! "$expected" =~ ^(link:[0-9a-f]{64}|file:[0-9a-f]{64}:[0-7]{1,4})$ ]]; then
-			problem "voce del registro di installazione non valida in $(path "$receipt")"
+			problem "invalid installation record entry in $(path "$receipt")"
 			continue
 		fi
 		if ! current="$(installation_fingerprint "$file")"; then
-			problem "impossibile verificare $(path "$file")"
+			problem "cannot verify $(path "$file")"
 			continue
 		fi
 		if [[ "$current" == link:* ]]; then UNINSTALL_LINKS[$file]=1; fi
@@ -121,18 +121,18 @@ remove_recorded_installation() {
 				remove_unchanged_file "$file" "$expected" || removal=$?
 				case "$removal" in
 				0)
-					ok "rimosso $(path "$file")"
+					ok "removed $(path "$file")"
 					current=absent
 					;;
-				2) warn "conservato $(path "$file"): modificato durante la disinstallazione" ;;
+				2) warn "kept $(path "$file"): changed during the uninstall" ;;
 				*)
-					problem "impossibile rimuovere $(path "$file")"
+					problem "cannot remove $(path "$file")"
 					continue
 					;;
 				esac
 			fi
 		elif [[ "$current" != absent ]]; then
-			warn "conservato $(path "$file"): file modificato o appartenente a un checkout"
+			warn "kept $(path "$file"): file changed or part of a checkout"
 		fi
 		UNINSTALL_RECEIPTS+=("$receipt")
 		# Merge state is keyed like the receipt. Once the merged file is gone it
@@ -146,11 +146,11 @@ remove_recorded_installation() {
 forget_installation_receipts() {
 	local receipt state
 	for receipt in "${UNINSTALL_RECEIPTS[@]}"; do
-		rm -f -- "$receipt" || problem "impossibile aggiornare il registro in $(path "$receipt")"
+		rm -f -- "$receipt" || problem "cannot update the record in $(path "$receipt")"
 	done
 	for state in "${UNINSTALL_MERGE_STATES[@]}"; do
 		[[ -d "$state" && ! -L "$state" ]] || continue
-		rm -rf -- "$state" || problem "impossibile rimuovere lo stato del merge in $(path "$state")"
+		rm -rf -- "$state" || problem "cannot remove the merge state in $(path "$state")"
 	done
 }
 

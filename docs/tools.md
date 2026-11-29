@@ -37,12 +37,12 @@ eng tools install studio
 
 ## Programs outside mise
 
-Declare commands such as Git, SSH, or Docker in `requires.txt`. Engramma checks availability. The manifest keyword `facoltativo` marks an optional command.
+Declare commands such as Git, SSH, or Docker in `requires.txt`. Engramma checks availability. The manifest keyword `optional` marks an optional command.
 
 ```text
 # global/requires.txt
 docker               # sudo apt install docker.io
-netlify facoltativo  # npm install -g netlify-cli
+netlify optional  # npm install -g netlify-cli
 ```
 
 In `global/requires.txt` a comment is an installation hint for a missing command. Engramma can also report multiple installations. In a workspace manifest the comment describes the reason for the requirement.

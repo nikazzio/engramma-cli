@@ -17,7 +17,7 @@ FILES = {"README.md", "LICENSE", "VERSION", "CHANGELOG.md", "CONTRIBUTING.md", "
 def main():
     version = (ROOT / "VERSION").read_text().strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version):
-        raise ValueError("VERSION non valida")
+        raise ValueError("Invalid VERSION")
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
     paths = []
     for name in sorted(filter(None, tracked)):
@@ -25,10 +25,10 @@ def main():
         if relative.parts[0] in DIRECTORIES or name in FILES:
             path = ROOT / relative
             if path.is_symlink() or not path.is_file():
-                raise ValueError(f"File non regolare nella distribuzione: {relative}")
+                raise ValueError(f"Non-regular file in the distribution: {relative}")
             paths.append(path)
     if not paths:
-        raise ValueError("Nessun file versionato da distribuire")
+        raise ValueError("No tracked files to distribute")
     output = ROOT / "dist"
     output.mkdir(exist_ok=True)
     filename = f"engramma-{version}.tar.gz"
@@ -48,7 +48,7 @@ def main():
         temporary.unlink(missing_ok=True)
     digest = hashlib.sha256((output / filename).read_bytes()).hexdigest()
     (output / "SHA256SUMS").write_text(f"{digest}  {filename}\n")
-    print(f"Creati dist/{filename} e dist/SHA256SUMS")
+    print(f"Created dist/{filename} and dist/SHA256SUMS")
 
 
 if __name__ == "__main__":

@@ -74,20 +74,20 @@ integration_mark() {
 integrations_command() {
 	local name hint part state marks incomplete=0 active=() available=()
 	echo ""
-	echo " ${REPO}integrazioni degli agenti${RESET}  ${DIM}$(tilde "$INTEGRATIONS_FILE")${RESET}"
+	echo " ${REPO}agent integrations${RESET}  ${DIM}$(tilde "$INTEGRATIONS_FILE")${RESET}"
 
 	while IFS= read -r name; do
 		[[ -n "$name" ]] && active+=("$name")
 	done < <(read_list_file "$INTEGRATIONS_FILE" 2>/dev/null | sed 's/#.*//' | awk 'NF { print $1 }')
 
 	if ((${#active[@]} == 0)); then
-		echo "   ${DIM}nessuna integrazione attiva${RESET}"
+		echo "   ${DIM}no active integrations${RESET}"
 	else
-		printf '   %-20s %-10s %-8s %s\n' "" "programma" "claude" "codex"
+		printf '   %-20s %-10s %-8s %s\n' "" "program" "claude" "codex"
 	fi
 	for name in "${active[@]}"; do
 		if [[ " ${KNOWN_INTEGRATIONS[*]} " != *" $name "* ]]; then
-			printf '   %s%-20s%s %s\n' "$TEXT" "$name" "$RESET" "${RED}sconosciuta${RESET} ${DIM}(conosciute: ${KNOWN_INTEGRATIONS[*]})${RESET}"
+			printf '   %s%-20s%s %s\n' "$TEXT" "$name" "$RESET" "${RED}unknown${RESET} ${DIM}(known: ${KNOWN_INTEGRATIONS[*]})${RESET}"
 			incomplete=$((incomplete + 1))
 			continue
 		fi
@@ -101,7 +101,7 @@ integrations_command() {
 		if [[ "$state" == missing ]]; then
 			incomplete=$((incomplete + 1))
 			hint="$(read_list_file "$INTEGRATIONS_FILE" | awk -v n="$name" '$1 == n' | head -n 1 | sed -nE 's/^[^#]*#[[:space:]]*//p')"
-			echo "     ${CMD}${hint:-vedi docs/agents.md per installarla}${RESET}"
+			echo "     ${CMD}${hint:-see docs/agents.md to install it}${RESET}"
 		fi
 	done
 
@@ -111,9 +111,9 @@ integrations_command() {
 	if ((${#available[@]})); then
 		local joined="${available[*]}"
 		echo ""
-		echo " ${DIM}disponibili, non attive: ${joined// /, }${RESET}"
+		echo " ${DIM}available, not active: ${joined// /, }${RESET}"
 	fi
 	echo ""
-	echo "   ${GREEN}●${RESET} ${DIM}a posto   ${RESET}${RED}○${RESET} ${DIM}manca   – non previsto o agente non installato${RESET}"
+	echo "   ${GREEN}●${RESET} ${DIM}ok   ${RESET}${RED}○${RESET} ${DIM}missing   – not applicable or agent not installed${RESET}"
 	((incomplete == 0))
 }

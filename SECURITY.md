@@ -1,7 +1,7 @@
-# Segnalazioni di sicurezza
+# Security reports
 
-Non inserire credenziali, memorie private o configurazioni reali nelle issue. Usare dati fittizi e rimuovere indirizzi e percorsi personali dai log.
+Do not include credentials, private memories or real configurations in issues. Use fictitious data and remove personal addresses and paths from logs.
 
-Le vulnerabilità si segnalano in privato dalla scheda Security del repository ("Report a vulnerability"). Se il canale privato non è disponibile, aprire una issue chiedendo un contatto riservato, senza dettagli sfruttabili o dati personali.
+Report vulnerabilities privately from the repository's Security tab ("Report a vulnerability"). If the private channel is not available, open an issue asking for a private contact, without exploitable details or personal data.
 
-Le correzioni vengono applicate all'ultima versione del programma. Gli archivi privati restano sotto il controllo di chi li usa.
+Fixes are applied to the latest version of the program. Private archives stay under the control of whoever uses them.

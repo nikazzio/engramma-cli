@@ -32,21 +32,21 @@ wizard_profile_defaults() {
 
 wizard_archive() {
 	local choice input
-	printf '\n%s\n' "1. Archivio"
+	printf '\n%s\n' "1. Archive"
 	if $HAS_ARCHIVE; then
-		printf '   Archivio selezionato: %s\n' "$(tilde "$ENGRAMMA_DIR")"
-		echo "   [1] Usa questo archivio"
+		printf '   Selected archive: %s\n' "$(tilde "$ENGRAMMA_DIR")"
+		echo "   [1] Use this archive"
 		if [[ -e "$ARCHIVE_CONFIG_FILE" ]]; then
-			echo "   Per collegarne un altro, scollega l’archivio salvato con eng detach all."
+			echo "   To link another one, detach the saved archive with eng detach all."
 		else
-			echo "   [2] Collega una cartella   [3] Clona un repository privato   [4] Crea un archivio"
+			echo "   [2] Link a directory   [3] Clone a private repository   [4] Create an archive"
 		fi
 	else
 		[[ -z "$ARCHIVE_PATH" ]] || echo "   $ARCHIVE_ERROR"
-		echo "   [1] Crea un archivio   [2] Collega una cartella   [3] Clona un repository privato"
+		echo "   [1] Create an archive   [2] Link a directory   [3] Clone a private repository"
 	fi
 
-	while wizard_read "Scelta [1, q annulla]"; do
+	while wizard_read "Choice [1, q cancel]"; do
 		choice="${wizard_answer:-1}"
 		if $HAS_ARCHIVE && [[ "$choice" == 1 ]]; then
 			wizard_kind=reuse
@@ -56,44 +56,44 @@ wizard_archive() {
 			return 0
 		fi
 		if $HAS_ARCHIVE && [[ -e "$ARCHIVE_CONFIG_FILE" ]]; then
-			echo "   Scegli 1 per usare l’archivio selezionato."
+			echo "   Choose 1 to use the selected archive."
 			continue
 		fi
 		case "$choice" in
 			1 | 4)
 				if [[ "$choice" == 4 ]] && ! $HAS_ARCHIVE; then
-					echo "   Scegli una delle voci del menu."
+					echo "   Choose one of the menu items."
 					continue
 				fi
-				wizard_read "Cartella da creare [$(tilde "$DEFAULT_ARCHIVE_DIR"), i indietro, q annulla]" || return 1
-				[[ "$wizard_answer" != i ]] || continue
+				wizard_read "Directory to create [$(tilde "$DEFAULT_ARCHIVE_DIR"), b back, q cancel]" || return 1
+				[[ "$wizard_answer" != b ]] || continue
 				wizard_kind=new
 				wizard_source=""
 				input="${wizard_answer:-$DEFAULT_ARCHIVE_DIR}"
 				;;
 			2)
-				wizard_read "Cartella dell’archivio [i indietro, q annulla]" || return 1
-				[[ "$wizard_answer" != i ]] || continue
+				wizard_read "Archive directory [b back, q cancel]" || return 1
+				[[ "$wizard_answer" != b ]] || continue
 				wizard_kind=local
 				wizard_source=""
 				input="$wizard_answer"
 				;;
 			3)
-				wizard_read "Indirizzo Git del repository privato [i indietro, q annulla]" || return 1
-				[[ "$wizard_answer" != i ]] || continue
+				wizard_read "Git address of the private repository [b back, q cancel]" || return 1
+				[[ "$wizard_answer" != b ]] || continue
 				if ! is_git_address "$wizard_answer"; then
-					echo "   Inserisci un indirizzo Git, per esempio git@github.com:account/archivio.git."
+					echo "   Enter a Git address, for example git@github.com:account/archive.git."
 					continue
 				fi
 				wizard_kind=remote
 				wizard_source="$wizard_answer"
-				wizard_read "Cartella di destinazione [$(tilde "$DEFAULT_ARCHIVE_DIR"), i indietro, q annulla]" || return 1
-				[[ "$wizard_answer" != i ]] || continue
+				wizard_read "Destination directory [$(tilde "$DEFAULT_ARCHIVE_DIR"), b back, q cancel]" || return 1
+				[[ "$wizard_answer" != b ]] || continue
 				input="${wizard_answer:-$DEFAULT_ARCHIVE_DIR}"
 				;;
-			*) echo "   Scegli una delle voci del menu."; continue ;;
+			*) echo "   Choose one of the menu items."; continue ;;
 		esac
-		[[ -n "$input" ]] || { echo "   Indica la cartella dell’archivio."; continue; }
+		[[ -n "$input" ]] || { echo "   Enter the archive directory."; continue; }
 		case "$input" in \~/*) input="$HOME/${input:2}" ;; esac
 		wizard_destination="$(realpath -m -- "$input")" || continue
 		check_saved_archive "$wizard_destination" || continue
@@ -103,7 +103,7 @@ wizard_archive() {
 			"$wizard_program" --data-dir "$wizard_destination" --print-data-dir >/dev/null || continue
 			wizard_profile_defaults "$wizard_destination" || continue
 		elif ! is_free_folder "$wizard_destination"; then
-			echo "   La cartella esiste e non è vuota. Scegli un’altra destinazione."
+			echo "   The directory exists and is not empty. Choose another destination."
 			continue
 		fi
 		return 0
@@ -113,21 +113,21 @@ wizard_archive() {
 
 wizard_choose_agents() {
 	local agent state
-	printf '\n%s\n' "2. Agenti"
+	printf '\n%s\n' "2. Agents"
 	for agent in "${KNOWN_AGENTS[@]}"; do
-		state="da installare"
-		command -v "$agent" >/dev/null && state="installato"
+		state="not installed"
+		command -v "$agent" >/dev/null && state="installed"
 		printf '   %-8s %s\n' "$agent" "$state"
 	done
-	echo "   Scrivi i nomi separati da virgole, oppure none."
-	while wizard_read "Agenti [$wizard_agents, i indietro, q annulla]"; do
-		[[ "$wizard_answer" != i ]] || return 2
+	echo "   Write the names separated by commas, or none."
+	while wizard_read "Agents [$wizard_agents, b back, q cancel]"; do
+		[[ "$wizard_answer" != b ]] || return 2
 		wizard_answer="${wizard_answer:-$wizard_agents}"
 		if valid_agent_list "$wizard_answer"; then
 			wizard_agents="$wizard_answer"
 			return 0
 		fi
-		echo "   Scegli tra claude, codex, copilot e none."
+		echo "   Choose from claude, codex, copilot and none."
 	done
 	return 1
 }
@@ -135,15 +135,16 @@ wizard_choose_agents() {
 wizard_choose_memory() {
 	local default=N
 	agent_in_list "$wizard_agents" claude || return 0
-	[[ "$wizard_memory" != on ]] || default=S
-	printf '\n%s\n' "3. Memoria di Claude"
-	echo "   Puoi conservare nell’archivio privato i ricordi che Claude scrive per i tuoi progetti."
-	while wizard_read "Sincronizzare la memoria? [s/n, invio=$default, i indietro, q annulla]"; do
-		case "${wizard_answer:-$default}" in
-			s | S) wizard_memory=on; return 0 ;;
-			n | N) wizard_memory=off; return 0 ;;
-			i) return 2 ;;
-			*) echo "   Rispondi s oppure n." ;;
+	[[ "$wizard_memory" != on ]] || default=Y
+	printf '\n%s\n' "3. Claude memory"
+	echo "   You can keep in the private archive the memories Claude writes for your projects."
+	while wizard_read "Sync the memory? [y/n, enter=$default, b back, q cancel]"; do
+		local answer="${wizard_answer:-$default}"
+		case "${answer,,}" in
+			y | yes) wizard_memory=on; return 0 ;;
+			n | no) wizard_memory=off; return 0 ;;
+			b) return 2 ;;
+			*) echo "   Answer y or n." ;;
 		esac
 	done
 	return 1
@@ -173,17 +174,17 @@ wizard_setup_command() {
 }
 
 wizard_preview() {
-	local memory="disattivata"
-	if agent_in_list "$wizard_agents" claude && [[ "$wizard_memory" == on ]]; then memory="attiva"; fi
-	printf '\n%s\n' "4. Anteprima"
-	printf '   Archivio: %s\n   Agenti: %s\n   Memoria di Claude: %s\n' "$(tilde "$wizard_destination")" "$wizard_agents" "$memory"
+	local memory="off"
+	if agent_in_list "$wizard_agents" claude && [[ "$wizard_memory" == on ]]; then memory="on"; fi
+	printf '\n%s\n' "4. Preview"
+	printf '   Archive: %s\n   Agents: %s\n   Claude memory: %s\n' "$(tilde "$wizard_destination")" "$wizard_agents" "$memory"
 	case "$wizard_kind" in
 		new)
 			"$wizard_program" init "$wizard_destination" --dry-run || return
-			echo "   Poi collegherei il comando eng, controllerei Git e mise e preparerei gli agenti scelti."
+			echo "   Then I would link the eng command, check Git and mise, and prepare the chosen agents."
 			;;
 		remote)
-			echo "   Dopo il clone Engramma può verificare i file dell’archivio e della postazione."
+			echo "   After the clone Engramma can check the archive and computer files."
 			wizard_setup_command preview
 			;;
 		*) wizard_setup_command preview ;;
@@ -198,10 +199,10 @@ wizard_offer_workspace() {
 		[[ " $RESERVED_NAMES " != *" $workspace "* ]] && is_workspace "$workspace" && list+=("$workspace")
 	done
 	((${#list[@]})) || return 0
-	printf '\n%s\n' "5. Primo workspace"
-	printf '   Disponibili: %s\n' "${list[*]}"
-	echo "   La sincronizzazione può clonare o aggiornare i repo e inviare note e memoria al remoto dell’archivio."
-	while wizard_read "Workspace da sincronizzare [invio per rimandare]"; do
+	printf '\n%s\n' "5. First workspace"
+	printf '   Available: %s\n' "${list[*]}"
+	echo "   Sync can clone or update the repos and push notes and memory to the archive remote."
+	while wizard_read "Workspace to sync [enter to skip]"; do
 		[[ -n "$wizard_answer" ]] || return 0
 		if [[ " ${list[*]} " == *" $wizard_answer "* ]] && is_workspace "$wizard_answer"; then
 			local -a invocation=("$wizard_program")
@@ -214,7 +215,7 @@ wizard_offer_workspace() {
 			"${invocation[@]}"
 			return
 		fi
-		echo "   Scegli un workspace dell’elenco."
+		echo "   Choose a workspace from the list."
 	done
 	return 0
 }
@@ -224,10 +225,10 @@ run_setup_wizard() (
 	local wizard_kind="" wizard_source="" wizard_destination="" wizard_agents=none wizard_memory=off
 	local step=archive result
 	if ! { exec {wizard_tty}<>/dev/tty; } 2>/dev/null; then
-		say_fail "la configurazione guidata richiede un terminale interattivo"
+		say_fail "the guided setup needs an interactive terminal"
 		return 2
 	fi
-	echo "Configurazione guidata di Engramma"
+	echo "Engramma guided setup"
 	while :; do
 		case "$step" in
 			archive)
@@ -247,23 +248,23 @@ run_setup_wizard() (
 				result=$?
 				[[ "$MODE" != dry ]] || return "$result"
 				if ((result > 1)); then return "$result"; fi
-				while wizard_read "Applicare la configurazione? [s applica, i modifica, N annulla]"; do
-					case "$wizard_answer" in
-						s | S)
+				while wizard_read "Apply the setup? [y apply, e edit, N cancel]"; do
+					case "${wizard_answer,,}" in
+						y | yes)
 							if [[ "$wizard_kind" == new ]]; then "$wizard_program" init "$wizard_destination" || return; fi
 							wizard_setup_command apply || return
 							wizard_offer_workspace
 							return
 							;;
-						i) step=agents; break ;;
-						"" | n | N) break 2 ;;
-						*) echo "   Rispondi s, i oppure n." ;;
+						e | edit) step=agents; break ;;
+						"" | n | no) break 2 ;;
+						*) echo "   Answer y, e or n." ;;
 					esac
 				done
 				[[ "$step" == agents ]] || break
 				;;
 		esac
 	done
-	echo "Configurazione annullata."
+	echo "Setup cancelled."
 	return 0
 )

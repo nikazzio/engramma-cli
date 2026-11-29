@@ -99,17 +99,17 @@ push_to_remote() {
 make_notes() {
 	mkdir -p "$NOTES/.claude" "$NOTES/docs" "$NOTES/repo-notes" "$NOTES/memory/_workspace" "$NOTES/memory/alpha"
 	cat >"$NOTES/repos.txt" <<EOF
-# repo del workspace demo
+# repos of the demo workspace
 alpha $(remote_path alpha)
 beta $(remote_path beta)
 EOF
 	echo "localhost.demo.test" >"$NOTES/hosts.txt"
 	echo "127.0.0.1 localhost.demo.test" >"$ENGRAMMA_HOSTS_FILE"
 	echo "# demo" >"$NOTES/.claude/CLAUDE.md"
-	echo "guida" >"$NOTES/docs/guida.md"
-	echo "nota alpha" >"$NOTES/repo-notes/alpha.md"
-	echo "- memoria" >"$NOTES/memory/_workspace/MEMORY.md"
-	echo "- memoria alpha" >"$NOTES/memory/alpha/MEMORY.md"
+	echo "guide" >"$NOTES/docs/guide.md"
+	echo "alpha note" >"$NOTES/repo-notes/alpha.md"
+	echo "- memory" >"$NOTES/memory/_workspace/MEMORY.md"
+	echo "- alpha memory" >"$NOTES/memory/alpha/MEMORY.md"
 }
 
 # Runs a command in a pseudo terminal of the given width, with colors and the
@@ -117,7 +117,7 @@ EOF
 run_in_terminal() {
 	local columns="$1" input="$2"
 	shift 2
-	command -v script >/dev/null || skip "script non installato"
+	command -v script >/dev/null || skip "script not installed"
 	# shellcheck disable=SC2016 # expanded by the inner bash
 	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c 'printf "$1" | script -qec "stty cols $2; $3" /dev/null' _ "$input" "$columns" "$*"
 }

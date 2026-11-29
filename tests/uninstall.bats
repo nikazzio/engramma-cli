@@ -10,7 +10,7 @@ setup() {
 	GLOBAL="$ENGRAMMA_DIR/global"
 	mkdir -p "$GLOBAL/claude" "$GLOBAL/mise" "$ENGRAMMA_DIR/skills/demo"
 	cat >"$GLOBAL/links.txt" <<'LINKS'
-claude/settings.json ${CLAUDE_HOME}/settings.json unisci
+claude/settings.json ${CLAUDE_HOME}/settings.json merge
 mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml
 LINKS
 	printf '{"theme":"dark"}\n' >"$GLOBAL/claude/settings.json"
@@ -63,7 +63,7 @@ install_fixture() {
 	[ ! -L "$eng" ]
 	[ ! -e "$archive_selection" ]
 	[ -f "$GLOBAL/claude/settings.json" ]
-	[ "$(cat "$WORKSPACE/docs/guida.md")" = guida ]
+	[ "$(cat "$WORKSPACE/docs/guide.md")" = guide ]
 	[ ! -L "$WORKSPACE/docs" ]
 	[ "$(git -C "$project" rev-parse HEAD)" = "$head" ]
 	[ "$(git -C "$project" rev-parse refs/stash)" = "$stash" ]
@@ -97,7 +97,7 @@ install_fixture() {
 	ln -sfn "$manual_command" "$HOME/.local/bin/eng"
 	run "$SYNC" detach all --uninstall
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"conservato"*"copilot-instructions.md"* ]]
+	[[ "$output" == *"kept"*"copilot-instructions.md"* ]]
 	grep -q 'my changes' "$instructions"
 	grep -q 'userSetting' "$settings"
 	[ "$(readlink "$mise")" = "$GLOBAL/claude/settings.json" ]
@@ -120,7 +120,7 @@ STUB
 	chmod +x "$TEST_ROOT/rm"
 	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"impossibile rimuovere"* ]]
+	[[ "$output" == *"cannot remove"* ]]
 	[ -f "$settings" ]
 	[ -z "$(find "$ENGRAMMA_CLAUDE_HOME" -name '.settings.json.engramma-*')" ]
 	[ -L "$HOME/.local/bin/eng" ]
@@ -188,7 +188,7 @@ STUB
 	chmod +x "$TEST_ROOT/mv"
 	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"modificato durante la disinstallazione"* ]]
+	[[ "$output" == *"changed during the uninstall"* ]]
 	grep -q late "$settings"
 	[ -z "$(find "$ENGRAMMA_CLAUDE_HOME" -name '.settings.json.engramma-*')" ]
 }
@@ -201,7 +201,7 @@ STUB
 
 	run "$SYNC" setup "$clone" --agents claude --claude-memory on --non-interactive
 	[ "$status" -eq 0 ]
-	[[ "$output" != *"un’altra origine"* ]]
+	[[ "$output" != *"from another source"* ]]
 	grep -q dark "$ENGRAMMA_CLAUDE_HOME/settings.json"
 }
 
@@ -214,7 +214,7 @@ STUB
 	git clone -q "$(remote_path archive)" "$clone"
 
 	run "$SYNC" setup "$clone" --agents claude --claude-memory on --non-interactive
-	[[ "$output" == *"un’altra origine"* ]]
+	[[ "$output" == *"from another source"* ]]
 	grep -q userSetting "$settings"
 }
 
@@ -227,13 +227,13 @@ STUB
 
 	run "$SYNC" detach all --uninstall --dry-run
 	[ "$status" -ne 0 ]
-	[[ "$output" == *"registro di installazione illeggibile"* ]]
+	[[ "$output" == *"installation record unreadable"* ]]
 	[[ "$output" != *"symlink → copia"* ]]
 
 	run "$SYNC" detach all --uninstall
 	chmod 700 "$registry"
 	[ "$status" -ne 0 ]
-	[[ "$output" == *"registro di installazione illeggibile"* ]]
+	[[ "$output" == *"installation record unreadable"* ]]
 	[ -f "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	[ -L "$HOME/.local/bin/eng" ]
 	[ -f "$XDG_CONFIG_HOME/engramma/archive" ]
@@ -246,7 +246,7 @@ STUB
 
 	run "$SYNC" --data-dir "$alternate" detach all --uninstall
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"seleziona l’archivio attivo"* ]]
+	[[ "$output" == *"select the active archive"* ]]
 	[ -L "$HOME/.local/bin/eng" ]
 	[ "$(cat "$XDG_CONFIG_HOME/engramma/archive")" = "$ENGRAMMA_DIR" ]
 	[ -f "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
