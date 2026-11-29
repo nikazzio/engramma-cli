@@ -28,11 +28,20 @@ else
 	elif [[ $words[offset] == setup ]]; then
 		option_list+=('--wizard:configurazione guidata' '--agents:agenti da configurare' '--claude-memory:sincronizzazione memoria Claude')
 	elif [[ $words[offset] == sync ]]; then
-		option_list+=('--path:cartella dei repo' '-j:repo insieme' '--jobs:repo insieme' '--prune:cancella i branch obsoleti')
+		option_list+=('--repo:sincronizza un solo repo' '--path:cartella dei repo' '-j:repo insieme' '--jobs:repo insieme' '--prune:cancella i branch obsoleti')
 	fi
 fi
 
 case $words[CURRENT-1] in
+	--repo)
+		local workspace=$words[offset+1]
+		if [[ -n $dir && $workspace =~ ^[a-z0-9][a-z0-9._-]*$ && -f "$dir/workspaces/$workspace/repos.txt" ]]; then
+			local -a repos
+			repos=("${(@f)$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/workspaces/$workspace/repos.txt")}")
+			compadd -- $repos
+		fi
+		return
+		;;
 	--path | --data-dir) _files -/; return ;;
 	--agents) _values -s , 'agenti' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;

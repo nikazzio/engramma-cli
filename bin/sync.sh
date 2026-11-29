@@ -136,6 +136,7 @@ Opzioni
   --non-interactive    evita domande interattive
   -n, --dry-run        mostra cosa farebbe senza farlo (init, sync, setup, detach)
   -v, --verbose        mostra anche i controlli andati bene
+  --repo <cartella>     con sync di un workspace: aggiorna solo il repo indicato
   --path <dir>         con sync di un solo workspace: dove stanno i suoi repo su questo
                        computer (salvato in ~/.config/engramma/paths)
   -j, --jobs <n>       con sync: quanti repo clonare o aggiornare insieme
@@ -165,7 +166,7 @@ command_help() {
 	local syntax example
 	case "$1" in
 		check) syntax='check [workspace ... | global] [--refresh] [-v]'; example='eng check demo' ;;
-		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <cartella>] [-j <numero>] [--prune]'; example='eng sync demo --dry-run' ;;
+		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <cartella> | --repo <cartella>] [-j <numero>] [--prune]'; example='eng sync demo --dry-run' ;;
 		setup) syntax='setup [<archivio> [<destinazione>]] [--agents <elenco>] [--claude-memory on|off] [-n] [-v] oppure setup --wizard [-n]'; example='eng setup --wizard' ;;
 		init) syntax='init [<cartella>] [-n]'; example='eng init ~/engramma-dati' ;;
 		detach) syntax='detach <workspace | global | all> [-n] [-v]'; example='eng detach all --dry-run' ;;
@@ -203,6 +204,7 @@ REQUESTED_WIZARD=false
 REQUESTED_AGENTS=""
 REQUESTED_CLAUDE_MEMORY=""
 REQUESTED_PATH=""
+REQUESTED_REPO=""
 REQUESTED_JOBS=""
 PRUNE=false
 REFRESH=false
@@ -264,6 +266,11 @@ while [[ $# -gt 0 ]]; do
 			REQUESTED_CLAUDE_MEMORY="$2"
 			shift
 			;;
+		--repo)
+			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Manca il nome dopo --repo"
+			REQUESTED_REPO="$2"
+			shift
+			;;
 		--path)
 			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Manca la cartella dopo --path"
 			REQUESTED_PATH="$2"
@@ -299,6 +306,11 @@ if $REFRESH && [[ "$COMMAND" != check ]]; then
 fi
 if [[ -n "$REQUESTED_JOBS" ]] || $PRUNE; then
 	[[ "$COMMAND" == sync && "${WORKSPACES[0]:-}" != global ]] || fail_usage "--jobs e --prune valgono solo con sync"
+fi
+if [[ -n "$REQUESTED_REPO" ]]; then
+	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] ||
+		fail_usage "--repo vale solo con sync di un workspace nominato"
+	[[ -z "$REQUESTED_PATH" ]] || fail_usage "--repo e --path si usano separatamente"
 fi
 if [[ -n "$REQUESTED_PATH" ]]; then
 	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] || fail_usage "--path vale solo con sync di un solo workspace"
@@ -522,12 +534,17 @@ setup_workstation() {
 
 workspace_steps() {
 	load_workspace "$1"
-	block "$WORKSPACE_NAME" "$(tilde "$WORKSPACE_DIR")"
+	block "$WORKSPACE_NAME${REQUESTED_REPO:+/$REQUESTED_REPO}" "$(tilde "$WORKSPACE_DIR")"
 	check_environment
-	link_workspace_notes
-	link_memories
-	section "percorsi assoluti"
-	check_absolute_paths "$WORKSPACE_NOTES_DIR"
+	if [[ -n "$REQUESTED_REPO" ]]; then
+		section "memoria di Claude"
+		link_memory "$REQUESTED_REPO" "$WORKSPACE_DIR/$REQUESTED_REPO" "memoria di $REQUESTED_REPO"
+	else
+		link_workspace_notes
+		link_memories
+		section "percorsi assoluti"
+		check_absolute_paths "$WORKSPACE_NOTES_DIR"
+	fi
 	process_repos
 	block_end
 }

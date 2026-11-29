@@ -298,11 +298,11 @@ memory_unsent_without_remote() {
 }
 
 memory_worktree_changes() {
-	local area="$1" outcome="$2" reason="$3" entry change file
+	local area="$1" outcome="$2" reason="$3" repo="${4:-}" entry change file
 	local -a records=() order=()
 	local -A changes=()
 	mapfile -d '' -t records < <(
-		engramma_git status --porcelain=v1 -z --no-renames --untracked-files=all -- "workspaces/$area/memory" 2>/dev/null
+		engramma_git status --porcelain=v1 -z --no-renames --untracked-files=all -- ":(top,literal)workspaces/$area/memory${repo:+/$repo}" 2>/dev/null
 		printf '%s\0' "$?"
 	)
 	if [[ "${records[-1]:-1}" != 0 ]]; then
@@ -342,7 +342,7 @@ preview_memory_transfers() {
 		preview_status=esclusi preview_reason="sincronizzazione della memoria disattivata"
 	fi
 	for area in "$@"; do
-		memory_worktree_changes "$area" "$preview_status" "$preview_reason"
+		memory_worktree_changes "$area" "$preview_status" "$preview_reason" "$REQUESTED_REPO"
 	done
 }
 

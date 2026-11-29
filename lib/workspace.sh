@@ -18,6 +18,22 @@ repo_entries() {
 	read_list_entries "${1:-$WORKSPACE_NOTES_DIR}/repos.txt"
 }
 
+repo_selected() {
+	[[ -z "${REQUESTED_REPO:-}" || "$1" == "$REQUESTED_REPO" ]]
+}
+
+selected_repo_entries() {
+	local entry name
+	if [[ -z "${REQUESTED_REPO:-}" ]]; then
+		repo_entries
+		return
+	fi
+	while IFS= read -r entry; do
+		read -r name _ <<<"$entry"
+		if repo_selected "$name"; then printf '%s\n' "$entry"; fi
+	done < <(repo_entries)
+}
+
 workspace_memory_setting() {
 	local setting
 	setting="$(read_list_entries "${1:-$WORKSPACE_NOTES_DIR}/workspace-memory.txt")"

@@ -37,6 +37,7 @@ git clone git@github.com:nikazzio/engramma-cli.git ~/engramma
 ```bash
 eng sync studio --dry-run  # Preview using local state
 eng sync studio            # Sync the workspace and its repositories
+eng sync studio --repo app  # Sync just one repository
 eng check studio           # Verify local links and checkout status
 eng save studio            # Commit and push workspace changes, or retry an earlier push
 eng sync global            # Apply workstation settings and install declared agent plugins

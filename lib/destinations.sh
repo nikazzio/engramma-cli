@@ -49,17 +49,22 @@ validate_checkout() {
 	problem "$(path "$repo"): origin diverso, trovato $origin, atteso $expected"
 }
 
+destination_owner_selected() {
+	local owner="$1" workspace="${1%%/*}"
+	[[ -n "${selected[$workspace]:-}" && ( -z "$REQUESTED_REPO" || "$owner" == "$workspace/$REQUESTED_REPO" ) ]]
+}
+
 # A link owns its destination and everything below it. Workspace roots are
 # containers. Repo roots are containers too, but a checkout has one owner.
 claim_destination() {
-	local owner="$1" destination="$2" kind="$3" canonical previous workspace="${1%%/*}"
+	local owner="$1" destination="$2" kind="$3" canonical previous
 	if [[ "$kind" == link ]]; then
 		canonical="$(realpath -m -- "${destination%/*}")/${destination##*/}"
 	else
 		canonical="$(realpath -m -- "$destination")"
 	fi
 	if [[ "$canonical" == "$ENGRAMMA_DIR" || "$canonical" == "$ENGRAMMA_DIR/"* ]]; then
-		if [[ -n "${selected[$workspace]:-}" ]]; then problem "$owner: destinazione nell’archivio $(path "$canonical")"; fi
+		if destination_owner_selected "$owner"; then problem "$owner: destinazione nell’archivio $(path "$canonical")"; fi
 		return
 	fi
 	[[ "$kind" == directory ]] || {
@@ -67,7 +72,7 @@ claim_destination() {
 		if [[ -n "$previous" && "$previous" != "$owner" ]]; then
 			destination_conflict "$canonical" "$previous" "$owner"
 		fi
-		if [[ -z "$previous" || -n "${selected[$workspace]:-}" ]]; then owners[$canonical]="$owner"; fi
+		if [[ -z "$previous" ]] || destination_owner_selected "$owner"; then owners[$canonical]="$owner"; fi
 	}
 	if [[ "$kind" == link ]]; then
 		link_owners[$canonical]="$owner"
@@ -78,8 +83,8 @@ claim_destination() {
 }
 
 destination_conflict() {
-	local destination="$1" first="$2" second="$3" first_workspace="${2%%/*}" second_workspace="${3%%/*}"
-	if [[ -n "${selected[$first_workspace]:-}${selected[$second_workspace]:-}" ]]; then
+	local destination="$1" first="$2" second="$3"
+	if destination_owner_selected "$first" || destination_owner_selected "$second"; then
 		problem "destinazione contesa $(path "$destination") tra $first e $second"
 	fi
 }
@@ -117,6 +122,7 @@ validate_workspace_destinations() {
 	local location_file="$WORKSPACE_NOTES_DIR/location.txt"
 	local memory_file="$WORKSPACE_NOTES_DIR/workspace-memory.txt"
 	local -A folders=()
+	local selected_repo_found=false
 	local -a locations=()
 	if [[ -L "$WORKSPACE_NOTES_DIR" || -L "$manifest" ||
 		( -e "$manifest" && ( ! -f "$manifest" || ! -r "$manifest" ) ) ]]; then
@@ -178,8 +184,14 @@ validate_workspace_destinations() {
 		if [[ "$CLAUDE_MEMORY" == on ]]; then
 			claim_destination "$WORKSPACE_NAME/$folder" "$(claude_memory_dir_for "$repo")" link
 		fi
-		if $active; then validate_checkout "$repo" "$url"; fi
+		if $active && repo_selected "$folder"; then
+			selected_repo_found=true
+			validate_checkout "$repo" "$url"
+		fi
 	done < <(repo_entries)
+	if $active && [[ -n "$REQUESTED_REPO" ]] && ! $selected_repo_found; then
+		problem "$WORKSPACE_NAME: repo '$REQUESTED_REPO' assente o non valido in $(path "$manifest")"
+	fi
 }
 
 validate_project_destinations() {
