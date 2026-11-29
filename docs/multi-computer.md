@@ -1,40 +1,41 @@
-# Più computer
+# Sync across computers
 
-Le modifiche passano da un computer all'altro solo attraverso il remoto dell'archivio: commit e push da una parte, pull dall'altra.
+Your computers exchange context through the private archive’s Git remote. The local commit saves the change on the current computer. The push makes it available to another computer.
 
 ```mermaid
 sequenceDiagram
-    participant A as computer A
-    participant R as archivio remoto
-    participant B as computer B
-    A->>A: lavori, Claude scrive memoria e note
-    A->>R: eng sync acme (o eng save acme): commit e push
-    B->>R: eng sync acme, o avvio di Claude con l'hook
-    R-->>B: pull solo in avanti
-    B->>B: memoria e note aggiornate
+    participant A as Computer A
+    participant R as Private Git remote
+    participant B as Computer B
+    A->>R: eng save studio
+    B->>R: eng sync studio
+    R-->>B: Receive the archive
+    B->>B: Link workspace context
 ```
 
-## Salvare
+## Save and retry
 
-| Cosa | Come |
+| Data | Command |
 |---|---|
-| Note e memoria di un workspace | `eng sync <ws>` le salva da solo; `eng save <ws>` le salva subito, senza toccare i repo |
-| Configurazione del computer e skill generali | `eng save global` |
-| Altri file dell'archivio | commit e push a mano, con Git |
+| Workspace notes and memory | `eng sync <ws>` or `eng save <ws>` |
+| Workstation configuration and shared skills | `eng save global` |
+| Other archive files | Commit and push with Git inside the archive. |
 
-Se il push fallisce, rilancia lo stesso comando per ritentare anche i commit già fatti. Il riepilogo della memoria distingue il salvataggio locale dall’invio. Con `eng log` vedi i file, i conflitti e le esclusioni. [Inventario e log](commands.md#inventario-della-memoria)
+Once a push is confirmed, the inventory reports the files sent. If a push fails, the existing commit remains on the computer. Rerun the same command when the connection is back. Git also sends earlier commits on the same branch. A memory file can be excluded from local linking and still be present in a commit. See [Memory inventory](commands.md#memory-inventory).
 
-La prima volta che Claude scrive una memoria locale per un repo nuovo, lancia `eng sync <ws>` sullo stesso computer. Engramma la acquisisce nell’archivio, la collega al repo e la invia. Da quel momento puoi salvarne le modifiche anche con `eng save <ws>`.
+When Claude first creates memory for a new repository, sync the workspace on that computer to acquire and link it. Subsequent changes can be saved with `eng save <ws>`.
 
-## Ricevere
+## Receive changes
 
-`eng sync` scarica l'archivio solo in avanti. Se l'archivio ha commit locali non inviati e insieme commit nuovi sul remoto, non unisce da solo. Lo segnala e suggerisce `git pull --rebase` e `git push` nell'archivio.
+Sync fast-forwards the archive when possible. If both the local and remote branches have unique commits, Engramma reports the divergence. Review and reconcile the archive with Git before retrying sync.
 
-> **Suggerimento.** Prima di cambiare computer lancia `eng check --refresh`. Per i workspace presenti sul computer, elenca i file non salvati, i commit non inviati e i branch che esistono solo qui.
+Run `eng sync global` when you want to apply workstation settings, shared skills, or agent plugins. Workspace sync handles local project links and memory. Files already linked to the archive can reflect changes as soon as sync receives them.
 
-## Aggiornamento all'avvio di Claude Code
+Before switching computers, run `eng check --refresh`. It refreshes the archive’s remote status and reports uncommitted work, stashes, and branches or commits that appear local. For project repositories it uses the Git references already available on this computer. A detached project checkout stays on its current commit during sync.
 
-`eng session-start` scarica l'archivio, unisce i file uniti e, se l'archivio ha modifiche non salvate, lo dice a Claude in una riga. Va lanciato da un hook di Claude Code, che engramma non installa. Aggiungilo in `global/claude/settings.json`:
+## Update at Claude session start
+
+The optional hook runs `eng session-start`. It fetches the archive, merges configured settings, and reports unsaved archive changes or merge failures to Claude. Add it to your Claude settings if you want this behavior.
 
 ```json
 {
@@ -50,32 +51,17 @@ La prima volta che Claude scrive una memoria locale per un repo nuovo, lancia `e
 }
 ```
 
-Il controllo `[ ! -x ... ]` evita un errore sui computer dove engramma non è installato.
+## Merged settings
 
-## File uniti
+Use `unisci` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, the values are preserved and interactive setup asks which to keep.
 
-Claude Code riscrive `~/.claude/settings.json` per intero a ogni modifica: un collegamento si romperebbe. Con `unisci` in `links.txt` il file resta una copia sul computer e viene unito all'archivio in tutte e due le direzioni.
+JSON objects merge by key. An array is one value. An empty local object restores keys from the archive. Engramma keeps bases for each archive and destination. Give archives separate destinations when they manage different settings. If a previous base has uncertain origin and the copies differ, Engramma preserves both and asks you to compare them. Compare values in the interactive terminal. Persistent logs record keys, direction, and outcome.
 
-| La voce è cambiata | Risultato |
-|---|---|
-| solo sul computer (per esempio un plugin attivato con `/plugin`) | copiata nell'archivio |
-| solo nell'archivio (arrivata dall'altro computer) | portata sul computer |
-| da tutte e due le parti, in modo diverso | conflitto: resta com'è; in un terminale `eng setup` chiede quale valore tenere |
-| tolta solo da una parte | tolta anche dall'altra |
+## Conflicts and backups
 
-- Gli oggetti JSON si uniscono chiave per chiave. Un array conta come un valore unico: se i due computer aggiungono ciascuno un permesso diverso a `permissions.allow`, nasce un conflitto.
-- Un file del computer svuotato (`{}`) non svuota l'archivio: le voci dell'archivio tornano sul computer.
-- `eng` ricorda cosa avevano in comune le due parti dopo l'ultima unione, in `~/.local/state/engramma/global/`.
+- An identical local copy can be replaced with a link. A different copy needs review.
+- Engramma verifies a backup when adopting locally written memory.
+- If a manually cloned project occupies a notes directory, Engramma reports how to move it into the workspace.
+- A conflicting personal or team note stays in place.
 
-## Conflitti e backup
-
-| Situazione | Cosa fa `eng` |
-|---|---|
-| copia identica all'archivio al posto del collegamento | la sostituisce con il collegamento |
-| memoria di Claude scritta prima del collegamento | la copia nell'archivio, verifica la copia, poi collega; tiene un backup |
-| file globale diverso dall'archivio | in un terminale chiede quale tenere; altrimenti lo segnala |
-| cartella con file diversi dall'archivio | non tocca niente e dice cosa confrontare |
-| clone Git al posto di una cartella degli appunti | non tocca niente e dà il comando per spostarlo |
-| `CLAUDE.local.md` con un contenuto suo | non tocca niente |
-
-I backup stanno in `~/.local/state/engramma/backup/`, sul computer e fuori dall'archivio.
+Backups are kept under `$XDG_STATE_HOME/engramma/backup/`, outside the archive.

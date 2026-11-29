@@ -1,35 +1,30 @@
-# Sviluppo
+# Development
 
-Il programma usa solo Bash 5 e la libreria standard di Python. Gli strumenti di sviluppo restano separati dal runtime.
+Engramma uses Bash 5 and the Python standard library. Developer tools are separate from the runtime.
 
-## Struttura
-
-| Cartella | Contenuto |
+| Path | Contents |
 |---|---|
-| `bin/sync.sh` | il comando `eng`: legge gli argomenti e avvia i passi |
-| `lib/` | i moduli: collegamenti, repo, global, Codex, programmi, integrazioni, output |
-| `completions/` | completamento per bash e zsh |
-| `tests/` | test Bats e Python, con archivi, remoti Git e configurazioni temporanei |
-| `examples/archive/` | un archivio fittizio di partenza |
+| `bin/`, `lib/` | Command entry point and implementation |
+| `completions/` | Bash and Zsh completions |
+| `tests/` | Bats and Python tests with isolated profiles and local Git remotes |
+| `examples/archive/` | Sample archive layout |
 
-## Comandi
+## Checks
 
 ```bash
-make test                            # Bats e unittest Python
-make lint                            # ShellCheck, sintassi zsh e Python
-python3 scripts/devtools.py install  # actionlint e Gitleaks in .tools/bin
-make check-tools                     # workflow e scansione dei segreti
-make check                           # tutto quanto sopra
-make dist                            # archivio dei sorgenti e SHA256SUMS in dist/
+make test
+make lint
+python3 scripts/devtools.py install
+make check-tools
+make check
+make dist
 ```
 
-Servono Bats, ShellCheck, zsh e Make. actionlint e Gitleaks sono fissati in `tools.lock.json`, con versione e checksum per Linux x64 e arm64. `scripts/devtools.py install` verifica il checksum prima di installarli. Il programma non richiede Node.
+Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint and Gitleaks checksums and installs both into `.tools/bin`. Tests use fake archives, HOME, XDG, agent directories, and remotes.
 
-> **Importante.** I test usano sempre HOME, cartelle XDG, Claude e mise finti. Non lanciare mai `setup`, `sync` o `detach` sul tuo archivio vero per verificare una modifica.
+## Documentation site
 
-## Sito della documentazione
-
-Con Python 3.11 o successivo, installa Zensical in un ambiente virtuale dedicato. Genera il sito con verifica dei link oppure apri l’anteprima locale.
+Use Python 3.11 or later in an isolated environment.
 
 ```bash
 python -m pip install 'zensical==0.1.3'
@@ -37,47 +32,32 @@ zensical build --clean --strict
 zensical serve
 ```
 
-La CI verifica la build nelle PR e su `main`. Per pubblicare, configura GitHub Pages con **GitHub Actions** come origine e avvia il workflow **Documentazione** da `main` con l’opzione di deploy.
+CI checks the build and links. GitHub Pages uses GitHub Actions as the source. Deploy from the documentation workflow on `main` with the explicit deployment option.
 
-## Prova della memoria fra due computer
+## Compatibility rehearsal
 
-Servono due installazioni Linux/WSL indipendenti, A e B. Su ciascuna usa un utente dedicato alla prova, con la propria HOME, configurazione XDG e sessione di Claude Code. Esegui Claude in un terminale del relativo utente. Annota la versione di Engramma e di Claude su entrambe.
+Before migrating a workstation, use a fake mixed archive containing the older program. Follow the [migration guide](migration.md). Verify a switch, an interruption, a retry, and a rollback. Compare checkout state, stashes, ignored files, and memory. Confirm a note written after the switch is still available after rollback.
 
-Una simulazione con Git locale e due profili isolati può verificare installazione, copia, invio e ricezione. Per confermare che Claude scriva e legga la memoria, entrambi i profili devono essere autenticati e usare sessioni nuove. Se usi una cartella Claude dedicata, imposta `CLAUDE_CONFIG_DIR` per Claude Code ed `ENGRAMMA_CLAUDE_HOME` per Engramma sullo stesso percorso.
+## Optional native memory verification
 
-1. **Prepara A.** Seleziona Claude con `eng setup --agents claude --claude-memory on`. Segui [Primi passi](getting-started.md) con un archivio Git privato di prova. Nel workspace `demo` registra un piccolo repo Git di nome `app`, accessibile anche da B. Esegui `eng sync demo -n`, poi `eng sync demo`. Verifica che l’archivio abbia un branch remoto e che il push sia riuscito.
-2. **Scrivi un ricordo.** Avvia Claude nella cartella `app` del workspace su A. Chiedigli di salvare nella memoria automatica una convenzione inventata per questo repo, con un valore scelto al momento. Verifica con `/memory` dove l’ha scritta e chiudi Claude.
-3. **Invia la memoria.** Esegui di nuovo `eng sync demo` su A. Questo passaggio acquisisce anche una memoria creata da Claude per la prima volta. Nell’archivio controlla che il commit inviato contenga la convenzione sotto `workspaces/demo/memory/app/`.
-4. **Ricevila su B.** Da un’installazione con memoria vuota, clona lo stesso archivio. Esegui `eng setup --agents claude --claude-memory on` e `eng sync demo`. Controlla il testo ricevuto nell’archivio, poi avvia Claude nel repo `app`. In una sessione nuova chiedi quale sia la convenzione, senza suggerire il valore né mostrare la chat di A. Verifica che il valore coincida e che `/memory` mostri la memoria del repo.
-5. **Controlla il ritorno.** Su B fai salvare una seconda convenzione, esegui `eng sync demo` su B e poi su A. In una nuova sessione di Claude su A verifica il secondo valore.
+Use two independent authenticated Claude profiles on Linux or WSL, A and B, with separate HOME and XDG directories. Use identical Claude profile locations for `CLAUDE_CONFIG_DIR` and `ENGRAMMA_CLAUDE_HOME` within each environment.
 
-Per verificare anche le regole del workspace e le skill di repo, aggiungi un’istruzione riconoscibile e una skill fittizia al progetto di prova. Controlla cosa appare in Claude avviandolo prima nel workspace e poi nel repo. Registra l’esito insieme alle versioni usate. [Regole e skill](agents.md#skill)
+1. Set up both with the same private test archive. On A choose `eng setup --agents claude --claude-memory on` and sync a workspace containing one sample repository.
+2. In a new Claude session launched in that repository, save a convention with a unique sample value. Verify its location with `/memory`, close the session, then sync and confirm the push.
+3. On B, sync the workspace and launch a new session. Ask for the convention without supplying its value. Verify the answer and the memory path.
+4. Write a second convention on B and sync it. On A, sync and verify the second convention in a new session.
+5. Repeat checks for the main checkout, a worktree, and a custom memory location. Include distinguishable team instructions and personal notes.
 
-## Prova di Copilot CLI fra due postazioni
+Log agent and version, workstation, launch directory, checkout type, loaded files, effective memory path, and result.
 
-Su due ambienti isolati usa lo stesso archivio di prova e seleziona Copilot con `eng setup --agents copilot`. Includi una regola generale riconoscibile, una skill generale, una skill del repo e una nota fittizia. Sincronizza il workspace su entrambe le postazioni.
+## Optional native Codex and Copilot checks
 
-Nel repo prova `copilot instruction list --json` e `copilot skill list --json`. Verifica che Copilot elenchi le istruzioni personali e le due skill, e che la nota e le regole del workspace siano disponibili come file locali esclusi da Git. Modifica la regola generale sulla seconda postazione, inviala con `eng save global` e verifica che `eng sync global` aggiorni le istruzioni sulla prima.
+On both test profiles, verify that a new session reads a team rule, a personal note, and a shared skill. In Copilot, also run `copilot instruction list --json` and `copilot skill list --json`. Send a general rule change from B with `eng save global` and receive it with `eng sync global` on A. Record the native version actually tested.
 
-## Modifiche al comportamento
+## CI and releases
 
-Il comportamento è descritto in `docs/` e garantito dai test. Una funzione nuova parte da una issue con il risultato atteso; la PR porta test e documentazione aggiornati insieme al codice.
+PRs and pushes to `main` run lint and tests on Ubuntu 22.04 and 24.04, validate repository workflows and secrets, and build the documentation. Both Linux jobs check the source distribution checksum, version, and tutorial from the extracted package.
 
-## CI
+For a release, set `VERSION` and update the changelog. Run `make check` and `make dist`, review the packaged files and Git history, and verify the checksum and tutorial from the archive in `dist/`. The **Draft release** workflow expects an existing tag matching `v<VERSION>` and tests the extracted package before creating a draft.
 
-GitHub Actions esegue lint e test su Ubuntu 22.04 e 24.04 per ogni PR e push su `main`. Su entrambi costruisce il pacchetto, verifica il checksum e avvia il programma estratto per controllare la versione. Un job separato controlla i workflow e cerca segreti nei file e nella cronologia Git. Le azioni sono fissate a commit e aggiornate da Dependabot.
-
-## Release
-
-- `VERSION` contiene la versione, in SemVer. Le versioni di prova hanno un suffisso, come `0.1.0-alpha.1`.
-- `CHANGELOG.md` raccoglie le modifiche della prossima release.
-- Prima di una release: aggiorna versione e changelog, lancia `make check` e `make dist`, controlla il contenuto dell'archivio prodotto.
-- Il workflow manuale **Draft release** parte da un tag `v<VERSION>` già esistente. Verifica di nuovo il contenuto, produce l'archivio con i checksum e crea una release in bozza. La pubblicazione resta manuale.
-- Le note di release sono generate da GitHub e ordinate per label delle PR (`bug`, `enhancement`, `documentation`).
-
-## Impostazioni del repository su GitHub
-
-- branch principale protetto, con PR e controlli richiesti, inclusa la build della documentazione;
-- Dependabot per le Actions;
-- segnalazioni private di vulnerabilità;
-- protezione dei tag.
+Download the archive and checksums from the draft and repeat the first-use check. Verify that the documentation matches the release revision. Before publishing, verify tag protection and enable private vulnerability reporting. GitHub release notes are generated from PR labels. Tagging, deploying documentation, and publishing the release are separate steps.

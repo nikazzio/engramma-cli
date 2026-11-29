@@ -1,132 +1,116 @@
-# Comandi
+# Command reference
 
+```text
+eng [--data-dir <archive>] [command] [workspace | global] [options]
 ```
-eng [--data-dir <archivio>] [comando] [workspace | global] [opzioni]
-```
 
-`init`, `sync`, `setup`, `save`, `detach` e `tools install` applicano modifiche. `new` e `add` scrivono nell'archivio. `session-start`, lanciato dall'hook di Claude Code, aggiorna l'archivio e unisce i file configurati con `unisci`. I controlli prendono lo stato dalle copie locali e scrivono un log. Con `--refresh`, `check` scarica lo stato dell’archivio remoto e verifica l’accesso SSH dei repo. Le anteprime usano le informazioni già disponibili sul computer.
+## Inspect
 
-## Controllare
-
-| Comando | Cosa fa |
+| Command | Result |
 |---|---|
-| `eng` | Controlla il computer e i workspace presenti su questo computer. Uguale a `eng check`. |
-| `eng check --refresh` | Aggiorna lo stato dell’archivio remoto senza applicarne i commit e verifica SSH. Funziona anche con un workspace specifico. |
-| `eng <ws>` | Controlla solo quel workspace, con tutti i dettagli. Uguale a `eng check <ws>`. |
-| `eng global` | Controlla solo la configurazione del computer. Uguale a `eng check global`. |
-| `eng list [ws...]` | I workspace dell'archivio, con cartella e repo (● clonato, ○ non ancora). |
-| `eng tools [ws \| global]` | I programmi di mise e di `requires.txt`: quanti installati, quanti mancanti. Vedi [Programmi](tools.md). |
-| `eng agents` | Mostra gli agenti gestiti e lo stato della memoria per l’archivio su questa postazione. |
-| `eng integrations` | Le integrazioni degli agenti attive e cosa manca. Vedi [Agenti](agents.md#integrazioni). |
-| `eng log` | Il log dell’ultimo controllo, setup, sync, save o detach. |
+| `eng`, `eng check` | Check the workstation and workspaces already present on it. |
+| `eng <ws>`, `eng check <ws>` | Check one workspace. |
+| `eng global`, `eng check global` | Check workstation configuration. |
+| `eng check --refresh` | Fetch archive references and check SSH access to the repositories. |
+| `eng list [ws...]` | Show workspace paths and checkout status. |
+| `eng tools [ws \| global]` | List installed and missing tools. |
+| `eng agents` | Show selected agents and Claude memory settings. |
+| `eng integrations` | Show the active agent integrations and missing components. |
+| `eng log` | Show the latest operation log. |
 
-Il controllo elenca anche il lavoro da non perdere: file non committati, commit non inviati, branch che esistono solo su questo computer. È il controllo da fare prima di cambiare computer.
+Check reports uncommitted files, stashes, and work that appears local according to the available Git references.
 
-## Cambiare
+## Apply changes
 
-| Comando | Cosa fa |
+| Command | Result |
 |---|---|
-| `eng sync [ws...]` | Scarica l'archivio, sistema il computer, clona e aggiorna i repo, collega appunti e memoria, poi salva e invia note e memoria dei workspace. Senza nome: i workspace presenti su questo computer. |
-| `eng sync global` | Scarica l'archivio e sistema solo il computer. Non salva niente. |
-| `eng init [cartella]` | Crea un archivio nuovo da un esempio (default `~/engramma-dati`): repo Git con il primo commit, e salva il percorso in `~/.config/engramma/archive`. Rifiuta una cartella non vuota e non cambia un archivio già salvato. Poi si collega un repository privato. |
-| `eng setup` | Prepara la postazione. Apre la guida al primo avvio in un terminale oppure dopo `init` finché manca la scelta degli agenti. |
-| `eng setup --wizard` | Apre la guida anche su una postazione già configurata. Chiede archivio, agenti e memoria, poi mostra l’anteprima. |
-| `eng setup <cartella>` | Collega un archivio esistente: controlla che sia valido, salva il percorso e poi fa il setup. |
-| `eng setup <indirizzo Git> [cartella]` | Clona l'archivio (default `~/engramma-dati`), controlla che sia valido, salva il percorso e poi fa il setup. Una copia non valida viene scartata. Se il setup successivo fallisce, l’archivio resta collegato e il comando indica come riprendere. |
-| `eng save <ws>` | Commit dei soli file del workspace, con il messaggio `docs(<ws>): update notes and memory` (o quello passato dopo il nome), poi push. Non scarica e non tocca i repo. |
-| `eng save global` | Lo stesso per `global/` e `skills/`, con il messaggio `chore(global): update global configuration`. |
-| `eng tools install [ws \| global]` | mise installa i programmi mancanti, alla versione richiesta. Per quelli fuori da mise mostra il comando. |
-| `eng new <ws> [cartella]` | Crea `workspaces/<ws>/` nell'archivio. La cartella è relativa a `~/workspace` (default: il nome) e nasce al primo `eng sync`. |
-| `eng add <ws> <url> [branch]` | Aggiunge un repo a `repos.txt`. Il nome della cartella viene dall'URL. Il repo viene clonato al successivo `eng sync`. |
-| `eng detach <ws \| global \| all>` | Sostituisce i collegamenti con copie indipendenti sul computer corrente. Vedi [Domande frequenti](faq.md#scollegare-engramma). |
+| `eng sync [ws...]` | Receive the archive, clone or update the selected repositories, and link workspace context. Then commit workspace changes and push the archive branch. Without a name, includes workspaces already present here. |
+| `eng sync global` | Receive the archive and apply workstation configuration. |
+| `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-dati`. |
+| `eng setup` | Configure the workstation. Opens the wizard on first interactive use. |
+| `eng setup --wizard` | Open the setup wizard and review the plan before applying it. |
+| `eng setup <directory>` | Validate and attach an existing archive, then configure the workstation. |
+| `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
+| `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
+| `eng save global [message]` | Commit changes under `global/` and `skills/`, then push the archive branch. |
+| `eng tools install [ws \| global]` | Install missing tool versions managed by mise. |
+| `eng new <ws> [location]` | Create a workspace definition. The project directory appears on its first sync. |
+| `eng add <ws> <url> [branch]` | Add a repository to the workspace. The next sync clones it. |
+| `eng detach <ws \| global \| all>` | Replace managed links with independent copies. See [Detach Engramma](faq.md#detach-engramma). |
 
-> **Nota.** `eng sync` salva da solo i workspace, con il messaggio `Update workspace context`. La configurazione del computer e le skill generali si salvano solo con `eng save global`.
+Use `eng setup` for first-time workstation configuration and `eng sync global` to apply global settings, skills, and agent plugins. Workspace sync reports how to apply global updates. Existing links can reflect files received from the archive immediately. Syncing a workspace with the program’s full path also works before the command links are installed.
 
-## Opzioni
+## Operation effects
 
-| Opzione | Con | Cosa fa |
+| Operation | Network | Local writes | Commit and push |
+|---|---|---|---|
+| Check or preview | None | Diagnostic log | None |
+| `check --refresh` | Archive fetch and repository SSH checks | Archive references and log | None |
+| Setup or global sync | Archive and installation services as needed | Workstation and merged archive settings | None |
+| Workspace sync | Archive and selected repositories | Project checkouts and references, workspace links and memory | Workspace commit and archive branch push |
+| Save | Archive push | Archive index and branch | Scoped commit and push, including earlier pending commits |
+| Init, new, add | None | Archive or manifest | Init creates the first commit |
+| Detach | None | Independent copies and, on successful `all`, selection and command removal | None |
+| Session start | Archive fetch | Archive update and settings merge | None |
+| Tools install | Downloads through mise | Installed tools | None |
+
+## Options
+
+| Option | Applies to | Effect |
 |---|---|---|
-| `--data-dir <dir>` | tutti, prima del comando | Usa un altro archivio solo per questa esecuzione. |
-| `-n`, `--dry-run` | `init`, `sync`, `setup`, `detach` | Mostra il piano basato sullo stato locale. Le verifiche di rete avvengono quando applichi le modifiche. |
-| `--wizard` | `setup` | Apre la guida interattiva. Con `-n` si ferma all’anteprima. Archivio e agenti si scelgono nel menu. |
-| `--agents <elenco>` | `setup` | Salva gli agenti da gestire su questa postazione. Usa `claude`, `codex` e `copilot` separati da virgole, oppure `none`. |
-| `--claude-memory on\|off` | `setup` | Attiva o disattiva la sincronizzazione della memoria di Claude per questa postazione. Serve selezionare Claude per usare `on`. |
-| `-v`, `--verbose` | `check`, `sync`, `setup`, `detach` | Output completo: logo, ogni controllo andato bene, etichette `[ OK ]` e `[ WARN ]`. |
-| `--path <dir>` | `sync` di un solo workspace | Dove stanno i suoi repo su questo computer. Viene ricordato in `~/.config/engramma/paths`. |
-| `-j`, `--jobs <n>` | `sync` | Quanti repo clonare o aggiornare insieme (default 3, o il valore di `~/.config/engramma/config`). |
-| `--prune` | `sync` | Cancella senza chiedere i branch conclusi i cui commit risultano presenti su `origin`. I branch con commit solo locali restano disponibili. |
-| `--plain` | tutti | Produce output statico, senza colori né animazione. |
-| `--non-interactive` | tutti | Salta guida e domande. I conflitti restano da risolvere e il riepilogo indica come. |
-| `--version` | in qualsiasi posizione | Mostra la versione ed esce prima di leggere l’archivio o eseguire il comando. |
-| `-h`, `--help` | generale o dopo il comando | Mostra il riepilogo o un esempio per quel comando, anche senza archivio. |
+| `--data-dir <dir>` | Before any command | Use another archive for this run. |
+| `-n`, `--dry-run` | Init, sync, setup, detach | Preview using local state. |
+| `--wizard` | Setup | Open interactive setup. With `-n`, stop after preview. |
+| `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
+| `--claude-memory on\|off` | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
+| `-v`, `--verbose` | Check, sync, setup, detach | Show full details and successful checks. |
+| `--path <dir>` | Sync of one workspace | Set and remember its local directory. |
+| `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
+| `--prune` | Sync | Delete completed branches only when their commits are present on origin. |
+| `--plain` | All | Disable colors and animation. |
+| `--non-interactive` | All | Skip prompts. Reports still identify unresolved conflicts. |
+| `--version` | Anywhere | Print the version before reading the archive. |
+| `-h`, `--help` | All | Show command syntax and help. |
 
-`~/.config/engramma/config` accetta:
+Set workstation defaults in `~/.config/engramma/config` or under `$XDG_CONFIG_HOME`.
 
-```
-parallel = true   # false: un repo alla volta
+```ini
+parallel = true
 threads = 3
-icons = nerd      # nerd, unicode o ascii
+icons = nerd
 ```
 
-## Output
+Use `parallel = false` to run one job at a time. Icon styles are `nerd`, `unicode`, and `ascii`. `ENGRAMMA_ICONS` overrides the style.
 
-L'output standard è breve: una riga di titolo, una riga per sezione con l'icona dell'esito (`✔` a posto, `▲` avviso, `✖` problema, `+` fatto, `◇` prova), poi in fondo l'elenco di ciò che va sistemato, ognuno con il comando che lo risolve. Una sezione senza modifiche non ripete i problemi: li elenca solo il riepilogo. Il logo compare solo con `eng setup`. Con `-v` si vede tutto: logo, ogni controllo e i dettagli di ogni sezione. `eng <ws>` mostra per esteso solo quel workspace.
+## Reserved names
 
-Le icone degli esiti usano Unicode comune nei terminali e ASCII fuori dal terminale o con `--plain`. Per usare un Nerd Font, imposta `ENGRAMMA_ICONS=nerd` o `icons = nerd` nella configurazione. Il riepilogo usa anche etichette testuali, per esempio «operazione conclusa con avvisi». Se l’output è reindirizzato, gli errori d’uso e le diagnosi finali dei problemi vanno su `stderr`.
+Workspace names cannot match a command or the reserved targets `global` and `all`.
 
-La zona animata mostra avanzamento e tempo in un terminale con i colori. `--plain` o `NO_COLOR` la disattivano.
+## Exit codes
 
-## Nomi riservati
-
-Un workspace non può chiamarsi come un comando (`check`, `sync`, `setup`, `init`, `list`, `tools`, `integrations`, `agents`, `save`, `new`, `add`, `log`, `detach`, `help`, `session-start`) né `global` o `all`. `eng new` li rifiuta.
-
-## Codici di uscita
-
-| Codice | Quando |
+| Code | Meaning |
 |---|---|
-| `0` | Operazione riuscita, anche se ci sono avvisi da leggere. |
-| `1` | C’è un problema operativo o qualcosa da sistemare. |
-| `2` | Argomenti non validi o opzioni sconosciute. |
-| `130` | Operazione interrotta con Ctrl+C. |
+| `0` | Completed. Check any warnings in the summary. |
+| `1` | An operation failed or needs attention. |
+| `2` | Invalid arguments or unknown options. |
+| `130` | Interrupted by Ctrl+C. |
 
-## Output e log
+## Output and logs
 
-Senza `-v` ogni blocco è una riga con il suo esito. Si apre solo se c'è qualcosa da sistemare o se l'esecuzione ha cambiato qualcosa. Gli esiti sono:
+The CLI prints Italian messages. Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
 
-| Etichetta | Significato |
+### Memory inventory
+
+The inventory tracks local acquisition and linking, receipt from the archive remote, commit, and push separately. A file can appear in multiple operations. Use `-v` or `eng log` for file names, scopes, and reasons. The log omits memory contents. Preview compares local references. A confirmed push can include earlier commits from other workspaces on the same branch.
+
+## Environment variables
+
+| Variable | Effect |
 |---|---|
-| `[  OK  ]` | già a posto |
-| `[ DONE ]` | fatto adesso |
-| `[ DRY  ]` | cosa farebbe con `-n` |
-| `[ INFO ]` | da sapere |
-| `[ SKIP ]` | saltato |
-| `[ WARN ]` | da sistemare o da controllare |
-| `[ FAIL ]` | un repo è fallito |
-
-Il riepilogo finale raccoglie cosa sistemare, con il comando sotto ogni voce. `check`, `setup`, `sync`, `save` e `detach` scrivono un log in `~/.local/state/engramma/logs/` (oppure in `$XDG_STATE_HOME/engramma/logs/`). I nuovi log sono leggibili dal proprietario e vengono conservati gli ultimi 20. `eng log` apre quello aggiornato più di recente.
-
-### Inventario della memoria
-
-Il riepilogo conta i file di memoria di Claude per operazione. Distingue ciò che è stato copiato o collegato sulla postazione, ricevuto nell’archivio dal remoto, salvato con un commit locale e inviato al remoto. Lo stesso file può comparire in più operazioni. Se un invio fallisce, compare da riprovare.
-
-`-v` e `eng log` mostrano l’esito per file, con ambito e motivo delle esclusioni o dei blocchi. Il log riporta i nomi e gli esiti, senza il testo dei ricordi. L’anteprima usa lo stato locale e l’ultimo riferimento Git noto. La ricezione e l’invio riportano le differenze fra le versioni Git coinvolte, comprese le eliminazioni e le modifiche di altri workspace sullo stesso branch.
-
-## Variabili d'ambiente
-
-| Variabile | Effetto |
-|---|---|
-| `ENGRAMMA_DATA_DIR` | Archivio da usare, prima di `~/.config/engramma/archive`. Viene accettato anche `ENGRAMMA_DIR`, che vale per ultimo. |
-| `ENGRAMMA_CLAUDE_HOME` | Cartella di Claude Code (default `~/.claude`). |
-| `CODEX_HOME` | Cartella di Codex (default `~/.codex`). |
-| `COPILOT_HOME` | Cartella di Copilot CLI (default `~/.copilot`). |
-| `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME` | Dove stanno configurazione, stato, log, backup e completamenti. |
-| `ENGRAMMA_MISE` | Il mise da usare, al posto di quello nel `PATH`. |
-| `ENGRAMMA_THEME` | Colori: `mocha` o `basic`. |
-| `ENGRAMMA_ICONS` | Icone: `nerd`, `unicode` o `ascii`. Vince sul file di configurazione. |
-| `ENGRAMMA_SLOW_REPO_SECONDS` | Dopo quanti secondi un repo è "lento" nel riepilogo (default 30). |
-| `NO_COLOR` | Output senza colori né zona animata. |
-| `PAGER` | Programma per `eng log` (default `less`). |
-
-Senza archivio valido `eng` mostra comunque la schermata, segnala il problema e controlla solo i comandi `eng`, mise e git; `eng setup` e `eng sync` creano i comandi `eng` ed `engramma`. Gli altri comandi si fermano con lo stesso messaggio.
-
-Ordine di scelta dell'archivio: `--data-dir`, poi `ENGRAMMA_DATA_DIR`, poi la prima riga di `~/.config/engramma/archive`, poi `ENGRAMMA_DIR`. Il file contiene un percorso letterale, anche con spazi, senza virgolette.
+| `ENGRAMMA_DATA_DIR`, `ENGRAMMA_DIR` | Override archive selection. Precedence is `--data-dir`, then `ENGRAMMA_DATA_DIR`, saved selection, and legacy `ENGRAMMA_DIR`. |
+| `ENGRAMMA_CLAUDE_HOME` | Claude configuration and memory path used by Engramma. |
+| `CODEX_HOME`, `COPILOT_HOME` | Agent configuration locations. |
+| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | Workstation choices, completions, and logs or backup state. |
+| `ENGRAMMA_MISE`, `ENGRAMMA_NO_MISE` | Override the mise executable or disable automatic mise environment discovery. |
+| `ENGRAMMA_HOSTS_FILE` | Override the hosts file checked by the program. |
+| `ENGRAMMA_VERBOSE`, `ENGRAMMA_ICONS` | Default detail and icon style. |

@@ -1,44 +1,40 @@
-# Primi passi
+# Quickstart
 
-Ti servono Linux o WSL, Bash 5, Python 3.10, Git e OpenSSH. Configura il tuo nome e indirizzo email in Git per il primo commit. Per seguire la guida sulla memoria, installa [Claude Code](https://code.claude.com/docs/en/setup).
+You need Linux or WSL, Bash 5+, Python 3.10+, Git, OpenSSH, and mise. Configure Git with your name and email before creating the archive’s first commit. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory.
 
-## 1. Scaricare Engramma
+## Install Engramma
 
 ```bash
 git clone git@github.com:nikazzio/engramma-cli.git ~/engramma
 ~/engramma/bin/sync.sh setup --wizard
 ```
 
-Il programma e l’archivio sono due repository separati. L’archivio contiene le tue regole, gli appunti e la memoria che decidi di sincronizzare. Usa sempre un repository **privato** per l’archivio remoto.
+The program lives in its own checkout. Keep the archive that contains your personal context in a private Git repository.
 
-## 2. Installare su un computer
+## Choose an archive
 
-La guida chiede le scelte in sequenza.
+1. **Archive.** Create an archive, attach an existing directory, or clone a private Git URL. The default for new archives and clones is `~/engramma-dati`. The wizard offers to reuse the archive already selected. To replace that selection, see [Detach Engramma](faq.md#detach-engramma).
+2. **Agents.** Select `claude`, `codex`, and `copilot` in any combination, or choose `none`.
+3. **Claude memory.** When Claude is selected, you can enable memory sync. A new archive defaults to off.
+4. **Preview.** Press `s` to apply, `i` to revise, or Enter to cancel. Press `q` in the earlier prompts to quit. A remote archive is inspected after cloning.
+5. **First workspace.** After setup, choose an available workspace to sync or press Enter to skip.
 
-1. **Archivio.** Crea un archivio locale, collega una cartella esistente oppure clona un indirizzo Git privato. La cartella proposta per un archivio nuovo o da clonare è `~/engramma-dati`. Se hai già un archivio selezionato, la guida ti propone di riusarlo. Per collegarne un altro, prima [scollega quello salvato](faq.md#scollegare-engramma).
-2. **Agenti.** Scegli `claude`, `codex` e `copilot` separati da virgole, oppure `none`. La guida indica quali comandi sono installati.
-3. **Memoria di Claude.** Questa domanda compare se scegli Claude. Per un archivio nuovo il default è «no».
-4. **Anteprima.** Rivedi il riepilogo. Premi `s` per applicare, `i` per cambiare le scelte o Invio per annullare. Puoi digitare `q` anche nelle domande precedenti. Se stai clonando un archivio, i suoi file vengono controllati dopo il clone.
-5. **Primo workspace.** Quando il setup riesce con un archivio esistente, la guida propone uno dei workspace disponibili. Scegli un nome per sincronizzarlo oppure premi Invio per rimandare.
+After confirmation, setup installs the `eng` and `engramma` command links under `~/.local/bin`, checks Git and mise, and configures your agents. If setup reports a conflict, review the copies before choosing one.
 
-Prima della conferma Engramma non crea, clona o collega l’archivio e non applica la configurazione. Dopo la conferma collega i comandi `eng` ed `engramma` in `~/.local/bin`, controlla Git e mise e prepara gli agenti selezionati. Se manca mise, può chiederti se vuoi installarlo. Se trova un conflitto, ti fa vedere cosa è diverso e ti lascia decidere quale copia conservare.
+The wizard opens automatically on first interactive setup, including after `init` while the agent selection is pending. Reopen it with `eng setup --wizard`. If your shell cannot find `eng`, run the executable above and add `~/.local/bin` to your PATH.
 
-Su un computer senza un archivio configurato, `setup` apre la guida automaticamente in un terminale. Lo stesso vale dopo `init`, alla prima scelta degli agenti del nuovo archivio. Per riaprirla usa `eng setup --wizard`. Se il terminale non trova ancora `eng`, richiama `~/engramma/bin/sync.sh setup --wizard` e verifica che `~/.local/bin` sia nel `PATH`.
+### Add a remote to a new archive
 
-### Collegare il remoto di un archivio appena creato
-
-Crea un repository Git **privato e vuoto**, poi collega il remoto sostituendo `ACCOUNT/ARCHIVIO-PRIVATO` e, se serve, il percorso dell’archivio.
+Create an empty private Git repository. Replace `ACCOUNT/PRIVATE-ARCHIVE` and update the local path if needed.
 
 ```bash
-git -C ~/engramma-dati remote add origin git@github.com:ACCOUNT/ARCHIVIO-PRIVATO.git
+git -C ~/engramma-dati remote add origin git@github.com:ACCOUNT/PRIVATE-ARCHIVE.git
 git -C ~/engramma-dati push -u origin main
 ```
 
-`git push -u` imposta il branch remoto. Finché è assente, Engramma conserva il lavoro in locale. Il significato di ogni file è in [Formato dell’archivio](archive-format.md).
+The upstream set by `git push -u` lets Engramma exchange commits between computers. See the [archive format](archive-format.md) for the directory layout.
 
-### Setup senza domande
-
-In uno script o quando conosci già le scelte puoi usare i comandi diretti.
+### Set up without prompts
 
 ```bash
 ~/engramma/bin/sync.sh init
@@ -46,25 +42,22 @@ In uno script o quando conosci già le scelte puoi usare i comandi diretti.
 ~/engramma/bin/sync.sh setup --agents codex,copilot --non-interactive
 ```
 
-Per collegare un archivio esistente passa a `setup` la cartella o l’indirizzo Git. Se l’archivio è già collegato e la configurazione si ferma, correggi l’errore indicato e rilancia `setup` con le stesse opzioni. Dopo il setup, puoi installare i programmi richiesti con `eng tools install` e verificare le scelte con `eng agents`.
+To attach an existing archive, pass its path or Git URL to `setup`. If setup stops after attaching, resolve the reported problem and rerun setup. Use `eng agents` to review the selection and `eng tools install` to install managed tools.
 
-## 3. Aggiungere un workspace
-
-```bash
-eng new acme clienti/acme                       # cartella: ~/workspace/clienti/acme
-eng add acme git@github.com:acme/api.git        # nome della cartella: api
-eng sync acme                                   # clona, collega, salva
-```
-
-`eng new` scrive solo nell'archivio. La cartella sul computer nasce al primo `eng sync`. Aggiungi le regole del cliente in `workspaces/acme/AGENTS.md` (vedi [Agenti](agents.md)).
-
-## 4. Un secondo computer
+## Add a workspace
 
 ```bash
-git clone git@github.com:nikazzio/engramma-cli.git ~/engramma
-~/engramma/bin/sync.sh setup --wizard
+eng new studio clients/studio
+eng add studio git@github.com:EXAMPLE-ORG/api.git
+eng sync studio --dry-run
+eng sync studio
+eng check studio
 ```
 
-Nella guida scegli di clonare l’archivio privato e, a fine setup, seleziona il workspace da portare sul computer. `eng sync` senza nome lavora solo sui workspace già presenti sul computer. `eng` elenca gli altri con il comando per portarli. Come tenere allineati i computer è spiegato in [Più computer](multi-computer.md).
+`eng new` writes the workspace definition to the archive. The first workspace sync creates the project directory. Use `eng sync global` to apply workstation updates after setup. Put workspace rules in `workspaces/studio/AGENTS.md`. See [Agents](agents.md) for how each tool reads them.
 
-Dopo il primo `eng sync acme`, controlla che il riepilogo confermi il clone del progetto e che `eng check acme` mostri i collegamenti creati. Per controllare anche lo stato remoto dell’archivio, usa `eng check --refresh`.
+## Set up a second computer
+
+Install Engramma there and choose **clone a private Git archive** in the wizard. Sync the workspace by name on the new machine. Once its directory exists, a plain `eng sync` includes it. Use `eng check studio` to verify the checkout and its links or `eng check --refresh` to refresh the archive’s remote status.
+
+[Sync across computers →](multi-computer.md)

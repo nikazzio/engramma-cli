@@ -1,79 +1,74 @@
-# Formato dell'archivio
+# Archive format
 
-L'archivio è un repo Git privato. `eng` lo accetta se è la radice di un repo e contiene `workspaces/`.
+An archive is the root of a private Git repository with a `workspaces/` directory.
 
-```
-archivio/
-├── workspaces/
-│   └── <ws>/                 un workspace (vedi sotto)
-├── global/                   configurazione del computer (vedi sotto)
-├── skills/
-│   └── <skill>/SKILL.md      skill generali per gli agenti selezionati
-└── skills-ignore.txt         skill installate da altri strumenti, da non segnalare
+```text
+archive/
+├── workspaces/       one directory per workspace
+├── global/           workstation configuration
+├── skills/           shared agent skills
+└── skills-ignore.txt skills installed outside Engramma
 ```
 
-## Regole comuni dei file `.txt`
+## Manifest syntax
 
-- Una voce per riga, campi separati da spazi.
-- Le righe vuote e quelle che iniziano con `#` sono ignorate.
-- Un `#` dopo i campi apre un commento. In alcuni file il commento ha un ruolo, indicato sotto.
+Use one record per line with space-separated fields. Blank lines and lines starting with `#` are ignored. A trailing `#` begins a comment. Some manifests use that comment as an installation hint.
 
-## Workspace: `workspaces/<ws>/`
+## Workspaces
 
-| File o cartella | Obbligatorio | Contenuto | Sul computer |
-|---|---|---|---|
-| `repos.txt` | sì | `<cartella> <url git> [branch principale]` | ogni repo clonato in `<cartella del ws>/<cartella>` |
-| `location.txt` | no | cartella sotto `~/workspace`, per esempio `clienti/acme` | cartella del workspace |
-| `AGENTS.md` | no | regole del workspace per gli agenti selezionati | collegato in `<ws>/AGENTS.md` |
-| `.claude/` | no | `CLAUDE.md` (di solito solo `@../AGENTS.md`), `settings.json` | collegata in `<ws>/.claude` |
-| `docs/` | no | appunti del workspace | collegata in `<ws>/docs` |
-| `mise.toml` | no | programmi e versioni del workspace (vedi [Programmi](tools.md)) | collegato in `<ws>/mise.toml` |
-| `requires.txt` | no | `<comando> [facoltativo]  # a cosa serve` | controllato |
-| `hosts.txt` | no | un hostname per riga | controllato nel file hosts (su WSL quello di Windows) |
-| `excludes.txt` | no | `<repo> <file>`: file solo locali, come `.env` | aggiunti a `.git/info/exclude` del repo |
-| `repo-notes/<repo>.md` | no | note personali su un repo | importate da `<repo>/CLAUDE.local.md` |
-| `repo-files/<repo>/<file>` | no | file personali, come `compose.yaml` | collegati in `<repo>/<file>` |
-| `skills/<repo>/<skill>/` | no | skill di un solo repo | collegate in `<repo>/.agents/skills/<skill>` |
-| `memory/_workspace/` | no | memoria di Claude Code per la cartella del workspace | collegata nella cartella della memoria |
-| `memory/<repo>/` | no | memoria di Claude Code per un repo | collegata nella cartella della memoria |
-| `README.md` | no | descrizione del workspace, per te | — |
-
-Regole sui nomi:
-
-- **Workspace:** `[a-z0-9][a-z0-9._-]*`, esclusi i [nomi riservati](commands.md#nomi-riservati).
-- **Cartella di un repo:** libera, tranne `docs`, `.claude` e `AGENTS.md`, che sono degli appunti. Un repo `org/docs` si clona per esempio come `org-docs`.
-- **Skill:** `[a-z0-9][a-z0-9-]*`.
-- **Branch principale:** se `repos.txt` non lo indica, è `develop` quando esiste, altrimenti `main`. Per un repo con `master` va scritto.
-
-Dove finisce la cartella del workspace, in quest'ordine: `--path` (ricordato in `~/.config/engramma/paths`), poi la cartella già ricordata, poi `~/workspace/<location.txt>`, poi `~/workspace/<ws>`. Le cartelle di workspace e repo non possono contenere spazi.
-
-## Global: `global/`
-
-| File | Contenuto |
+| Path under `workspaces/<ws>/` | Purpose |
 |---|---|
-| `agents-defaults.txt` | Valori iniziali per le postazioni senza una scelta salvata. Un nuovo archivio usa `none off`. |
-| `AGENTS.md` | Regole generali per Codex e Copilot CLI. Per usarle anche in Claude, dichiarale in `links.txt`. |
-| `links.txt` | `<file in global/> <destinazione> [unisci]`: cosa portare sul computer e dove |
-| `requires.txt` | `<comando> [facoltativo]  # come installarlo`: programmi che mise non gestisce. Il commento diventa il comando proposto nel riepilogo. |
-| `integrations.txt` | `<integrazione>  # come installarla`: integrazioni degli agenti attive (vedi [Agenti](agents.md#integrazioni)) |
-| `mise/config.toml` | programmi di tutti i giorni, di solito collegato in `~/.config/mise/config.toml` |
-| `claude/` | `CLAUDE.md` (regole generali), `settings.json` (impostazioni e plugin di Claude Code) |
-| `codex/plugins.txt` | plugin e skill di Codex (vedi [Agenti](agents.md#codex)) |
-| altri | qualsiasi file citato in `links.txt` |
+| `repos.txt` | A line for each repository in the form `<folder> <git-url> [default-branch]` |
+| `location.txt` | A directory relative to `~/workspace`, such as `clients/studio` |
+| `AGENTS.md` | Workspace instructions for the selected agents |
+| `.claude/` | Claude settings and instructions, often an import of `../AGENTS.md` |
+| `docs/` | Workspace notes |
+| `mise.toml`, `requires.txt` | Tool versions and required commands. See [Tools](tools.md). |
+| `hosts.txt` | One hostname per line to check against the hosts file |
+| `excludes.txt` | `<repo> <pattern>` entries for Git’s local excludes |
+| `repo-notes/<repo>.md` | Personal repository notes, imported by Claude through `CLAUDE.local.md` |
+| `repo-files/<repo>/<file>` | Personal files linked into the repository |
+| `skills/<repo>/<skill>/` | Repository skills, linked into `.agents/skills/` |
+| `workspace-memory.txt` | `on` (default) or `off` for memory linked at the workspace root |
+| `memory/_workspace/` | Claude memory for the workspace directory |
+| `memory/<repo>/` | Claude memory for a repository |
+| `README.md` | A description for you |
 
-### `links.txt`
+Use `[a-z0-9][a-z0-9._-]*` for a workspace name and avoid [reserved names](commands.md#reserved-names). Repository folders are single path components. The names `.claude`, `docs`, `AGENTS.md`, `mise.toml`, `.git`, and `_workspace` are reserved. Skill names use `[a-z0-9][a-z0-9-]*`. If a repository entry omits the branch, Engramma uses `develop` when available, then `main`. Specify any other branch explicitly.
 
+Engramma resolves a workspace directory in this order. It uses `--path`, then the saved workstation path, then `~/workspace/<location.txt>`, and finally `~/workspace/<ws>`.
+
+### Destination checks
+
+After receiving the archive, sync validates the manifests and checks that each existing checkout, including a worktree, has the expected origin. Git URL rewrites and local paths that resolve to the same remote are accepted. Check and dry-run perform the comparison locally.
+
+Workspaces can be nested or share a directory when their managed destinations are distinct. If two workspaces claim the same checkout, instructions, notes, or memory, Engramma reports the path and owners before changing the selected projects. This includes owners outside the selection.
+
+To give one workspace exclusive ownership of a shared folder’s Claude memory, set `workspace-memory.txt` to `off` in the other workspaces. Repository memories remain available. Detach any existing links from the previous owner before changing ownership.
+
+## Workstation configuration
+
+| Path under `global/` | Purpose |
+|---|---|
+| `agents-defaults.txt` | Initial agent choices for new workstations. A new archive starts with `none off`. |
+| `AGENTS.md` | General Codex and Copilot instructions. Declare an appropriate link to use them in Claude. |
+| `links.txt` | `<source> <destination> [unisci]` records for links or JSON merges |
+| `requires.txt` | `<command> [facoltativo] # installation hint` |
+| `integrations.txt` | Active integrations and their installation hints |
+| `mise/config.toml` | Workstation tool versions |
+| `claude/CLAUDE.md`, `claude/settings.json` | Claude instructions and settings |
+| `codex/plugins.txt` | Codex plugin, skill, and path declarations |
+
+### Global links and merge
+
+```text
+claude/CLAUDE.md      ${CLAUDE_HOME}/CLAUDE.md
+claude/settings.json  ${CLAUDE_HOME}/settings.json  unisci
+mise/config.toml      ${XDG_CONFIG_HOME}/mise/config.toml
 ```
-# <file in global/>      <destinazione>                        [unisci]
-claude/CLAUDE.md          ${CLAUDE_HOME}/CLAUDE.md
-claude/settings.json      ${CLAUDE_HOME}/settings.json          unisci
-mise/config.toml          ${XDG_CONFIG_HOME}/mise/config.toml
-```
 
-- I segnaposto ammessi sono `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPILOT_HOME}` e `${XDG_CONFIG_HOME}`. I collegamenti di un agente esplicitamente disattivato vengono saltati.
-- Senza terzo campo il file è **collegato**: ogni modifica sul computer finisce nell'archivio.
-- Con `unisci` il file è **unito**: resta una copia sul computer e viene unito all'archivio voce per voce. Funziona solo con file JSON. Vedi [Più computer](multi-computer.md#file-uniti).
+Supported placeholders are `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPILOT_HOME}`, and `${XDG_CONFIG_HOME}`. The `unisci` mode keeps a local JSON copy and merges it in both directions. See [Merged settings](multi-computer.md#merged-settings).
 
-## Percorsi negli appunti
+## Skills
 
-Un percorso assoluto (`/home/<utente>/...`) vale solo sul computer dove è stato scritto. Negli appunti, nelle impostazioni e negli `@import` si scrive `~/...` o un percorso relativo. `eng` segnala ogni percorso assoluto sotto `/home` o `/Users`, con la forma `~/` da usare. Non controlla le memorie, scritte da Claude, né i file uniti.
+Put a shared skill in `skills/<skill>/SKILL.md` and repository-specific skills under the corresponding workspace. List external skills in `skills-ignore.txt`, one name per line, to omit them from the unversioned-skill check. See [Agents](agents.md#skills).

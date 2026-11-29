@@ -1,65 +1,47 @@
-# Concetti
+# Concepts
 
-## Glossario
-
-| Termine | Cos'è |
+| Term | Meaning |
 |---|---|
-| **Programma** | Questo repo: il comando `eng` (anche `engramma`). Non contiene dati personali. |
-| **Archivio** | Un repo Git privato con i tuoi dati: `workspaces/`, `global/`, `skills/`. Uno per persona, condiviso fra i tuoi computer. |
-| **Workspace** | Un cliente o un progetto. Raggruppa uno o più repo, le regole per gli agenti, gli appunti e la memoria. Nell'archivio sta in `workspaces/<nome>/`; sul computer ha una cartella, per esempio `~/workspace/acme/`, dentro cui vengono clonati i suoi repo. |
-| **Repo** | Un repository Git di un workspace, elencato in `repos.txt`. Il codice resta del team: engramma non lo modifica. |
-| **Global** | La configurazione del computer che non appartiene a un workspace: regole generali, impostazioni di Claude Code e Codex, skill generali, programmi. Nei comandi si usa come un workspace di nome `global`. |
-| **Collegamento** | Un symlink dal computer all'archivio. Modificare il file sul computer modifica l'archivio. |
-| **File unito** | Un file che resta una copia sul computer e viene unito all'archivio voce per voce, in tutte e due le direzioni. Serve per i file che un programma riscrive per intero, come `~/.claude/settings.json`. |
-| **Chiave della memoria** | Il nome della cartella in cui Claude Code tiene la memoria di un progetto: il percorso del progetto con ogni carattere non alfanumerico sostituito da `-`. |
-| **Integrazione** | Uno strumento che cambia il lavoro degli agenti (boost, caveman, code-review-graph, repomix). È attivo solo se elencato in `global/integrations.txt`. |
+| **Program** | The `eng` command, also available as `engramma`. |
+| **Archive** | Your private Git repository with `workspaces/`, `global/`, and `skills/`. |
+| **Workspace** | A group of repositories and their shared project context. Its archive entry lives in `workspaces/<name>/`. Each computer can place the workspace in a different directory. |
+| **Repository** | A team Git checkout listed in a workspace’s `repos.txt`. |
+| **Global** | Workstation settings, general agent instructions, skills, and tools. Use `global` as a target for `check`, `sync`, and `save`. |
+| **Link** | A symbolic link from the workstation to the archive. Editing a linked file edits the archive copy. |
+| **Merged settings file** | A local JSON copy that Engramma merges with the archive in both directions by key. Useful for programs that rewrite settings files. |
+| **Memory key** | Engramma’s directory key for Claude memory, derived from the project path with non-alphanumeric characters replaced by hyphens. |
+| **Integration** | A tool declared in `global/integrations.txt`, such as boost or repomix. |
 
-## Dall'archivio al computer
-
-Nei diagrammi `WS` è il nome del workspace e `REPO` quello di un repo.
+## From archive to workstation
 
 ```mermaid
 flowchart LR
-    subgraph archivio["archivio (Git privato)"]
-        G[global/]
-        S[skills/]
-        W["workspaces/WS/"]
+    subgraph Archive["Private Git archive"]
+        G["global/"]
+        S["skills/"]
+        W["workspaces/STUDIO/"]
     end
-    subgraph computer
-        H["~/.claude, ~/.codex, ~/.config"]
-        K["~/.claude/skills"]
-        F["~/workspace/WS/"]
-        R["~/workspace/WS/REPO/"]
-        M["~/.claude/projects/CHIAVE/memory"]
-    end
-    G -- collegati o uniti --> H
-    S -- collegate --> K
-    W -- AGENTS.md, .claude, docs, mise.toml --> F
-    W -- note e file personali --> R
-    W -- memoria --> M
+    G --> H["Workstation settings"]
+    S --> K["Agent skills"]
+    W --> F["Workspace instructions and notes"]
+    W --> R["Personal repository files"]
+    W --> M["Claude Code memory"]
 ```
 
-Il dettaglio di ogni file è in [Formato dell'archivio](archive-format.md); cosa ne fanno gli agenti è in [Agenti](agents.md).
+See the [archive format](archive-format.md) for paths and [Agents](agents.md) for what reads them.
 
-## Cosa fa `eng sync <ws>`
+## A workspace sync
 
-```mermaid
-flowchart TD
-    A[scarica l'archivio, solo in avanti] --> B[sistema il computer: programmi, global, skill, agenti]
-    B --> C[controlla l'ambiente del workspace: programmi, SSH, hosts]
-    C --> D[collega appunti e memoria]
-    D --> E["per ogni repo: clona se manca, collega note e file personali, porta sul branch principale aggiornato"]
-    E --> F[salva e invia note e memoria del workspace]
-```
+1. Receive the archive with a fast-forward update and validate project destinations.
+2. Clone or fetch selected repositories in parallel, three at a time by default.
+3. Link workspace and project context. Align clean checkouts that can be updated safely.
+4. Commit workspace context in the private archive and attempt to push its branch.
 
-I repo vengono clonati e aggiornati in parallelo, 3 alla volta, mentre si controlla il computer. Un repo con modifiche non salvate o con un branch di lavoro in corso viene lasciato com'è.
+Use `eng sync global` to apply workstation settings, shared skills, and agent plugins. Files already linked to the archive can reflect newly received changes as soon as the archive is updated.
 
-## Regole di sicurezza
+## What Engramma protects
 
-- **Archivio valido o niente.** Se l’archivio scelto manca o non è valido, Engramma lo segnala ed esegue soltanto i controlli della postazione che non richiedono l’archivio.
-- **Controllo locale.** `eng` e `eng check` leggono lo stato locale e scrivono un log. `eng check --refresh` aggiorna anche i riferimenti remoti dell’archivio Git senza applicare modifiche ai suoi file.
-- **Stessi dati, cartelle diverse.** Ogni computer può tenere un workspace in una cartella diversa (`--path`): l'archivio conserva solo i dati condivisi.
-- **Mai sovrascrivere.** Dove dovrebbe esserci un collegamento e c'è altro, `eng` lo segnala e dice cosa confrontare. Sostituisce da solo solo una copia identica.
-- **Backup prima di toccare.** Prima di sostituire una memoria scritta da Claude o un file globale diverso, `eng` ne tiene una copia in `~/.local/state/engramma/backup/`, fuori dall'archivio.
-- **Solo in avanti.** L'archivio si aggiorna solo se non ci sono divergenze; altrimenti `eng` si ferma e lo dice.
-- **Il codice del team resta del team.** I file personali dentro un repo sono esclusi dal suo Git con `.git/info/exclude`, che vale solo su quel computer.
+- Local check and preview use local Git references and write a diagnostic log. `eng check --refresh` can refresh the archive’s remote references.
+- Remotes and overlapping destinations are checked before project jobs start. A detached checkout stays on its commit. A branch with local work is preserved.
+- When a local copy differs from the archive, Engramma reports the conflict. Memory adoption verifies a backup before replacing the directory with a link.
+- Engramma excludes personal project files through Git’s local excludes and protects files already tracked by the team.
