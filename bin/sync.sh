@@ -272,7 +272,7 @@ while [[ $# -gt 0 ]]; do
 			shift
 			;;
 		--repo)
-			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Manca il nome dopo --repo"
+			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Missing directory after --repo"
 			REQUESTED_REPO="$2"
 			shift
 			;;
@@ -320,7 +320,7 @@ fi
 if [[ -n "$REQUESTED_REPO" ]]; then
 	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] ||
 		fail_usage "--repo works only with sync of a named workspace"
-	[[ -z "$REQUESTED_PATH" ]] || fail_usage "--repo e --path si usano separatamente"
+	[[ -z "$REQUESTED_PATH" ]] || fail_usage "--repo and --path cannot be used together"
 fi
 if [[ -n "$REQUESTED_PATH" ]]; then
 	[[ "$COMMAND" == sync && ${#WORKSPACES[@]} -eq 1 && "${WORKSPACES[0]}" != global ]] || fail_usage "--path only works with sync of a single workspace"
