@@ -33,7 +33,7 @@ quiet_git() {
 default_branch_of() {
 	if [[ -n "${2:-}" ]]; then
 		echo "$2"
-	elif git -C "$1" rev-parse --verify --quiet origin/develop >/dev/null; then
+	elif git -C "$1" rev-parse --verify --quiet refs/remotes/origin/develop >/dev/null; then
 		echo develop
 	else
 		echo main
@@ -47,7 +47,7 @@ is_upstream_gone() {
 }
 
 is_merged_into() {
-	git -C "$1" merge-base --is-ancestor "refs/heads/$2" "origin/$3"
+	git -C "$1" merge-base --is-ancestor "refs/heads/$2" "refs/remotes/origin/$3"
 }
 
 is_branch_finished() {
@@ -59,7 +59,7 @@ stale_branches_of() {
 	while read -r branch; do
 		[[ "$branch" == "$default_branch" || "$branch" == main || "$branch" == develop ]] && continue
 		is_branch_finished "$repo" "$branch" "$default_branch" && echo "$branch"
-	done < <(git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads/)
+	done < <(git -C "$repo" for-each-ref --format='%(refname:lstrip=2)' refs/heads/)
 }
 
 # A branch whose commits are all on the remote: merged into the main branch, or
@@ -218,11 +218,15 @@ align_repo() {
 	fi
 
 	local default_branch current_branch before
+	if ! current_branch="$(git -C "$repo" symbolic-ref -q HEAD)"; then
+		repo_status skip "HEAD staccato @ $(short_head "$repo"): checkout lasciato sul commit attuale"
+		return
+	fi
+	current_branch="${current_branch#refs/heads/}"
 	default_branch="$(default_branch_of "$repo" "$branch")"
-	current_branch="$(git -C "$repo" branch --show-current)"
 	before="$(short_head "$repo")"
 
-	if [[ -n "$current_branch" && "$current_branch" != "$default_branch" ]] &&
+	if [[ "$current_branch" != "$default_branch" ]] &&
 		! is_branch_finished "$repo" "$current_branch" "$default_branch"; then
 		repo_status skip "branch ${REF}$current_branch${RESET} ancora in corso: aggiornamento saltato"
 		note local "branch ${REF}$current_branch${RESET} ancora in corso: aggiornamento saltato"
@@ -236,12 +240,13 @@ align_repo() {
 	fi
 
 	activity "$BLOCK_TITLE › $REPO_NAME › git merge --ff-only"
-	if ! git -C "$repo" checkout --quiet "$default_branch" 2>/dev/null; then
+	if [[ "$current_branch" != "$default_branch" ]] &&
+		! git -C "$repo" checkout --quiet "$default_branch" 2>/dev/null; then
 		repo_problem err "git checkout $default_branch fallito"
 		return
 	fi
 
-	if ! git -C "$repo" merge --ff-only --quiet "origin/$default_branch" 2>/dev/null; then
+	if ! git -C "$repo" merge --ff-only --quiet "refs/remotes/origin/$default_branch" 2>/dev/null; then
 		repo_problem warn "$default_branch locale e remoto hanno commit diversi: aggiornamento automatico impossibile"
 		return
 	fi
@@ -276,7 +281,7 @@ link_repo_personal_files() {
 }
 
 # The folders of the workspace that hold its notes: a repo cannot be cloned there.
-RESERVED_REPO_FOLDERS=(.claude docs AGENTS.md)
+RESERVED_REPO_FOLDERS=(.claude docs AGENTS.md mise.toml)
 
 is_reserved_repo_folder() {
 	local reserved
@@ -327,7 +332,7 @@ declare -A REPO_JOB_KIND=()
 STALE_BRANCHES=() UNPUSHED_BRANCHES=()
 
 repo_job_id() {
-	echo "$REPO_JOBS_DIR/$1--$2"
+	echo "$REPO_JOBS_DIR/${#1}-$1-$2"
 }
 
 start_repo_jobs() {

@@ -124,3 +124,67 @@ EOF
 	[ -L "$HOME/.local/bin/eng" ]
 	[ -L "$WORKSPACE/docs" ]
 }
+
+@test "failed personal file exclusions leave Git clean and can be retried" {
+	mkdir -p "$WORKSPACE" "$NOTES/repo-files/alpha"
+	echo "local settings" >"$NOTES/repo-files/alpha/personal.toml"
+	git clone -q -b develop "$(remote_path alpha)" "$WORKSPACE/alpha"
+	local exclude="$WORKSPACE/alpha/.git/info/exclude"
+	cp "$exclude" "$TEST_ROOT/exclude-before"
+	fail_publish "$exclude"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"impossibile aggiornare le esclusioni Git"* ]]
+	cmp "$exclude" "$TEST_ROOT/exclude-before"
+	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
+	[ ! -e "$WORKSPACE/alpha/personal.toml" ]
+	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
+
+	export FAILED_DESTINATION=""
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ -L "$WORKSPACE/alpha/personal.toml" ]
+	[ -f "$WORKSPACE/alpha/CLAUDE.local.md" ]
+	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
+}
+
+@test "failed replacement of an identical personal note preserves its text" {
+	mkdir -p "$WORKSPACE"
+	git clone -q -b develop "$(remote_path alpha)" "$WORKSPACE/alpha"
+	local note="$WORKSPACE/alpha/CLAUDE.local.md"
+	cp "$NOTES/repo-notes/alpha.md" "$note"
+	fail_publish "$note"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"scrittura della nota non riuscita"* ]]
+	[[ "$output" != *"CLAUDE.local.md aggiornato"* ]]
+	cmp "$note" "$NOTES/repo-notes/alpha.md"
+
+	export FAILED_DESTINATION=""
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ "$(cat "$note")" = "@$NOTES/repo-notes/alpha.md" ]
+}
+
+@test "sync preserves a tracked local note including a staged deletion" {
+	cp "$NOTES/repo-notes/alpha.md" "$TEST_ROOT/seeds/alpha/CLAUDE.local.md"
+	git -C "$TEST_ROOT/seeds/alpha" switch -q develop
+	git -C "$TEST_ROOT/seeds/alpha" add CLAUDE.local.md
+	push_to_remote alpha develop "track a team note"
+	mkdir -p "$WORKSPACE"
+	git clone -q -b develop "$(remote_path alpha)" "$WORKSPACE/alpha"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"file del team"*"nota personale saltata"* ]]
+	cmp "$WORKSPACE/alpha/CLAUDE.local.md" "$NOTES/repo-notes/alpha.md"
+	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
+
+	git -C "$WORKSPACE/alpha" rm -q CLAUDE.local.md
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
+	[ "$(git -C "$WORKSPACE/alpha" status --porcelain)" = "D  CLAUDE.local.md" ]
+}

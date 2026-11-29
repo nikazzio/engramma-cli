@@ -1,46 +1,59 @@
 # Engramma
 
-Engramma tiene regole, appunti, skill e configurazione per Claude Code, Codex e GitHub Copilot CLI in un **archivio Git privato**. Collega questi dati ai tuoi progetti su ogni computer e può sincronizzare la memoria locale di Claude Code.
+**Take your project context to the next computer.**
 
-```mermaid
-flowchart LR
-    A[(archivio Git privato)] -- eng sync --> C1[computer 1]
-    A -- eng sync --> C2[computer 2]
-    C1 -- eng save --> A
-    C2 -- eng save --> A
-```
+Engramma keeps agent instructions, notes, and skills in a private Git archive. It links them into your projects and can sync Claude Code’s local memory.
 
-## Requisiti
+[![CI](https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml)
+[![Docs build](https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml)
+[![GitHub release](https://img.shields.io/github/v/release/nikazzio/engramma-cli?include_prereleases&label=release)](https://github.com/nikazzio/engramma-cli/releases)
+[![License](https://img.shields.io/github/license/nikazzio/engramma-cli)](LICENSE)
 
-Linux o WSL, Bash 5+, Python 3.10+, Git, OpenSSH, `flock` (util-linux) e [mise](https://mise.jdx.dev), che installa i programmi di ogni progetto. Se mise manca, `eng setup` propone di installarlo.
+[**Read the docs**](https://nikazzio.github.io/engramma-cli/) · [**Run the demo**](docs/tutorial.md) · [**Quickstart**](docs/getting-started.md)
 
-## Installazione
+![Terminal demo showing an Engramma preview, project sync, a failed push and a successful retry](docs/assets/engramma-demo.gif)
+
+## Contents
+
+[⚡ Quickstart](#quickstart) · [⌨ Common commands](#common-commands) · [◎ Agents](#agents) · [↗ Project links](#project-links)
+
+## Quickstart
+
+**Status:** `0.1.0-beta.1` candidate. **Platforms:** Linux and WSL. Requires Bash 5+, Python 3.10+, Git, OpenSSH, `flock`, and [mise](https://mise.jdx.dev).
 
 ```bash
 git clone git@github.com:nikazzio/engramma-cli.git ~/engramma
 ~/engramma/bin/sync.sh setup --wizard
 ```
 
-La guida ti fa scegliere l’archivio e gli agenti, mostra l’anteprima e chiede conferma. Per eseguire il setup in uno script usa `--non-interactive` e indica le scelte come opzioni.
-
-[Primi passi](docs/getting-started.md) spiega ogni passaggio, compreso il repository privato.
-
-## Comandi essenziali
-
-| Comando | Cosa fa |
+| Starting point | Next step |
 |---|---|
-| `eng` | Controlla lo stato locale del computer e dei workspace |
-| `eng sync <ws>` | Scarica l'archivio, aggiorna i repo del workspace, salva e invia note e memoria |
-| `eng save <ws>` | Salva e invia subito un workspace, senza toccare i repo |
-| `eng sync global` / `eng save global` | Lo stesso per la configurazione del computer |
-| `eng tools` | Programmi installati e mancanti; `eng tools install` li installa con mise |
-| `eng agents` | Agenti selezionati e stato della memoria |
-| `eng integrations` | Integrazioni degli agenti attive (boost, caveman, code-review-graph, repomix) |
+| New to Engramma | [Create a private archive and set up your workstation](docs/getting-started.md). |
+| Already have an archive | [Attach your existing archive](docs/getting-started.md#choose-an-archive). |
+| Moving from the old installation | [Rehearse the migration and rollback](docs/migration.md). |
 
-Elenco completo in [Comandi](docs/commands.md).
+## Common commands
 
-## Documentazione
+```bash
+eng sync studio --dry-run  # Preview using local state
+eng sync studio            # Sync the workspace and its repositories
+eng check studio           # Verify local links and checkout status
+eng save studio            # Commit and push workspace changes, or retry an earlier push
+eng sync global            # Apply workstation settings and install declared agent plugins
+```
 
-[Guida online](https://nikazzio.github.io/engramma-cli/)
+Use `studio` from the [runnable demo](docs/tutorial.md) or substitute your workspace name. See the [command reference](docs/commands.md) for network and write effects.
 
-[Indice](docs/README.md) · [Primi passi](docs/getting-started.md) · [Concetti](docs/concepts.md) · [Problemi comuni](docs/troubleshooting.md) · [Roadmap](docs/roadmap.md) · [Contribuire](CONTRIBUTING.md) · [Licenza MIT](LICENSE)
+## Agents
+
+| Agent | Context | Memory |
+|---|---|---|
+| Claude Code | Instructions, personal notes, skills, settings | Local memory can sync through the archive |
+| Codex | Instructions, personal notes, skills, configuration | Native memory integration planned |
+| GitHub Copilot CLI | Instructions, personal notes, skills | Managed by GitHub |
+
+[Agent setup and verification status](docs/agents.md)
+
+## Project links
+
+[Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Roadmap](docs/roadmap.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)

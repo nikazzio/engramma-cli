@@ -170,7 +170,7 @@ add_repo() (
 	[[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || fail_usage "Nome di workspace non valido: '$name'"
 	is_workspace "$name" || fail_usage "Workspace sconosciuto: '$name' (ci sono: $(available_workspaces))"
 	folder="${url%.git}" folder="${folder##*[/:]}"
-	[[ -n "$folder" && "$folder" != . && "$folder" != .. && "$folder" != .git && "$folder" != -* && ! "$url" =~ [[:space:]#] ]] || fail_usage "URL o nome della cartella del repo non valido"
+	[[ -n "$folder" && "$folder" != . && "$folder" != .. && "$folder" != .git && "$folder" != _workspace && "$folder" != -* && ! "$url" =~ [[:space:]#] ]] || fail_usage "URL o nome della cartella del repo non valido"
 	[[ -z "$branch" || ( ! "$branch" =~ [[:space:]#] && "$branch" != -* ) ]] || fail_usage "Nome del branch non valido"
 	if is_reserved_repo_folder "$folder"; then
 		fail_usage "'$folder' è una cartella riservata al workspace"

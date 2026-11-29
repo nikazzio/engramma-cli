@@ -1,52 +1,58 @@
 [project]
 site_name = "Engramma"
-site_description = "Note, regole e memoria degli agenti di sviluppo sui tuoi computer."
+site_description = "Take your project context to the next computer."
 site_url = "https://nikazzio.github.io/engramma-cli/"
 repo_name = "nikazzio/engramma-cli"
 repo_url = "https://github.com/nikazzio/engramma-cli"
 docs_dir = "docs"
 site_dir = "dist/site"
+extra_css = ["stylesheets/engramma.css"]
 nav = [
-  { "Guida" = "README.md" },
-  { "Primi passi" = "getting-started.md" },
-  { "Uso quotidiano" = [
-    { "Più computer" = "multi-computer.md" },
-    { "Agenti" = "agents.md" },
-    { "Programmi" = "tools.md" },
-    { "Problemi comuni" = "troubleshooting.md" },
-    { "Domande frequenti" = "faq.md" },
+  { "Home" = "README.md" },
+  { "Quickstart" = "getting-started.md" },
+  { "Run the demo" = "tutorial.md" },
+  { "Migration" = "migration.md" },
+  { "Everyday use" = [
+    { "Sync across computers" = "multi-computer.md" },
+    { "Agents" = "agents.md" },
+    { "Tools" = "tools.md" },
+    { "Troubleshooting" = "troubleshooting.md" },
+    { "FAQ" = "faq.md" },
   ] },
-  { "Riferimento" = [
-    { "Concetti" = "concepts.md" },
-    { "Comandi" = "commands.md" },
-    { "Formato dell’archivio" = "archive-format.md" },
+  { "Reference" = [
+    { "Concepts" = "concepts.md" },
+    { "Commands" = "commands.md" },
+    { "Archive format" = "archive-format.md" },
   ] },
-  { "Contribuire" = [
-    { "Sviluppo" = "development.md" },
+  { "Project" = [
+    { "Development" = "development.md" },
     { "Roadmap" = "roadmap.md" },
   ] },
 ]
 
 [project.theme]
-language = "it"
+language = "en"
 font = false
-features = ["navigation.sections", "navigation.top", "content.code.copy"]
+icon.logo = "lucide/terminal"
+features = ["navigation.sections", "navigation.top", "navigation.footer", "content.code.copy"]
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
 primary = "indigo"
 toggle.icon = "lucide/sun"
-toggle.name = "Passa al tema scuro"
+toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
 primary = "indigo"
 toggle.icon = "lucide/moon"
-toggle.name = "Passa al tema chiaro"
+toggle.name = "Switch to light mode"
 
 [project.markdown_extensions]
+attr_list = {}
+md_in_html = {}
 pymdownx.superfences.custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]

@@ -1,67 +1,48 @@
-# Programmi
+# Tools
 
-[mise](https://mise.jdx.dev) installa i programmi e ne sceglie la versione in base alla cartella. Engramma lo usa per tutti i programmi che servono al computer e ai workspace.
+Engramma uses [mise](https://mise.jdx.dev) to install tool versions for the workstation, a workspace, or a repository.
 
-| Dove | File nell'archivio | Vale |
+| Scope | File | Applies in |
 |---|---|---|
-| Computer | `global/mise/config.toml` | ovunque (di solito collegato in `~/.config/mise/config.toml`) |
-| Workspace | `workspaces/<ws>/mise.toml` | nella cartella del workspace e in tutti i suoi repo |
-| Repo | `mise.toml` o `.tool-versions` del team, nel repo | solo in quel repo, sopra quello del workspace |
+| Workstation | `global/mise/config.toml` | Everywhere on the workstation |
+| Workspace | `workspaces/<ws>/mise.toml` | The workspace and its repositories |
+| Repository | Team `mise.toml` or `.tool-versions` | The repository, with precedence over the workspace |
 
 ```toml
-# workspaces/acme/mise.toml
+# workspaces/studio/mise.toml
 [tools]
 node = "22"
 php = "8.3"
 ```
 
-Un file con solo `[tools]` e versioni non richiede `mise trust`.
+A file that sets only tool versions under `[tools]` can be used without `mise trust`.
 
-## mise è obbligatorio
+## Set up mise
 
-`eng` controlla che mise ci sia e che la shell lo attivi (`mise activate` nel `.bashrc` o `.zshrc`). Se manca, in un terminale `eng setup` propone di installarlo con il comando ufficiale:
+Engramma checks for mise and its activation in `.bashrc` or `.zshrc`. If it is missing, interactive setup can offer to run the official installer. In a non-interactive session, setup prints the installer command.
 
 ```bash
 curl https://mise.run | sh
 ```
 
-Fuori da un terminale mostra il comando e basta.
+## Check and install
 
-## `eng tools`
-
-```
-$ eng tools
-
- global  ~/engramma-dati/global/mise/config.toml
-   ● node                 22
-   ○ jq                   1.7.1 · da installare
-   ● git                  requires.txt
-   ○ docker               requires.txt · da installare
-
- acme  ~/engramma-dati/workspaces/acme/mise.toml
-   ○ php                  8.3 · da installare
-
- 2 installati · 3 mancanti
-   eng tools install  installa con mise: jq, php
-   sudo apt install docker.io  (installa docker, fuori da mise)
+```bash
+eng tools
+eng tools studio
+eng tools install studio
 ```
 
-- `eng tools` mostra global e i workspace presenti sul computer. Usa `eng tools <ws>` o `eng tools global` per uno solo.
-- `eng tools install` fa installare a mise le versioni mancanti, ognuna dalla cartella del suo file.
-- Se mise restituisce un errore durante la lettura, Engramma mostra il motivo e termina con codice 1. In questo caso anche `eng tools install` si ferma prima di installare i programmi.
-- Non cambia niente senza `install`, ed esce con `1` se manca qualcosa.
+`tools` reports installed and missing programs for the workstation and present workspaces, or for the given target. It exits with status 1 when requirements are missing. `tools install` asks mise to install the missing versions from their configuration directories. If mise fails to read the configuration, Engramma reports that error before installation.
 
-## `requires.txt`: programmi fuori da mise
+## Programs outside mise
 
-Alcuni programmi non si installano con mise, per esempio git, ssh o docker. Vanno in `requires.txt`, globale o del workspace:
+Declare commands such as Git, SSH, or Docker in `requires.txt`. Engramma checks availability. The manifest keyword `facoltativo` marks an optional command.
 
-```
-# <comando> [facoltativo]  # come installarlo
-docker                     # sudo apt install docker.io
-netlify    facoltativo     # npm install -g netlify-cli
+```text
+# global/requires.txt
+docker               # sudo apt install docker.io
+netlify facoltativo  # npm install -g netlify-cli
 ```
 
-Per questi programmi `eng` controlla che il comando esista e non li installa mai. Un programma `facoltativo` assente non è un problema.
-
-- In `global/requires.txt` il commento è il comando per installarlo: `eng` lo mostra quando il programma manca. `eng` segnala anche i programmi installati in più copie, con il comando per togliere quelle in più.
-- In `workspaces/<ws>/requires.txt` il commento dice a cosa serve il programma.
+In `global/requires.txt` a comment is an installation hint for a missing command. Engramma can also report multiple installations. In a workspace manifest the comment describes the reason for the requirement.

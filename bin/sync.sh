@@ -54,6 +54,8 @@ source "$LIB_DIR/ui.sh"
 source "$LIB_DIR/agents.sh"
 # shellcheck source=../lib/workspace.sh
 source "$LIB_DIR/workspace.sh"
+# shellcheck source=../lib/destinations.sh
+source "$LIB_DIR/destinations.sh"
 # shellcheck source=../lib/links.sh
 source "$LIB_DIR/links.sh"
 # shellcheck source=../lib/memory.sh
@@ -99,10 +101,10 @@ Comandi
                            modifiche da salvare o da inviare. È il comando di default:
                            eng da solo controlla il computer e i workspace presenti,
                            eng <ws> solo quel workspace, eng global solo il computer
-  sync [ws | global]       scarica l'archivio, sistema il computer, clona e aggiorna i repo,
-                           poi salva e invia note e memoria dei workspace
-                           (senza nome: i workspace già presenti su questo computer;
-                           global: solo la configurazione del computer)
+  sync [ws | global]       riceve l'archivio, aggiorna i repo e collega il contesto,
+                           poi salva e invia note e memoria dei workspace.
+                           Senza nome opera sui workspace già presenti.
+                           Usa sync global per applicare la configurazione della postazione.
   init [cartella]          crea un archivio nuovo (default ~/engramma-dati): Git, primo
                            commit e percorso ricordato. Poi collega un repository privato
   setup [archivio]         primo avvio su un computer nuovo: uguale a sync global. Con
@@ -179,6 +181,9 @@ command_help() {
 		*) fail_usage "Comando sconosciuto: $1" ;;
 	esac
 	printf 'Uso: eng %s\nEsempio: %s\n\nOpzioni comuni: --plain, --non-interactive, --version. Aiuto generale: eng --help\n' "$syntax" "$example"
+	if [[ "$1" == sync ]]; then
+		printf '\nSenza nome, sincronizza i workspace presenti. Per la postazione usa eng setup o eng sync global.\n'
+	fi
 }
 
 fail_usage() {
@@ -481,6 +486,7 @@ setup_workstation() {
 	heading "POSTAZIONE"
 	block "engramma" "$(tilde "$ENGRAMMA_DIR")"
 	report_engramma
+	ensure_engramma_command
 	use_mise_tools
 	block "programmi" "mise · global/requires.txt" "programmi"
 	ensure_mise
@@ -578,6 +584,8 @@ case "$COMMAND" in
 			block "$WORKSPACE_NAME" "$(tilde "$WORKSPACE_DIR")" "collegamenti"
 			detach_workspace
 		done
+		block "engramma" "memoria nelle posizioni precedenti"
+		detach_archive_memories
 		block "engramma" "comando e scelta dell’archivio"
 		if ((PROBLEM_COUNT == 0)) && ! has_other_saved_archive; then
 			detach_engramma_command
@@ -616,6 +624,16 @@ if [[ "$COMMAND" != setup ]] && ((${#WORKSPACES[@]} == 0)); then
 	mapfile -t WORKSPACES < <(present_workspaces)
 fi
 
+if (( ${#WORKSPACES[@]} )); then
+	for name in "${WORKSPACES[@]}"; do
+		if ! is_workspace "$name"; then problem "$name: workspace assente dopo la ricezione dell’archivio"; fi
+	done
+	block "destinazioni" ""
+	validate_project_destinations "${WORKSPACES[@]}"
+	block_end
+	((PROBLEM_COUNT == 0)) || finish
+fi
+
 if [[ -n "$REQUESTED_PATH" ]]; then
 	load_workspace "${WORKSPACES[0]}"
 	remember_workspace_path || finish
@@ -631,10 +649,17 @@ if $NETWORK_CHECKS; then
 		prefetch_ssh "${hosts[@]}"
 	done
 fi
-[[ "$COMMAND" == sync ]] && start_repo_jobs "${WORKSPACES[@]}"
+if [[ "$COMMAND" == sync ]]; then
+	# Workspace tool checks can use versions already installed by mise.
+	export MISE_AUTO_INSTALL=0 MISE_EXEC_AUTO_INSTALL=0
+	start_repo_jobs "${WORKSPACES[@]}"
+fi
 
 # A check of named workspaces looks at them only; "eng check global" covers the computer.
-if [[ "$COMMAND" != check ]] || $ALL_WORKSPACES; then
+if [[ "$COMMAND" == sync ]]; then
+	report_project_sync
+	use_mise_tools
+elif [[ "$COMMAND" == setup ]] || $ALL_WORKSPACES; then
 	setup_workstation
 elif $REFRESH; then
 	block "archivio" "$(tilde "$ENGRAMMA_DIR")"

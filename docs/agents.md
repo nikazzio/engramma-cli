@@ -1,6 +1,6 @@
-# Claude Code, Codex e Copilot CLI
+# Agents
 
-## Scegli gli agenti per questa postazione
+## Select agents for this workstation
 
 ```bash
 eng setup --agents codex,copilot --dry-run
@@ -8,137 +8,71 @@ eng setup --agents codex,copilot
 eng agents
 ```
 
-L’elenco sostituisce la scelta precedente. Puoi usare un solo agente o `none`. La scelta vale per l’archivio selezionato su questo computer. I nuovi archivi partono senza agenti e con la memoria disattivata. Gli archivi precedenti conservano le impostazioni esistenti finché chiedi di cambiarle.
+Select one or more agents, or use `none`. The selection applies to this archive on this workstation. New archives start with agents and Claude memory disabled. Legacy archives keep their existing defaults until you make a selection.
 
-Per usare Claude e sincronizzarne la memoria, esegui `eng setup --agents claude --claude-memory on`. Per fermare la sincronizzazione, usa `eng setup --claude-memory off`. Engramma sostituisce i collegamenti alla memoria con copie locali indipendenti e lascia nell’archivio i ricordi già salvati. Le nuove modifiche alla memoria restano fuori dai commit di `eng sync` ed `eng save` su questo computer. L’archivio Git conserva la memoria già inclusa nei commit. Su una postazione con la memoria disattivata, quei file restano nell’archivio senza essere collegati a Claude.
+Enable Claude memory with `eng setup --agents claude --claude-memory on`. To stop syncing it, run `eng setup --claude-memory off`. Managed memory links become independent copies. New memory changes are excluded from local commits by `sync` and `save` while memory sync is off. Existing Git commits can still contain memory and can be pushed later.
 
-Disattivando un agente, i suoi collegamenti gestiti diventano copie locali. Le regole e le skill condivise nel repo restano disponibili agli agenti che le leggono. Le impostazioni già scritte in locale restano sul computer.
+Disabling an agent converts its managed links to local copies. Team instructions and shared project skills stay available.
 
-## Regole e memoria: chi legge cosa
+## Automated verification
 
-Ogni regola sta in un solo livello. I livelli più specifici aggiungono o restringono, non ridefiniscono.
-
-| Livello | Cosa ci va | Nell'archivio | Claude Code | Codex |
-|---|---|---|---|---|
-| Generale | come lavori, valido ovunque | `global/claude/CLAUDE.md` | `~/.claude/CLAUDE.md` (collegato) | `~/.codex/AGENTS.md`, scritto da engramma |
-| Workspace | regole del cliente | `workspaces/<ws>/AGENTS.md` | importato da `<ws>/.claude/CLAUDE.md` | letto se avviato nella cartella del workspace |
-| Repo, del team | istruzioni committate nel repo | — | `CLAUDE.md` del repo | `AGENTS.md` o `CLAUDE.md` del repo |
-| Repo, tue | note personali su un repo | `repo-notes/<repo>.md` | `CLAUDE.local.md`, che le importa | per istruzione (vedi [Codex](#codex)) |
-| Memoria | quello che Claude impara lavorando | `memory/` | memoria automatica, con sincronizzazione abilitata | — |
-
-Avvia l'agente nella cartella del workspace per lavorare su più repo, o dentro un repo per lavorare solo su quello.
-
-> **Suggerimento.** Claude Code non modifica un file raggiunto tramite collegamento. Per cambiare `AGENTS.md` o un file di `repo-files/` con Claude, indicagli il file nell'archivio. Le note di `repo-notes/` passano per questo da un `CLAUDE.local.md` che le importa.
-
-## Cosa legge Claude Code all'avvio
-
-Claude Code legge i `CLAUDE.md` della cartella di avvio e di tutte quelle sopra, dalla più esterna alla più interna. La memoria segue il repo Git, o la cartella di avvio fuori da un repo ([documentazione di Claude Code](https://code.claude.com/docs/en/memory)).
-
-**Avvio nella cartella del workspace**, per lavorare su più repo:
-
-```
-cd <ws> && claude
-│
-├── regole        1. ~/.claude/CLAUDE.md                     generali
-│                 2. <ws>/.claude/CLAUDE.md                  del workspace
-│                    └── @../AGENTS.md
-├── memoria       memory/_workspace/MEMORY.md                prime 200 righe
-├── skill         ~/.claude/skills/*  +  <ws>/.claude/skills/*
-├── impostazioni  ~/.claude/settings.json  <  <ws>/.claude/settings.json
-└── quando Claude apre un file in <ws>/<repo>/:
-                  <repo>/CLAUDE.md (del team) e <repo>/CLAUDE.local.md (tue)
-```
-
-**Avvio dentro un repo**, per lavorare solo su quello:
-
-```
-cd <ws>/<repo> && claude
-│
-├── regole        1. ~/.claude/CLAUDE.md                     generali
-│                 2. <ws>/CLAUDE.md, se c'è                  engramma non lo crea
-│                 3. <repo>/CLAUDE.md                        del team
-│                 4. <repo>/CLAUDE.local.md                  tue
-│                    └── @ nota in repo-notes/<repo>.md
-├── memoria       memory/<repo>/MEMORY.md                    prime 200 righe
-├── skill         ~/.claude/skills/*  +  <repo>/.claude/skills/*
-└── impostazioni  ~/.claude/settings.json  <  <repo>/.claude/settings.json
-                  <  <repo>/.claude/settings.local.json
-```
-
-`<` indica la precedenza: a parità di impostazione vale quella più a destra. Le liste, come i permessi, si sommano ([documentazione](https://code.claude.com/docs/en/settings)).
-
-> **Nota.** Due punti che la documentazione di Claude Code non chiarisce. Primo: se, avviato dentro un repo, Claude legge anche `<ws>/.claude/CLAUDE.md`, cioè le regole del workspace. Secondo: se legge le skill in `<repo>/.agents/skills/`, dove engramma collega le skill di un repo. Codex le legge.
-
-## Skill
-
-| Skill | Nell'archivio | Sul computer | Chi la legge |
-|---|---|---|---|
-| Generale | `skills/<skill>/SKILL.md` | `~/.claude/skills/<skill>` e `~/.agents/skills/<skill>` | Claude Code e Codex, in ogni progetto |
-| Di un repo | `workspaces/<ws>/skills/<repo>/<skill>/SKILL.md` | `<repo>/.agents/skills/<skill>`, escluso dal Git del repo | Codex; Claude vedi la nota sopra |
-
-- **Nuova skill generale:** creala in `skills/<nome>/` dell'archivio, lancia `eng sync global` per collegarla e `eng save global` per inviarla. Claude Code la vede anche a sessione aperta.
-- **Skill creata da Claude in `~/.claude/skills/`:** `eng` la segnala come "non versionata". Spostala in `skills/` dell'archivio. Se l'ha installata un altro strumento, aggiungila a `skills-ignore.txt`.
-- **Skill tolta dall'archivio:** `eng sync` toglie il suo collegamento. Non tocca le skill che non vengono dall'archivio.
-- **Skill di un repo già presente nel repo del team:** `eng` non la collega e lo segnala.
-
-## Plugin e marketplace di Claude Code
-
-| Dove li dichiari | Valgono |
+| Agent | Checks with sample data |
 |---|---|
-| `enabledPlugins` ed `extraKnownMarketplaces` in `global/claude/settings.json` | per te, in tutti i progetti |
-| `workspaces/<ws>/.claude/settings.json` | avviando Claude nella cartella del workspace |
-| `.claude/settings.json` committato nel repo | per il team, in quel repo |
+| Claude Code | Installation, links, and round-trip transport of memory files |
+| Codex | Configuration, instructions, and skill placement |
+| GitHub Copilot CLI | Configuration, instructions, and skill placement |
 
-Se `claude` è in `global/requires.txt` ed è installato, `eng setup` fa tre cose sui plugin generali:
+## Claude Code
 
-- registra i marketplace dichiarati e installa i plugin che mancano;
-- mostra gli errori di Claude Code;
-- segnala i marketplace con l'aggiornamento automatico spento.
+| Context | Archive location | Workstation location |
+|---|---|---|
+| General instructions | `global/claude/CLAUDE.md` | `~/.claude/CLAUDE.md` |
+| Workspace rules | `workspaces/<ws>/AGENTS.md` | Workspace instructions can import them from `.claude/CLAUDE.md`. |
+| Team rules | The team’s repository | The team’s instructions remain in the checkout. |
+| Personal repository notes | `repo-notes/<repo>.md` | `CLAUDE.local.md` imports the personal note. |
+| Automatic memory | `memory/_workspace/` and `memory/<repo>/` | Claude’s local memory directory when sync is enabled. |
 
-Quelli del workspace e del repo li installa Claude Code all'avvio. Un marketplace privato via SSH funziona solo con la chiave caricata nell'agente SSH.
+Claude Code loads applicable instructions from the launch directory and its ancestors. Use `/memory` to confirm which files and memory directory a session uses. External imports can require approval. Claude loads up to the first 200 lines or 25 KB of the memory index at startup.
+
+Claude Code 2.1.277 and newer can read `AGENTS.md` directly. With its default Project instructions setting, a project `CLAUDE.md` or `CLAUDE.local.md` takes precedence. For repositories that use team `AGENTS.md` and personal notes, set Project instructions to `claude-md-and-agents-md` and confirm both load. Claude’s documentation describes shared memory for worktrees and an `autoMemoryDirectory` setting. Engramma’s native integration still needs verification for those cases. [Claude Code memory reference](https://code.claude.com/docs/en/memory)
+
+If `claude` is declared in `global/requires.txt` and installed, setup registers configured marketplaces and installs missing general plugins. Marketplace entries and enabled plugins come from `global/claude/settings.json`. Claude applies workspace or repository settings when you start it there.
 
 ## Codex
 
-Se selezioni Codex ed è installato, `eng setup` prepara la postazione. Per gli archivi precedenti vale anche la dichiarazione di Codex in `global/requires.txt`:
+Engramma can write general rules to `~/.codex/AGENTS.md` from `global/AGENTS.md` or the archive’s Claude rules. It preserves instructions written by hand. It links shared skills under `~/.agents/skills/`, configures `CLAUDE.md` as a fallback, disables `shell_snapshot`, and installs declared plugins. The project context points to the workspace rules and personal notes.
 
-- scrive `~/.codex/AGENTS.md` dalle regole generali. Codex non segue gli `@import`, quindi le regole vengono copiate per intero. Con una scelta esplicita le regole arrivano da `global/AGENTS.md` oppure dalle regole globali di Claude già dichiarate nell’archivio. Codex riceve anche l’indicazione di leggere le regole del workspace e la nota personale locale del repo. Gli archivi precedenti usano la sorgente già dichiarata e mantengono il riferimento a `CLAUDE.local.md`. Un `AGENTS.md` scritto a mano non viene mai toccato;
-- collega le skill generali anche in `~/.agents/skills`;
-- imposta `project_doc_fallback_filenames = ["CLAUDE.md"]`, così Codex legge i `CLAUDE.md` dei repo senza `AGENTS.md`;
-- spegne `shell_snapshot`, così Codex usa la versione di node di ogni cartella;
-- installa i plugin di `global/codex/plugins.txt`.
-
-```
+```text
 # global/codex/plugins.txt
-plugin <plugin@marketplace>  <sorgente del marketplace>   installato da engramma
-skill  <nome>                # comando per installarla     controllato, con il comando
-path   <percorso>            # comando per installarlo     controllato, con il comando
+plugin <plugin@marketplace> <marketplace-source>
+skill <name>                # installation hint
+path <path>                 # installation hint
 ```
 
-Codex legge al massimo 32 KB di istruzioni: `eng` avvisa quando le regole generali, del workspace o del team superano il limite. La configurazione di Codex contiene anche dati del computer (cartelle fidate, hook approvati): engramma aggiunge solo le voci elencate sopra.
+Engramma reports when instruction size exceeds Codex’s configured `project_doc_max_bytes` limit. The default is 32 KB.
 
 ## Copilot CLI
 
-Quando selezioni Copilot, Engramma prepara le istruzioni personali da `global/AGENTS.md` o dalle regole generali già presenti nell’archivio. Se hai scritto a mano le istruzioni di Copilot, il setup ti segnala il conflitto e conserva il tuo file. Le skill generali sono collegate nella cartella personale di Copilot. Le istruzioni e le skill già versionate dal team restano in uso.
+Engramma creates personal instructions from `global/AGENTS.md` or general rules already in the archive. It preserves hand-written Copilot instructions and links shared skills into the personal Copilot directory. The project context points to workspace rules and personal notes. The team’s tracked rules and skills remain in use.
 
-Nel repo, le istruzioni personali gestite chiedono a Copilot di consultare le regole del workspace e la nota del repo. Questi due riferimenti sono esclusi dal Git del progetto. Una sessione nuova carica le istruzioni personali aggiornate. [Istruzioni di Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions) · [Skill di Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills)
+GitHub manages Copilot Memory by account and repository. Use `/memory` in an interactive session to check its status. [Instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions) · [Skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills) · [Copilot Memory](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/copilot-memory/manage-for-yourself)
 
-Copilot Memory resta gestita da GitHub per account e repository. Per vederne lo stato in una sessione interattiva usa `/memory`. [Memoria di Copilot](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/copilot-memory/manage-for-yourself)
+## Skills
 
-## Integrazioni
-
-Le integrazioni sono strumenti che cambiano il lavoro degli agenti. Sono attive solo se elencate in `global/integrations.txt`:
-
-```
-# <integrazione>     # come installarla
-boost                # curl -fsSL https://boost.jfrog.com/install.sh | bash, poi boost init --claude
-code-review-graph    # mise use -g code-review-graph
-```
-
-| Integrazione | Cosa controlla `eng` | Cosa cambia in engramma |
+| Scope | Archive location | Linked location |
 |---|---|---|
-| `boost` | il programma, i suoi hook in Claude Code, `~/.codex/BOOST.md` | aggiunge le istruzioni di boost a `~/.codex/AGENTS.md` |
-| `caveman` | il plugin in Claude Code, `~/.codex/caveman` | — |
-| `code-review-graph` | il programma, il server MCP in Claude Code e in Codex | segnala il server MCP mancante, con il comando per registrarlo |
-| `repomix` | un plugin `@repomix` in Claude Code, la skill `repomix-explorer` per Codex | — |
+| Shared | `skills/<skill>/SKILL.md` | The selected agents’ shared skill directories |
+| Repository | `workspaces/<ws>/skills/<repo>/<skill>/SKILL.md` | The checkout’s `.agents/skills/<skill>`, excluded from its Git index |
 
-`eng integrations` mostra lo stato di ciascuna integrazione dichiarata. Per Claude installato controlla anche che i plugin richiesti siano abilitati. Se manca qualcosa, mostra il comando scritto nel commento di quella voce.
+Use `eng sync global` to link a new shared skill and `eng save global` to send it. Run `eng sync global` to remove the managed link of a shared skill deleted from the archive. Skills installed outside the archive can be listed in `skills-ignore.txt`. A tracked team skill keeps its place. Claude’s native loading of linked repository skills remains to be verified.
+
+## Integrations
+
+List active tools in `global/integrations.txt`. An optional trailing comment is an installation hint. `eng integrations` shows their state.
+
+| Integration | Checked components |
+|---|---|
+| `boost` | Tool, Claude hooks, and Codex boost instructions |
+| `caveman` | Claude plugin and Codex installation |
+| `code-review-graph` | Tool and MCP registration for Claude and Codex |
+| `repomix` | Claude plugin and Codex skill |

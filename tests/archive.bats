@@ -100,6 +100,11 @@ teardown() {
 	[ ! -e "$program/global" ]
 	run "$program/bin/sync.sh" sync demo
 	[ "$status" -eq 0 ]
+	[[ "$output" == *"Configura la postazione con "* ]]
+	[ ! -e "$HOME/.local/bin/eng" ]
+
+	run "$program/bin/sync.sh" setup
+	[ "$status" -eq 0 ]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$program/bin/sync.sh" ]
 	[ "$(readlink "$HOME/.local/share/bash-completion/completions/eng")" = "$program/completions/eng.bash" ]
 	local memory

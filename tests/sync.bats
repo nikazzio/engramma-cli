@@ -527,19 +527,20 @@ EOF
 	[[ "$output" == *"attiva Node 1 per alpha"* ]]
 }
 
-@test "checks the Node version selected by mise inside each project" {
+@test "checks the Node version through mise without installing it during workspace sync" {
 	"$SYNC" sync demo >/dev/null
 	echo 22 >"$WORKSPACE/alpha/.nvmrc"
 	mkdir -p "$TEST_ROOT/bin"
 	cat >"$TEST_ROOT/bin/mise" <<'EOF'
 #!/bin/bash
-if [[ "$1" == exec && "$PWD" == */alpha ]]; then
+if [[ "$1" == exec && "$PWD" == */alpha && "${MISE_AUTO_INSTALL:-}" == 0 && "${MISE_EXEC_AUTO_INSTALL:-}" == 0 ]]; then
 	echo v22.23.3
 fi
 EOF
 	chmod +x "$TEST_ROOT/bin/mise"
 	unset ENGRAMMA_NO_MISE
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check demo
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
 	[[ "$output" == *"alpha: Node 22 richiesto e disponibile nel progetto"* ]]
 	[[ "$output" != *"alpha richiede Node 22, ma"* ]]
 }
@@ -594,11 +595,11 @@ EOF
 	[ "$status" -eq 0 ]
 }
 
-@test "links personal skills into Claude Code, whatever the workspace" {
+@test "links shared skills into Claude Code during global sync" {
 	mkdir -p "$ENGRAMMA_DIR/skills/esempio"
 	printf -- '---\nname: esempio\n---\n' >"$ENGRAMMA_DIR/skills/esempio/SKILL.md"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync global
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/skills/esempio")" = "$ENGRAMMA_DIR/skills/esempio" ]
 
@@ -611,7 +612,7 @@ EOF
 	mkdir -p "$ENGRAMMA_DIR/skills/esempio" "$ENGRAMMA_CLAUDE_HOME/skills/esempio"
 	echo "mia" >"$ENGRAMMA_CLAUDE_HOME/skills/esempio/SKILL.md"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync global
 	[[ "$output" == *"skill esempio: cartella locale con 1 file che engramma non ha"* ]]
 	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/skills/esempio/SKILL.md")" = mia ]
 }
@@ -620,7 +621,7 @@ EOF
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME/skills/mia" "$ENGRAMMA_CLAUDE_HOME/skills/strumento" "$ENGRAMMA_CLAUDE_HOME/skills/cartella-senza-skill"
 	touch "$ENGRAMMA_CLAUDE_HOME/skills/mia/SKILL.md" "$ENGRAMMA_CLAUDE_HOME/skills/strumento/SKILL.md"
 	echo "strumento  # installata da uno strumento" >"$ENGRAMMA_DIR/skills-ignore.txt"
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync global >/dev/null
 
 	run "$SYNC" check global
 	[ "$status" -eq 0 ]
@@ -632,7 +633,7 @@ EOF
 @test "removes the link of a skill removed from engramma, and only that" {
 	mkdir -p "$ENGRAMMA_DIR/skills/esempio" "$TEST_ROOT/altrove/esterna" "$ENGRAMMA_CLAUDE_HOME/skills"
 	echo skill >"$ENGRAMMA_DIR/skills/esempio/SKILL.md"
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync global >/dev/null
 	rm -r "$ENGRAMMA_DIR/skills/esempio"
 	ln -s "$TEST_ROOT/altrove/esterna" "$ENGRAMMA_CLAUDE_HOME/skills/esterna"
 	ln -s "$TEST_ROOT/altrove/sparita" "$ENGRAMMA_CLAUDE_HOME/skills/sparita"
@@ -641,11 +642,11 @@ EOF
 	[[ "$output" == *"skill esempio: non è più in engramma, symlink rimasto"* ]]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/esempio" ]
 
-	run "$SYNC" sync demo -n
+	run "$SYNC" sync global -n
 	[[ "$output" == *"skill esempio: non è più in engramma → toglierei il symlink"* ]]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/esempio" ]
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync global
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"skill esempio: non è più in engramma, symlink tolto"* ]]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/skills/esempio" ]
@@ -661,6 +662,7 @@ setup_full_workspace() {
 	mkdir -p "$NOTES/repo-files/beta" "$ENGRAMMA_DIR/skills/esempio"
 	echo "services: {}" >"$NOTES/repo-files/beta/compose.yaml"
 	echo "skill" >"$ENGRAMMA_DIR/skills/esempio/SKILL.md"
+	"$SYNC" setup >/dev/null
 	"$SYNC" sync demo >/dev/null
 }
 
@@ -780,6 +782,7 @@ setup_full_workspace() {
 }
 
 @test "shows only changes and problems unless verbose" {
+	"$SYNC" setup >/dev/null
 	"$SYNC" sync demo >/dev/null
 	ENGRAMMA_VERBOSE= run "$SYNC" check
 	[ "$status" -eq 0 ]
@@ -829,7 +832,7 @@ setup_full_workspace() {
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"docs"*"cartella riservata agli appunti del workspace, repo non toccato"* ]]
 	[[ "$output" == *"rinomina la cartella del repo: remotes-docs $(remote_path docs)"* ]]
-	[ "$(readlink "$WORKSPACE/docs")" = "$NOTES/docs" ]
+	[ ! -e "$WORKSPACE/docs" ]
 }
 
 @test "names the repo cloned by hand where the notes should be linked, and how to move it" {
@@ -994,4 +997,195 @@ stable_output() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"git fetch origin per controllare gli aggiornamenti"* ]]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse origin/develop)" = "$before" ]
+}
+
+@test "a wrong origin blocks sync before project changes, with or without a workspace name" {
+	mkdir -p "$WORKSPACE"
+	git clone --quiet "$(remote_path beta)" "$WORKSPACE/alpha"
+	git -C "$WORKSPACE/alpha" switch --quiet -c local
+	local before_refs before_excludes
+	before_refs="$(git -C "$WORKSPACE/alpha" show-ref)"
+	before_excludes="$(cat "$WORKSPACE/alpha/.git/info/exclude")"
+	push_to_remote beta main "advance the wrong remote"
+
+	run "$SYNC" check demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"origin diverso"* ]]
+	run "$SYNC" sync demo --dry-run
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"origin diverso"* ]]
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	run "$SYNC" sync
+	[ "$status" -eq 1 ]
+	[ "$(current_branch alpha)" = local ]
+	[ "$(git -C "$WORKSPACE/alpha" show-ref)" = "$before_refs" ]
+	[ "$(cat "$WORKSPACE/alpha/.git/info/exclude")" = "$before_excludes" ]
+	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
+	[ ! -e "$WORKSPACE/docs" ]
+	[ ! -e "$WORKSPACE/beta" ]
+}
+
+@test "sync accepts a linked checkout and an origin alias proven by Git configuration" {
+	mkdir -p "$WORKSPACE"
+	git clone --quiet "$(remote_path alpha)" "$TEST_ROOT/primary"
+	git -C "$TEST_ROOT/primary" worktree add --quiet --detach "$WORKSPACE/alpha" origin/develop
+	git -C "$TEST_ROOT/primary" config "url.$(remote_path alpha).insteadOf" example:alpha
+	sed -i 's|^alpha .*|alpha example:alpha|' "$NOTES/repos.txt"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ -f "$WORKSPACE/alpha/.git" ]
+	[ -f "$WORKSPACE/alpha/CLAUDE.local.md" ]
+	[ -d "$WORKSPACE/beta/.git" ]
+}
+
+@test "a workspace outside the selection can claim the same destinations" {
+	local other="$ENGRAMMA_DIR/workspaces/other"
+	mkdir -p "$WORKSPACE" "$other/docs"
+	printf 'demo\n' >"$other/location.txt"
+	: >"$other/repos.txt"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"destinazione contesa"*demo*other* ]]
+	run "$SYNC" sync
+	[ "$status" -eq 1 ]
+	[ ! -e "$WORKSPACE/docs" ]
+	[ ! -e "$WORKSPACE/alpha" ]
+}
+
+@test "nested workspaces are valid and a workspace can give up only its folder memory" {
+	local other="$ENGRAMMA_DIR/workspaces/other"
+	mkdir -p "$other/memory/gamma"
+	printf 'gamma %s\n' "$(remote_path beta)" >"$other/repos.txt"
+	printf 'demo/child\n' >"$other/location.txt"
+	printf 'repo memory\n' >"$other/memory/gamma/MEMORY.md"
+
+	run "$SYNC" sync demo other
+	[ "$status" -eq 0 ]
+	[ -d "$WORKSPACE/child/gamma/.git" ]
+
+	printf 'demo\n' >"$other/location.txt"
+	printf 'off\n' >"$other/workspace-memory.txt"
+	run "$SYNC" sync demo other
+	[ "$status" -eq 0 ]
+	[ "$(readlink "$(memory_dir_for "$WORKSPACE")")" = "$NOTES/memory/_workspace" ]
+	[ "$(readlink "$(memory_dir_for "$WORKSPACE/gamma")")" = "$other/memory/gamma" ]
+}
+
+@test "a manifest received from the archive remote is validated before project changes" {
+	local publisher="$TEST_ROOT/publisher"
+	git init -q "$ENGRAMMA_DIR"
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$(remote_path archive)"
+	git -C "$ENGRAMMA_DIR" remote add origin "$(remote_path archive)"
+	git -C "$ENGRAMMA_DIR" fetch -q origin
+	git -C "$ENGRAMMA_DIR" branch -q -u origin/main
+	git clone -q "$(remote_path archive)" "$publisher"
+	printf 'alpha %s\n' "$(remote_path beta)" >>"$publisher/workspaces/demo/repos.txt"
+	git -C "$publisher" commit -qam 'duplicate repo'
+	git -C "$publisher" push -q
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cartella di repo ripetuta"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s)" = 'duplicate repo' ]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "a short manifest name is not inferred from the checkout's origin name" {
+	mkdir -p "$WORKSPACE"
+	git clone --quiet "$(remote_path beta)" "$WORKSPACE/alpha"
+	sed -i 's|^alpha .*|alpha origin|' "$NOTES/repos.txt"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"origin diverso"* ]]
+	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
+}
+
+@test "check reports stashes and sync keeps a detached worktree on the same commit" {
+	mkdir -p "$WORKSPACE"
+	git clone -q "$(remote_path alpha)" "$TEST_ROOT/primary"
+	git -C "$TEST_ROOT/primary" worktree add -q --detach "$WORKSPACE/alpha" origin/develop
+	local before
+	git -C "$WORKSPACE/alpha" commit -q --allow-empty -m 'detached work'
+	before="$(git -C "$WORKSPACE/alpha" rev-parse HEAD)"
+	echo local >"$WORKSPACE/alpha/local.txt"
+	git -C "$WORKSPACE/alpha" stash push -qu
+	push_to_remote alpha develop update
+
+	run "$SYNC" check demo --refresh
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"1 stash solo su questo computer"* ]]
+	[[ "$output" == *"HEAD staccato: commit senza branch locale o remoto"* ]]
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"checkout lasciato sul commit attuale"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$before" ]
+	[ -z "$(current_branch alpha)" ]
+	[ "$(git -C "$WORKSPACE/alpha" stash list --format=%gd)" = 'stash@{0}' ]
+	[ "$(git -C "$TEST_ROOT/primary" branch --show-current)" = main ]
+}
+
+@test "detach all copies memory in old positions and preserves links to other archives" {
+	"$SYNC" sync demo >/dev/null
+	local old="$(memory_dir_for "$WORKSPACE/alpha")"
+	local other="$TEST_ROOT/other/workspaces/other/memory/project"
+	local foreign="$(memory_dir_for "$HOME/foreign")"
+	mkdir -p "$other" "${foreign%/*}"
+	ln -s "$other" "$foreign"
+	"$SYNC" sync demo --path "$HOME/relocated" >/dev/null
+
+	run "$SYNC" detach all
+	[ "$status" -eq 0 ]
+	[ ! -L "$old" ]
+	[ "$(cat "$old/MEMORY.md")" = '- memoria alpha' ]
+	[ "$(readlink "$foreign")" = "$other" ]
+	[ -z "$(find "$ENGRAMMA_CLAUDE_HOME/projects" -name memory -type l -lname "$ENGRAMMA_DIR/*")" ]
+}
+
+@test "detaching a workspace leaves the other owner's links in a shared directory" {
+	local other="$ENGRAMMA_DIR/workspaces/other"
+	mkdir -p "$other"
+	printf 'demo\n' >"$other/location.txt"
+	printf 'off\n' >"$other/workspace-memory.txt"
+	printf 'gamma %s\n' "$(remote_path beta)" >"$other/repos.txt"
+	printf '# Other workspace\n' >"$other/AGENTS.md"
+	"$SYNC" sync demo other >/dev/null
+
+	run "$SYNC" detach other
+	[ "$status" -eq 0 ]
+	[ "$(readlink "$WORKSPACE/docs")" = "$NOTES/docs" ]
+	[ "$(readlink "$WORKSPACE/.claude")" = "$NOTES/.claude" ]
+	[ "$(readlink "$(memory_dir_for "$WORKSPACE")")" = "$NOTES/memory/_workspace" ]
+	[ ! -L "$WORKSPACE/AGENTS.md" ]
+	[ "$(cat "$WORKSPACE/AGENTS.md")" = '# Other workspace' ]
+}
+
+@test "sync fast-forwards the configured branch even when a tag has the same name" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$WORKSPACE/alpha" tag develop
+	local tagged="$(git -C "$WORKSPACE/alpha" rev-parse refs/tags/develop)"
+	push_to_remote alpha develop "after the tag"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$WORKSPACE/alpha" symbolic-ref HEAD)" = refs/heads/develop ]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse refs/heads/develop)" ]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse refs/tags/develop)" = "$tagged" ]
+}
+
+@test "a second sync accepts a relative local remote whose dot git suffix Git inferred" {
+	cd "$TEST_ROOT"
+	sed -i 's|^alpha .*|alpha remotes/alpha|' "$NOTES/repos.txt"
+	"$SYNC" sync demo >/dev/null
+
+	run "$SYNC" check demo
+	[ "$status" -eq 0 ]
+	push_to_remote alpha develop "remote update"
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse refs/heads/develop)" ]
 }

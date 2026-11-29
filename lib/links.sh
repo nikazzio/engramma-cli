@@ -41,8 +41,11 @@ ensure_link() {
 			dry) would "${REF}$label${RESET}: copia identica a engramma → la sostituirei con il symlink" ;;
 			check) problem "${REF}$label${RESET}: copia identica a engramma al posto del symlink ${DIM}(eng sync la sostituisce)${RESET}" ;;
 			*)
-				ln -sfn "$target" "$link"
-				ok "${REF}$label${RESET}: copia identica sostituita dal symlink"
+				if replace_global_link "$target" "$link"; then
+					ok "${REF}$label${RESET}: copia identica sostituita dal symlink"
+				else
+					problem "$label: impossibile sostituire la copia identica in $(path "$link")"
+				fi
 				;;
 		esac
 		return
@@ -58,10 +61,12 @@ ensure_link() {
 		dry) would "${REF}$label${RESET} → symlink a $(path "$target")" ;;
 		check) problem "${REF}$label${RESET}: symlink mancante" ;;
 		*)
-			[[ -e "$target" ]] || mkdir -p "$target"
-			mkdir -p "$(dirname "$link")"
-			ln -s "$target" "$link"
-			ok "${REF}$label${RESET} → symlink creato ${DIM}($(path "$target"))${RESET}"
+			if { [[ -e "$target" ]] || mkdir -p -- "$target"; } &&
+				mkdir -p -- "${link%/*}" && ln -sT -- "$target" "$link"; then
+				ok "${REF}$label${RESET} → symlink creato ${DIM}($(path "$target"))${RESET}"
+			else
+				problem "$label: impossibile creare il collegamento $(path "$link")"
+			fi
 			;;
 	esac
 }
@@ -159,7 +164,7 @@ adopt_directory() {
 				problem "${REF}$label${RESET}: impossibile spostare la cartella locale; resta intatta"
 				return
 			fi
-			if ! ln -s "$target" "$link"; then
+			if ! ln -sT -- "$target" "$link"; then
 				if mv -- "$staging/original" "$link"; then
 					rmdir "$staging"
 					problem "${REF}$label${RESET}: collegamento non creato; cartella locale ripristinata"
@@ -174,58 +179,108 @@ adopt_directory() {
 	esac
 }
 
+append_exclusion() (
+	local file="$1" pattern="$2" staging
+	[[ ! -L "$file" ]] || return 1
+	mkdir -p -- "${file%/*}" || return 1
+	staging="$(mktemp -- "$file.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	if [[ -e "$file" ]]; then
+		cp -p -- "$file" "$staging" || return 1
+		if [[ -s "$staging" && -n "$(tail -c 1 -- "$staging")" ]]; then
+			printf '\n' >>"$staging" || return 1
+		fi
+	fi
+	printf '%s\n' "$pattern" >>"$staging" && mv -T -- "$staging" "$file"
+)
+
 ensure_excluded() {
 	local repo="$1" pattern="$2" exclude_file
-	exclude_file="$(git -C "$repo" rev-parse --path-format=absolute --git-path info/exclude)"
+	if ! exclude_file="$(git -C "$repo" rev-parse --path-format=absolute --git-path info/exclude)" ||
+		[[ "$exclude_file" != /* ]]; then
+		problem "$pattern: impossibile trovare le esclusioni Git"
+		return 1
+	fi
 
-	if [[ -f "$exclude_file" ]] && grep -qxF "$pattern" "$exclude_file"; then
-		return
+	if [[ -f "$exclude_file" ]] && grep -qxF -- "$pattern" "$exclude_file"; then
+		return 0
 	fi
 
 	case "$MODE" in
 		dry) would "${FILE}$pattern${RESET} → .git/info/exclude" ;;
 		check) problem "${FILE}$pattern${RESET} non è in .git/info/exclude" ;;
 		*)
-			mkdir -p "$(dirname "$exclude_file")"
-			echo "$pattern" >>"$exclude_file"
-			ok "${FILE}$pattern${RESET} → .git/info/exclude"
+			if append_exclusion "$exclude_file" "$pattern"; then
+				ok "${FILE}$pattern${RESET} → .git/info/exclude"
+			else
+				problem "$pattern: impossibile aggiornare le esclusioni Git"
+				return 1
+			fi
 			;;
 	esac
+	return 0
 }
+
+write_repo_note() (
+	local file="$1" content="$2" staging
+	staging="$(mktemp -- "$file.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	printf '%s\n' "$content" >"$staging" || return 1
+	if [[ -e "$file" ]]; then
+		chmod --reference="$file" "$staging" && mv -T -- "$staging" "$file"
+	else
+		mv -Tn -- "$staging" "$file" && [[ ! -e "$staging" ]]
+	fi
+)
 
 ensure_repo_note() {
 	local repo="$1" name="$2"
 	local note="$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
 	local file="$repo/$REPO_NOTE_FILE"
-	local expected="@$note"
+	local expected="@$note" tracked committed=""
 
 	[[ -f "$note" ]] || return 0
-
-	if [[ ! -e "$file" ]]; then
+	if git -C "$repo" rev-parse --verify -q HEAD >/dev/null; then
+		committed="$(git -C "$repo" ls-tree HEAD -- "$REPO_NOTE_FILE")" || {
+			problem "${FILE}$REPO_NOTE_FILE${RESET}: impossibile leggere il commit corrente"
+			return
+		}
+	fi
+	if ! tracked="$(git -C "$repo" ls-files -- ":(literal)$REPO_NOTE_FILE")" || [[ -n "$tracked$committed" ]]; then
+		problem "${FILE}$REPO_NOTE_FILE${RESET}: file del team o indice Git illeggibile, nota personale saltata"
+		return
+	fi
+	if [[ -L "$file" || ( -e "$file" && ! -f "$file" ) ]]; then
+		problem "${FILE}$REPO_NOTE_FILE${RESET}: destinazione della nota non valida"
+		return
+	fi
+	if [[ -f "$file" && "$(cat "$file")" == "$expected" ]]; then
+		fine "${FILE}$REPO_NOTE_FILE${RESET} → @import ok"
+	elif [[ -f "$file" ]] && ! cmp -s -- "$file" "$note"; then
+		problem "${FILE}$REPO_NOTE_FILE${RESET} ha un contenuto suo: non lo sovrascrivo ${DIM}(spostalo in repo-notes/$name.md)${RESET}"
+		return
+	else
 		case "$MODE" in
 			dry) would "${FILE}$REPO_NOTE_FILE${RESET} → @import della nota personale" ;;
-			check) problem "${FILE}$REPO_NOTE_FILE${RESET} mancante: Claude non carica la nota personale" ;;
+			check)
+				if [[ -f "$file" ]]; then
+					problem "${FILE}$REPO_NOTE_FILE${RESET}: copia della nota al posto dell'@import ${DIM}(eng sync la sostituisce)${RESET}"
+				else
+					problem "${FILE}$REPO_NOTE_FILE${RESET} mancante: Claude non carica la nota personale"
+				fi
+				;;
 			*)
-				echo "$expected" >"$file"
-				ok "${FILE}$REPO_NOTE_FILE${RESET} creato → @$(path "$note")"
+				ensure_excluded "$repo" "$REPO_NOTE_FILE" || return
+				if write_repo_note "$file" "$expected"; then
+					ok "${FILE}$REPO_NOTE_FILE${RESET} aggiornato → @$(path "$note")"
+				else
+					problem "${FILE}$REPO_NOTE_FILE${RESET}: scrittura della nota non riuscita"
+				fi
+				return
 				;;
 		esac
-	elif [[ "$(cat "$file")" == "$expected" ]]; then
-		fine "${FILE}$REPO_NOTE_FILE${RESET} → @import ok"
-	elif cmp -s "$file" "$note"; then
-		case "$MODE" in
-			dry) would "${FILE}$REPO_NOTE_FILE${RESET}: copia della nota → la sostituirei con l'@import" ;;
-			check) problem "${FILE}$REPO_NOTE_FILE${RESET}: copia della nota al posto dell'@import ${DIM}(eng sync la sostituisce)${RESET}" ;;
-			*)
-				echo "$expected" >"$file"
-				ok "${FILE}$REPO_NOTE_FILE${RESET}: copia sostituita dall'@import"
-				;;
-		esac
-	else
-		problem "${FILE}$REPO_NOTE_FILE${RESET} ha un contenuto suo: non lo sovrascrivo ${DIM}(spostalo in repo-notes/$name.md)${RESET}"
 	fi
-
-	[[ -e "$file" ]] && ensure_excluded "$repo" "$REPO_NOTE_FILE"
+	if [[ -e "$file" ]]; then ensure_excluded "$repo" "$REPO_NOTE_FILE"; fi
 	return 0
 }
 
@@ -246,7 +301,7 @@ project_skills() {
 			continue
 		fi
 		if [[ "$action" == detach ]]; then
-			[[ "$(readlink "$link")" != "$target" ]] || detach_link "$link" "$skill"
+			detach_link "$link" "$skill" "$target"
 			continue
 		fi
 		if [[ -n "$(git -C "$repo" ls-files -- "$rel")" || ( -e "$link" && ! -L "$link" ) ]]; then
@@ -257,7 +312,7 @@ project_skills() {
 			problem "Skill collegata altrove: $rel"
 			continue
 		fi
-		ensure_excluded "$repo" "/$rel"
+		ensure_excluded "$repo" "/$rel" || continue
 		ensure_link "$target" "$link" "$skill"
 	done
 	return 0
@@ -279,8 +334,8 @@ ensure_repo_files() {
 			problem "${FILE}$file${RESET}: versionato nel repo, non lo collego ${DIM}(repo-files/$name/$file)${RESET}"
 			continue
 		fi
+		ensure_excluded "$repo" "/$file" || continue
 		ensure_link "$source" "$repo/$file" "$file"
-		ensure_excluded "$repo" "/$file"
 	done
 }
 
@@ -320,7 +375,14 @@ link_workspace_notes() {
 		case "$MODE" in
 			dry) would "mkdir $(path "$WORKSPACE_DIR")" ;;
 			check) problem "$(path "$WORKSPACE_DIR") non esiste" ;;
-			*) mkdir -p "$WORKSPACE_DIR" && ok "mkdir $(path "$WORKSPACE_DIR")" ;;
+			*)
+				if mkdir -p -- "$WORKSPACE_DIR"; then
+					ok "mkdir $(path "$WORKSPACE_DIR")"
+				else
+					problem "impossibile creare $(path "$WORKSPACE_DIR")"
+					return
+				fi
+				;;
 		esac
 	fi
 
@@ -339,7 +401,9 @@ link_workspace_notes() {
 
 link_memories() {
 	section "memoria di Claude"
-	link_memory _workspace "$WORKSPACE_DIR" "memoria del workspace"
+	if [[ "$(workspace_memory_setting)" == on ]]; then
+		link_memory _workspace "$WORKSPACE_DIR" "memoria del workspace"
+	fi
 
 	local name directory
 	local -A registered=([_workspace]=1)
@@ -410,7 +474,7 @@ link_repo_context_file() {
 		problem "$file è già presente e diverso, lascio intatta la copia locale"
 		return
 	fi
-	ensure_excluded "$repo" "/$file"
+	ensure_excluded "$repo" "/$file" || return
 	ensure_link "$source" "$destination" "$label"
 }
 
