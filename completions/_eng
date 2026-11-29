@@ -27,6 +27,8 @@ else
 		option_list+=('--refresh:aggiorna lo stato remoto')
 	elif [[ $words[offset] == setup ]]; then
 		option_list+=('--wizard:configurazione guidata' '--agents:agenti da configurare' '--claude-memory:sincronizzazione memoria Claude')
+	elif [[ $words[offset] == detach && $words[offset+1] == all ]]; then
+		option_list+=('--uninstall:rimuove i file di installazione')
 	elif [[ $words[offset] == sync ]]; then
 		option_list+=('--path:cartella dei repo' '-j:repo insieme' '--jobs:repo insieme' '--prune:cancella i branch obsoleti')
 	fi

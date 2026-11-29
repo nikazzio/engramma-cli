@@ -36,6 +36,7 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng tools install [ws \| global]` | Install missing tool versions managed by mise. |
 | `eng new <ws> [location]` | Create a workspace definition. The project directory appears on its first sync. |
 | `eng add <ws> <url> [branch]` | Add a repository to the workspace. The next sync clones it. |
+| `eng detach all --uninstall [-n]` | Detach the active archive and remove unchanged workstation files recorded by Engramma. See [Uninstall Engramma](faq.md#uninstall-engramma). |
 | `eng detach <ws \| global \| all>` | Replace managed links with independent copies. See [Detach Engramma](faq.md#detach-engramma). |
 
 Use `eng setup` for first-time workstation configuration and `eng sync global` to apply global settings, skills, and agent plugins. Workspace sync reports how to apply global updates. Existing links can reflect files received from the archive immediately. Syncing a workspace with the program’s full path also works before the command links are installed.
@@ -50,6 +51,7 @@ Use `eng setup` for first-time workstation configuration and `eng sync global` t
 | Workspace sync | Archive and selected repositories | Project checkouts and references, workspace links and memory | Workspace commit and archive branch push |
 | Save | Archive push | Archive index and branch | Scoped commit and push, including earlier pending commits |
 | Init, new, add | None | Archive or manifest | Init creates the first commit |
+| Uninstall | None | Independent project copies and removal of unchanged, recorded workstation files and command links | None |
 | Detach | None | Independent copies and, on successful `all`, selection and command removal | None |
 | Session start | Archive fetch | Archive update and settings merge | None |
 | Tools install | Downloads through mise | Installed tools | None |
@@ -60,6 +62,7 @@ Use `eng setup` for first-time workstation configuration and `eng sync global` t
 |---|---|---|
 | `--data-dir <dir>` | Before any command | Use another archive for this run. |
 | `-n`, `--dry-run` | Init, sync, setup, detach | Preview using local state. |
+| `--uninstall` | Detach all | Remove unchanged files recorded by Engramma during installation. |
 | `--wizard` | Setup | Open interactive setup. With `-n`, stop after preview. |
 | `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
 | `--claude-memory on\|off` | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
