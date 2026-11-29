@@ -25,6 +25,7 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | Command | Result |
 |---|---|
 | `eng sync [ws...]` | Receive the archive, clone or update the selected repositories, and link workspace context. Then commit workspace changes and push the archive branch. Without a name, includes workspaces already present here. |
+| `eng sync <ws> --repo <folder>` | Sync one registered project checkout and its own context. |
 | `eng sync global` | Receive the archive and apply workstation configuration. |
 | `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-dati`. |
 | `eng setup` | Configure the workstation. Opens the wizard on first interactive use. |
@@ -40,6 +41,15 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng detach <ws \| global \| all>` | Replace managed links with independent copies. See [Detach Engramma](faq.md#detach-engramma). |
 
 Use `eng setup` for first-time workstation configuration and `eng sync global` to apply global settings, skills, and agent plugins. Workspace sync reports how to apply global updates. Existing links can reflect files received from the archive immediately. Syncing a workspace with the program’s full path also works before the command links are installed.
+
+### Sync one repository
+
+```bash
+eng sync studio --repo api --dry-run
+eng sync studio --repo api
+```
+
+Use the repository’s folder from the workspace manifest. Sync can receive the shared archive, then updates the selected checkout and links its repository notes, files, skills, and memory. The local commit is limited to that repository’s archive data. A push can still carry earlier commits on the same archive branch. Use a workspace sync to apply shared workspace links and context.
 
 ## Operation effects
 
@@ -67,6 +77,7 @@ Use `eng setup` for first-time workstation configuration and `eng sync global` t
 | `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
 | `--claude-memory on\|off` | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
 | `-v`, `--verbose` | Check, sync, setup, detach | Show full details and successful checks. |
+| `--repo <folder>` | Sync of one named workspace | Update only this registered repository. Use separately from `--path`. |
 | `--path <dir>` | Sync of one workspace | Set and remember its local directory. |
 | `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
 | `--prune` | Sync | Delete completed branches only when their commits are present on origin. |

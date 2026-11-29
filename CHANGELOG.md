@@ -3,6 +3,8 @@
 ## 0.1.0-beta.1 · candidata
 
 - Sync di progetto aggiorna i workspace selezionati. Per applicare impostazioni, skill generali e plugin della postazione usa `eng setup` o `eng sync global`.
+- `eng sync <ws> --repo <cartella>` aggiorna un solo repo del workspace e ne collega il contesto. Il commit locale dell’archivio contiene solo i dati di quel repo.
+- `eng detach all --uninstall` rimuove i file della postazione registrati e rimasti intatti, con anteprima `--dry-run`. Conserva modifiche locali, anche se scritte durante la rimozione, e permette di ripetere il comando o reinstallare da un altro clone.
 
 - Le scritture di note, esclusioni Git e impostazioni riportano gli errori e lasciano copie utilizzabili per un nuovo tentativo. Le note già tracciate restano del team.
 - Il merge separa le basi per archivio e destinazione. Il log registra chiavi ed esiti. L’inventario distingue memoria collegata, salvata, inviata e da reinviare.

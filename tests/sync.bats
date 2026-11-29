@@ -1189,3 +1189,35 @@ stable_output() {
 	[ "$status" -eq 0 ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse refs/heads/develop)" ]
 }
+
+@test "single repo sync previews then clones only that repo and links its context" {
+	run "$SYNC" sync demo --repo alpha --dry-run
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"git clone $(remote_path alpha)"* ]]
+	[[ "$output" != *"git clone $(remote_path beta)"* ]]
+	[ ! -e "$WORKSPACE" ]
+
+	run "$SYNC" sync demo --repo alpha
+	[ "$status" -eq 0 ]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	[ -f "$WORKSPACE/alpha/CLAUDE.local.md" ]
+	[ -L "$(memory_dir_for "$WORKSPACE/alpha")" ]
+	[ ! -e "$(memory_dir_for "$WORKSPACE")" ]
+	[ ! -e "$WORKSPACE/beta" ]
+	[ ! -e "$WORKSPACE/docs" ]
+}
+
+@test "single repo sync rejects unknown repos and arguments outside one workspace" {
+	run "$SYNC" sync demo --repo missing
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"repo 'missing' assente"* ]]
+	run "$SYNC" sync --repo alpha
+	[ "$status" -eq 2 ]
+	run "$SYNC" sync global --repo alpha
+	[ "$status" -eq 2 ]
+	run "$SYNC" sync demo --repo alpha --path "$HOME/alternate"
+	[ "$status" -eq 2 ]
+	run "$SYNC" sync demo --repo
+	[ "$status" -eq 2 ]
+	[ ! -e "$WORKSPACE" ]
+}

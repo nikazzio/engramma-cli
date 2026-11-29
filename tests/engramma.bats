@@ -169,6 +169,8 @@ complete_eng() {
 	[ "$(complete_eng --data-dir "$ENGRAMMA_DIR" sync "")" = $'global\ndemo' ]
 	[[ "$(complete_eng "")" == *"check"* ]]
 	[ "$(complete_eng sync --pr)" = "--prune" ]
+	[ "$(complete_eng sync demo --re)" = "--repo" ]
+	[ "$(complete_eng sync demo --repo a)" = "alpha" ]
 	[ "$(complete_eng setup --pr)" = "" ]
 	[ "$(complete_eng tools install i)" = "" ]
 	[ "$(complete_eng --vers)" = "--version" ]
@@ -325,4 +327,32 @@ complete_eng() {
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	[ "$(git -C "$TEST_ROOT/remotes/engramma.git" rev-parse main)" = "$saved" ]
+}
+
+@test "single repo sync updates one checkout and commits only its archive files" {
+	"$SYNC" sync demo >/dev/null
+	local beta_before="$(git -C "$WORKSPACE/beta" show-ref)"
+	git -C "$WORKSPACE/beta" remote set-url origin "$(remote_path alpha)"
+	push_to_remote alpha develop "advance alpha"
+	push_to_remote beta main "advance beta"
+	printf 'Selected note\n' >"$NOTES/repo-notes/alpha.md"
+	printf 'Sibling note\n' >"$NOTES/repo-notes/beta.md"
+	git -C "$ENGRAMMA_DIR" add -- workspaces/demo/repo-notes/beta.md
+	mkdir -p "$NOTES/memory/beta"
+	printf 'Selected memory\n' >"$NOTES/memory/alpha/MEMORY.md"
+	printf 'Sibling memory\n' >"$NOTES/memory/beta/MEMORY.md"
+	printf 'Shared documentation\n' >>"$NOTES/docs/guida.md"
+
+	run "$SYNC" sync demo --repo alpha
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse refs/heads/develop)" ]
+	[ "$(git -C "$WORKSPACE/beta" show-ref)" = "$beta_before" ]
+	[ ! -e "$(memory_dir_for "$WORKSPACE/beta")" ]
+	local archive="$TEST_ROOT/remotes/engramma.git"
+	[ "$(git -C "$archive" show HEAD:workspaces/demo/repo-notes/alpha.md)" = 'Selected note' ]
+	[ "$(git -C "$archive" show HEAD:workspaces/demo/memory/alpha/MEMORY.md)" = 'Selected memory' ]
+	! git -C "$archive" cat-file -e HEAD:workspaces/demo/repo-notes/beta.md
+	! git -C "$archive" cat-file -e HEAD:workspaces/demo/memory/beta/MEMORY.md
+	[ "$(git -C "$archive" show HEAD:workspaces/demo/docs/guida.md)" = guida ]
+	[ "$(git -C "$ENGRAMMA_DIR" diff --cached --name-only)" = workspaces/demo/repo-notes/beta.md ]
 }
