@@ -410,9 +410,10 @@ $HAS_TTY && trap output_width WINCH
 # ── log ───────────────────────────────────────────────────────────────────────
 
 # Every run leaves a full log: all the lines, also the ones hidden without -v, and
-# what git, claude and codex wrote on stderr. The last LOG_KEEP are kept.
+# what git, claude and codex wrote on stderr. The last LOG_KEEP are kept
+# (the "logs_keep" setting).
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/engramma/logs"
-LOG_KEEP=20
+LOG_KEEP="$(config_value logs_keep)"
 LOG_FILE=""
 LOG_FD=""
 

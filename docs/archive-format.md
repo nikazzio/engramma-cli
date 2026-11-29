@@ -19,7 +19,7 @@ Use one record per line with space-separated fields. Blank lines and lines start
 | Path under `workspaces/<ws>/` | Purpose |
 |---|---|
 | `repos.txt` | A line for each repository in the form `<folder> <git-url> [default-branch]` |
-| `location.txt` | A directory relative to `~/workspace`, such as `clients/studio` |
+| `location.txt` | A directory relative to the workspaces root (`~/workspace` by default), such as `clients/studio` |
 | `AGENTS.md` | Workspace instructions for the selected agents |
 | `.claude/` | Claude settings and instructions, often an import of `../AGENTS.md` |
 | `docs/` | Workspace notes |
@@ -36,7 +36,7 @@ Use one record per line with space-separated fields. Blank lines and lines start
 
 Use `[a-z0-9][a-z0-9._-]*` for a workspace name and avoid [reserved names](commands.md#reserved-names). Repository folders are single path components. The names `.claude`, `docs`, `AGENTS.md`, `mise.toml`, `.git`, and `_workspace` are reserved. Skill names use `[a-z0-9][a-z0-9-]*`. If a repository entry omits the branch, Engramma uses `develop` when available, then `main`. Specify any other branch explicitly.
 
-Engramma resolves a workspace directory in this order. It uses `--path`, then the saved workstation path, then `~/workspace/<location.txt>`, and finally `~/workspace/<ws>`.
+Engramma resolves a workspace directory in this order. It uses `--path`, then the saved workstation path, then `<root>/<location.txt>`, and finally `<root>/<ws>`. The root is `workspaces_root` in the [configuration](commands.md#configuration), `~/workspace` by default.
 
 ### Destination checks
 

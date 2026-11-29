@@ -42,28 +42,17 @@ workspace_memory_setting() {
 }
 
 PATHS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/paths"
-CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/config"
-
-# A value of the local configuration: "key = value" lines, # for comments.
-config_value() {
-	[[ -f "$CONFIG_FILE" ]] || return 0
-	sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*([^#[:space:]]*).*/\1/p" "$CONFIG_FILE" | tail -n 1
-}
 
 # How many repos are cloned or fetched at the same time: "parallel = false" means
-# one, otherwise "threads" (3 when missing or not a number).
+# one, otherwise "threads".
 configured_repo_jobs() {
-	local threads
-	threads="$(config_value threads)"
 	if [[ "$(config_value parallel)" == false ]]; then
 		echo 1
-	elif [[ "$threads" =~ ^[1-9][0-9]*$ ]]; then
-		echo "$threads"
 	else
-		echo 3
+		config_value threads
 	fi
 }
-DEFAULT_WORKSPACES_ROOT="$HOME/workspace"
+DEFAULT_WORKSPACES_ROOT="$(config_path workspaces_root)"
 
 saved_workspace_path() {
 	[[ -f "$PATHS_FILE" ]] || return 0

@@ -17,6 +17,7 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng agents` | Show selected agents and Claude memory settings. |
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
+| `eng config` | Show every setting of this computer with its value, origin and meaning. |
 
 Check reports uncommitted files, stashes, and work that appears local according to the available Git references.
 
@@ -86,15 +87,20 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--version` | Anywhere | Print the version before reading the archive. |
 | `-h`, `--help` | All | Show command syntax and help. |
 
-Set workstation defaults in `~/.config/engramma/config` or under `$XDG_CONFIG_HOME`.
+## Configuration
+
+Settings of this computer live in `~/.config/engramma/config` (under `$XDG_CONFIG_HOME` when set), one `key = value` per line, `#` for comments. Settings shared by every computer live in the archive.
 
 ```ini
-parallel = true
-threads = 3
-icons = nerd
+threads = 3                  # repos cloned or updated at the same time
+parallel = true              # false updates one repo at a time
+icons = auto                 # auto, nerd, unicode or ascii
+theme = auto                 # auto, mocha or basic
+workspaces_root = ~/workspace  # where workspace directories are created
+logs_keep = 20               # run logs kept
 ```
 
-Use `parallel = false` to run one job at a time. Icon styles are `nerd`, `unicode`, and `ascii`. `ENGRAMMA_ICONS` overrides the style.
+`eng config` shows the value in use for each key and where it comes from. `ENGRAMMA_ICONS` and `ENGRAMMA_THEME` override the file. An unknown key or an invalid value falls back to the default, and `eng config` and `eng check` report it.
 
 ## Reserved names
 
@@ -127,4 +133,5 @@ The inventory tracks local acquisition and linking, receipt from the archive rem
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | Workstation choices, completions, and logs or backup state. |
 | `ENGRAMMA_MISE`, `ENGRAMMA_NO_MISE` | Override the mise executable or disable automatic mise environment discovery. |
 | `ENGRAMMA_HOSTS_FILE` | Override the hosts file checked by the program. |
-| `ENGRAMMA_VERBOSE`, `ENGRAMMA_ICONS` | Default detail and icon style. |
+| `ENGRAMMA_VERBOSE` | Default detail. |
+| `ENGRAMMA_ICONS`, `ENGRAMMA_THEME` | Icon style and color theme, over the configuration file. |

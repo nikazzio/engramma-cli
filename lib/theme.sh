@@ -3,8 +3,8 @@
 
 # Colors by meaning, filled from a theme in lib/themes/. A theme sets THEME_*
 # values: "r;g;b" triplets when THEME_TRUECOLOR is true, plain SGR codes
-# otherwise. ENGRAMMA_THEME picks one; the default is mocha on terminals that
-# announce truecolor (COLORTERM), basic everywhere else. NO_COLOR or output that
+# otherwise. The "theme" setting (lib/config.sh) picks one; with auto it is mocha
+# on terminals that announce truecolor (COLORTERM), basic everywhere else. NO_COLOR or output that
 # is not a terminal turns every color off.
 
 THEMES_DIR="$(dirname "${BASH_SOURCE[0]}")/themes"
@@ -39,8 +39,9 @@ theme_color() {
 }
 
 load_theme() {
-	local theme="${ENGRAMMA_THEME:-$(default_theme)}"
-	[[ -f "$THEMES_DIR/$theme.sh" ]] || theme="$(default_theme)"
+	local theme
+	theme="$(config_value theme)"
+	[[ "$theme" != auto && -f "$THEMES_DIR/$theme.sh" ]] || theme="$(default_theme)"
 	# shellcheck source=themes/mocha.sh
 	source "$THEMES_DIR/$theme.sh"
 
