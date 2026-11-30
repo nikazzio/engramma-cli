@@ -1,0 +1,68 @@
+#!/usr/bin/env bats
+
+load helpers
+
+setup() {
+	setup_sandbox
+}
+
+teardown() {
+	teardown_sandbox
+}
+
+# Runs eng with stdout in $output and stderr in $TEST_ROOT/stderr.
+run_json() {
+	run bash -c 'errors="$1"; shift; "$@" 2>"$errors"' _ "$TEST_ROOT/stderr" "$SYNC" "$@"
+}
+
+# Evaluates a Python expression on the JSON document in $output, bound to `d`.
+# The expressions are written in this file, never taken from command output.
+json() {
+	python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$output" "$1"
+}
+
+@test "check --json prints only a versioned document on stdout" {
+	"$SYNC" sync demo >/dev/null
+	run_json check demo --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["format"], d["version"], d["ok"], d["exit_status"], d["problems"]')" = "('engramma.check', 1, True, 0, 0)" ]
+	[ "$(json 'sorted({r["repo"] for r in d["repos"]})')" = "['alpha', 'beta']" ]
+	[ "$(json 'all(r["status"] == "fine" for r in d["repos"])')" = True ]
+	[ "$(json 'any(r["status"] == "fine" for r in d["results"])')" = True ]
+	[[ "$output" != *$'\e'* ]]
+}
+
+@test "check --json reports problems and local work with the exit status" {
+	"$SYNC" sync demo >/dev/null
+	rm "$WORKSPACE/docs"
+	echo draft >"$WORKSPACE/alpha/draft.txt"
+	run_json check demo --json
+	[ "$status" -eq 1 ]
+	[ "$(json 'd["ok"], d["exit_status"], d["problems"] > 0')" = "(False, 1, True)" ]
+	[ "$(json 'any(r["status"] == "problem" and r["section"] == "demo" for r in d["results"])')" = True ]
+	[ "$(json 'any(r["status"] == "local" and r["repo"] == "alpha" for r in d["results"])')" = True ]
+}
+
+@test "list --json shows workspaces, repositories and what is cloned" {
+	run_json list --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["format"], d["version"], [w["name"] for w in d["workspaces"]]')" = "('engramma.list', 1, ['demo'])" ]
+	[ "$(json 'd["workspaces"][0]["present"], [r["cloned"] for r in d["workspaces"][0]["repos"]]')" = "(False, [False, False])" ]
+
+	"$SYNC" sync demo >/dev/null
+	run_json list demo --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["workspaces"][0]["present"], [r["directory"] for r in d["workspaces"][0]["repos"]]')" = "(True, ['alpha', 'beta'])" ]
+	[ "$(json 'all(r["cloned"] and r["branch"] is None for r in d["workspaces"][0]["repos"])')" = True ]
+}
+
+@test "--json is refused by other commands and keeps help readable" {
+	run_json sync demo --json
+	[ "$status" -eq 2 ]
+	[ -z "$output" ]
+	grep -q -- "--json only works with check and list" "$TEST_ROOT/stderr"
+
+	run_json check --json --help
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Usage: eng check"*"--json"* ]]
+}

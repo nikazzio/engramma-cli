@@ -16,10 +16,10 @@
 | Configuration | `eng config` values and origins, unknown keys and invalid values reported by `eng check` |
 | Documentation and packaging | Runnable demo script, strict documentation build, and first-use test from the extracted package |
 | Releases | release-please versions and changelog; the package is checked before the release and the site are published |
+| Machine-readable output | Versioned JSON for check and list, including partial results, local work, and checkout presence. |
 
 ## Backlog
 
-- **Machine-readable output.** A versioned `--json` format for `check` and `list`. Data goes to stdout, diagnostics to stderr. Tests cover clean, partial, and failing results.
 - **Performance.** Measure elapsed time and Git calls on a small workspace and on one with about twenty repositories.
 - **More agent memory.** For Codex, study the v1, v2, and mixed memory formats on dedicated profiles. For Copilot, add explicit account and repository selection and recovery after a partial push.
 

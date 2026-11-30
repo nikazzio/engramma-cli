@@ -15,7 +15,7 @@ workspaces=()
 [[ -n $dir ]] && workspaces=($dir/workspaces/*(N/:t))
 option_list=('--version:program version' '--plain:static output' '--non-interactive:skip the questions' '-h:help' '--help:help')
 if (( CURRENT == offset )); then
-	option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed' '--refresh:update the remote state')
+	option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed' '--refresh:update the remote state' '--json:result as JSON')
 	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
 else
 	case $words[offset] in
@@ -24,7 +24,9 @@ else
 		check) option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed') ;;
 	esac
 	if [[ $words[offset] == (check|global) ]]; then
-		option_list+=('--refresh:update the remote state')
+		option_list+=('--refresh:update the remote state' '--json:result as JSON')
+	elif [[ $words[offset] == list ]]; then
+		option_list+=('--json:result as JSON')
 	elif [[ $words[offset] == setup ]]; then
 		option_list+=('--wizard:guided configuration' '--agents:agents to configure' '--claude-memory:Claude memory sync')
 	elif [[ $words[offset] == detach && $words[offset+1] == all ]]; then
