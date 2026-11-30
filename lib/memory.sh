@@ -268,12 +268,29 @@ memory_unregistered_scope() {
 	done
 }
 
+# Git prepares a temporary index for path-limited commits. Check exactly that
+# index, including new files, and preserve any hooks already used by the archive.
+checked_archive_commit() (
+	local hooks original entry
+	original="$(engramma_git rev-parse --path-format=absolute --git-path hooks)" || return 1
+	hooks="$(mktemp -d)" || return 1
+	trap 'rm -rf -- "$hooks"' EXIT
+	if [[ -d "$original" ]]; then
+		for entry in "$original"/*; do
+			[[ -f "$entry" && "${entry##*/}" != pre-commit ]] || continue
+			ln -s -- "$entry" "$hooks/${entry##*/}" || return 1
+		done
+	fi
+	ln -s -- "$LIB_DIR/check_secrets.py" "$hooks/pre-commit" || return 1
+	ENGRAMMA_ORIGINAL_PRE_COMMIT="$original/pre-commit" engramma_git -c core.hooksPath="$hooks" commit "$@"
+)
+
 commit_archive_with_memory_report() {
 	local message="$1" previous spec
 	shift
 	previous="$(engramma_git rev-parse --verify HEAD 2>/dev/null)" ||
 		previous="$(engramma_git hash-object -t tree /dev/null)" || previous=""
-	if ! engramma_git add -A -- "$@" || ! engramma_git commit -q -m "$message" -- "$@"; then
+	if ! engramma_git add -A -- "$@" || ! checked_archive_commit -q -m "$message" -- "$@"; then
 		log_line "   Git · local archive save failed"
 		if [[ "$CLAUDE_MEMORY" == on ]]; then
 			for spec in "$@"; do

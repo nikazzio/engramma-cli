@@ -52,6 +52,7 @@ ensure_link() {
 	fi
 
 	if [[ -e "$link" ]]; then
+		review_conflict "$target" "$link" && return
 		problem "${REF}$label${RESET}: local file differs from engramma's, not overwriting it ${DIM}($(path "$link"))${RESET}"
 		fix_with 45 "${CMD}diff $(tilde "$link") $(tilde "$target")${RESET}: move what you need into engramma, then ${CMD}rm $(tilde "$link")${RESET} and run again"
 		return
@@ -98,7 +99,7 @@ adopt_directory() {
 		if [[ ! -e "$target/$relative" ]]; then
 			new+=("$relative")
 		elif ! cmp -s "$link/$relative" "$target/$relative"; then
-			different+=("$relative")
+			review_conflict "$target/$relative" "$link/$relative" || different+=("$relative")
 		fi
 	done < <(cd "$link" && find . -type f -print0 | LC_ALL=C sort -z)
 
@@ -477,6 +478,7 @@ link_repo_context_file() {
 			return
 		fi
 	elif [[ -e "$destination" ]] && ! cmp -s -- "$source" "$destination"; then
+		review_conflict "$source" "$destination" && return
 		problem "$file already exists and differs, leaving the local copy untouched"
 		return
 	fi
@@ -572,4 +574,23 @@ check_absolute_paths() {
 		[[ -e "$found" ]] || absent=" ${DIM}· does not exist here${RESET}"
 		warn "absolute path ${FILE}$found${RESET}: write ${CMD}~$rest${RESET}$absent ${DIM}in ${file#"$ENGRAMMA_DIR/"}${RESET}"
 	done < <(grep -rIoE --exclude-dir=.git --exclude-dir=memory --exclude='*.json' '(/home|/Users)/[^][:space:]"'\''`<>()|,;[]+' "$@" 2>/dev/null | sort -u)
+}
+
+# Review only existing regular files discovered by the normal workspace checks.
+review_conflict() {
+	local archive="$1" computer="$2" status
+	[[ "$COMMAND" == resolve && -f "$archive" && -f "$computer" ]] || return 1
+	[[ "$(realpath -e -- "$archive")" == "$archive" && "$archive" == "$WORKSPACE_NOTES_DIR/"* &&
+		"$(realpath -e -- "$computer")" == "$computer" ]] || return 1
+	# A repository can start tracking a personal file after a previous sync.
+	if git -C "${computer%/*}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+		local tracked
+		tracked="$(git -C "${computer%/*}" ls-files -- ":(literal)${computer##*/}")" || return 1
+		[[ -z "$tracked" ]] || return 1
+	fi
+	$IS_INTERACTIVE || return 1
+	python3 "$LIB_DIR/resolve.py" "$archive" "$computer" "$BACKUP_DIR" </dev/tty >/dev/tty
+	status=$?
+	((status == 0)) || return 1
+	ok "Copies agree: $(path "$computer")"
 }

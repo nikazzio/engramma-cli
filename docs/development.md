@@ -25,6 +25,12 @@ make demo-gif
 
 Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint, Gitleaks and GNU parallel checksums and installs them into `.tools/bin`. With GNU parallel, `make test` runs Bats tests in parallel, one job per CPU (`JOBS` changes it). `TESTS` selects files and `FILTER` a regular expression on test names. Tests use fake archives, HOME, XDG, agent directories, and remotes. `make demo-gif` records the README demo in `docs/assets/` with [vhs](https://github.com/charmbracelet/vhs): `scripts/demo.tape` types the commands in a real terminal, inside the fake home prepared by `scripts/demo-env.sh`. It needs ffmpeg; vhs and ttyd are optional pinned tools, installed only when named.
 
+## Performance
+
+Run `scripts/benchmark.sh` to time a warm check and sync with two and twenty repositories. It uses a temporary workstation and local remotes. The Git process count includes child Git processes. One Linux run measured 0.51 s / 17 processes and 0.59 s / 52 processes at two repositories, then 1.73 s / 161 processes and 1.82 s / 322 processes at twenty. Disk, load, and Git version affect the results.
+
+The site uses a native video player with chapter links. After recording a new demo, verify each chapter starts at its matching scene. The poster is shown before playback.
+
 ## Documentation site
 
 Use Python 3.11 or later in an isolated environment.
