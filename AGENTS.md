@@ -6,6 +6,7 @@
 - Use fake archives and isolated HOME, XDG and Claude directories for tests. Never run setup, sync or migration against the maintainer's live archives to verify a change.
 - Preserve originals on copy, backup, link and Git failures. Never resolve divergent data by overwriting it.
 - Write code, user-facing messages and documentation in English. Do not introduce runtime Node dependencies for developer tools.
+- Write commit messages as Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`). release-please derives the version and the changelog from them.
 - Run focused tests while working and the complete suite once before delivery. Run `make lint` and the relevant tool checks.
 - Keep examples generic. Do not import personal notes, archive contents, credentials or private Git history.
 - Publishing, tagging releases and migrating real projects require explicit user authorization. Do not change Git identity.
