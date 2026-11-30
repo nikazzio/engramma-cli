@@ -50,7 +50,7 @@ _eng() {
 	if [[ "$current" == -* ]]; then
 		words="--version --plain --non-interactive -h --help"
 		if ((COMP_CWORD == offset)); then
-			words+=" -v --verbose --refresh"
+			words+=" -v --verbose --refresh --json"
 			((offset == 1)) && words+=" --data-dir"
 		else
 			case "${COMP_WORDS[offset]}" in
@@ -61,7 +61,8 @@ _eng() {
 					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
 					;;
 				init) words+=" -n --dry-run" ;;
-				check | global) words+=" -v --verbose --refresh" ;;
+				check | global) words+=" -v --verbose --refresh --json" ;;
+				list) words+=" --json" ;;
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then

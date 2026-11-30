@@ -41,12 +41,16 @@ fi
 
 PLAIN=false
 NON_INTERACTIVE=false
+JSON_OUTPUT=false
 for argument in "$@"; do
 	case "$argument" in
 		--plain) PLAIN=true ;;
 		--non-interactive) NON_INTERACTIVE=true ;;
+		--json) JSON_OUTPUT=true PLAIN=true NON_INTERACTIVE=true ;;
 	esac
 done
+# With --json only the JSON document reaches stdout, through descriptor 3.
+if $JSON_OUTPUT; then exec 3>&1 1>/dev/null; fi
 
 # shellcheck source=../lib/config.sh
 source "$LIB_DIR/config.sh"
@@ -139,6 +143,7 @@ Options
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync
   --plain              static output without colours
+  --json               with check and list: print the result as JSON (format version 1)
   --non-interactive    avoid interactive questions
   -n, --dry-run        show what it would do without doing it (init, sync, setup, detach)
   --uninstall          with detach all: also remove the untouched installation files
@@ -173,12 +178,12 @@ is_workspace() {
 command_help() {
 	local syntax example
 	case "$1" in
-		check) syntax='check [workspace ... | global] [--refresh] [-v]'; example='eng check demo' ;;
+		check) syntax='check [workspace ... | global] [--refresh] [-v] [--json]'; example='eng check demo --json' ;;
 		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]'; example='eng sync demo --dry-run' ;;
 		setup) syntax='setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [-n] [-v] or setup --wizard [-n]'; example='eng setup --wizard' ;;
 		init) syntax='init [<directory>] [-n]'; example='eng init ~/engramma-data' ;;
 		detach) syntax='detach <workspace | global | all> [-n] [-v] [--uninstall with all]'; example='eng detach all --uninstall --dry-run' ;;
-		list) syntax='list [workspace ...]'; example='eng list demo' ;;
+		list) syntax='list [workspace ...] [--json]'; example='eng list --json' ;;
 		tools) syntax='tools [install] [workspace ... | global]'; example='eng tools install global' ;;
 		agents) syntax='agents'; example='eng agents' ;;
 		integrations) syntax='integrations'; example='eng integrations' ;;
@@ -197,6 +202,7 @@ command_help() {
 }
 
 fail_usage() {
+	JSON_READY=false
 	echo "$1" >&2
 	if [[ -n "${EXPLICIT_COMMAND:-}" ]]; then
 		echo "Help: eng $EXPLICIT_COMMAND --help" >&2
@@ -224,7 +230,9 @@ WORKSPACES=()
 BACKUP_STAMP="$(date +%Y-%m-%d-%H%M%S)"
 BACKUP_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/engramma/backup"
 
-while [[ "${1:-}" == --plain || "${1:-}" == --non-interactive ]]; do shift; done
+while [[ "${1:-}" == --plain || "${1:-}" == --non-interactive || "${1:-}" == --json ]]; do shift; done
+# Help stays readable with --json.
+if $JSON_OUTPUT && [[ " $* " == *" help "* || " $* " == *" -h "* || " $* " == *" --help "* ]]; then exec 1>&3; fi
 case "${1:-}" in
 	help)
 		case $# in
@@ -251,7 +259,7 @@ done
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--plain | --non-interactive) ;;
+		--plain | --non-interactive | --json) ;;
 		-n | --dry-run) MODE=dry ;;
 		-v | --verbose)
 			case "$COMMAND" in
@@ -319,6 +327,10 @@ fi
 if $REFRESH && [[ "$COMMAND" != check ]]; then
 	fail_usage "--refresh only works with check"
 fi
+if $JSON_OUTPUT && [[ "$COMMAND" != check && "$COMMAND" != list ]]; then
+	fail_usage "--json only works with check and list"
+fi
+if $JSON_OUTPUT && [[ "$COMMAND" == check ]]; then JSON_READY=true; fi
 if [[ -n "$REQUESTED_JOBS" ]] || $PRUNE; then
 	[[ "$COMMAND" == sync && "${WORKSPACES[0]:-}" != global ]] || fail_usage "--jobs and --prune only work with sync"
 fi
@@ -386,6 +398,10 @@ esac
 if [[ "$COMMAND" == log ]]; then show_last_log; exit $?; fi
 if [[ "$COMMAND" == config ]]; then show_config; exit $?; fi
 if ! $HAS_ARCHIVE; then
+	if [[ "$COMMAND" == list ]] && $JSON_OUTPUT; then
+		echo "$ARCHIVE_ERROR" >&2
+		exit 1
+	fi
 	if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then
 		say_fail "$ARCHIVE_ERROR"
 		exit 1
@@ -462,10 +478,37 @@ load_workspace() {
 
 # Each workspace with its folder and its repos, read from engramma only: no
 # network, nothing changed.
+list_workspaces_json() {
+	local name entry folder url branch present cloned workspaces=() repos=()
+	for name in "$@"; do
+		load_workspace "$name"
+		present=0
+		[[ -d "$WORKSPACE_DIR" ]] && present=1
+		workspaces+=("$name"$'\x1f'"$WORKSPACE_DIR"$'\x1f'"$present")
+		while IFS= read -r entry; do
+			read -r folder url branch <<<"$entry"
+			[[ -n "$folder" ]] || continue
+			cloned=0
+			[[ -d "$WORKSPACE_DIR/$folder/.git" ]] && cloned=1
+			repos+=("$name"$'\x1f'"$folder"$'\x1f'"$url"$'\x1f'"${branch:-}"$'\x1f'"$cloned")
+		done < <(repo_entries)
+	done
+	{
+		((${#workspaces[@]})) && printf '%s\x1e' "${workspaces[@]}"
+		printf '\x1d'
+		((${#repos[@]})) && printf '%s\x1e' "${repos[@]}"
+	} | python3 "$LIB_DIR/json_report.py" list >&3
+}
+
 list_workspaces() {
 	local names=("$@") name entry folder url branch shown where repo_dir mark
 	if ((${#names[@]} == 0)); then
 		read -ra names <<<"$(available_workspaces)"
+		[[ "${names[*]}" != none ]] || is_workspace none || names=()
+	fi
+	if $JSON_OUTPUT; then
+		list_workspaces_json "${names[@]}"
+		return
 	fi
 	for name in "${names[@]}"; do
 		load_workspace "$name"

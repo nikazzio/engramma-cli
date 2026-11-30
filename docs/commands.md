@@ -83,6 +83,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
 | `--prune` | Sync | Delete completed branches only when their commits are present on origin. |
 | `--plain` | All | Disable colors and animation. |
+| `--json` | Check, list | Print the result as one JSON document. See [JSON output](#json-output). |
 | `--non-interactive` | All | Skip prompts. Reports still identify unresolved conflicts. |
 | `--version` | Anywhere | Print the version before reading the archive. |
 | `-h`, `--help` | All | Show command syntax and help. |
@@ -107,6 +108,22 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 ## Output and logs
 
 Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
+
+### JSON output
+
+`eng check --json` and `eng list --json` print one JSON document on stdout, for scripts, status lines, and agents. Usage errors still go to stderr. The `version` field changes only when a field is removed or changes meaning.
+
+```bash
+eng check --json | jq '.results[] | select(.status == "problem")'
+eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
+```
+
+| Format | Fields |
+|---|---|
+| `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, and `message`, and `repos` with the outcome of each repository |
+| `engramma.list` | `workspaces` with `name`, `directory`, `present`, and `repos` with `directory`, `url`, `branch` (`null` for automatic), and `cloned` |
+
+A status is one of `fine`, `done`, `info`, `planned`, `skipped`, `warning`, `local` (work only on this computer), `problem` (counted in the exit status), or `error`.
 
 ### Memory inventory
 
