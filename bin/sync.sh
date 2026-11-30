@@ -150,6 +150,7 @@ Options
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync
   --plain              static output without colours
+  --require-push       with save: report success only after Git confirms the push
   --json               with check and list: print the result as JSON (format version 1)
   --non-interactive    avoid interactive questions
   -n, --dry-run        show what it would do without doing it (init, sync, setup, detach)
@@ -199,7 +200,7 @@ command_help() {
 		note) syntax='note <workspace> [repo] <text>'; example='eng note studio "Review the release"' ;;
 		changes) syntax='changes <workspace>'; example='eng changes studio' ;;
 		update) syntax='update'; example='eng update' ;;
-		save) syntax='save <workspace | global> [<message>]'; example='eng save demo "Update the notes"' ;;
+		save) syntax='save <workspace | global> [<message>] [--require-push]'; example='eng save demo "Update the notes"' ;;
 		new) syntax='new <workspace> [<directory>]'; example='eng new demo clienti/demo' ;;
 		add) syntax='add <workspace> <Git url> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
 		log) syntax='log'; example='eng log' ;;
@@ -233,6 +234,7 @@ REQUESTED_CLAUDE_MEMORY=""
 REQUESTED_PATH=""
 REQUESTED_REPO=""
 REQUESTED_JOBS=""
+REQUIRE_PUSH=false
 REQUESTED_UNINSTALL=false
 PRUNE=false
 REFRESH=false
@@ -317,6 +319,10 @@ while [[ $# -gt 0 ]]; do
 			[[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || fail_usage "Missing number after $1 (e.g. $1 4)"
 			REQUESTED_JOBS="$2"
 			shift
+			;;
+		--require-push)
+			[[ "$COMMAND" == save ]] || fail_usage "--require-push only works with save"
+			REQUIRE_PUSH=true
 			;;
 		--uninstall) REQUESTED_UNINSTALL=true ;;
 		--prune) PRUNE=true ;;

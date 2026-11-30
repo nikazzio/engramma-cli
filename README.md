@@ -55,7 +55,7 @@ Replace `studio` with your workspace name. See the [command reference](docs/comm
 | Codex | Instructions, personal notes, skills, configuration | Native memory integration planned |
 | GitHub Copilot CLI | Instructions, personal notes, skills | Managed by GitHub |
 
-[Agent setup and verification status](docs/agents.md)
+[Agent setup and verification status](docs/agents.md) · [Optional Claude Code and Codex plugin](docs/agent-plugin.md)
 
 ## Project links
 

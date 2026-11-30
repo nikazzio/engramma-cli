@@ -401,6 +401,10 @@ push_archive_with_memory_report() {
 		if ! $confirmed; then memory_pending_send "push failed; commits kept locally"; fi
 	elif ! $confirmed; then
 		memory_record push blocked archive "" "push succeeded; branch or range cannot be verified from the Git result"
+		if $REQUIRE_PUSH; then
+			say_fail "Git did not confirm the push of the current archive branch."
+			return 1
+		fi
 	fi
 	return "$status"
 }

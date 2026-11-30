@@ -57,13 +57,15 @@ save_engramma() {
 	changed="$(engramma_git status --porcelain -- "${paths[@]}" | wc -l)"
 	if ((changed == 0)); then
 		echo " ${DIM}nothing to save in $area${RESET}"
-		has_engramma_remote || return 0
-		ahead="$(engramma_git rev-list --count '@{upstream}..HEAD' 2>/dev/null)" || {
-			say_fail "cannot check the commits to push to the remote"
-			return 1
-		}
-		((ahead)) || return 0
-		echo " $(plural "$ahead" commit) already saved, to push to the remote"
+		if ! $REQUIRE_PUSH; then
+			has_engramma_remote || return 0
+			ahead="$(engramma_git rev-list --count '@{upstream}..HEAD' 2>/dev/null)" || {
+				say_fail "cannot check the commits to push to the remote"
+				return 1
+			}
+			((ahead)) || return 0
+			echo " $(plural "$ahead" commit) already saved, to push to the remote"
+		fi
 	else
 		if ! commit_archive_with_memory_report "$message" "${paths[@]}"; then
 			say_fail "commit failed"
@@ -71,7 +73,14 @@ save_engramma() {
 		fi
 		say_done "$(plural "$changed" file) in one commit ${REF}$(engramma_git rev-parse --short HEAD)${RESET} ${DIM}· $message${RESET}"
 	fi
-	has_engramma_remote || { memory_unsent_without_remote; return 0; }
+	if ! has_engramma_remote; then
+		memory_unsent_without_remote
+		if $REQUIRE_PUSH; then
+			say_fail "Workspace saved locally. Nothing sent: no upstream branch configured."
+			return 1
+		fi
+		return 0
+	fi
 	load_ssh_agent
 	if push_archive_with_memory_report; then
 		say_done "pushed: the other computers receive it with ${CMD}eng sync${RESET}"

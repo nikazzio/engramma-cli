@@ -19,6 +19,7 @@ if (( CURRENT == offset )); then
 	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
 else
 	case $words[offset] in
+		save) option_list+=('--require-push:require confirmation from the remote') ;;
 		init) option_list+=('-n:show without running' '--dry-run:show without running') ;;
 		sync|setup|detach) option_list+=('-n:show without running' '--dry-run:show without running') ;&
 		check) option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed') ;;

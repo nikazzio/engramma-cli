@@ -1,0 +1,17 @@
+{
+  "name": "engramma-tools",
+  "plugins": [
+    {
+      "name": "engramma",
+      "source": {
+        "source": "local",
+        "path": "./engramma"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

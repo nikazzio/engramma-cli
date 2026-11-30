@@ -76,3 +76,7 @@ List active tools in `global/integrations.txt`. An optional trailing comment is 
 | `caveman` | Claude plugin and Codex installation |
 | `code-review-graph` | Tool and MCP registration for Claude and Codex |
 | `repomix` | Claude plugin and Codex skill |
+
+## Optional project notes plugin
+
+Use Engramma from a conversation to check a project, keep a personal note, or send workspace changes. [Installation, examples, and MCP tools](agent-plugin.md).

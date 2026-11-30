@@ -1,0 +1,13 @@
+{
+  "name": "engramma-tools",
+  "owner": {
+    "name": "Engramma"
+  },
+  "plugins": [
+    {
+      "name": "engramma",
+      "source": "./engramma",
+      "description": "Review workspace changes, append personal project notes, and save them with Engramma."
+    }
+  ]
+}
