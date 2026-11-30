@@ -32,30 +32,22 @@ def review(archive, computer, backup_root):
     print(f"Original copies saved in {backup}")
     if any(path.is_symlink() or path.read_bytes() != data for path, data in zip(files, contents)):
         raise ValueError("Files changed during review. Run resolve again.")
-    # Move the displaced inode aside before installing the choice. A concurrent
-    # writer keeps its inode, even after the name changes. Never clobber a new file.
-    recovery = Path(tempfile.mkdtemp(prefix=".engramma-resolve-", dir=target.parent))
-    previous = recovery / "original"
-    replacement = recovery / "replacement"
-    replacement.write_bytes(contents[chosen])
-    shutil.copymode(target, replacement)
-    os.rename(target, previous)
-    try:
-        if previous.is_symlink() or previous.read_bytes() != contents[1 - chosen]:
-            raise ValueError("The destination changed; review it again.")
-        os.link(replacement, target)
-    except BaseException:
-        if not os.path.lexists(target):
-            os.link(previous, target, follow_symlinks=False)
-        raise
-    finally:
-        replacement.unlink(missing_ok=True)
-        # Keep a concurrent writer's original available outside the synced tree.
-        if previous.exists() and not previous.is_symlink() and previous.read_bytes() == contents[1 - chosen]:
-            previous.unlink()
-            recovery.rmdir()
-        else:
-            print(f"Original retained in {recovery}", file=sys.stderr)
+    # Renaming the original into the private backup preserves its inode for
+    # editors that still have it open. A cross-device rename fails untouched.
+    previous = backup / "displaced"
+    with tempfile.TemporaryDirectory(prefix=".engramma-resolve-", dir=target.parent) as staging:
+        replacement = Path(staging) / "replacement"
+        replacement.write_bytes(contents[chosen])
+        shutil.copymode(target, replacement)
+        os.rename(target, previous)
+        try:
+            if previous.is_symlink() or previous.read_bytes() != contents[1 - chosen]:
+                raise ValueError("The destination changed; review it again.")
+            os.link(replacement, target)
+        except BaseException:
+            if not os.path.lexists(target):
+                os.link(previous, target, follow_symlinks=False)
+            raise
     return 0
 
 

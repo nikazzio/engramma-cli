@@ -277,12 +277,16 @@ checked_archive_commit() (
 	trap 'rm -rf -- "$hooks"' EXIT
 	if [[ -d "$original" ]]; then
 		for entry in "$original"/*; do
-			[[ -f "$entry" && "${entry##*/}" != pre-commit ]] || continue
-			ln -s -- "$entry" "$hooks/${entry##*/}" || return 1
+			[[ -f "$entry" && -x "$entry" && "${entry##*/}" != pre-commit ]] || continue
+			# Invoke each hook by its original path, including hooks that
+			# locate helpers relative to $0 or forward their standard input.
+			# shellcheck disable=SC2016
+			printf '%s\n' '#!/bin/sh' 'exec "$ENGRAMMA_ORIGINAL_HOOKS/${0##*/}" "$@"' >"$hooks/${entry##*/}" &&
+				chmod +x "$hooks/${entry##*/}" || return 1
 		done
 	fi
 	ln -s -- "$LIB_DIR/check_secrets.py" "$hooks/pre-commit" || return 1
-	ENGRAMMA_ORIGINAL_PRE_COMMIT="$original/pre-commit" engramma_git -c core.hooksPath="$hooks" commit "$@"
+	ENGRAMMA_ORIGINAL_HOOKS="$original" engramma_git -c core.hooksPath="$hooks" commit "$@"
 )
 
 commit_archive_with_memory_report() {

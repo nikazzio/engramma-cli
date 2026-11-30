@@ -16,7 +16,7 @@ SIGNATURE = re.compile(
 
 
 def main():
-    hook = os.environ.get("ENGRAMMA_ORIGINAL_PRE_COMMIT")
+    hook = os.path.join(os.environ["ENGRAMMA_ORIGINAL_HOOKS"], "pre-commit")
     if hook and os.access(hook, os.X_OK):
         subprocess.run([hook], check=True)
     changes = subprocess.check_output([

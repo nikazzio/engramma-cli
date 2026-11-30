@@ -147,7 +147,7 @@ The inventory tracks local acquisition and linking, receipt from the archive rem
 | Command | Result |
 |---|---|
 | `eng diff studio` | Lists local workspace files eligible for saving and the files changed by outgoing and incoming branch history. Uses the last fetched reference. A push or fast-forward covers the whole archive branch. |
-| `eng resolve studio` | Reviews differing regular files found during workspace checks. In an interactive terminal, compare both sides, choose the archive or computer version, or press Enter to skip. The two originals are retained under the workstation backup directory. Run sync afterwards to restore links. |
+| `eng resolve studio` | Reviews differing regular files found during workspace checks. In an interactive terminal, compare both sides, choose the archive or computer version, or press Enter to skip. The workstation backup keeps both snapshots and the displaced original file, including later writes from an open editor. The backup and the displaced file must share a filesystem. Run sync afterwards to restore links. |
 | `eng note studio "Text"` | Appends text to the workspace’s `docs/notes.md`. Add a repository name before the text for its personal repository note. Send it later with save. |
 | `eng changes studio` | Records the current commit on the first review. Later reviews list committed file changes in this workspace since the last review on this computer. |
 | `eng update` | Finds published Engramma releases, including betas, verifies the package checksum and shows the intervening changelog entries. A clean installation clone on main fast-forwards to the verified tag. A pristine extracted package switches in place and retains the previous installation alongside it. |
