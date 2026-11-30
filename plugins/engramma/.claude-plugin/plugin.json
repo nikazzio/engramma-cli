@@ -1,0 +1,16 @@
+{
+  "name": "engramma",
+  "version": "0.1.0",
+  "description": "Review workspace changes, append personal project notes, and save them with Engramma.",
+  "mcpServers": {
+    "engramma": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/engramma.py"
+      ]
+    }
+  },
+  "author": {
+    "name": "Engramma"
+  }
+}

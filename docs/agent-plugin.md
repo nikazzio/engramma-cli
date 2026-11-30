@@ -1,0 +1,56 @@
+# Engramma plugin for Claude Code and Codex
+
+Install the plugin separately in Claude Code, Codex, or both. It uses the same configured `eng` command as your terminal and requires a version with `eng note` and `eng diff`. From the Engramma program directory, run the commands for the client you want.
+
+**Claude Code**
+
+```bash
+claude plugin marketplace add "$PWD/plugins"
+claude plugin install engramma@engramma-tools
+```
+
+**Codex**
+
+```bash
+codex plugin marketplace add "$PWD/plugins"
+codex plugin add engramma@engramma-tools
+```
+
+Start a new session in a project. Ask “What would Engramma send?” or “Add a personal project note: run the integration tests before release.” The second request stores a local note. Ask “Send this workspace to the archive remote” when ready to push the workspace. Installation adds no automatic session actions.
+
+Remove it from one client with `claude plugin uninstall engramma@engramma-tools` or `codex plugin remove engramma@engramma-tools`. Your notes remain in the private archive.
+
+## What you can ask
+
+Both clients use the same local MCP server. MCP is the interface through which an agent calls the installed CLI. The server starts on demand over standard input and output. It uses the archive configured on that computer.
+
+| Ask | MCP tool | Effect |
+|---|---|---|
+| “Which projects do I have here?” | `list_workspaces` | Lists workspace and repository directories locally. |
+| “Is this workspace healthy?” | `check_workspace` | Checks local links and checkouts. Engramma can write its usual check log. |
+| “What would move if I synced?” | `preview_changes` | Shows files to save and branch changes using the last fetched references. |
+| “Add a note to this repository.” | `add_note` | Appends locally. Repeating the request appends another note. |
+| “Send this workspace to my other computer.” | `save_workspace` | Commits pending workspace changes and pushes when an upstream is configured. A push also sends older pending commits on the archive branch. On the other computer, run sync to receive them. |
+
+The tool results enter the agent conversation. File paths, repository names and diagnostic messages may be visible to the agent. Existing Engramma credential checks apply when saving. A rejected push can leave a local commit: ask to retry the send once the remote is available.
+
+## If the tools are missing
+
+Start a new client session after installation. Check that `eng help note` succeeds in the environment launching the client. Run `eng list --json` there to verify which archive is selected. If multiple workspaces match a project, name the intended workspace in your request.
+
+## Use the server with another MCP client
+
+A client that supports local stdio MCP servers can start the same Python program directly. Point it to the installed Engramma program directory. The client must be able to find `eng` on its PATH. For clients that accept an `mcpServers` configuration, replace the example path below.
+
+```json
+{
+  "mcpServers": {
+    "engramma": {
+      "command": "python3",
+      "args": ["/absolute/path/to/engramma-cli/plugins/engramma/server/engramma.py"]
+    }
+  }
+}
+```
+
+The server exposes the five tools above immediately. Close the client or disable its server entry to stop it.

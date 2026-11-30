@@ -1,0 +1,15 @@
+{
+  "name": "engramma",
+  "version": "0.1.0",
+  "description": "Review workspace changes, append personal project notes, and save them with Engramma.",
+  "skills": "./skills/",
+  "mcpServers": {
+    "engramma": {
+      "command": "python3",
+      "args": [
+        "server/engramma.py"
+      ],
+      "cwd": "."
+    }
+  }
+}
