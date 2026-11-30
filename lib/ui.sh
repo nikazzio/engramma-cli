@@ -466,7 +466,59 @@ finish_log() {
 }
 
 # Ctrl+C or the end of the run: the zone is stopped and the cursor comes back.
+# ── --json ─────────────────────────────────────────────────────────────────────
+# With --json the results are collected and printed once, as JSON, on file
+# descriptor 3 (the original stdout) when the command exits.
+
+JSON_OUTPUT="${JSON_OUTPUT:-false}"
+JSON_READY=false
+JSON_RESULTS=() JSON_REPOS=()
+
+json_clean() {
+	local -n cleaned="$1"
+	strip_colors cleaned "$2"
+	cleaned="${cleaned//[$'\x1d\x1e\x1f']/ }"
+}
+
+json_result() {
+	$JSON_OUTPUT || return 0
+	local message
+	json_clean message "$2"
+	JSON_RESULTS+=("$BLOCK_TITLE"$'\x1f'"$BLOCK_DETAIL"$'\x1f'"$REPO_NAME"$'\x1f'"$1"$'\x1f'"$message")
+}
+
+json_repo() {
+	$JSON_OUTPUT || return 0
+	local message
+	json_clean message "$2"
+	JSON_REPOS+=("$BLOCK_TITLE"$'\x1f'"$REPO_NAME"$'\x1f'"$1"$'\x1f'"$message")
+}
+
+# The outcome of a repo with the words used for the other results.
+json_repo_status() {
+	case "$1" in
+		ok) echo "done" ;;
+		dry) echo planned ;;
+		skip) echo skipped ;;
+		warn) echo warning ;;
+		err) echo error ;;
+		*) echo "$1" ;;
+	esac
+}
+
+json_emit() {
+	$JSON_READY || return 0
+	JSON_READY=false
+	{
+		printf '%s\x1d%s\x1d' "$1" "$PROBLEM_COUNT"
+		((${#JSON_RESULTS[@]})) && printf '%s\x1e' "${JSON_RESULTS[@]}"
+		printf '\x1d'
+		((${#JSON_REPOS[@]})) && printf '%s\x1e' "${JSON_REPOS[@]}"
+	} | python3 "$LIB_DIR/json_report.py" check >&3
+}
+
 cleanup_output() {
+	json_emit "$?"
 	stop_activity
 	declare -F stop_repo_jobs >/dev/null && stop_repo_jobs
 	finish_log
@@ -543,9 +595,20 @@ say() {
 }
 
 line() {
-	local level="$1" kind="$2"
+	local level="$1" kind="$2" status
 	shift 2
 	raise_level "$level"
+	if $JSON_OUTPUT; then
+		case "$kind" in
+			ok) status="done" ;;
+			dry) status=planned ;;
+			skip) status=skipped ;;
+			warn) status="${NOTE_KIND:-warning}" ;;
+			err) status=error ;;
+			*) status="$kind" ;;
+		esac
+		json_result "$status" "$*"
+	fi
 	say "$*$BADGE_MARK${BADGES[$kind]}"
 }
 
@@ -582,6 +645,7 @@ note() {
 # Something already in place: counted, and shown only with --verbose.
 fine() {
 	BLOCK_FINE=$((BLOCK_FINE + 1))
+	json_result fine "$*"
 	if $VERBOSE; then
 		say "${DIM}$*${RESET}$BADGE_MARK${BADGES[fine]}"
 	else
@@ -628,6 +692,7 @@ repo_status() {
 repo_end() {
 	[[ -n "$REPO_NAME" ]] || return 0
 	if $BLOCK_FLUSHED; then
+		! $JSON_OUTPUT || json_repo "$(json_repo_status "$REPO_STATUS")" "$REPO_MESSAGE"
 		put "        ${DIM}$REPO_MESSAGE${RESET}$BADGE_MARK${BADGES[$REPO_STATUS]}"
 		REPO_NAME=""
 		return 0
@@ -640,6 +705,7 @@ repo_end() {
 			REPO_STATUS=dry
 		fi
 	fi
+	! $JSON_OUTPUT || json_repo "$(json_repo_status "$REPO_STATUS")" "$REPO_MESSAGE"
 	local body="$REPO_STATUS"$'\x1f'"$REPO_MESSAGE" index
 	((${#REPO_LINES[@]})) && body+=$'\x1f'"$(printf '%s\x1e' "${REPO_LINES[@]}")"
 	for index in "${!REPO_BODIES[@]}"; do
