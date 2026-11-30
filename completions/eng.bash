@@ -54,6 +54,7 @@ _eng() {
 			((offset == 1)) && words+=" --data-dir"
 		else
 			case "${COMP_WORDS[offset]}" in
+				save) words+=" --require-push" ;;
 				sync) words+=" -v --verbose -n --dry-run --path --repo -j --jobs --prune" ;;
 				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory" ;;
 				detach)

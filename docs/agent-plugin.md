@@ -1,6 +1,6 @@
 # Engramma plugin for Claude Code and Codex
 
-Install the plugin separately in Claude Code, Codex, or both. It uses the same configured `eng` command as your terminal and requires a version with `eng note` and `eng diff`. From the Engramma program directory, run the commands for the client you want.
+Install the plugin separately in Claude Code, Codex, or both. It uses the same configured `eng` command as your terminal and requires a version whose `eng help save` lists `--require-push`. From the Engramma program directory, run the commands for the client you want.
 
 **Claude Code**
 
@@ -32,11 +32,11 @@ Both clients use the same local MCP server. MCP is the interface through which a
 | “Add a note to this repository.” | `add_note` | Appends locally. Repeating the request appends another note. |
 | “Send this workspace to my other computer.” | `save_workspace` | Commits pending workspace changes and pushes when an upstream is configured. A push also sends older pending commits on the archive branch. On the other computer, run sync to receive them. |
 
-The tool results enter the agent conversation. File paths, repository names and diagnostic messages may be visible to the agent. Existing Engramma credential checks apply when saving. A rejected push can leave a local commit: ask to retry the send once the remote is available.
+The tool results enter the agent conversation. File paths, repository names and diagnostic messages may be visible to the agent. Existing Engramma credential checks apply when saving. Without an upstream branch, a save keeps the local commit and reports that nothing was sent. A rejected push can leave a local commit: ask to retry the send once the remote is available.
 
 ## If the tools are missing
 
-Start a new client session after installation. Check that `eng help note` succeeds in the environment launching the client. Run `eng list --json` there to verify which archive is selected. If multiple workspaces match a project, name the intended workspace in your request.
+Start a new client session after installation. After switching CLI installations, restart the plugin session. Check that `eng help save` lists `--require-push` in the environment launching the client. Run `eng list --json` there to verify which archive is selected. If multiple workspaces match a project, name the intended workspace in your request.
 
 ## Use the server with another MCP client
 

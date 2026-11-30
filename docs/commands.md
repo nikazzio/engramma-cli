@@ -81,6 +81,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--repo <folder>` | Sync of one named workspace | Update only this registered repository. Use separately from `--path`. |
 | `--path <dir>` | Sync of one workspace | Set and remember its local directory. |
 | `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
+| `--require-push` | Save | Keep the local commit and return a failure if the remote push cannot be confirmed, including when no upstream branch is configured. |
 | `--prune` | Sync | Delete completed branches only when their commits are present on origin. |
 | `--plain` | All | Disable colors and animation. |
 | `--json` | Check, list | Print the result as one JSON document. See [JSON output](#json-output). |

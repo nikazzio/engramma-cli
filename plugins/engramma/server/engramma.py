@@ -1,10 +1,16 @@
 """Local MCP stdio adapter for the installed Engramma CLI (Python 3.10+)."""
 
 import json
+from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
+
+# Keep one resolved installation even if the user's command symlink changes.
+eng_path = shutil.which("eng")
+ENG = Path(eng_path).resolve() if eng_path else None
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 WORKSPACE = {"type": "string", "description": "Workspace name from list_workspaces."}
@@ -61,14 +67,24 @@ def command(name, args):
         return ["note", ws, "--", *([repo] if repo else []), args["text"]]
     if name == "check_workspace":
         return ["check", ws, "--json"]
-    return ["diff" if name == "preview_changes" else "save", ws]
+    if name == "preview_changes":
+        return ["diff", ws]
+    return ["save", ws, "--require-push"]
 
 
 def call(params):
     name = params.get("name")
     argv = command(name, params.get("arguments", {}))
     try:
-        result = subprocess.run(["eng", "--plain", "--non-interactive", *argv],
+        if ENG is None:
+            raise FileNotFoundError("eng is missing from PATH. Install the CLI and restart the plugin.")
+        if not TOOLS[name]["annotations"]["readOnlyHint"]:
+            help_result = subprocess.run([ENG, "help", "save"], stdin=subprocess.DEVNULL,
+                                         capture_output=True, encoding="utf-8", errors="replace")
+            if help_result.returncode or "[--require-push]" not in help_result.stdout.split("\n", 1)[0]:
+                return {"isError": True, "content": [{"type": "text", "text":
+                    "Incompatible Engramma CLI. Update eng to a version with save --require-push and restart the plugin. No write attempted."}]}
+        result = subprocess.run([ENG, "--plain", "--non-interactive", *argv],
                                 stdin=subprocess.DEVNULL, capture_output=True,
                                 encoding="utf-8", errors="replace")
     except OSError as error:
