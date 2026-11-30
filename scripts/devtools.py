@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def install(name, entry, target):
+def install(name, entry, target, binary_download=False):
     result = subprocess.run(
         ["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "2", entry["url"]],
         check=True, stdout=subprocess.PIPE,
@@ -23,12 +23,15 @@ def install(name, entry, target):
     archive = result.stdout
     if hashlib.sha256(archive).hexdigest() != entry["sha256"]:
         raise ValueError(f"Invalid checksum: {name}")
-    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as package:
-        members = [m for m in package.getmembers() if m.isfile() and Path(m.name).name == name]
-        if len(members) != 1:
-            raise ValueError(f"Executable ambiguous or missing: {name}")
-        with package.extractfile(members[0]) as source:
-            binary = source.read()
+    if binary_download:
+        binary = archive
+    else:
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as package:
+            members = [m for m in package.getmembers() if m.isfile() and Path(m.name).name == name]
+            if len(members) != 1:
+                raise ValueError(f"Executable ambiguous or missing: {name}")
+            with package.extractfile(members[0]) as source:
+                binary = source.read()
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=target, delete=False) as handle:
         temporary = Path(handle.name)
@@ -43,16 +46,18 @@ def install(name, entry, target):
 
 
 def main():
+    lock = json.loads((ROOT / "tools.lock.json").read_text())
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["install"])
-    parser.add_argument("tools", nargs="*", choices=["actionlint", "gitleaks", "parallel"])
+    parser.add_argument("tools", nargs="*", choices=sorted(lock))
     args = parser.parse_args()
     machine = {"x86_64": "x64", "aarch64": "arm64"}.get(platform.machine())
     if platform.system() != "Linux" or machine is None:
         parser.error("The pinned tools support Linux/WSL x64 and arm64")
-    lock = json.loads((ROOT / "tools.lock.json").read_text())
-    for name in args.tools or lock:
-        install(name, lock[name]["platforms"][f"linux-{machine}"], ROOT / ".tools/bin")
+    # Optional tools, such as the demo recorder, are installed only when named.
+    for name in args.tools or [tool for tool in lock if not lock[tool].get("optional")]:
+        tool = lock[name]
+        install(name, tool["platforms"][f"linux-{machine}"], ROOT / ".tools/bin", tool.get("binary", False))
 
 
 if __name__ == "__main__":

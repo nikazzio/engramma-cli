@@ -37,5 +37,34 @@
         "sha256": "95d3f68a482561c68fbc1a136b7e10098b7068493451b53380b322388403aa6f"
       }
     }
+  },
+  "ttyd": {
+    "version": "1.7.7",
+    "optional": true,
+    "binary": true,
+    "platforms": {
+      "linux-x64": {
+        "url": "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64",
+        "sha256": "8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64",
+        "sha256": "b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165"
+      }
+    }
+  },
+  "vhs": {
+    "version": "0.12.1",
+    "optional": true,
+    "platforms": {
+      "linux-x64": {
+        "url": "https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz",
+        "sha256": "eb33787a5b1cebf91fe0b18bd231e2d71d36c1ff4babd99ddac1a6ab411efd10"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_arm64.tar.gz",
+        "sha256": "0b27029809fcc2ca2c381cceb854cbe03479a0f229b963e9bc3a2f2c36ffd3e7"
+      }
+    }
   }
 }

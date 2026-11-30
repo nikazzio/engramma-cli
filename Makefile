@@ -1,4 +1,4 @@
-.PHONY: test test-bats test-python lint check-tools check dist
+.PHONY: test test-bats test-python lint check-tools check dist demo-gif
 
 # Bats files to run and an optional regular expression on test names:
 #   make test-bats TESTS=tests/sync.bats FILTER='single repo'
@@ -30,3 +30,8 @@ check: lint test check-tools
 
 dist:
 	python3 scripts/package.py
+
+# Records docs/assets/engramma-demo.gif and .png from scripts/demo.tape.
+# Needs ffmpeg; vhs and ttyd come from: python3 scripts/devtools.py install vhs ttyd
+demo-gif:
+	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/demo.tape
