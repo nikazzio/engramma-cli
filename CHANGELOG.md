@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.0-beta.2](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.1...v0.1.0-beta.2) (2026-11-30)
+
+
+### ✨ Features
+
+* add JSON output to check and list ([714693e](https://github.com/nikazzio/engramma-cli/commit/714693ea5ccb05db63631268a57501d9d72444c5))
+* add JSON output to check and list ([ed3d212](https://github.com/nikazzio/engramma-cli/commit/ed3d212e87df8397ff4df7452ca7aebdd46927a9))
+* add optional Claude Code and Codex plugins with local MCP tools ([73c833e](https://github.com/nikazzio/engramma-cli/commit/73c833e254b50a682a6eb0ca5a7851020bdaad0c))
+* add optional Claude Code and Codex plugins with local MCP tools ([4e99549](https://github.com/nikazzio/engramma-cli/commit/4e995499b3991b3963ce9315fff0fbc5eaede91f))
+* add workspace review commands and a chaptered terminal demo ([8892ddd](https://github.com/nikazzio/engramma-cli/commit/8892dddb5109d37c050bd2920c4aebb77bda5d66))
+* review and save workspace changes, verify updates, and navigate the terminal demo ([e4adb47](https://github.com/nikazzio/engramma-cli/commit/e4adb472f75c67d8dd04119f5d2057dc0d3a8460))
+
+
+### 🐛 Bug Fixes
+
+* retain displaced files and run archive hooks from their original paths ([d35e130](https://github.com/nikazzio/engramma-cli/commit/d35e1309c6410ca09970bdcc545e21a95ec638d0))
+* show the archive path with ~ in save, new and add ([233c580](https://github.com/nikazzio/engramma-cli/commit/233c580b1289e089235349b03dd7c6852d9de909))
+* show the archive path with ~ in save, new and add ([8b766e6](https://github.com/nikazzio/engramma-cli/commit/8b766e6e45cef1a89b52bbab94fe24c2020e4698))
+* verify plugin write capabilities and require confirmed sends ([ec82c89](https://github.com/nikazzio/engramma-cli/commit/ec82c8985e6966db7b8d7fe273eb593463283d08))
+
 ## 0.1.0-beta.1 (2026-11-29)
 
 First beta. Engramma keeps agent instructions, notes, skills, and Claude Code memory in a private Git archive and links them into your projects on Linux and WSL.
@@ -41,4 +61,3 @@ First beta. Engramma keeps agent instructions, notes, skills, and Claude Code me
 
 * English interface with per-command help and distinct exit codes for usage errors. `--plain` prints static output.
 * Documentation site and `scripts/demo.sh`, a full sync with fake data in a temporary directory.
-
