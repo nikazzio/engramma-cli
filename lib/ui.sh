@@ -351,6 +351,8 @@ render_live() {
 	trap 'width="$(terminal_width)"' WINCH
 	shopt -s nullglob
 	local width frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' frame=0 drawn=0 running line pending="" queue trail_fd
+	local native_progress=false percentage last_percentage=-1
+	[[ -n "${WT_SESSION:-}" || "${TERM_PROGRAM:-}" == ghostty || "${TERM:-}" == xterm-ghostty ]] && native_progress=true
 	local trail=() text fitted out zone dir total noun done_files suffix elapsed separator separator_width=0
 	width="$(terminal_width)"
 	exec {queue}<"$LIVE_DIR/queue" {trail_fd}<"$LIVE_DIR/trail"
@@ -379,6 +381,13 @@ render_live() {
 				read -r dir total noun <"$LIVE_DIR/progress"
 				done_files=("$dir"/*.done)
 				suffix+=" · ${#done_files[@]}/$total $noun"
+				if $native_progress && [[ "$total" =~ ^[1-9][0-9]*$ ]]; then
+					percentage=$((100 * ${#done_files[@]} / total))
+					if ((percentage != last_percentage)); then
+						printf '\e]9;4;1;%d\a' "$percentage"
+						last_percentage=$percentage
+					fi
+				fi
 			fi
 			elapsed_label elapsed "$SECONDS"
 			suffix+=" · $elapsed"
@@ -401,6 +410,7 @@ render_live() {
 		$running || break
 		sleep 0.08
 	done
+	((last_percentage < 0)) || printf '\e]9;4;0;0\a'
 	printf '\e[?25h'
 }
 
@@ -473,6 +483,7 @@ finish_log() {
 JSON_OUTPUT="${JSON_OUTPUT:-false}"
 JSON_READY=false
 JSON_RESULTS=() JSON_REPOS=()
+declare -A JSON_NOTE_RESULTS=()
 
 json_clean() {
 	local -n cleaned="$1"
@@ -617,17 +628,17 @@ info() { line "$LEVEL_INFO" info "$@"; }
 would() { line "$LEVEL_DRY" dry "$@"; }
 skip() {
 	line "$LEVEL_WARN" skip "$@"
-	note warning "$*"
+	note warning "$*" result
 }
 warn() {
 	BLOCK_WARNINGS=$((BLOCK_WARNINGS + 1))
 	line "$LEVEL_WARN" warn "$@"
-	note "${NOTE_KIND:-warning}" "$*"
+	note "${NOTE_KIND:-warning}" "$*" result
 }
 fail() {
 	BLOCK_ISSUES=$((BLOCK_ISSUES + 1))
 	line "$LEVEL_ERROR" err "$@"
-	note problem "$*"
+	note problem "$*" result
 }
 
 # Work that exists only on this computer (uncommitted files, unpushed branches):
@@ -640,6 +651,9 @@ local_work() {
 note() {
 	NOTES+=("$1"$'\t'"$BLOCK_TITLE${REPO_NAME:+/$REPO_NAME}"$'\t'"$2"$'\t')
 	LAST_NOTE=$((${#NOTES[@]} - 1))
+	if $JSON_OUTPUT && [[ "${3:-}" == result ]]; then
+		JSON_NOTE_RESULTS[$LAST_NOTE]=$((${#JSON_RESULTS[@]} - 1))
+	fi
 }
 
 # Something already in place: counted, and shown only with --verbose.
@@ -926,6 +940,11 @@ fix_with() {
 	if ((LAST_NOTE >= 0)); then
 		IFS=$'\t' read -r kind where message step <<<"${NOTES[LAST_NOTE]}"
 		if [[ -z "$step" ]]; then
+			if $JSON_OUTPUT && [[ -v 'JSON_NOTE_RESULTS[$LAST_NOTE]' ]]; then
+				local hint index="${JSON_NOTE_RESULTS[$LAST_NOTE]}"
+				json_clean hint "$text"
+				JSON_RESULTS[index]+=$'\x1f'"$hint"
+			fi
 			NOTES[LAST_NOTE]="$kind"$'\t'"$where"$'\t'"$message"$'\t'"$text"
 			return 0
 		fi

@@ -1,0 +1,86 @@
+#!/usr/bin/env bats
+
+load helpers
+
+setup() {
+	setup_sandbox
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+}
+
+teardown() {
+	teardown_sandbox
+}
+
+@test "notes, local diff and review checkpoints use the named workspace" {
+	"$SYNC" changes demo
+	"$SYNC" note demo "Daily note"
+	"$SYNC" note demo alpha "Repository note"
+	run "$SYNC" diff demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *docs/notes.md* && "$output" == *repo-notes/alpha.md* ]]
+	"$SYNC" save demo
+	run "$SYNC" changes demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *docs/notes.md* && "$output" == *repo-notes/alpha.md* ]]
+	run "$SYNC" changes demo
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+	run "$SYNC" note demo ../outside hello
+	[ "$status" -eq 2 ]
+}
+
+@test "save scans only the selected commit and accepts an exact reviewed blob" {
+	local original
+	original="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	printf '%s%s\n' '-----BEGIN ' 'PRIVATE KEY-----' >"$NOTES/docs/key.md"
+	run "$SYNC" save demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Possible secret"* && "$output" != *"PRIVATE KEY"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$original" ]
+	ENGRAMMA_ALLOW_SECRET_BLOB="$(git hash-object "$NOTES/docs/key.md")" "$SYNC" save demo
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" != "$original" ]
+}
+
+@test "resolve compares a detached document, preserves both originals after choosing the computer version" {
+	git clone --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" sync demo >/dev/null
+	rm "$WORKSPACE/docs"
+	mkdir "$WORKSPACE/docs"
+	echo local >"$WORKSPACE/docs/guide.md"
+	exec {editor}>>"$NOTES/docs/guide.md"
+	run_in_terminal 90 'c\n' '"$SYNC" resolve demo'
+	[ "$(cat "$WORKSPACE/docs/guide.md")" = local ]
+	[ "$(cat "$NOTES/docs/guide.md")" = local ]
+	[[ "$output" == *'Original copies saved'* ]]
+	local saved
+	saved="$(find "$XDG_STATE_HOME/engramma/backup" -name archive -type f)"
+	[ "$(cat "$saved")" = guide ]
+	echo late-edit >&"$editor"
+	exec {editor}>&-
+	grep -qx late-edit "${saved%/*}/displaced"
+	[ "$(cat "$NOTES/docs/guide.md")" = local ]
+}
+
+@test "JSON check carries the suggestion attached to its original diagnostic" {
+	env -u ENGRAMMA_DIR -u ENGRAMMA_DATA_DIR "$SYNC" check --json >"$TEST_ROOT/report" 2>/dev/null || [ "$?" = 1 ]
+	python3 -c 'import json,sys; rows=json.load(open(sys.argv[1]))["results"]; assert any(r["suggestion"] and "init" in r["suggestion"] for r in rows)' "$TEST_ROOT/report"
+}
+
+@test "save runs a custom commit-msg hook with its original helpers and message argument" {
+	local hooks="$ENGRAMMA_DIR/local hooks"
+	mkdir -p "$hooks/helpers"
+	git -C "$ENGRAMMA_DIR" config core.hooksPath 'local hooks'
+	echo 'Reviewed locally' >"$hooks/helpers/trailer"
+	cat >"$hooks/commit-msg" <<'HOOK'
+#!/bin/sh
+cat "$(dirname "$0")/helpers/trailer" >>"$1"
+HOOK
+	chmod +x "$hooks/commit-msg"
+	echo change >>"$NOTES/docs/guide.md"
+	"$SYNC" save demo
+	git -C "$ENGRAMMA_DIR" log -1 --format=%B | grep -qx 'Reviewed locally'
+}

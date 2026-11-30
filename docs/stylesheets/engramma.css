@@ -10,7 +10,7 @@
   --eng-raised: #1b201d;
   --eng-ink: #eceee9;
   --eng-muted: #8f9892;
-  --eng-faint: #5f6862;
+  --eng-faint: #87918a;
   --eng-rule: #262c28;
   --eng-accent: #6ee7a8;
   --eng-accent-ink: #062014;
@@ -23,7 +23,7 @@
   --eng-raised: #f1f3f0;
   --eng-ink: #151a17;
   --eng-muted: #56605a;
-  --eng-faint: #8a938d;
+  --eng-faint: #68716b;
   --eng-rule: #dfe3df;
   --eng-accent: #137247;
   --eng-accent-ink: #fff;
@@ -296,7 +296,7 @@
   text-align: center;
 }
 
-.md-typeset .eng-window img {
+.md-typeset .eng-window video {
   display: block;
   height: auto;
   width: 100%;
@@ -367,4 +367,15 @@
 
 .md-typeset .eng-features code {
   white-space: nowrap;
+}
+
+
+.md-typeset .eng-chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  padding: .6rem .9rem;
+  margin: 0;
+  font-family: var(--eng-mono);
+  font-size: .72rem;
 }

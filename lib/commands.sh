@@ -259,3 +259,55 @@ show_last_log() {
 		cat "$last"
 	fi
 }
+
+append_note() {
+	local text="${!#}" directory=docs filename=notes.md folder url found=false
+	[[ "$text" =~ [^[:space:]] ]] || fail_usage "A note needs text"
+	if (($# == 2)); then
+		while read -r folder url _; do
+			[[ "$folder" == "$1" && -n "$url" ]] && found=true
+		done < <(repo_entries)
+		if ! $found || [[ "$1" == */* || "$1" == . || "$1" == .. || "$1" == -* || "$1" =~ [[:cntrl:]] ]] || is_reserved_repo_folder "$1"; then
+			fail_usage "Unknown or invalid repository: $1"
+		fi
+		directory=repo-notes filename="$1.md"
+	fi
+	local file="$WORKSPACE_NOTES_DIR/$directory/$filename"
+	[[ "$(realpath -m -- "$file")" == "$file" && ( ! -e "$file" || -f "$file" ) ]] || {
+		say_fail "Unsafe note destination: $file"; return 1
+	}
+	mkdir -p -- "${file%/*}" && printf '\n%s\n' "$text" >>"$file" || return 1
+	say_done "Note added to $(tilde "$file"). Send it with eng save $WORKSPACE_NAME."
+}
+
+workspace_diff() {
+	local paths
+	mapfile -t paths < <(workspace_save_paths "$WORKSPACE_NAME")
+	echo 'Changes to save in this workspace'
+	engramma_git status --porcelain --untracked-files=all -- "${paths[@]}" || return 1
+	if ! has_engramma_remote; then echo 'No upstream reference configured.'; return 0; fi
+	echo 'Files in outgoing commits (the push includes the whole branch)'
+	engramma_git diff --name-status '@{upstream}...HEAD' || return 1
+	echo 'Files in incoming commits (last fetched reference)'
+	engramma_git diff --name-status 'HEAD...@{upstream}'
+}
+
+workspace_changes() (
+	local key dir file previous head staging
+	key="$(printf '%s' "$ENGRAMMA_DIR" | sha256sum)" || return 1
+	dir="$ENGRAMMA_STATE_DIR/reviews/${key%% *}"
+	file="$dir/$WORKSPACE_NAME"
+	head="$(engramma_git rev-parse --verify HEAD)" || return 1
+	umask 077
+	mkdir -p -- "$dir" || return 1
+	if [[ -f "$file" ]]; then
+		read -r previous <"$file" || return 1
+		[[ "$previous" =~ ^[a-f0-9]{40,64}$ ]] || return 1
+		engramma_git diff --name-status "$previous" "$head" -- "workspaces/$WORKSPACE_NAME" || return 1
+	else
+		echo "Tracking committed changes in $WORKSPACE_NAME from this review."
+	fi
+	staging="$(mktemp -- "$dir/.review-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	printf '%s\n' "$head" >"$staging" && mv -T -- "$staging" "$file"
+)

@@ -18,9 +18,14 @@
 | Releases | release-please versions and changelog; the package is checked before the release and the site are published |
 | Machine-readable output | Versioned JSON for check and list, including partial results, local work, and checkout presence. |
 
+## Everyday use
+
+- `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
+- Archive commits check common credential formats. `eng update` verifies release packages.
+- The performance benchmark measures warm runs with two and twenty repositories.
+
 ## Backlog
 
-- **Performance.** Measure elapsed time and Git calls on a small workspace and on one with about twenty repositories.
 - **More agent memory.** For Codex, study the v1, v2, and mixed memory formats on dedicated profiles. For Copilot, add explicit account and repository selection and recovery after a partial push.
 
 ## Ideas
@@ -29,17 +34,12 @@ Not planned yet. Each idea starts from a problem seen in daily use.
 
 ### Everyday flow
 
-- **`eng update`.** Upgrade the program to the latest GitHub release after checking its checksum, and show the changelog entries in between.
 - **Save when a session ends.** An optional Claude Code hook runs `eng save`, so memory and notes leave the computer without a manual push.
 - **What changed since the last session.** The session-start hook tells the agent which notes, rules, and memories arrived from another computer.
-- **`eng diff <ws>`.** Show, file by file, what `eng save` would send and what `eng sync` would bring.
-- **`eng note <ws> [repo] "text"`.** Append a personal note from the terminal without opening the archive.
 
 ### Safety
 
-- **Secret check before saving.** Stop a commit when notes or memory contain tokens or keys, with a way to confirm false positives.
 - **Encrypted files.** Optional encryption of selected archive files, for notes that should not sit in plain text on the Git host.
-- **`eng resolve`.** Walk through the divergent copies Engramma kept, side by side, and choose which one stays.
 
 ### Agents and integrations
 

@@ -8,6 +8,7 @@ LIB_DIR="$PROGRAM_DIR/lib"
 # shellcheck source=../lib/archive.sh
 source "$LIB_DIR/archive.sh"
 for argument in "$@"; do
+	[[ "$argument" != -- ]] || break
 	if [[ "$argument" == --version ]]; then
 		printf 'Engramma %s\n' "$(cat "$PROGRAM_DIR/VERSION")"
 		exit 0
@@ -43,6 +44,7 @@ PLAIN=false
 NON_INTERACTIVE=false
 JSON_OUTPUT=false
 for argument in "$@"; do
+	[[ "$argument" != -- ]] || break
 	case "$argument" in
 		--plain) PLAIN=true ;;
 		--non-interactive) NON_INTERACTIVE=true ;;
@@ -94,7 +96,7 @@ source "$LIB_DIR/tools.sh"
 source "$LIB_DIR/integrations.sh"
 
 # Names a workspace cannot take: eng <name> would run the command instead.
-RESERVED_NAMES="check sync setup init list tools integrations agents save new add log config detach help session-start global all"
+RESERVED_NAMES="check sync setup init list tools integrations agents save diff resolve note changes update new add log config detach help session-start global all"
 
 
 usage() {
@@ -109,6 +111,11 @@ Commands
                            save or to push. It is the default command: eng alone
                            checks this computer and the workspaces present, eng <ws>
                            only that workspace, eng global only this computer
+  diff <ws>                preview archive files to save, push and receive
+  resolve <ws>             review conflicting local and archive copies
+  note <ws> [repo] <text>  append a personal note to the archive
+  changes <ws>             show files changed since your last review
+  update                   upgrade the program to a verified release
   sync [ws | global]       receives the archive, updates the repos and links the context,
                            then saves and pushes the notes and memory of the workspaces.
                            Without a name it works on the workspaces already present.
@@ -187,6 +194,11 @@ command_help() {
 		tools) syntax='tools [install] [workspace ... | global]'; example='eng tools install global' ;;
 		agents) syntax='agents'; example='eng agents' ;;
 		integrations) syntax='integrations'; example='eng integrations' ;;
+		diff) syntax='diff <workspace>'; example='eng diff studio' ;;
+		resolve) syntax='resolve <workspace>'; example='eng resolve studio' ;;
+		note) syntax='note <workspace> [repo] <text>'; example='eng note studio "Review the release"' ;;
+		changes) syntax='changes <workspace>'; example='eng changes studio' ;;
+		update) syntax='update'; example='eng update' ;;
 		save) syntax='save <workspace | global> [<message>]'; example='eng save demo "Update the notes"' ;;
 		new) syntax='new <workspace> [<directory>]'; example='eng new demo clienti/demo' ;;
 		add) syntax='add <workspace> <Git url> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
@@ -242,13 +254,14 @@ case "${1:-}" in
 		esac
 		exit 0
 		;;
-	check | sync | setup | init | detach | list | session-start | tools | save | new | add | log | config | integrations | agents)
+	check | sync | setup | init | detach | list | session-start | tools | save | diff | resolve | note | changes | update | new | add | log | config | integrations | agents)
 		COMMAND="$1"
 		EXPLICIT_COMMAND="$1"
 		shift
 		;;
 esac
 for argument in "$@"; do
+	[[ "$argument" != -- ]] || break
 	case "$argument" in
 		-h | --help)
 			if [[ -n "$EXPLICIT_COMMAND" ]]; then command_help "$EXPLICIT_COMMAND"; else usage; fi
@@ -259,6 +272,12 @@ done
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+		--)
+			[[ "$COMMAND" == note ]] || fail_usage "Unexpected --"
+			shift
+			WORKSPACES+=("$@")
+			break
+			;;
 		--plain | --non-interactive | --json) ;;
 		-n | --dry-run) MODE=dry ;;
 		-v | --verbose)
@@ -347,7 +366,7 @@ fi
 if $NON_INTERACTIVE; then export GIT_TERMINAL_PROMPT=0; fi
 NETWORK_CHECKS=false
 if [[ "$MODE" == run ]] || $REFRESH; then NETWORK_CHECKS=true; fi
-if [[ "$MODE" == dry || "$COMMAND" == check ]]; then
+if [[ "$MODE" == dry || "$COMMAND" == check || "$COMMAND" == diff || "$COMMAND" == resolve ]]; then
 	export GIT_OPTIONAL_LOCKS=0 MISE_OFFLINE=1
 fi
 
@@ -375,12 +394,12 @@ case "$COMMAND" in
 			exit $?
 		fi
 		;;
-	log | config | integrations | agents | session-start)
+	update | log | config | integrations | agents | session-start)
 		((${#WORKSPACES[@]} == 0)) || fail_usage "eng $COMMAND does not accept arguments"
 		;;
-	save | new | add)
+	save | new | add | note | diff | resolve | changes)
 		case "$COMMAND:${#WORKSPACES[@]}" in
-			save:1 | save:2 | new:1 | new:2 | add:2 | add:3) ;;
+			resolve:1 | diff:1 | changes:1 | note:2 | note:3 | save:1 | save:2 | new:1 | new:2 | add:2 | add:3) ;;
 			*) fail_usage "Invalid number of arguments for eng $COMMAND" ;;
 		esac
 		;;
@@ -395,6 +414,7 @@ case "$COMMAND" in
 		;;
 esac
 
+if [[ "$COMMAND" == update ]]; then python3 "$LIB_DIR/update.py" "$PROGRAM_DIR" "${ENGRAMMA_DIR:-}"; exit $?; fi
 if [[ "$COMMAND" == log ]]; then show_last_log; exit $?; fi
 if [[ "$COMMAND" == config ]]; then show_config; exit $?; fi
 if ! $HAS_ARCHIVE; then
@@ -410,7 +430,7 @@ if ! $HAS_ARCHIVE; then
 fi
 
 case "$COMMAND" in
-	save | new | add | session-start) lock_archive || exit 1 ;;
+	note | changes | resolve | save | new | add | session-start) lock_archive || exit 1 ;;
 	sync | setup | detach) [[ "$MODE" == dry ]] || lock_archive || exit 1 ;;
 	check) ! $REFRESH || lock_archive || exit 1 ;;
 esac
@@ -422,6 +442,15 @@ esac
 if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then resolve_agent_request; fi
 
 case "$COMMAND" in
+	note | diff | changes | resolve)
+		is_workspace "${WORKSPACES[0]}" || fail_usage "Unknown workspace: ${WORKSPACES[0]}"
+		WORKSPACE_NAME="${WORKSPACES[0]}" WORKSPACE_NOTES_DIR="$ENGRAMMA_DIR/workspaces/${WORKSPACES[0]}"
+		case "$COMMAND" in
+			note) append_note "${WORKSPACES[@]:1}"; exit $? ;;
+			diff) workspace_diff; exit $? ;;
+			changes) workspace_changes; exit $? ;;
+		esac
+		;;
 	agents) agents_command; exit $? ;;
 	save | new | add)
 		echo "Archive: $(tilde "$ENGRAMMA_DIR")"

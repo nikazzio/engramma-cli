@@ -6,6 +6,7 @@ repo_name = "nikazzio/engramma-cli"
 repo_url = "https://github.com/nikazzio/engramma-cli"
 docs_dir = "docs"
 site_dir = "dist/site"
+extra_javascript = ["javascripts/demo.js"]
 extra_css = ["stylesheets/engramma.css"]
 nav = [
   { "Home" = "README.md" },

@@ -66,7 +66,7 @@ _eng() {
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="check sync setup init detach list tools integrations agents save new add log config help global $workspaces"
+		words="check sync setup init detach list tools integrations agents save note changes diff resolve update new add log config help global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then
 		words="all global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == tools ]]; then

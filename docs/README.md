@@ -12,7 +12,7 @@ hide:
 <section class="eng-hero" markdown="1">
 <div class="eng-hero__title" markdown="1">
 <p class="eng-eyebrow">Agent context, kept in Git</p>
-<h2>Your agents’ context,<br>on every computer.<br><span>In a repo you own.</span></h2>
+<h2>Your context,<br>on every computer.</h2>
 </div>
 <div class="eng-hero__side" markdown="1">
 
@@ -39,12 +39,16 @@ git clone https://github.com/nikazzio/engramma-cli.git ~/engramma-cli
 
 <figure class="eng-window">
   <div class="eng-window__bar"><span></span><span></span><span></span><b>eng sync studio</b></div>
-  <a href="assets/engramma-demo.gif" aria-label="Open the full-size animated terminal demo">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-demo.png">
-      <img src="assets/engramma-demo.gif" width="1200" height="560" alt="Engramma previews and syncs a project, then retries a push rejected by the remote">
-    </picture>
-  </a>
+  <video id="terminal-demo" controls playsinline preload="none" poster="assets/engramma-demo.png" width="1200" height="560" aria-label="Preview, sync, failed push and retry on a sample workspace">
+    <source src="assets/engramma-demo.mp4" type="video/mp4">
+    <a href="assets/engramma-demo.mp4">Watch the terminal demo</a>
+  </video>
+  <figcaption class="eng-chapters" aria-label="Demo chapters">
+    <a href="assets/engramma-demo.mp4#t=0">Preview</a>
+    <a href="assets/engramma-demo.mp4#t=4.75">Sync</a>
+    <a href="assets/engramma-demo.mp4#t=10.5">Push rejected</a>
+    <a href="assets/engramma-demo.mp4#t=18.75">Retry</a>
+  </figcaption>
 </figure>
 
 <div class="eng-features" markdown="1">

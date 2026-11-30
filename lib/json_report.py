@@ -23,8 +23,8 @@ def check(groups):
         "exit_status": int(exit_code),
         "problems": int(problems),
         "results": [
-            {"section": section, "detail": detail or None, "repo": repo or None, "status": status, "message": message}
-            for section, detail, repo, status, message in records(results)
+            {"section": section, "detail": detail or None, "repo": repo or None, "status": status, "message": message, "suggestion": hint[0] if hint else None}
+            for section, detail, repo, status, message, *hint in records(results)
         ],
         "repos": [
             {"section": section, "repo": repo, "status": status, "message": message or None}
