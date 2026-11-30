@@ -16,7 +16,7 @@ Set Theme "Catppuccin Mocha"
 Set TypingSpeed 45ms
 
 Hide
-Type "source scripts/demo-env.sh && export COLORTERM=truecolor PROMPT_COMMAND= PS1='$ ' && clear"
+Type "source scripts/demo-env.sh && unset NO_COLOR CI && export TERM=xterm-256color COLORTERM=truecolor PROMPT_COMMAND= PS1='$ ' && clear"
 Enter
 Wait+Line@60s /\$\s*$/
 Show
@@ -37,6 +37,7 @@ Enter
 Wait+Line@30s /\$\s*$/
 Sleep 3s
 Screenshot docs/assets/engramma-demo.png
+Sleep 1s
 
 Hide
 Type "clear"

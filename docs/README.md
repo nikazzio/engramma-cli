@@ -42,7 +42,7 @@ git clone https://github.com/nikazzio/engramma-cli.git ~/engramma-cli
   <a href="assets/engramma-demo.gif" aria-label="Open the full-size animated terminal demo">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-demo.png">
-      <img src="assets/engramma-demo.gif" width="1000" height="540" alt="Engramma previews and syncs a project, then retries a push rejected by the remote">
+      <img src="assets/engramma-demo.gif" width="1200" height="560" alt="Engramma previews and syncs a project, then retries a push rejected by the remote">
     </picture>
   </a>
 </figure>
