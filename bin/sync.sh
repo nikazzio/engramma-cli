@@ -424,7 +424,7 @@ if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then resolve_agent_requ
 case "$COMMAND" in
 	agents) agents_command; exit $? ;;
 	save | new | add)
-		echo "Archive: $ENGRAMMA_DIR"
+		echo "Archive: $(tilde "$ENGRAMMA_DIR")"
 		case "$COMMAND" in
 			save)
 				start_log
