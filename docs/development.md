@@ -19,10 +19,11 @@ python3 scripts/devtools.py install
 make check-tools
 make check
 make dist
-python3 scripts/demo-gif.py
+python3 scripts/devtools.py install vhs ttyd
+make demo-gif
 ```
 
-Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint, Gitleaks and GNU parallel checksums and installs them into `.tools/bin`. With GNU parallel, `make test` runs Bats tests in parallel, one job per CPU (`JOBS` changes it). `TESTS` selects files and `FILTER` a regular expression on test names. Tests use fake archives, HOME, XDG, agent directories, and remotes. `scripts/demo-gif.py` redraws the README demo in `docs/assets/` with ffmpeg and the Lato and DejaVu Sans Mono fonts; its scenes repeat the output of `scripts/demo.sh`.
+Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint, Gitleaks and GNU parallel checksums and installs them into `.tools/bin`. With GNU parallel, `make test` runs Bats tests in parallel, one job per CPU (`JOBS` changes it). `TESTS` selects files and `FILTER` a regular expression on test names. Tests use fake archives, HOME, XDG, agent directories, and remotes. `make demo-gif` records the README demo in `docs/assets/` with [vhs](https://github.com/charmbracelet/vhs): `scripts/demo.tape` types the commands in a real terminal, inside the fake home prepared by `scripts/demo-env.sh`. It needs ffmpeg; vhs and ttyd are optional pinned tools, installed only when named.
 
 ## Documentation site
 
