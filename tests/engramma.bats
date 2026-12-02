@@ -109,6 +109,38 @@ push_from_other_computer() {
 	grep -q "from the other computer" "$NOTES/docs/guide.md"
 }
 
+@test "the status line counts archive files to save and commits to push" {
+	run "$SYNC" status
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+
+	echo "new note" >>"$NOTES/repo-notes/alpha.md"
+	echo "draft" >"$ENGRAMMA_DIR/draft.md"
+	run "$SYNC" status
+	[ "$status" -eq 0 ]
+	[ "$output" = "engramma ●2" ]
+
+	git -C "$ENGRAMMA_DIR" commit --quiet -am "local note"
+	run "$SYNC" status
+	[ "$status" -eq 0 ]
+	[ "$output" = "engramma ●1 ↑1" ]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain --untracked-files=no)" ]
+	[ ! -d "$XDG_STATE_HOME/engramma/logs" ] || [ -z "$(ls -A "$XDG_STATE_HOME/engramma/logs")" ]
+}
+
+@test "the status line rejects arguments and reports a missing archive on stderr" {
+	run "$SYNC" status demo
+	[ "$status" -eq 2 ]
+	run "$SYNC" status --json
+	[ "$status" -eq 2 ]
+
+	run bash -c '"$1" --data-dir "$2" status 2>/dev/null' _ "$SYNC" "$TEST_ROOT/missing"
+	[ "$status" -eq 1 ]
+	[ -z "$output" ]
+	run bash -c '"$1" --data-dir "$2" status 2>&1 >/dev/null' _ "$SYNC" "$TEST_ROOT/missing"
+	[[ "$output" == *"archive"* || "$output" == *"Archive"* ]]
+}
+
 @test "status lists the work not saved or not sent in every workspace, without changing anything" {
 	"$SYNC" setup >/dev/null
 	"$SYNC" sync demo >/dev/null

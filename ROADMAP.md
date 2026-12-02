@@ -22,6 +22,7 @@
 
 - `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
 - Archive commits check common credential formats. `eng update` verifies release packages.
+- `eng status` prints archive files to save and commits to push for a status line or prompt.
 - The performance benchmark measures warm runs with two and twenty repositories.
 
 ## Backlog
@@ -44,7 +45,6 @@ Not planned yet. Each idea starts from a problem seen in daily use.
 ### Agents and integrations
 
 - **MCP server.** Let agents list workspaces and repositories, read sync status, and save a note through Engramma, on top of the JSON output.
-- **Status line.** A short state, such as unpushed commits or pending memory, for Claude Code's status line or the shell prompt.
 - **More agents.** Adapters for other coding agents that read the same instructions and skills.
 
 ### Memory

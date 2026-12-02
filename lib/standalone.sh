@@ -7,7 +7,7 @@
 # archive is not run: with no archive ENGRAMMA_DIR is empty.
 run_without_archive() {
 	local command="$COMMAND"
-	if [[ "$command" == session-start ]]; then
+	if [[ "$command" == session-start || "$command" == status ]]; then
 		echo "$ARCHIVE_ERROR" >&2
 		exit 1
 	fi
