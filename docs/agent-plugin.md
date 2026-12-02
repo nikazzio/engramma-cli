@@ -16,7 +16,7 @@ codex plugin marketplace add "$PWD/plugins"
 codex plugin add engramma@engramma-tools
 ```
 
-Start a new session in a project. Ask “What would Engramma send?” or “Add a personal project note: run the integration tests before release.” The second request stores a local note. Ask “Send this workspace to the archive remote” when ready to push the workspace. Installation adds no automatic session actions.
+Start a new session in a project. Ask “What would Engramma send?” or “Add a personal project note: run the integration tests before release.” The second request stores a local note. Ask “Send this workspace to the archive remote” when ready to push the workspace. Installation adds no automatic session actions. When you wrap up a session, the agent can check for archive changes not yet sent and ask whether to send them. It saves only after you agree.
 
 Remove it from one client with `claude plugin uninstall engramma@engramma-tools` or `codex plugin remove engramma@engramma-tools`. Your notes remain in the private archive.
 
@@ -27,6 +27,7 @@ Both clients use the same local MCP server. MCP is the interface through which a
 | Ask | MCP tool | Effect |
 |---|---|---|
 | “Which projects do I have here?” | `list_workspaces` | Lists workspace and repository directories locally. |
+| “Is anything left to send?” | `archive_status` | Counts archive files to save and commits to push across all workspaces, locally. |
 | “Is this workspace healthy?” | `check_workspace` | Checks local links and checkouts. Engramma can write its usual check log. |
 | “What would move if I synced?” | `preview_changes` | Shows files to save and branch changes using the last fetched references. |
 | “Add a note to this repository.” | `add_note` | Appends locally. Repeating the request appends another note. |
@@ -53,4 +54,4 @@ A client that supports local stdio MCP servers can start the same Python program
 }
 ```
 
-The server exposes the five tools above immediately. Close the client or disable its server entry to stop it.
+The server exposes the six tools above immediately. Close the client or disable its server entry to stop it.

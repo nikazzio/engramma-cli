@@ -30,6 +30,7 @@ def tool(name, description, properties, required=(), *, writes=False, network=Fa
 
 TOOLS = {entry["name"]: entry for entry in (
     tool("list_workspaces", "List configured workspaces, project directories and repositories.", {}),
+    tool("archive_status", "Count archive files to save and commits to push across all workspaces, from local state.", {}),
     tool("check_workspace", "Inspect local workspace health and report problems with suggested fixes.",
          {"workspace": WORKSPACE}, ["workspace"]),
     tool("preview_changes", "List pending workspace files and incoming/outgoing archive changes using cached Git references.",
@@ -57,6 +58,8 @@ def command(name, args):
         raise ProtocolError(-32602, "Invalid tool arguments")
     if name == "list_workspaces":
         return ["list", "--json"]
+    if name == "archive_status":
+        return ["status"]
     ws = args["workspace"]
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", ws) or ws in ("global", "all"):
         raise ProtocolError(-32602, "Expected a named workspace")
@@ -91,6 +94,9 @@ def call(params):
         return {"isError": True, "content": [{"type": "text", "text": f"Cannot start eng: {error}"}]}
     text = result.stdout.strip()
     failed = result.returncode != 0
+    if name == "archive_status" and not failed:
+        text = (f"{text}: ● files to save, ↑ commits to push." if text
+                else "Everything in the archive is saved and sent.")
     if name == "list_workspaces" and not failed:
         # Selecting a note destination needs directory names, not remote URLs.
         try:
