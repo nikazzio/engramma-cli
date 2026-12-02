@@ -53,7 +53,7 @@ The optional hook runs `eng session-start`. It fetches the archive, merges confi
 
 ## Status line
 
-`eng status` prints one line with the archive files to save (`●`) and the commits to push (`↑`), for example `engramma ●2 ↑1`. It covers the whole archive, all workspaces included. It prints nothing when everything is sent. It reads local state only, so it is fast enough to refresh every few seconds. Run `eng save` when the line appears.
+`eng status` prints one line with the archive files to save (`●`) and the commits to push (`↑`), for example `engramma ●2 ↑1`. It covers the whole archive, all workspaces included. It prints nothing when everything is sent. It reads local state only, so it is fast enough to refresh every few seconds. When the line appears, run `eng save <workspace>`, or `eng save global` for changes outside workspaces.
 
 Show it in Claude Code's status line, or as a custom command in a status line tool:
 

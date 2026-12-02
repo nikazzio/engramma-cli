@@ -58,6 +58,10 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     assert note.read_text().endswith(message + "\n")
     assert "alpha.md" in call("preview_changes", workspace="demo")
     assert call("archive_status").startswith("engramma ●1:")
+    archive = Path(notes).parents[1]
+    subprocess.run(["git", "-C", archive, "commit", "-qam", "Local only"], check=True)
+    assert call("archive_status").startswith("engramma ↑1:")
+    subprocess.run(["git", "-C", archive, "reset", "-q", "--soft", "HEAD~1"], check=True)
     read_remote = ["git", "--git-dir", remote, "show", "HEAD:workspaces/demo/repo-notes/alpha.md"]
     assert message not in subprocess.check_output(read_remote, text=True)
     hook = Path(remote) / "hooks/pre-receive"

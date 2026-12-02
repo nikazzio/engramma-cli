@@ -1032,6 +1032,57 @@ stable_output() {
 	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
 }
 
+@test "leaves a .worktreeinclude edited by hand or linked elsewhere untouched" {
+	"$SYNC" sync demo >/dev/null
+	local include="$WORKSPACE/alpha/.worktreeinclude"
+	echo "node_modules" >>"$include"
+	local edited
+	edited="$(cat "$include")"
+	mkdir -p "$NOTES/repo-files/alpha" "$NOTES/repo-files/beta"
+	echo "SECRET=1" >"$NOTES/repo-files/alpha/.env"
+	echo "{}" >"$NOTES/repo-files/beta/.prettierrc.json"
+	echo ".env.local" >"$TEST_ROOT/shared-include"
+	ln -s "$TEST_ROOT/shared-include" "$WORKSPACE/beta/.worktreeinclude"
+
+	run "$SYNC" sync demo
+	[[ "$output" == *".worktreeinclude"*"edited by hand"* ]]
+	[ "$(cat "$include")" = "$edited" ]
+	[ -L "$WORKSPACE/beta/.worktreeinclude" ]
+	[ "$(cat "$TEST_ROOT/shared-include")" = .env.local ]
+}
+
+@test "preview and check announce a .worktreeinclude that sync would change" {
+	"$SYNC" sync demo >/dev/null
+	local include="$WORKSPACE/alpha/.worktreeinclude" before
+	before="$(cat "$include")"
+	mkdir -p "$NOTES/skills/alpha/layout"
+	echo "Layout" >"$NOTES/skills/alpha/layout/SKILL.md"
+
+	run "$SYNC" sync demo --dry-run
+	[[ "$output" == *".worktreeinclude"*"personal files for new worktrees"* ]]
+	run "$SYNC" check demo
+	[[ "$output" == *".worktreeinclude"*"out of date"* ]]
+	[ "$(cat "$include")" = "$before" ]
+
+	"$SYNC" sync demo >/dev/null
+	grep -qxF .agents/skills/layout "$include"
+}
+
+@test "lists only the files Engramma links and skips names Git patterns cannot match" {
+	echo "own notes" >"$TEST_ROOT/own-note"
+	mkdir -p "$NOTES/repo-files/beta"
+	echo "{}" >"$NOTES/repo-files/beta/.prettierrc.json"
+	echo "draft" >"$NOTES/repo-files/beta/#draft.md"
+	echo "data" >"$NOTES/repo-files/beta/a[1].txt"
+	"$SYNC" sync demo >/dev/null
+	cp "$TEST_ROOT/own-note" "$WORKSPACE/beta/CLAUDE.local.md"
+	echo "CLAUDE.local.md" >>"$WORKSPACE/beta/.git/info/exclude"
+
+	run "$SYNC" sync demo
+	[[ "$output" == *"#draft.md"*"not listed in .worktreeinclude"* ]]
+	[ "$(sed -n 2,\$p "$WORKSPACE/beta/.worktreeinclude")" = .prettierrc.json ]
+}
+
 @test "dry run leaves existing repo refs untouched even if origin has changed" {
 	"$SYNC" sync demo >/dev/null
 	local before

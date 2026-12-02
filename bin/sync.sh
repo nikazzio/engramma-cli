@@ -375,7 +375,7 @@ fi
 if $NON_INTERACTIVE; then export GIT_TERMINAL_PROMPT=0; fi
 NETWORK_CHECKS=false
 if [[ "$MODE" == run ]] || $REFRESH; then NETWORK_CHECKS=true; fi
-if [[ "$MODE" == dry || "$COMMAND" == check || "$COMMAND" == diff || "$COMMAND" == resolve ]]; then
+if [[ "$MODE" == dry || "$COMMAND" == check || "$COMMAND" == diff || "$COMMAND" == resolve || "$COMMAND" == status ]]; then
 	export GIT_OPTIONAL_LOCKS=0 MISE_OFFLINE=1
 fi
 

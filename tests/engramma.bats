@@ -121,9 +121,13 @@ push_from_other_computer() {
 	[ "$output" = "engramma ●2" ]
 
 	git -C "$ENGRAMMA_DIR" commit --quiet -am "local note"
+	local index="$ENGRAMMA_DIR/.git/index" before
+	touch -d '2000-01-01' "$index"
+	before="$(stat -c %Y "$index")"
 	run "$SYNC" status
 	[ "$status" -eq 0 ]
 	[ "$output" = "engramma ●1 ↑1" ]
+	[ "$(stat -c %Y "$index")" = "$before" ]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain --untracked-files=no)" ]
 	[ ! -d "$XDG_STATE_HOME/engramma/logs" ] || [ -z "$(ls -A "$XDG_STATE_HOME/engramma/logs")" ]
 }
