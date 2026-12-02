@@ -96,7 +96,7 @@ source "$LIB_DIR/tools.sh"
 source "$LIB_DIR/integrations.sh"
 
 # Names a workspace cannot take: eng <name> would run the command instead.
-RESERVED_NAMES="check sync setup init list tools integrations agents save diff resolve note changes update new add log config detach help session-start global all"
+RESERVED_NAMES="check sync setup init list tools integrations agents save diff resolve note changes update new add log config status detach help session-start global all"
 
 
 usage() {
@@ -138,6 +138,8 @@ Commands
   add <ws> <url> [branch]  adds a repo to the workspace; eng sync clones it
   log                      shows the log of the last run
   config                   the settings of this computer: value, origin and meaning
+  status                   one line for a status line or prompt: archive files to save
+                           (●) and commits to push (↑); empty when everything is sent
   detach <ws|global|all>   replaces the links with independent copies;
                            after detach all the archive can be deleted
 
@@ -205,6 +207,7 @@ command_help() {
 		add) syntax='add <workspace> <Git url> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
 		log) syntax='log'; example='eng log' ;;
 		config) syntax='config'; example='eng config' ;;
+		status) syntax='status'; example='eng status' ;;
 		session-start) syntax='session-start'; example='eng session-start' ;;
 		*) fail_usage "Unknown command: $1" ;;
 	esac
@@ -256,7 +259,7 @@ case "${1:-}" in
 		esac
 		exit 0
 		;;
-	check | sync | setup | init | detach | list | session-start | tools | save | diff | resolve | note | changes | update | new | add | log | config | integrations | agents)
+	check | sync | setup | init | detach | list | session-start | status | tools | save | diff | resolve | note | changes | update | new | add | log | config | integrations | agents)
 		COMMAND="$1"
 		EXPLICIT_COMMAND="$1"
 		shift
@@ -328,7 +331,7 @@ while [[ $# -gt 0 ]]; do
 		--prune) PRUNE=true ;;
 		-*)
 			case "$COMMAND" in
-				save | new | add | init | log | config | integrations | agents | session-start)
+				save | new | add | init | log | config | integrations | agents | session-start | status)
 					fail_usage "eng $COMMAND does not accept options: $1"
 					;;
 				*) fail_usage "Unknown option: $1" ;;
@@ -372,7 +375,7 @@ fi
 if $NON_INTERACTIVE; then export GIT_TERMINAL_PROMPT=0; fi
 NETWORK_CHECKS=false
 if [[ "$MODE" == run ]] || $REFRESH; then NETWORK_CHECKS=true; fi
-if [[ "$MODE" == dry || "$COMMAND" == check || "$COMMAND" == diff || "$COMMAND" == resolve ]]; then
+if [[ "$MODE" == dry || "$COMMAND" == check || "$COMMAND" == diff || "$COMMAND" == resolve || "$COMMAND" == status ]]; then
 	export GIT_OPTIONAL_LOCKS=0 MISE_OFFLINE=1
 fi
 
@@ -400,7 +403,7 @@ case "$COMMAND" in
 			exit $?
 		fi
 		;;
-	update | log | config | integrations | agents | session-start)
+	update | log | config | integrations | agents | session-start | status)
 		((${#WORKSPACES[@]} == 0)) || fail_usage "eng $COMMAND does not accept arguments"
 		;;
 	save | new | add | note | diff | resolve | changes)
@@ -434,6 +437,7 @@ if ! $HAS_ARCHIVE; then
 	fi
 	run_without_archive
 fi
+if [[ "$COMMAND" == status ]]; then status_line; exit 0; fi
 
 case "$COMMAND" in
 	note | changes | resolve | save | new | add | session-start) lock_archive || exit 1 ;;

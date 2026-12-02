@@ -18,6 +18,7 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
 | `eng config` | Show every setting of this computer with its value, origin and meaning. |
+| `eng status` | Print one line for a status line or prompt: archive files to save and commits to push. See [Status line](multi-computer.md#status-line). |
 
 Check reports uncommitted files, stashes, and work that appears local according to the available Git references.
 
@@ -57,6 +58,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | Operation | Network | Local writes | Commit and push |
 |---|---|---|---|
 | Check or preview | None | Diagnostic log | None |
+| Status | None | None | None |
 | `check --refresh` | Archive fetch and repository SSH checks | Archive references and log | None |
 | Setup or global sync | Archive and installation services as needed | Workstation and merged archive settings | None |
 | Workspace sync | Archive and selected repositories | Project checkouts and references, workspace links and memory | Workspace commit and archive branch push |

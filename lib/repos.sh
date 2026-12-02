@@ -276,6 +276,7 @@ link_repo_personal_files() {
 	fi
 	ensure_repo_files "$1" "$2"
 	ensure_repo_excludes "$1" "$2"
+	ensure_worktree_include "$1" "$2"
 	check_codex_repo_instructions "$1" "$2"
 	check_repo_env_vars "$1" "$2"
 }

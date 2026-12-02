@@ -47,7 +47,8 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     assert send("initialize", {"protocolVersion": "2025-06-18"})["result"]["protocolVersion"] == "2025-06-18"
     send("notifications/initialized", {}, notification=True)
     names = {tool["name"] for tool in send("tools/list", {})["result"]["tools"]}
-    assert names == {"list_workspaces", "preview_changes", "check_workspace", "add_note", "save_workspace"}
+    assert names == {"list_workspaces", "archive_status", "preview_changes", "check_workspace", "add_note", "save_workspace"}
+    assert call("archive_status") == "Everything in the archive is saved and sent."
     workspace = json.loads(call("list_workspaces"))["workspaces"][0]
     assert workspace["name"] == "demo"
     assert all("url" not in repo for repo in workspace["repos"])
@@ -56,6 +57,11 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     call("add_note", workspace="demo", repository="alpha", text=message)
     assert note.read_text().endswith(message + "\n")
     assert "alpha.md" in call("preview_changes", workspace="demo")
+    assert call("archive_status").startswith("engramma ●1:")
+    archive = Path(notes).parents[1]
+    subprocess.run(["git", "-C", archive, "commit", "-qam", "Local only"], check=True)
+    assert call("archive_status").startswith("engramma ↑1:")
+    subprocess.run(["git", "-C", archive, "reset", "-q", "--soft", "HEAD~1"], check=True)
     read_remote = ["git", "--git-dir", remote, "show", "HEAD:workspaces/demo/repo-notes/alpha.md"]
     assert message not in subprocess.check_output(read_remote, text=True)
     hook = Path(remote) / "hooks/pre-receive"

@@ -237,6 +237,19 @@ session_start_report() {
 	return 0
 }
 
+# One line for a status line or a shell prompt: archive files to save (●) and
+# commits to push (↑), from local state only. Empty when everything is sent.
+status_line() {
+	local changed=0 ahead=0 badge=""
+	is_engramma_repo || return 0
+	changed="$(engramma_changed_files)"
+	has_engramma_remote && ahead="$(engramma_count '@{upstream}..HEAD')"
+	((changed)) && badge+=" ●$changed"
+	((ahead)) && badge+=" ↑$ahead"
+	[[ -z "$badge" ]] || echo "engramma$badge"
+	return 0
+}
+
 # Merges the settings marked "merge" in links.txt, without asking anything.
 session_merge_report() {
 	[[ -n "$PYTHON" ]] && has_global_config || return 0

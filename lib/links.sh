@@ -4,6 +4,10 @@
 REPO_NOTE_FILE="CLAUDE.local.md"
 SHARED_REPO_NOTE_FILE=".engramma-notes.md"
 SHARED_WORKSPACE_RULES_FILE=".engramma-workspace.md"
+WORKTREE_INCLUDE_FILE=".worktreeinclude"
+# A leading # or !, a wildcard, a backslash or a trailing space in a file name.
+GIT_PATTERN_SYNTAX='^[#!]|[][*?\\]| $'
+WORKTREE_INCLUDE_HEADER="# Engramma: personal files copied into new worktrees. eng sync rewrites this file. sha256"
 
 # With "adopt" a real folder in place of the link is merged into engramma even
 # when it has files engramma lacks: only for folders that belong to engramma,
@@ -338,6 +342,120 @@ ensure_repo_files() {
 		ensure_excluded "$repo" "/$file" || continue
 		ensure_link "$source" "$repo/$file" "$file"
 	done
+}
+
+# The personal files Engramma links into the repo, under the same conditions as
+# the linking code, in WORKTREE_INCLUDE_ENTRIES. A sync lists only files in place.
+worktree_include_entries() {
+	local repo="$1" name="$2" source entry skill
+	local -a candidates=()
+	WORKTREE_INCLUDE_ENTRIES=()
+	if agent_enabled claude && [[ -f "$WORKSPACE_NOTES_DIR/repo-notes/$name.md" ]]; then
+		candidates+=("$REPO_NOTE_FILE")
+	fi
+	if agent_enabled copilot || { $EXPLICIT_AGENTS && agent_enabled codex; }; then
+		[[ -f "$WORKSPACE_NOTES_DIR/repo-notes/$name.md" ]] && candidates+=("$SHARED_REPO_NOTE_FILE")
+		[[ -f "$WORKSPACE_NOTES_DIR/AGENTS.md" ]] && candidates+=("$SHARED_WORKSPACE_RULES_FILE")
+	fi
+	if ! { $EXPLICIT_AGENTS && [[ "$ACTIVE_AGENTS" == none ]]; }; then
+		for source in "$WORKSPACE_NOTES_DIR/skills/$name"/*; do
+			skill="${source##*/}"
+			[[ -d "$source" && ! -L "$source" && -f "$source/SKILL.md" && "$skill" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
+			candidates+=(".agents/skills/$skill")
+		done
+	fi
+	for source in "$WORKSPACE_NOTES_DIR/repo-files/$name"/* "$WORKSPACE_NOTES_DIR/repo-files/$name"/.[!.]*; do
+		[[ -e "$source" ]] || continue
+		entry="${source##*/}"
+		repo_agent_file_enabled "$entry" && candidates+=("$entry")
+	done
+	for entry in "${candidates[@]}"; do
+		if [[ "$MODE" == run && ! -e "$repo/$entry" && ! -L "$repo/$entry" ]]; then continue; fi
+		[[ -z "$(git -C "$repo" ls-files -- ":(literal)$entry" 2>/dev/null)" ]] || continue
+		# Git patterns read these characters as syntax: the name would never match.
+		if [[ "$entry" =~ $GIT_PATTERN_SYNTAX ]]; then
+			warn "${FILE}$entry${RESET}: not listed in $WORKTREE_INCLUDE_FILE, its name holds characters that Git patterns treat as syntax"
+			continue
+		fi
+		WORKTREE_INCLUDE_ENTRIES+=("$entry")
+	done
+}
+
+# The content Engramma writes: the header carries the checksum of the list, so a
+# file edited by hand is recognised and left alone.
+worktree_include_content() {
+	local digest
+	digest="$(printf '%s\n' "$1" | sha256sum)" || return 1
+	printf '%s %s\n%s' "$WORKTREE_INCLUDE_HEADER" "${digest%% *}" "$1"
+}
+
+# Whether the file is one Engramma wrote and nobody edited since.
+is_engramma_worktree_include() {
+	local file="$1" header digest
+	[[ -f "$file" && ! -L "$file" ]] || return 1
+	header="$(head -n 1 -- "$file")" || return 1
+	[[ "$header" == "$WORKTREE_INCLUDE_HEADER "* ]] || return 1
+	digest="$(tail -n +2 -- "$file" | sha256sum)" || return 1
+	[[ "${header##* }" == "${digest%% *}" ]]
+}
+
+# Lists Engramma's personal files in .worktreeinclude, so Claude Code and other
+# tools that read it copy them into each new worktree of the repo. A file the
+# team versions, one with other content, or one edited by hand stays untouched.
+ensure_worktree_include() {
+	local repo="$1" name="$2" file="$1/$WORKTREE_INCLUDE_FILE" entries expected
+	if [[ -n "$(git -C "$repo" ls-files -- ":(literal)$WORKTREE_INCLUDE_FILE" 2>/dev/null)" ]]; then
+		fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: versioned by the team, left untouched"
+		return 0
+	fi
+	if [[ -e "$file" || -L "$file" ]] && ! is_engramma_worktree_include "$file"; then
+		if [[ -f "$file" && ! -L "$file" && "$(head -n 1 -- "$file")" == "$WORKTREE_INCLUDE_HEADER "* ]]; then
+			problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} edited by hand, left untouched ${DIM}(delete it and run eng sync to list the personal files again)${RESET}"
+		else
+			fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: has its own content, left untouched"
+		fi
+		return 0
+	fi
+	worktree_include_entries "$repo" "$name"
+	if ((${#WORKTREE_INCLUDE_ENTRIES[@]} == 0)); then
+		[[ -f "$file" ]] || return 0
+		case "$MODE" in
+			dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: no personal files → would remove it" ;;
+			check) problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} lists files no longer linked ${DIM}(eng sync removes it)${RESET}" ;;
+			*)
+				if rm -f -- "$file"; then ok "${FILE}$WORKTREE_INCLUDE_FILE${RESET} removed: no personal files"; else problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: removal failed"; fi
+				;;
+		esac
+		return 0
+	fi
+	entries="$(printf '%s\n' "${WORKTREE_INCLUDE_ENTRIES[@]}")"
+	expected="$(worktree_include_content "$entries")" || {
+		problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: cannot compute the list"
+		return 0
+	}
+	ensure_excluded "$repo" "/$WORKTREE_INCLUDE_FILE" || return 0
+	if [[ -f "$file" && "$(cat -- "$file")" == "$expected" ]]; then
+		fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees"
+		return 0
+	fi
+	case "$MODE" in
+		dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees" ;;
+		check)
+			if [[ -f "$file" ]]; then
+				problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} is out of date ${DIM}(eng sync rewrites it)${RESET}"
+			else
+				problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} missing: new worktrees miss the personal files ${DIM}(eng sync writes it)${RESET}"
+			fi
+			;;
+		*)
+			if write_repo_note "$file" "$expected"; then
+				ok "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees"
+			else
+				problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: write failed"
+			fi
+			;;
+	esac
+	return 0
 }
 
 required_env_vars() {

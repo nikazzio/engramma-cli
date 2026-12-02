@@ -56,7 +56,7 @@ esac
 if [[ $PREFIX == -* ]]; then
 	_describe 'option' option_list
 elif (( CURRENT == offset )); then
-	local -a command_list=('check:check without changing anything' 'sync:download, fix and update the repos' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'tools:installed and missing tools' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'resolve:compare conflicting files' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:last log' 'config:settings of this computer' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
+	local -a command_list=('check:check without changing anything' 'sync:download, fix and update the repos' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'tools:installed and missing tools' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'resolve:compare conflicting files' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:last log' 'config:settings of this computer' 'status:one line for a status line' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
 	_describe 'command' command_list
 	_describe 'workspace' workspaces
 elif [[ $words[offset] == detach ]]; then
@@ -69,7 +69,7 @@ elif [[ $words[offset] == (save|sync|check) ]]; then
 	compadd global $workspaces
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/
-elif [[ $words[offset] == (new|log|config|integrations|agents|help) ]] || { [[ $words[offset] == add ]] && (( CURRENT > offset + 1 )); }; then
+elif [[ $words[offset] == (new|log|config|status|integrations|agents|help) ]] || { [[ $words[offset] == add ]] && (( CURRENT > offset + 1 )); }; then
 	return 0
 else
 	compadd $workspaces

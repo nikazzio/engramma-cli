@@ -51,6 +51,24 @@ The optional hook runs `eng session-start`. It fetches the archive, merges confi
 }
 ```
 
+## Status line
+
+`eng status` prints one line with the archive files to save (`●`) and the commits to push (`↑`), for example `engramma ●2 ↑1`. It covers the whole archive, all workspaces included. It prints nothing when everything is sent. It reads local state only, so it is fast enough to refresh every few seconds. When the line appears, run `eng save <workspace>`, or `eng save global` for changes outside workspaces.
+
+Show it in Claude Code's status line, or as a custom command in a status line tool:
+
+```json
+{
+  "statusLine": { "type": "command", "command": "eng status" }
+}
+```
+
+Or in a Bash prompt:
+
+```bash
+PS1='$(eng status 2>/dev/null) '"$PS1"
+```
+
 ## Merged settings
 
 Use `merge` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, the values are preserved and interactive setup asks which to keep.
