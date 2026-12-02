@@ -988,6 +988,50 @@ stable_output() {
 	[ "$(cat "$WORKSPACE/beta/.agents/skills/layout/SKILL.md")" = Layout ]
 }
 
+@test "lists the personal files of a repo in .worktreeinclude for new worktrees" {
+	mkdir -p "$NOTES/skills/alpha/layout" "$NOTES/repo-files/alpha"
+	echo "Layout" >"$NOTES/skills/alpha/layout/SKILL.md"
+	echo "SECRET=1" >"$NOTES/repo-files/alpha/.env"
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+
+	local include="$WORKSPACE/alpha/.worktreeinclude" entry
+	[ "$(sed -n 2,\$p "$include")" = "$(printf '%s\n' CLAUDE.local.md .agents/skills/layout .env)" ]
+	while read -r entry; do
+		[[ "$entry" == '#'* ]] || git -C "$WORKSPACE/alpha" check-ignore -q -- "$entry"
+	done <"$include"
+	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
+	[ ! -e "$WORKSPACE/beta/.worktreeinclude" ]
+	run "$SYNC" check demo
+	[ "$status" -eq 0 ]
+
+	rm -r "$NOTES/skills/alpha" "$NOTES/repo-files/alpha"
+	run "$SYNC" check demo
+	[[ "$output" == *".worktreeinclude"*"out of date"* ]]
+	"$SYNC" sync demo >/dev/null
+	[ "$(sed -n 2,\$p "$include")" = CLAUDE.local.md ]
+
+	rm "$NOTES/repo-notes/alpha.md" "$WORKSPACE/alpha/CLAUDE.local.md"
+	"$SYNC" sync demo >/dev/null
+	[ ! -e "$include" ]
+}
+
+@test "leaves a .worktreeinclude of the team or with its own content untouched" {
+	"$SYNC" sync demo >/dev/null
+	echo "node_modules" >"$WORKSPACE/alpha/.worktreeinclude"
+	git -C "$WORKSPACE/alpha" add -f .worktreeinclude
+	git -C "$WORKSPACE/alpha" commit --quiet -m "team worktree include"
+	echo ".env.local" >"$WORKSPACE/beta/.worktreeinclude"
+	mkdir -p "$NOTES/repo-files/beta"
+	echo "{}" >"$NOTES/repo-files/beta/.prettierrc.json"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ "$(cat "$WORKSPACE/alpha/.worktreeinclude")" = node_modules ]
+	[ "$(cat "$WORKSPACE/beta/.worktreeinclude")" = .env.local ]
+	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
+}
+
 @test "dry run leaves existing repo refs untouched even if origin has changed" {
 	"$SYNC" sync demo >/dev/null
 	local before

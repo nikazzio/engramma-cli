@@ -23,6 +23,7 @@
 - `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
 - Archive commits check common credential formats. `eng update` verifies release packages.
 - `eng status` prints archive files to save and commits to push for a status line or prompt.
+- Sync lists personal files in `.worktreeinclude`, so new worktrees created by Claude Code receive them.
 - The performance benchmark measures warm runs with two and twenty repositories.
 
 ## Backlog
