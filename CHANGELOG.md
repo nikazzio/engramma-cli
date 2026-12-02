@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.0-beta.3](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.2...v0.1.0-beta.3) (2026-12-02)
+
+
+### ✨ Features
+
+* add eng status for status lines and prompts ([f2282fe](https://github.com/nikazzio/engramma-cli/commit/f2282fed1a1da802d4d93ea4a1d508d5c9d91776))
+* list personal repository files in .worktreeinclude for new worktrees ([818cb86](https://github.com/nikazzio/engramma-cli/commit/818cb861d23bf6d0063a1ecdd2cf57704e3dcb05))
+* remind of unsent archive changes at the end of a session in the agent plugin ([f806537](https://github.com/nikazzio/engramma-cli/commit/f8065379b1d2c9c1d0b7f4b860f726d7399cb6e3))
+* show pending archive changes, carry personal files into worktrees, and remind at session end ([0ccd7f0](https://github.com/nikazzio/engramma-cli/commit/0ccd7f0fca719e1a8c2efa922fc1b0d71787a93f))
+
+
+### 🐛 Bug Fixes
+
+* keep eng status read-only and protect hand-edited .worktreeinclude files ([a0c8d12](https://github.com/nikazzio/engramma-cli/commit/a0c8d12db97498c0c182657dfa22993f6e96d437))
+
 ## [0.1.0-beta.2](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.1...v0.1.0-beta.2) (2026-11-30)
 
 
