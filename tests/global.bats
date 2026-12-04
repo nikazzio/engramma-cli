@@ -508,6 +508,101 @@ EOF2
 	! grep -q 'boost' "$HOME/.codex/AGENTS.md"
 }
 
+@test "regenerates Codex instructions written by the Italian versions of the program" {
+	fake_command "$TEST_ROOT/bin/codex"
+	echo 'codex' >"$GLOBAL/requires.txt"
+	echo '# General rules' >"$GLOBAL/claude/CLAUDE.md"
+	echo 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' >>"$GLOBAL/links.txt"
+	mkdir -p "$HOME/.codex"
+	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
+	printf '<!-- Scritto da engramma da ~/archive/CLAUDE.md: non modificare qui. -->\n\n# Old rules\n' >"$HOME/.codex/AGENTS.md"
+
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"written by hand"* ]]
+	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
+	! grep -q 'Old rules' "$HOME/.codex/AGENTS.md"
+}
+
+# A fake codex that records its calls. Marketplace "team" holds plugin@team,
+# installed; the unfiltered plugin list never answers, like a remote catalog.
+fake_codex_plugins() {
+	mkdir -p "$TEST_ROOT/bin" "$HOME/.codex"
+	cat >"$TEST_ROOT/bin/codex" <<'EOF2'
+#!/bin/sh
+echo "$*" >>"$TEST_ROOT/codex-calls"
+case "$*" in
+	"plugin marketplace list --json") [ -e "$TEST_ROOT/codex-down" ] && exit 1; echo '{"marketplaces": [{"name": "team"}]}' ;;
+	"plugin list --json -m team") echo '{"installed": [{"pluginId": "plugin@team", "installed": true}], "available": []}' ;;
+	"plugin list --json") sleep 30 ;;
+esac
+exit 0
+EOF2
+	chmod +x "$TEST_ROOT/bin/codex"
+	echo 'codex' >"$GLOBAL/requires.txt"
+	mkdir -p "$GLOBAL/codex"
+	echo 'plugin plugin@team git@example.com:team/plugins.git' >"$GLOBAL/codex/plugins.txt"
+	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
+}
+
+@test "reads the Codex plugins per declared marketplace and installs nothing already there" {
+	fake_codex_plugins
+
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
+	[[ "$output" != *"not installed in Codex"* ]]
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	[[ "$output" != *"codex plugin add"* ]]
+	! grep -qx 'plugin list --json' "$TEST_ROOT/codex-calls"
+	! grep -q '^plugin add' "$TEST_ROOT/codex-calls"
+
+	echo 'plugin other@team git@example.com:team/plugins.git' >>"$GLOBAL/codex/plugins.txt"
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	grep -qx 'plugin add other@team' "$TEST_ROOT/codex-calls"
+	! grep -qx 'plugin add plugin@team' "$TEST_ROOT/codex-calls"
+}
+
+@test "an unreadable Codex plugin state is reported as unknown and installs nothing" {
+	fake_codex_plugins
+	touch "$TEST_ROOT/codex-down"
+
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	[[ "$output" == *"Codex plugins not checked"* ]]
+	[[ "$output" != *"not installed in Codex"* ]]
+	! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
+}
+
+@test "in a terminal setup runs the command of a missing Codex skill only after confirmation" {
+	fake_command "$TEST_ROOT/bin/codex"
+	echo 'codex' >"$GLOBAL/requires.txt"
+	mkdir -p "$GLOBAL/codex" "$HOME/.codex"
+	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
+	# shellcheck disable=SC2016 # expanded when the command runs
+	echo 'skill sample  # mkdir -p "$HOME/.agents/skills/sample"  ## then restart Codex' >"$GLOBAL/codex/plugins.txt"
+
+	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'n\n' "$SYNC" setup
+	[[ "$output" == *'Run: mkdir -p "$HOME/.agents/skills/sample" ?'* ]]
+	[ ! -e "$HOME/.agents/skills/sample" ]
+	[[ "$output" == *"skill sample missing in Codex"* ]]
+	[[ "$output" == *"then restart Codex"* ]]
+
+	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'y\n' "$SYNC" setup
+	[ -d "$HOME/.agents/skills/sample" ]
+	[[ "$output" == *"skill sample installed"* ]]
+	[[ "$output" == *"then restart Codex"* ]]
+}
+
+@test "outside a terminal a missing Codex component is only suggested" {
+	fake_command "$TEST_ROOT/bin/codex"
+	echo 'codex' >"$GLOBAL/requires.txt"
+	mkdir -p "$GLOBAL/codex" "$HOME/.codex"
+	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
+	echo 'path ~/.codex/component  # touch ~/.codex/component  ## approve its hook' >"$GLOBAL/codex/plugins.txt"
+
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	[ ! -e "$HOME/.codex/component" ]
+	[[ "$output" == *"touch ~/.codex/component · approve its hook"* ]]
+}
+
 @test "never replaces Codex instructions written by hand" {
 	fake_command "$TEST_ROOT/bin/codex"
 	echo 'codex' >"$GLOBAL/requires.txt"

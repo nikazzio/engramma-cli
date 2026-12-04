@@ -38,18 +38,35 @@ check_commands() {
 }
 
 check_node_version() {
-	local name repo required version installed mise=""
+	local name repo required version installed mise="" versions i=0
+	local -a names=() requireds=() pids=()
 	[[ -z "${ENGRAMMA_NO_MISE:-}" ]] && mise="$(command -v mise || true)"
 	while read -r name _; do
 		repo="$WORKSPACE_DIR/$name"
 		[[ -f "$repo/.nvmrc" ]] || continue
 		required="$(sed -nE 's/^[[:space:]]*v?([0-9]+).*/\1/p' "$repo/.nvmrc" | head -n 1)"
 		[[ -n "$required" ]] || continue
-		if [[ -n "$mise" ]]; then
-			version="$(cd "$repo" && "$mise" exec -- node --version 2>/dev/null)" || version=""
-		else
-			version="$(cd "$repo" && node --version 2>/dev/null)" || version=""
-		fi
+		names+=("$name") requireds+=("$required")
+	done < <(selected_repo_entries)
+	((${#names[@]})) || return 0
+
+	# Each "node --version" through mise takes a fraction of a second: read them
+	# all at once, then report in the order of the repo list.
+	versions="$(mktemp -d)" || return 0
+	for name in "${names[@]}"; do
+		(
+			cd "$WORKSPACE_DIR/$name" || exit 0
+			if [[ -n "$mise" ]]; then "$mise" exec -- node --version; else node --version; fi
+		) >"$versions/$i" 2>/dev/null &
+		pids+=("$!")
+		i=$((i + 1))
+	done
+	# Only these readers: other background jobs (progress, repo jobs) keep running.
+	wait "${pids[@]}"
+
+	for i in "${!names[@]}"; do
+		name="${names[i]}" required="${requireds[i]}" repo="$WORKSPACE_DIR/${names[i]}"
+		version="$(cat -- "$versions/$i" 2>/dev/null)" || version=""
 		installed="$(sed -nE 's/^v([0-9]+).*/\1/p' <<<"$version")"
 		if [[ "$required" == "$installed" ]]; then
 			fine "$name: Node $installed required and available in the project"
@@ -64,7 +81,8 @@ check_node_version() {
 				next_step 20 "activate Node $required for $name and check with ${CMD}cd $(tilde "$repo") && node --version${RESET}"
 			fi
 		fi
-	done < <(selected_repo_entries)
+	done
+	rm -rf -- "$versions"
 }
 
 ssh_hosts_of_repos() {
