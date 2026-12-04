@@ -47,9 +47,11 @@ Engramma can write general rules to `~/.codex/AGENTS.md` from `global/AGENTS.md`
 ```text
 # global/codex/plugins.txt
 plugin <plugin@marketplace> <marketplace-source>
-skill <name>                # installation hint
-path <path>                 # installation hint
+skill <name>                # <install command>  ## <note>
+path <path>                 # <install command>  ## <note>
 ```
+
+Setup installs missing plugins. It reads the installed ones per declared marketplace; if Codex does not answer, it reports the state as unknown and installs nothing. For a missing skill or path, an interactive setup shows the command and runs it only after confirmation. Elsewhere the command is suggested. The note after `##` is shown, never run.
 
 Engramma reports when instruction size exceeds Codex’s configured `project_doc_max_bytes` limit. The default is 32 KB.
 
