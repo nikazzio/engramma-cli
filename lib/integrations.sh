@@ -16,6 +16,12 @@ KNOWN_INTEGRATIONS=(boost caveman code-review-graph repomix)
 INTEGRATION_SELECTION=all
 REQUESTED_INTEGRATIONS=""
 
+# The "# how to install it" of an integration of the archive.
+integration_install_hint() {
+	read_list_file "$INTEGRATIONS_FILE" 2>/dev/null | awk -v name="$1" '$1 == name' | head -n 1 |
+		sed -nE 's/^[^#]*#[[:space:]]*//p'
+}
+
 # The integrations listed in the archive, in their order.
 archive_integrations() {
 	read_list_entries "$INTEGRATIONS_FILE" 2>/dev/null | awk '{ print $1 }'

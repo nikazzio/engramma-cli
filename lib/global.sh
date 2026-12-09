@@ -651,18 +651,25 @@ with open(settings_path, "w", encoding="utf-8") as output:
 # Claude Code runs the hooks of its settings at every event: a script that does not
 # exist makes each of them fail.
 check_claude_hooks() {
-	local path owner
+	local path owner hint integration_hint
 	while read -r path; do
 		[[ -n "$path" && ! -e "$path" ]] || continue
 		owner="$(hook_owner "$path")"
+		hint="" integration_hint=""
+		if [[ -n "$owner" ]]; then
+			hint="$(global_requirement_hint "$owner")"
+			integration_hint="$(integration_install_hint "$owner")"
+		fi
 		if [[ -z "$owner" ]]; then
 			problem "Claude Code hook to $(path "$path"): file does not exist, every event will fail"
 			fix_with 35 "$(path "$path") missing: install what provides it, or remove the hook with ${CMD}/hooks${RESET} in Claude Code"
 		elif command -v "$owner" >/dev/null; then
 			problem "Claude Code hook to $(path "$path"): file does not exist, $owner installs it"
-			fix_with 35 "reinstall the hooks of $owner: ${CMD}$(global_requirement_hint "$owner")${RESET}"
+			fix_with 35 "reinstall the hooks of $owner: ${CMD}${hint:-$integration_hint}${RESET}"
 		else
+			# A program of requires.txt has its own line with the install command.
 			problem "Claude Code hook to $(path "$path"): file does not exist, it comes with $owner"
+			[[ -n "$hint" || -z "$integration_hint" ]] || fix_with 35 "install $owner: ${CMD}$integration_hint${RESET}"
 		fi
 	done < <(claude_settings_files | while read -r settings; do claude_hook_paths "$settings"; done | sort -u)
 }
@@ -686,7 +693,7 @@ claude_hook_paths() {
 		sed -E "s#^(\\\$HOME|~)#$HOME#"
 }
 
-# The program of requires.txt that a path belongs to: a file named after it
+# The program of requires.txt or the integration that a path belongs to: a file named after it
 # (boost-hook-claude.sh) or a folder with its name (mise/shims).
 hook_owner() {
 	local name folder command
@@ -697,7 +704,7 @@ hook_owner() {
 			echo "$command"
 			return
 		fi
-	done < <(global_required_commands)
+	done < <(global_required_commands; archive_integrations)
 }
 
 detach_global() {

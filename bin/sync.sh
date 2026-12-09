@@ -687,6 +687,7 @@ if [[ "$COMMAND" == list ]]; then
 fi
 
 if [[ "$COMMAND" == tools ]]; then
+	use_mise_tools
 	tools_command "$TOOLS_INSTALL" "$TOOLS_GLOBAL" "${WORKSPACES[@]}"
 	exit $?
 fi

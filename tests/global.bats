@@ -834,3 +834,23 @@ EOF2
 	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	grep -q tool-agent-state "$GLOBAL/claude/settings.json"
 }
+
+@test "the files of an integration off here are not checked for absolute paths" {
+	use_integration_off_here
+	echo 'script = "/home/someone-else/tool/badges.py"' >"$GLOBAL/tool/config.toml"
+	run "$SYNC" setup
+	[[ "$output" == *"/home/someone-else/tool/badges.py"* ]]
+	run "$SYNC" setup --integrations other
+	[[ "$output" != *"/home/someone-else/tool/badges.py"* ]]
+}
+
+@test "a missing hook of an integration says which integration installs it" {
+	use_merged_settings
+	printf 'helper  # curl https://example.test/helper | sh\n' >"$GLOBAL/integrations.txt"
+	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
+{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/helper-hook.sh"}]}]}}
+EOF2
+	run "$SYNC" setup
+	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/helper-hook.sh: file does not exist, it comes with helper"* ]]
+	[[ "$output" == *"install helper: curl https://example.test/helper | sh"* ]]
+}
