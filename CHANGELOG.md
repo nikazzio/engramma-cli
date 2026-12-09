@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.0-beta.4](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.3...v0.1.0-beta.4) (2026-12-09)
+
+
+### ✨ Features
+
+* choose the active integrations on each computer ([87b08c7](https://github.com/nikazzio/engramma-cli/commit/87b08c70efc7729cbeaca5f9b72e0ce4abbdf946))
+* install the latest verified release with curl, setup moves the commands from a copy that no longer exists ([7cc14a1](https://github.com/nikazzio/engramma-cli/commit/7cc14a1077ac94b13ba01d5f3b2eb3244bf42281))
+* install with curl, move the commands from a deleted copy ([c8d1731](https://github.com/nikazzio/engramma-cli/commit/c8d1731950def66b05bc5210ea2d025680d06926))
+* integrations per computer, files removed from the archive kept as copies ([27935af](https://github.com/nikazzio/engramma-cli/commit/27935af792a4e5e004ed5da7baffca3ac4356040))
+* keep a global file removed from the archive as an independent copy, check the zsh completion in fpath ([b2b67b8](https://github.com/nikazzio/engramma-cli/commit/b2b67b8112bfb28f5c15ef974e858cd1cec2cc18))
+* setup registers the code-review-graph MCP in Claude Code and Codex ([f95e45b](https://github.com/nikazzio/engramma-cli/commit/f95e45b5dd0612a516a147ad62162df394567cb0))
+* the folders allowed to Claude Code stay on each computer, setup allows the archive folder there ([b3c0ebb](https://github.com/nikazzio/engramma-cli/commit/b3c0ebb38e975ee658ed2dcba3cddf85e134ae7e))
+
+
+### 🐛 Bug Fixes
+
+* integrations off here detach later-marked files and drop hooks named after them, hook checks read the JSON, workspace sync recovers removed files, stricter zsh fpath check ([a50b6a0](https://github.com/nikazzio/engramma-cli/commit/a50b6a0e85ba783a8f3e12856fb3662385cf51e9))
+* name Claude Code in the code-review-graph MCP message, isolate its tests from the installed claude ([5585330](https://github.com/nikazzio/engramma-cli/commit/5585330a7a99eabcbd7dd1d3cc300e96bd8f9018))
+* tools and checks aware of mise and of integrations off here ([a010e18](https://github.com/nikazzio/engramma-cli/commit/a010e181764c98421121aa7694a43f91395f3934))
+
 ## [0.1.0-beta.3](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.2...v0.1.0-beta.3) (2026-12-02)
 
 
