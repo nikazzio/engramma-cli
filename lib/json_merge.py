@@ -14,6 +14,10 @@ Objects are merged key by key; anything else (arrays included) is one value.
 Without a base every key present on one side only is taken, as if added there.
 A computer file emptied to {} is merged without a base: it never empties engramma.
 
+permissions.additionalDirectories belongs to the computer: it holds paths of its
+disk (the archive folder is one of them), so it is never merged. engramma keeps
+its own value, the computer keeps its own.
+
 With --exclude-hooks <text>, the Claude Code hooks whose command contains the
 text belong to an integration that is off on this computer: they are left out
 of the merge, kept as they are in engramma and never copied onto the computer.
@@ -140,6 +144,47 @@ def publish(changes):
             print(f"failed\t\t{detail}")
             return False
     return True
+
+
+# Settings that hold paths of this computer's disk: never merged, each side keeps its own.
+LOCAL_SETTINGS = (("permissions", "additionalDirectories"),)
+
+
+def without_local_settings(settings):
+    """The settings without the values of LOCAL_SETTINGS; a parent left empty disappears."""
+    if not isinstance(settings, dict):
+        return settings
+    result = dict(settings)
+    for parent, key in LOCAL_SETTINGS:
+        section = result.get(parent)
+        if isinstance(section, dict) and key in section:
+            section = {name: value for name, value in section.items() if name != key}
+            if section:
+                result[parent] = section
+            else:
+                del result[parent]
+    return result
+
+
+def with_local_settings(merged, original):
+    """The merged settings with the LOCAL_SETTINGS values of the original side."""
+    if not isinstance(merged, dict) or not isinstance(original, dict):
+        return merged
+    result = dict(merged)
+    for parent, key in LOCAL_SETTINGS:
+        section = original.get(parent)
+        if isinstance(section, dict) and key in section:
+            target = result.get(parent)
+            target = dict(target) if isinstance(target, dict) else {}
+            # The value goes back to its place among the keys of the original.
+            ordered = {}
+            for name in [*section, *target]:
+                if name == key:
+                    ordered[key] = section[key]
+                elif name in target and name not in ordered:
+                    ordered[name] = target[name]
+            result[parent] = ordered
+    return result
 
 
 def parse_choices(arguments):
@@ -315,7 +360,7 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
         except OSError:
             print("failed\t\tcannot read the archive copy")
             return 1
-        visible = without_excluded_hooks(engramma, excluded)
+        visible = without_local_settings(without_excluded_hooks(engramma, excluded))
         return 0 if publish([
             ("base", base_path, visible),
             ("computer", computer_path, original_bytes if visible == engramma else visible),
@@ -328,12 +373,14 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
     merge = Merge(parse_choices(options), mode == "dry" and "--show-values" in options)
     visible_computer = without_excluded_hooks(computer, excluded)
     new_engramma, new_computer, new_base = merge.walk(
-        without_excluded_hooks(engramma, excluded),
-        visible_computer,
-        without_excluded_hooks(base, excluded),
+        without_local_settings(without_excluded_hooks(engramma, excluded)),
+        without_local_settings(visible_computer),
+        without_local_settings(without_excluded_hooks(base, excluded)),
         [],
     )
-    new_engramma = with_excluded_hooks(new_engramma, engramma, excluded)
+    new_engramma = with_local_settings(with_excluded_hooks(new_engramma, engramma, excluded), engramma)
+    local_computer = original_computer if original_computer is not MISSING else {}
+    new_computer = with_local_settings(new_computer, local_computer)
     if visible_computer != computer and original_computer is not MISSING:
         # Hooks of an integration that is off here leave this computer, not engramma.
         merge.events.append(("applied", "hooks", "hooks of integrations off on this computer removed"))

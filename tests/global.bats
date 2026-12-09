@@ -561,6 +561,19 @@ EOF2
 	grep -q "mcp add -s user code-review-graph -- $TEST_ROOT/bin/code-review-graph serve --auto-watch" "$TEST_ROOT/claude.log"
 }
 
+# Equal JSON once the folders allowed on this computer only are left out.
+same_settings_but_local_folders() {
+	"$PYTHON" -c '
+import json, sys
+def strip(path):
+    data = json.load(open(path))
+    data.get("permissions", {}).pop("additionalDirectories", None)
+    if data.get("permissions") == {}:
+        del data["permissions"]
+    return data
+sys.exit(0 if strip(sys.argv[1]) == strip(sys.argv[2]) else 1)' "$1" "$2"
+}
+
 use_merged_settings() {
 	cat >"$GLOBAL/links.txt" <<'EOF2'
 claude/settings.json  ${CLAUDE_HOME}/settings.json  merge
@@ -630,7 +643,7 @@ json_value() {
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
-	cmp -s "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	same_settings_but_local_folders "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
 
 	run "$SYNC" check
 	[ "$status" -eq 0 ]
@@ -708,7 +721,7 @@ json_value() {
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
-	cmp "$ENGRAMMA_CLAUDE_HOME/settings.json" "$GLOBAL/claude/settings.json"
+	same_settings_but_local_folders "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
 }
 
 @test "alternating archives preserves settings and isolates merge bases by destination" {
@@ -921,4 +934,37 @@ EOF2
 	! grep -q boost-hook-claude "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	grep -q boost-hook-claude "$GLOBAL/claude/settings.json"
 	[[ "$output" != *"boost-hook-claude"* ]]
+}
+
+@test "setup lets Claude Code read the archive on this computer only" {
+	use_merged_settings
+	run "$SYNC" check
+	[[ "$output" != *"additionalDirectories"* ]]
+	run "$SYNC" setup
+	[[ "$output" == *"archive folder added to Claude Code permissions.additionalDirectories"* ]]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$(realpath "$ENGRAMMA_DIR")\"]" ]
+	! grep -q additionalDirectories "$GLOBAL/claude/settings.json"
+
+	run "$SYNC" check
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"not in permissions.additionalDirectories"* ]]
+
+	run "$SYNC" setup
+	[[ "$output" != *"archive folder added"* ]]
+}
+
+@test "the folders allowed to Claude Code stay on their own computer in both directions" {
+	use_merged_settings
+	echo '{"theme": "dark", "permissions": {"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)"]}}' >"$GLOBAL/claude/settings.json"
+	"$SYNC" setup >/dev/null
+	local here
+	here="$(realpath "$ENGRAMMA_DIR")"
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]')" = "{\"allow\": [\"Bash(ls:*)\"], \"additionalDirectories\": [\"$here\"]}" ]
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["permissions"]["additionalDirectories"]')" = '["/home/other/archive"]' ]
+
+	# A folder added here and a rule changed here: the rule goes to engramma, the folder does not.
+	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["permissions"]["additionalDirectories"].append("/tmp/here"); d["permissions"]["allow"] = ["Bash(ls:*)", "Bash(pwd)"]; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" session-start
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["permissions"]')" = '{"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)", "Bash(pwd)"]}' ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$here\", \"/tmp/here\"]" ]
 }

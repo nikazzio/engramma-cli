@@ -58,8 +58,73 @@ link_global() {
 			ensure_global_link "$source" "$destination"
 		fi
 	done < <(global_entries)
-	if agent_enabled claude; then check_claude_hooks; fi
+	if agent_enabled claude; then
+		check_claude_hooks
+		ensure_claude_archive_access
+	fi
 }
+
+# The notes of the workspaces are links into the archive, and Claude Code allows
+# a file through a link only when its real location is allowed too: the archive
+# folder of this computer goes in permissions.additionalDirectories of the
+# Claude Code settings, a value the merge keeps on this computer only.
+ensure_claude_archive_access() {
+	local settings="$CLAUDE_HOME/settings.json" archive destination how merged=false
+	[[ -n "$PYTHON" && -f "$settings" && ! -L "$settings" ]] || return 0
+	# Only a merged copy keeps a value of its own; a linked or unmanaged file is left as it is.
+	while read -r _ destination how _; do
+		# shellcheck disable=SC2016 # the placeholder is compared as written in links.txt
+		[[ "$destination" == '${CLAUDE_HOME}/settings.json' && "$how" == merge ]] && merged=true
+	done < <(global_entries)
+	$merged && [[ ! -v 'MERGE_PENDING[$settings]' ]] || return 0
+	archive="$(realpath -- "$ENGRAMMA_DIR")" || return 0
+	if "$PYTHON" -c '
+import json, sys
+settings = json.load(open(sys.argv[1], encoding="utf-8"))
+folders = settings.get("permissions", {}).get("additionalDirectories", []) if isinstance(settings, dict) else []
+sys.exit(0 if isinstance(folders, list) and sys.argv[2] in folders else 1)
+' "$settings" "$archive" 2>/dev/null; then
+		fine "Claude Code can read the archive through the workspace links"
+		return 0
+	fi
+	case "$MODE" in
+		dry) would "archive folder → Claude Code permissions.additionalDirectories ${DIM}($(path "$archive"))${RESET}" ;;
+		check)
+			problem "Claude Code asks before reading the workspace notes: the archive folder is not in permissions.additionalDirectories"
+			fix_with 30 "${CMD}eng setup${RESET} ${DIM}(adds $(path "$archive") on this computer only)${RESET}"
+			;;
+		*)
+			local before
+			before="$(installation_fingerprint "$settings")" || before=""
+			if add_claude_archive_access "$settings" "$archive"; then
+				# The settings stay a file engramma installed: uninstall still recognises them.
+				track_installed_file "$settings" "$before"
+				ok "archive folder added to Claude Code permissions.additionalDirectories ${DIM}(this computer only)${RESET}"
+			else
+				problem "cannot add the archive folder to $(path "$settings")"
+			fi
+			;;
+	esac
+}
+
+add_claude_archive_access() (
+	local settings="$1" archive="$2" staging
+	staging="$(mktemp -- "$settings.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	"$PYTHON" -c '
+import json, sys
+path, archive, staging = sys.argv[1:]
+settings = json.load(open(path, encoding="utf-8"))
+permissions = settings.setdefault("permissions", {})
+folders = permissions.get("additionalDirectories")
+if not isinstance(folders, list):
+    folders = []
+permissions["additionalDirectories"] = folders + [archive]
+with open(staging, "w", encoding="utf-8") as handle:
+    json.dump(settings, handle, indent=2, ensure_ascii=False)
+    handle.write("\n")
+' "$settings" "$archive" "$staging" && chmod --reference="$settings" -- "$staging" && mv -T -- "$staging" "$settings"
+)
 
 # A file of an integration off on this computer is not linked. A link made before
 # (the integration was on, or the archive marked the file only later) becomes an
@@ -263,6 +328,8 @@ resolve_global_difference() {
 }
 
 ENGRAMMA_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/engramma"
+# Merged files left with a conflict, a suspension or a failure in this run: nothing else touches them.
+declare -A MERGE_PENDING=()
 
 # A settings file that its program rewrites at every change (Claude Code does it
 # with settings.json) cannot stay a link: engramma keeps the shared copy and
@@ -303,6 +370,7 @@ merge_global_file() {
 		merge_mode=run
 		if $IS_INTERACTIVE; then
 			if ! result="$(run_json_merge "$target" "$destination" "$base" dry --show-values)"; then
+				MERGE_PENDING[$destination]=1
 				report_json_merge_failure "$name" "$result"
 				return
 			fi
@@ -327,9 +395,11 @@ merge_global_file() {
 	fi
 
 	if ! result="$(run_json_merge "$target" "$destination" "$base" "$merge_mode" "${choices[@]}")"; then
+		MERGE_PENDING[$destination]=1
 		report_json_merge_failure "$name" "$result"
 		return
 	fi
+	if grep -qE '^(blocked|invalid|conflict)'$'\t' <<<"$result"; then MERGE_PENDING[$destination]=1; fi
 	if [[ "$MODE" == run ]]; then track_installed_file "$destination" "$before"; fi
 	if [[ -z "$result" ]]; then
 		fine "${FILE}$name${RESET}: 3-way merge, no differences"
