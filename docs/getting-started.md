@@ -5,8 +5,17 @@ You need Linux or WSL with Bash 5+, Python 3.10+, Git, OpenSSH, and [mise](https
 ## 1. Install
 
 ```bash
-git clone https://github.com/nikazzio/engramma-cli.git ~/engramma-cli
-~/engramma-cli/bin/sync.sh setup --wizard
+curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
+```
+
+The installer downloads the latest release, betas included, and checks it against the `SHA256SUMS` of the release: on a mismatch nothing is installed. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. If Engramma is already installed there, it changes nothing and points to `eng update`.
+
+To read the script before running it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh
+less install.sh
+bash install.sh
 ```
 
 The wizard asks for:
@@ -51,9 +60,10 @@ Install Engramma there and choose **clone a private Git archive** in the wizard.
 ## Without the wizard
 
 ```bash
-~/engramma-cli/bin/sync.sh init
-~/engramma-cli/bin/sync.sh setup --agents codex,copilot --dry-run
-~/engramma-cli/bin/sync.sh setup --agents codex,copilot --non-interactive
+curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash -s -- --no-setup
+~/.local/share/engramma/program/bin/sync.sh init
+~/.local/share/engramma/program/bin/sync.sh setup --agents codex,copilot --dry-run
+~/.local/share/engramma/program/bin/sync.sh setup --agents codex,copilot --non-interactive
 ```
 
 To attach an existing archive, pass its path or Git URL to `setup`. See [Commands](commands.md) for every option.

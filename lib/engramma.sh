@@ -174,6 +174,12 @@ ensure_engramma_command() {
 	done
 	for entry in "${wanted[@]}"; do
 		IFS='|' read -r file link target <<<"$entry"
+		# A link to a copy of the program that no longer exists (a clone deleted
+		# after installing the package) moves to this copy.
+		if [[ -L "$link" && ! -e "$link" && "$(readlink "$link")" != "$file" ]]; then
+			relink_to_this_program "$file" "$link" "$target"
+			continue
+		fi
 		if [[ -L "$link" && "$(readlink "$link")" != "$file" ]]; then
 			elsewhere+=("$link")
 			fix+=("ln -sfn $(tilde "$file") $(tilde "$link")")
@@ -204,6 +210,25 @@ check_zsh_completion() {
 	# shellcheck disable=SC2016 # the line is written literally, zsh expands it
 	line='fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)'
 	fix_with 22 "${CMD}printf '%s\\n' '$line' >> ~/.zshenv${RESET}, then open a new terminal"
+}
+
+relink_to_this_program() {
+	local file="$1" link="$2" label="$3" previous
+	previous="$(readlink "$link")"
+	case "$MODE" in
+		dry) would "${REF}$label${RESET}: $(path "$previous") no longer exists, would point to $(path "$file")" ;;
+		check)
+			problem "${REF}$label${RESET}: points to $(path "$previous"), which no longer exists"
+			fix_with 5 "${CMD}$(shell_path "$PROGRAM_DIR/bin/sync.sh") setup${RESET}"
+			;;
+		*)
+			if ln -sfn -- "$file" "$link"; then
+				ok "${REF}$label${RESET}: $(path "$previous") no longer exists, now points to $(path "$file")"
+			else
+				problem "${REF}$label${RESET}: cannot point it to $(path "$file")"
+			fi
+			;;
+	esac
 }
 
 # The links would point into the engramma folder about to be deleted.
