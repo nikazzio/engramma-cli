@@ -140,3 +140,21 @@ STUB
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"global: cannot read the mise programs"* ]]
 }
+
+@test "tools finds the programs of requires.txt installed with mise, outside the PATH of the shell" {
+	mkdir -p "$TEST_ROOT/mise-bin"
+	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/mise-bin/missing-here"
+	chmod +x "$TEST_ROOT/mise-bin/missing-here"
+	cat >"$ENGRAMMA_MISE" <<EOF
+#!/bin/sh
+case "\$1" in
+	ls) cat "$FAKE_MISE_LS" ;;
+	env) echo "export PATH='$TEST_ROOT/mise-bin:\$PATH'" ;;
+esac
+exit 0
+EOF
+	unset ENGRAMMA_NO_MISE
+	run "$SYNC" tools global
+	[[ "$output" == *"missing-here"*"requires.txt"* ]]
+	[[ "$output" != *"missing-here"*"to install"* ]]
+}

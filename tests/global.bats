@@ -526,11 +526,13 @@ EOF2
 @test "reports code-review-graph not connected to Claude Code and Codex" {
 	fake_command "$TEST_ROOT/bin/code-review-graph"
 	fake_command "$TEST_ROOT/bin/codex"
+	# A claude that registers nothing, never the one installed on the computer.
+	fake_command "$TEST_ROOT/bin/claude"
 	printf 'code-review-graph\ncodex\n' >"$GLOBAL/requires.txt"
 	echo 'code-review-graph' >"$GLOBAL/integrations.txt"
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
-	"$SYNC" setup >/dev/null || true
+	PATH="$TEST_ROOT/bin:$PATH" "$SYNC" setup >/dev/null || true
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -541,6 +543,35 @@ EOF2
 	printf '[mcp_servers.code-review-graph]\n' >>"$HOME/.codex/config.toml"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 0 ]
+}
+
+@test "setup registers the code-review-graph MCP in Claude Code" {
+	fake_command "$TEST_ROOT/bin/code-review-graph"
+	printf '#!/bin/sh\necho "$*" >>"%s/claude.log"\n' "$TEST_ROOT" >"$TEST_ROOT/bin/claude"
+	chmod +x "$TEST_ROOT/bin/claude"
+	echo 'claude' >"$GLOBAL/requires.txt"
+	echo 'code-review-graph' >"$GLOBAL/integrations.txt"
+
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --dry-run
+	[[ "$output" == *"MCP code-review-graph: would register it in Claude Code"* ]]
+	! grep -qs 'mcp add' "$TEST_ROOT/claude.log"
+
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	[[ "$output" == *"MCP code-review-graph registered in Claude Code"* ]]
+	grep -q "mcp add -s user code-review-graph -- $TEST_ROOT/bin/code-review-graph serve --auto-watch" "$TEST_ROOT/claude.log"
+}
+
+# Equal JSON once the folders allowed on this computer only are left out.
+same_settings_but_local_folders() {
+	"$PYTHON" -c '
+import json, sys
+def strip(path):
+    data = json.load(open(path))
+    data.get("permissions", {}).pop("additionalDirectories", None)
+    if data.get("permissions") == {}:
+        del data["permissions"]
+    return data
+sys.exit(0 if strip(sys.argv[1]) == strip(sys.argv[2]) else 1)' "$1" "$2"
 }
 
 use_merged_settings() {
@@ -612,7 +643,7 @@ json_value() {
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
-	cmp -s "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	same_settings_but_local_folders "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
 
 	run "$SYNC" check
 	[ "$status" -eq 0 ]
@@ -690,7 +721,7 @@ json_value() {
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
-	cmp "$ENGRAMMA_CLAUDE_HOME/settings.json" "$GLOBAL/claude/settings.json"
+	same_settings_but_local_folders "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
 }
 
 @test "alternating archives preserves settings and isolates merge bases by destination" {
@@ -774,4 +805,166 @@ json_value() {
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"blue"' ]
+}
+
+# An integration off on this computer: its hooks and files stay in engramma only.
+use_integration_off_here() {
+	cat >"$GLOBAL/links.txt" <<'EOF2'
+claude/settings.json  ${CLAUDE_HOME}/settings.json  merge
+tool/config.toml      ${XDG_CONFIG_HOME}/tool/config.toml  @tool
+EOF2
+	mkdir -p "$GLOBAL/tool"
+	echo 'key = 1' >"$GLOBAL/tool/config.toml"
+	printf 'tool  hooks=tool-agent-state  # install tool\nother\n' >"$GLOBAL/integrations.txt"
+	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
+{"theme": "dark", "hooks": {"SessionStart": [
+  {"hooks": [{"type": "command", "command": "eng session-start"}]},
+  {"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}]}
+]}}
+EOF2
+}
+
+@test "an integration active everywhere keeps its hooks and files on this computer" {
+	use_integration_off_here
+	run "$SYNC" setup
+	[ "$(readlink "$XDG_CONFIG_HOME/tool/config.toml")" = "$GLOBAL/tool/config.toml" ]
+	grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	[[ "$output" == *"tool-agent-state.sh: file does not exist"* ]]
+}
+
+@test "an integration off on this computer leaves out its hooks and files, kept in engramma" {
+	use_integration_off_here
+	run "$SYNC" setup --integrations other
+	[ "$status" -eq 0 ]
+	[ ! -e "$XDG_CONFIG_HOME/tool/config.toml" ]
+	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q 'eng session-start' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q tool-agent-state "$GLOBAL/claude/settings.json"
+	[[ "$output" != *"tool-agent-state"* ]]
+
+	# A change made here reaches engramma without dropping the hooks of the other computers.
+	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["theme"] = "light"; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" session-start
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"light"' ]
+	grep -q tool-agent-state "$GLOBAL/claude/settings.json"
+	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+
+	run "$SYNC" check
+	[[ "$output" != *"tool-agent-state"* ]]
+}
+
+@test "turning an integration off detaches its files and removes its hooks here" {
+	use_integration_off_here
+	run "$SYNC" setup
+	[ -L "$XDG_CONFIG_HOME/tool/config.toml" ]
+	run "$SYNC" setup --integrations other
+	[ "$status" -eq 0 ]
+	[ ! -L "$XDG_CONFIG_HOME/tool/config.toml" ]
+	[ "$(cat "$XDG_CONFIG_HOME/tool/config.toml")" = 'key = 1' ]
+	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q tool-agent-state "$GLOBAL/claude/settings.json"
+}
+
+@test "the files of an integration off here are not checked for absolute paths" {
+	use_integration_off_here
+	echo 'script = "/home/someone-else/tool/badges.py"' >"$GLOBAL/tool/config.toml"
+	run "$SYNC" setup
+	[[ "$output" == *"/home/someone-else/tool/badges.py"* ]]
+	run "$SYNC" setup --integrations other
+	[[ "$output" != *"/home/someone-else/tool/badges.py"* ]]
+}
+
+@test "a missing hook of an integration says which integration installs it" {
+	use_merged_settings
+	printf 'helper  # curl https://example.test/helper | sh\n' >"$GLOBAL/integrations.txt"
+	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
+{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/helper-hook.sh"}]}]}}
+EOF2
+	run "$SYNC" setup
+	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/helper-hook.sh: file does not exist, it comes with helper"* ]]
+	[[ "$output" == *"install helper: curl https://example.test/helper | sh"* ]]
+}
+
+@test "a file marked later for an integration off here becomes an independent copy" {
+	use_integration_off_here
+	sed -i 's/  @tool$//' "$GLOBAL/links.txt"
+	"$SYNC" setup --integrations other >/dev/null
+	[ -L "$XDG_CONFIG_HOME/tool/config.toml" ]
+
+	sed -i 's#tool/config.toml$#tool/config.toml  @tool#' "$GLOBAL/links.txt"
+	run "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"integration tool off on this computer, still linked in ~/.config/tool/config.toml"* ]]
+
+	run "$SYNC" setup
+	[ ! -L "$XDG_CONFIG_HOME/tool/config.toml" ]
+	[ "$(cat "$XDG_CONFIG_HOME/tool/config.toml")" = 'key = 1' ]
+}
+
+@test "a hook of an integration off here does not hide a missing hook on the same JSON line" {
+	use_integration_off_here
+	# Linked, not merged: the settings Claude Code reads keep the compact line.
+	sed -i 's#  merge$##' "$GLOBAL/links.txt"
+	printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}, {"type": "command", "command": "~/.claude/hooks/active-missing.sh"}]}]}}\n' >"$GLOBAL/claude/settings.json"
+	run "$SYNC" setup --integrations other
+	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/active-missing.sh: file does not exist"* ]]
+	[[ "$output" != *"tool-agent-state"* ]]
+}
+
+@test "a missing hook matched by hooks= names its integration and how to install it" {
+	use_merged_settings
+	printf 'terminal  hooks=tool-agent-state  # install terminal\n' >"$GLOBAL/integrations.txt"
+	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
+{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}]}]}}
+EOF2
+	run "$SYNC" setup
+	[[ "$output" == *"tool-agent-state.sh: file does not exist, it comes with terminal"* ]]
+	[[ "$output" == *"install terminal: install terminal"* ]]
+}
+
+@test "turning off a built-in integration without hooks= leaves out the hooks named after it" {
+	use_merged_settings
+	printf 'boost  # curl https://example.test/boost | sh\n' >"$GLOBAL/integrations.txt"
+	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
+{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/boost-hook-claude.sh"}]}]}}
+EOF2
+	run "$SYNC" setup --integrations none
+	[ "$status" -eq 0 ]
+	! grep -q boost-hook-claude "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q boost-hook-claude "$GLOBAL/claude/settings.json"
+	[[ "$output" != *"boost-hook-claude"* ]]
+}
+
+@test "setup lets Claude Code read the archive on this computer only" {
+	use_merged_settings
+	run "$SYNC" check
+	[[ "$output" != *"additionalDirectories"* ]]
+	run "$SYNC" setup
+	[[ "$output" == *"archive folder added to Claude Code permissions.additionalDirectories"* ]]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$(realpath "$ENGRAMMA_DIR")\"]" ]
+	! grep -q additionalDirectories "$GLOBAL/claude/settings.json"
+
+	run "$SYNC" check
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"not in permissions.additionalDirectories"* ]]
+
+	run "$SYNC" setup
+	[[ "$output" != *"archive folder added"* ]]
+}
+
+@test "the folders allowed to Claude Code stay on their own computer in both directions" {
+	use_merged_settings
+	echo '{"theme": "dark", "permissions": {"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)"]}}' >"$GLOBAL/claude/settings.json"
+	"$SYNC" setup >/dev/null
+	local here
+	here="$(realpath "$ENGRAMMA_DIR")"
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]')" = "{\"allow\": [\"Bash(ls:*)\"], \"additionalDirectories\": [\"$here\"]}" ]
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["permissions"]["additionalDirectories"]')" = '["/home/other/archive"]' ]
+
+	# A folder added here and a rule changed here: the rule goes to engramma, the folder does not.
+	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["permissions"]["additionalDirectories"].append("/tmp/here"); d["permissions"]["allow"] = ["Bash(ls:*)", "Bash(pwd)"]; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" session-start
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["permissions"]')" = '{"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)", "Bash(pwd)"]}' ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$here\", \"/tmp/here\"]" ]
 }

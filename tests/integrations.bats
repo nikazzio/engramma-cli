@@ -39,11 +39,37 @@ teardown() {
 	[[ "$output" == *"boost"* ]]
 }
 
-@test "an unknown integration is reported" {
-	echo made-up >>"$GLOBAL/integrations.txt"
+@test "an integration engramma does not know is a custom one, without checks" {
+	printf 'boost\nmade-up  hooks=made-up-hook  # install made-up\n' >"$GLOBAL/integrations.txt"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"made-up"*"custom"* ]]
+}
+
+@test "setup --integrations keeps only some integrations active on this computer" {
+	printf 'boost\ncode-review-graph\n' >"$GLOBAL/integrations.txt"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --integrations made-up
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"made-up: not in"* ]]
+	[ ! -d "$XDG_CONFIG_HOME/engramma/integration-profiles" ]
+
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --integrations boost
+	[[ "$output" == *"selection saved for this computer: boost"* ]]
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"code-review-graph"*"off on this computer"* ]]
+
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --integrations all
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"made-up"*"unknown"* ]]
+	[[ "$output" != *"off on this computer"* ]]
+}
+
+@test "--integrations needs a list, all or none, and only with setup" {
+	run "$SYNC" setup --integrations 'Bad Name'
+	[ "$status" -eq 2 ]
+	run "$SYNC" check --integrations boost
+	[ "$status" -eq 2 ]
 }
 
 @test "without the list no integration is active, and none is checked" {

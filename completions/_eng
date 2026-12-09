@@ -29,7 +29,7 @@ else
 	elif [[ $words[offset] == list ]]; then
 		option_list+=('--json:result as JSON')
 	elif [[ $words[offset] == setup ]]; then
-		option_list+=('--wizard:guided configuration' '--agents:agents to configure' '--claude-memory:Claude memory sync')
+		option_list+=('--wizard:guided configuration' '--agents:agents to configure' '--claude-memory:Claude memory sync' '--integrations:integrations active on this computer')
 	elif [[ $words[offset] == detach && $words[offset+1] == all ]]; then
 		option_list+=('--uninstall:remove the installation files')
 	elif [[ $words[offset] == sync ]]; then
@@ -50,6 +50,7 @@ case $words[CURRENT-1] in
 	--path | --data-dir) _files -/; return ;;
 	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;
+	--integrations) compadd all none ${(f)"$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/global/integrations.txt" 2>/dev/null)"}; return ;;
 	-j | --jobs) _message 'number of repos at once'; return ;;
 esac
 

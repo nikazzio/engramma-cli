@@ -1,0 +1,4 @@
+# Tools to develop and test engramma (see CONTRIBUTING.md)
+[tools]
+bats = "latest"
+shellcheck = "latest"

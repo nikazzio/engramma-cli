@@ -94,7 +94,11 @@ wizard_archive() {
 			*) echo "   Choose one of the menu items."; continue ;;
 		esac
 		[[ -n "$input" ]] || { echo "   Enter the archive directory."; continue; }
-		case "$input" in \~/*) input="$HOME/${input:2}" ;; esac
+		case "$input" in
+			\~/*) input="$HOME/${input:2}" ;;
+			/*) ;;
+			*) echo "   Write a full path: one starting with / or with ~/."; continue ;;
+		esac
 		wizard_destination="$(realpath -m -- "$input")" || continue
 		check_saved_archive "$wizard_destination" || continue
 		wizard_agents=none
@@ -157,6 +161,7 @@ wizard_setup_command() {
 	$VERBOSE && options+=(-v)
 	agent_in_list "$wizard_agents" claude || memory=off
 	options+=(--agents "$wizard_agents" --claude-memory "$memory")
+	[[ -z "$wizard_integrations" ]] || options+=(--integrations "$wizard_integrations")
 	case "$wizard_kind" in
 		remote) invocation+=(setup "$wizard_source" "$wizard_destination") ;;
 		local) invocation+=(setup "$wizard_destination") ;;
@@ -167,7 +172,7 @@ wizard_setup_command() {
 		new) invocation+=(--data-dir "$wizard_destination" setup) ;;
 	esac
 	if [[ "$1" == preview ]]; then
-		ENGRAMMA_LOG_FILE=/dev/null "${invocation[@]}" "${options[@]}" --plain --non-interactive --dry-run
+		ENGRAMMA_LOG_FILE=/dev/null "${invocation[@]}" "${options[@]}" --non-interactive --dry-run
 	else
 		"${invocation[@]}" "${options[@]}"
 	fi
@@ -176,8 +181,9 @@ wizard_setup_command() {
 wizard_preview() {
 	local memory="off"
 	if agent_in_list "$wizard_agents" claude && [[ "$wizard_memory" == on ]]; then memory="on"; fi
-	printf '\n%s\n' "4. Preview"
+	printf '\n%s\n' "5. Preview: nothing has been changed yet"
 	printf '   Archive: %s\n   Agents: %s\n   Claude memory: %s\n' "$(tilde "$wizard_destination")" "$wizard_agents" "$memory"
+	[[ -z "$wizard_integrations" ]] || printf '   Integrations: %s\n' "$wizard_integrations"
 	case "$wizard_kind" in
 		new)
 			"$wizard_program" init "$wizard_destination" --dry-run || return
@@ -191,6 +197,43 @@ wizard_preview() {
 	esac
 }
 
+# The integrations of an archive already on this computer, active here or not.
+# A cloned or new archive keeps them all: eng setup --integrations changes it later.
+wizard_choose_integrations() {
+	local file="$wizard_destination/global/integrations.txt" names=() name default=all entry valid
+	wizard_integrations=""
+	[[ "$wizard_kind" == reuse || "$wizard_kind" == local ]] || return 0
+	mapfile -t names < <(read_list_entries "$file" | awk '{ print $1 }')
+	((${#names[@]})) || return 0
+	local profile
+	profile="$(integration_profile_path "$wizard_destination")" || return 1
+	if [[ -f "$profile" ]]; then default="$(head -n 1 "$profile")"; fi
+	printf '\n%s\n' "4. Integrations"
+	printf '   In the archive: %s\n' "${names[*]}"
+	echo "   Write the ones active on this computer separated by commas, all or none."
+	echo "   The others keep their hooks and files in the archive, for the other computers."
+	while wizard_read "Integrations [$default, b back, q cancel]"; do
+		[[ "$wizard_answer" != b ]] || return 2
+		wizard_answer="${wizard_answer:-$default}"
+		valid=false
+		if valid_integration_selection "$wizard_answer"; then
+			valid=true
+			if [[ "$wizard_answer" != all && "$wizard_answer" != none ]]; then
+				IFS=, read -ra entry <<<"$wizard_answer"
+				for name in "${entry[@]}"; do
+					[[ " ${names[*]} " == *" $name "* ]] || valid=false
+				done
+			fi
+		fi
+		if $valid; then
+			wizard_integrations="$wizard_answer"
+			return 0
+		fi
+		echo "   Choose from ${names[*]}, all or none."
+	done
+	return 1
+}
+
 wizard_offer_workspace() {
 	local ENGRAMMA_DIR="$wizard_destination" workspace candidate list=()
 	[[ "$wizard_kind" != new ]] || return 0
@@ -199,7 +242,7 @@ wizard_offer_workspace() {
 		[[ " $RESERVED_NAMES " != *" $workspace "* ]] && is_workspace "$workspace" && list+=("$workspace")
 	done
 	((${#list[@]})) || return 0
-	printf '\n%s\n' "5. First workspace"
+	printf '\n%s\n' "6. First workspace"
 	printf '   Available: %s\n' "${list[*]}"
 	echo "   Sync can clone or update the repos and push notes and memory to the archive remote."
 	while wizard_read "Workspace to sync [enter to skip]"; do
@@ -222,7 +265,7 @@ wizard_offer_workspace() {
 
 run_setup_wizard() (
 	local wizard_tty wizard_answer="" wizard_program="$PROGRAM_DIR/bin/sync.sh"
-	local wizard_kind="" wizard_source="" wizard_destination="" wizard_agents=none wizard_memory=off
+	local wizard_kind="" wizard_source="" wizard_destination="" wizard_agents=none wizard_memory=off wizard_integrations=""
 	local step=archive result
 	if ! { exec {wizard_tty}<>/dev/tty; } 2>/dev/null; then
 		say_fail "the guided setup needs an interactive terminal"
@@ -241,13 +284,23 @@ run_setup_wizard() (
 				;;
 			memory)
 				wizard_choose_memory
-				case $? in 0) step=review ;; 2) step=agents ;; *) break ;; esac
+				case $? in 0) step=integrations ;; 2) step=agents ;; *) break ;; esac
+				;;
+			integrations)
+				wizard_choose_integrations
+				case $? in
+					0) step=review ;;
+					2) if agent_in_list "$wizard_agents" claude; then step=memory; else step=agents; fi ;;
+					*) break ;;
+				esac
 				;;
 			review)
 				wizard_preview
 				result=$?
 				[[ "$MODE" != dry ]] || return "$result"
 				if ((result > 1)); then return "$result"; fi
+				echo ""
+				echo "Nothing has been changed yet: the lines above are a preview."
 				while wizard_read "Apply the setup? [y apply, e edit, N cancel]"; do
 					case "${wizard_answer,,}" in
 						y | yes)

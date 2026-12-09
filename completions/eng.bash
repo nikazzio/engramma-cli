@@ -45,6 +45,10 @@ _eng() {
 			mapfile -t COMPREPLY < <(compgen -W 'on off' -- "$current")
 			return 0
 			;;
+		--integrations)
+			mapfile -t COMPREPLY < <(compgen -W "all none $(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/global/integrations.txt" 2>/dev/null)" -- "$current")
+			return 0
+			;;
 		-j | --jobs) return 0 ;;
 	esac
 	if [[ "$current" == -* ]]; then
@@ -56,7 +60,7 @@ _eng() {
 			case "${COMP_WORDS[offset]}" in
 				save) words+=" --require-push" ;;
 				sync) words+=" -v --verbose -n --dry-run --path --repo -j --jobs --prune" ;;
-				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory" ;;
+				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --integrations" ;;
 				detach)
 					words+=" -v --verbose -n --dry-run"
 					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"

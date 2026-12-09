@@ -649,14 +649,20 @@ path_without_pattern() {
 # settings file, not absolute. Elsewhere in the settings (Bash rules compare the
 # text of the command, additionalDirectories does not document ~) there is no
 # portable form: those paths are reported only when they do not exist here.
-# Memories (written by Claude) and merged files (rewritten by their programs) are
-# left out.
+# Memories (written by Claude), merged files (rewritten by their programs) and the
+# files of integrations off on this computer are left out.
 check_absolute_paths() {
-	local file found value rest relative absent
+	local file found value rest relative absent source destination integration tokens=()
 	local -A seen=() merged=()
 	while read -r file; do
 		merged["$GLOBAL_DIR/$file"]=1
 	done < <(awk '!/^[[:space:]]*#/ && $3 == "merge" { print $1 }' "$GLOBAL_DIR/links.txt" 2>/dev/null)
+	# The files of an integration off on this computer hold the paths of the others.
+	while read -r source destination rest; do
+		read -ra tokens <<<"$rest"
+		integration="$(link_integration "${tokens[@]}")"
+		[[ -z "$integration" ]] || integration_enabled "$integration" || merged["$GLOBAL_DIR/$source"]=1
+	done < <(global_entries)
 	while IFS=: read -r file value; do
 		[[ -z "${merged[$file]:-}" ]] || continue
 		relative="${file#"$ENGRAMMA_DIR/"}" value="${value//\"/}"

@@ -229,11 +229,17 @@ check_codex_code_graph() {
 	integration_enabled code-review-graph && command -v code-review-graph >/dev/null || return 0
 	if grep -qs '^\[mcp_servers\.code-review-graph\]' "$CODEX_CONFIG"; then
 		fine "MCP code-review-graph registered in Codex"
-	else
-		problem "MCP code-review-graph not registered in Codex"
-		# shellcheck disable=SC2088 # shown to the user, who runs it in a shell
-		fix_with 50 "${CMD}codex mcp add code-review-graph -- ~/.local/share/mise/shims/code-review-graph serve --auto-watch${RESET}"
+		return 0
 	fi
+	case "$MODE" in
+		dry) would "MCP code-review-graph: would register it in Codex" ;;
+		run) register_code_graph_server Codex codex mcp add code-review-graph -- "$(code_graph_server)" serve --auto-watch ;;
+		*)
+			problem "MCP code-review-graph not registered in Codex ${DIM}(eng setup registers it)${RESET}"
+			# shellcheck disable=SC2088 # shown to the user, who runs it in a shell
+			fix_with 50 "${CMD}codex mcp add code-review-graph -- ~/.local/share/mise/shims/code-review-graph serve --auto-watch${RESET}"
+			;;
+	esac
 }
 
 CODEX_PLUGINS_FILE="$GLOBAL_DIR/codex/plugins.txt"
