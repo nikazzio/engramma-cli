@@ -62,6 +62,8 @@ setup_sandbox() {
 	echo 'eval "$(mise activate bash)"' >"$HOME/.bashrc"
 	# shellcheck disable=SC2016
 	echo 'eval "$(mise activate zsh)"' >"$HOME/.zshrc"
+	# shellcheck disable=SC2016
+	echo 'fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)' >"$HOME/.zshenv"
 
 	WORKSPACE="$HOME/workspace/demo"
 	NOTES="$ENGRAMMA_DIR/workspaces/demo"

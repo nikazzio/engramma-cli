@@ -31,8 +31,12 @@ global_entries() {
 }
 
 link_global() {
-	has_global_config || return 0
+	if ! has_global_config; then
+		keep_removed_global_links
+		return 0
+	fi
 	section "global files"
+	keep_removed_global_links
 
 	local source destination how rest tokens=()
 	while read -r source destination how rest; do
@@ -52,6 +56,72 @@ link_global() {
 		fi
 	done < <(global_entries)
 	if agent_enabled claude; then check_claude_hooks; fi
+}
+
+# A file removed from global/ leaves its link pointing nowhere on every computer
+# where engramma had linked it. Like detach, the link becomes an independent copy,
+# here of the last version in the history: the computer keeps working as before.
+# The candidates are the destinations ever listed in links.txt, so an archive
+# updated with a plain git pull and links made by older versions are covered too.
+# Prints "<result>\t<source>\t<link>", result kept, failed, pending or uncommitted.
+removed_global_links() {
+	local mode="$1" source destination link commit
+	is_engramma_repo || return 0
+	while read -r source destination _; do
+		[[ -n "$destination" ]] || continue
+		link="$(expand_global_destination "$destination")" || continue
+		[[ -L "$link" && "$(readlink -- "$link")" == "$GLOBAL_DIR/$source" && ! -e "$link" ]] || continue
+		if engramma_git cat-file -e "HEAD:global/$source" 2>/dev/null; then
+			printf 'uncommitted\t%s\t%s\n' "$source" "$link"
+			continue
+		fi
+		if [[ "$mode" != run ]]; then
+			printf 'pending\t%s\t%s\n' "$source" "$link"
+			continue
+		fi
+		commit="$(engramma_git log -1 --format=%H --diff-filter=D -- "global/$source" 2>/dev/null)"
+		if [[ -n "$commit" ]] && restore_removed_global_file "$commit^" "global/$source" "$link"; then
+			printf 'kept\t%s\t%s\n' "$source" "$link"
+		else
+			printf 'failed\t%s\t%s\n' "$source" "$link"
+		fi
+	done < <(engramma_git log --format= -p -- "global/links.txt" 2>/dev/null |
+		sed -nE 's/^[-+]([^-+].*)$/\1/p' | sed -E 's/[[:space:]]*#.*$//' | grep -vE '^[[:space:]]*$' | sort -u)
+}
+
+# Writes the file as it was in the given commit in place of the link.
+restore_removed_global_file() (
+	local revision="$1" file="$2" link="$3" entry permissions staging
+	entry="$(engramma_git ls-tree "$revision" -- "$file")" || return 1
+	case "${entry%% *}" in
+		100644) permissions=644 ;;
+		100755) permissions=755 ;;
+		*) return 1 ;;
+	esac
+	staging="$(mktemp -- "${link}.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	engramma_git show "$revision:$file" >"$staging" &&
+		chmod "$permissions" -- "$staging" &&
+		mv -T -- "$staging" "$link"
+)
+
+keep_removed_global_links() {
+	local result source link
+	while IFS=$'\t' read -r result source link; do
+		case "$result" in
+			kept) ok "${FILE}$source${RESET}: removed from engramma, $(path "$link") is now an independent copy of its last version" ;;
+			failed) problem "${FILE}$source${RESET}: removed from engramma, cannot restore its last version in $(path "$link")" ;;
+			uncommitted) problem "${FILE}$source${RESET}: deleted in engramma but not committed, $(path "$link") points to nothing" ;;
+			pending)
+				if [[ "$MODE" == dry ]]; then
+					would "${FILE}$source${RESET}: removed from engramma, $(path "$link") would become an independent copy of its last version"
+				else
+					problem "${FILE}$source${RESET}: removed from engramma, $(path "$link") points to nothing"
+					fix_with 30 "${CMD}eng setup${RESET} ${DIM}(keeps its last version as an independent copy)${RESET}"
+				fi
+				;;
+		esac
+	done < <(removed_global_links "$MODE")
 }
 
 ensure_global_link() {
@@ -483,7 +553,7 @@ interactive_rc_file() {
 	esac
 }
 
-# Login shells get mise from shell/zprofile, interactive ones need it in their rc file.
+# The interactive shell gets the tools of mise only when its rc file activates it.
 check_mise_activation() {
 	local mise="$1" shell_name rc activation
 	shell_name="$(basename "${SHELL:-bash}")"

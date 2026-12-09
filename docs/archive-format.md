@@ -71,6 +71,8 @@ An entry can end with `@<integration>`, after `merge` if present: the file is li
 
 Supported placeholders are `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPILOT_HOME}`, and `${XDG_CONFIG_HOME}`. The `merge` mode keeps a local JSON copy and merges it in both directions. See [Merged settings](multi-computer.md#merged-settings).
 
+To stop sharing a linked file, delete it from `global/` and its entry from `links.txt`, then commit. On every computer that had it linked, the session start hook, `eng setup` and `eng sync` replace the link with an independent copy of its last version, so the computer keeps working as before. After a plain `git pull`, `eng check` reports the link that points to nothing and `eng setup` keeps the copy.
+
 ## Skills
 
 Put a shared skill in `skills/<skill>/SKILL.md` and repository-specific skills under the corresponding workspace. List external skills in `skills-ignore.txt`, one name per line, to omit them from the unversioned-skill check. See [Agents](agents.md#skills).

@@ -76,6 +76,7 @@ pull_engramma() {
 	stop_activity
 	put " engramma: fast-forward of $(plural "$behind" commit) from $(engramma_git rev-parse --abbrev-ref '@{upstream}')$BADGE_MARK${BADGES[ok]}"
 	ENGRAMMA_UPDATED=$behind
+	keep_removed_global_links
 }
 
 report_engramma() {
@@ -187,6 +188,22 @@ ensure_engramma_command() {
 	if [[ -L "$ENGRAMMA_COMMAND_LINK" && ":$PATH:" != *":$(dirname "$ENGRAMMA_COMMAND_LINK"):"* ]]; then
 		warn "$(path "$(dirname "$ENGRAMMA_COMMAND_LINK")") is not in PATH: eng and engramma cannot be found"
 	fi
+	check_zsh_completion
+}
+
+# zsh reads completions only from the folders in fpath when compinit runs, and
+# compinit can run before ~/.zshrc (in /etc/zsh/zshrc): ~/.zshenv comes first.
+check_zsh_completion() {
+	local folder="$ENGRAMMA_DATA_HOME/zsh/site-functions" line
+	[[ "$(basename "${SHELL:-bash}")" == zsh && -L "$folder/_eng" ]] || return 0
+	if grep -qsF "zsh/site-functions" "$HOME/.zshenv" "$HOME/.zprofile" "$HOME/.zshrc"; then
+		fine "completion of eng in fpath"
+		return 0
+	fi
+	problem "completion of eng not in fpath: Tab does not complete the commands of eng in zsh"
+	# shellcheck disable=SC2016 # the line is written literally, zsh expands it
+	line='fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)'
+	fix_with 22 "${CMD}printf '%s\\n' '$line' >> ~/.zshenv${RESET}, then open a new terminal"
 }
 
 # The links would point into the engramma folder about to be deleted.
@@ -228,6 +245,7 @@ session_start_report() {
 	fi
 
 	session_merge_report
+	session_removed_links_report
 
 	local changed ahead=0
 	changed="$(engramma_changed_files)"
@@ -251,6 +269,17 @@ status_line() {
 }
 
 # Merges the settings marked "merge" in links.txt, without asking anything.
+session_removed_links_report() {
+	local result source link
+	while IFS=$'\t' read -r result source link; do
+		case "$result" in
+			kept) echo "engramma: $source was removed from engramma; $(tilde "$link") is now an independent copy of its last version." ;;
+			failed) echo "engramma: $source was removed from engramma and its last version could not be restored in $(tilde "$link"). Retry with eng setup." ;;
+			uncommitted) echo "engramma: $source is deleted in engramma but not committed; $(tilde "$link") points to nothing." ;;
+		esac
+	done < <(removed_global_links run)
+}
+
 session_merge_report() {
 	[[ -n "$PYTHON" ]] && has_global_config || return 0
 	local source destination how rest kind path result applied=() adopted=() conflicts=() failed=() tokens=()

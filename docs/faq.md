@@ -53,7 +53,13 @@ git -C ~/engramma pull --ff-only
 
 ## Fix shell completion
 
-Setup links Bash completions under `$XDG_DATA_HOME/bash-completion/completions/` and Zsh completions under `$XDG_DATA_HOME/zsh/site-functions/`. `XDG_DATA_HOME` defaults to `~/.local/share`. In Zsh, add the directory to `fpath` before `compinit`.
+Setup links Bash completions under `$XDG_DATA_HOME/bash-completion/completions/` and Zsh completions under `$XDG_DATA_HOME/zsh/site-functions/`. `XDG_DATA_HOME` defaults to `~/.local/share`. In Zsh, add the directory to `fpath` before `compinit`. `compinit` can run before `~/.zshrc` (Ubuntu calls it in `/etc/zsh/zshrc`), so the safe place is `~/.zshenv`:
+
+```zsh
+fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)
+```
+
+In Zsh, `eng check` reports a completion that is not in `fpath`.
 
 ## Limits
 

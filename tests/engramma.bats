@@ -184,6 +184,103 @@ push_from_other_computer() {
 	[ ! -L "$data/zsh/site-functions/_eng" ]
 }
 
+@test "in zsh check says how to put the completion of eng in fpath" {
+	"$SYNC" setup >/dev/null
+	rm "$HOME/.zshenv"
+
+	SHELL=/bin/zsh run "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"completion of eng not in fpath"* ]]
+	[[ "$output" == *'fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)'"' >> ~/.zshenv"* ]]
+
+	echo 'fpath=(~/.local/share/zsh/site-functions $fpath)' >>"$HOME/.zshrc"
+	SHELL=/bin/zsh run "$SYNC" check
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"not in fpath"* ]]
+
+	SHELL=/bin/bash run "$SYNC" check
+	[[ "$output" != *"fpath"* ]]
+}
+
+# A global file linked on this computer, in the archive and on the remote.
+link_global_profile() {
+	mkdir -p "$ENGRAMMA_DIR/global/shell"
+	printf 'export FROM_ENGRAMMA=1\n' >"$ENGRAMMA_DIR/global/shell/profile"
+	printf 'shell/profile ${HOME}/.profile-test\n' >"$ENGRAMMA_DIR/global/links.txt"
+	git -C "$ENGRAMMA_DIR" add -A
+	git -C "$ENGRAMMA_DIR" commit --quiet -m "global profile"
+	git -C "$ENGRAMMA_DIR" push --quiet
+	"$SYNC" setup >/dev/null || true
+	[ "$(readlink "$HOME/.profile-test")" = "$ENGRAMMA_DIR/global/shell/profile" ]
+}
+
+# The other computer stops sharing the file: entry and file removed.
+remove_global_profile_on_other_computer() {
+	local other="$TEST_ROOT/other"
+	[[ -d "$other" ]] || git clone --quiet "$TEST_ROOT/remotes/engramma.git" "$other"
+	git -C "$other" pull --quiet
+	git -C "$other" rm --quiet global/shell/profile
+	: >"$other/global/links.txt"
+	git -C "$other" commit --quiet -am "profile no longer shared"
+	git -C "$other" push --quiet
+}
+
+@test "the session start keeps a file removed from engramma as an independent copy" {
+	link_global_profile
+	remove_global_profile_on_other_computer
+
+	run "$SYNC" session-start
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"shell/profile was removed from engramma; ~/.profile-test is now an independent copy of its last version."* ]]
+	[ ! -L "$HOME/.profile-test" ]
+	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
+	[ "$(stat -c %a "$HOME/.profile-test")" = 644 ]
+
+	run "$SYNC" session-start
+	[[ "$output" != *"profile"* ]]
+}
+
+@test "after a plain git pull check reports the broken link and setup keeps the last version" {
+	link_global_profile
+	remove_global_profile_on_other_computer
+	git -C "$ENGRAMMA_DIR" pull --quiet
+
+	run "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"shell/profile: removed from engramma, ~/.profile-test points to nothing"* ]]
+	[ -L "$HOME/.profile-test" ]
+
+	run "$SYNC" setup --dry-run
+	[[ "$output" == *"~/.profile-test would become an independent copy of its last version"* ]]
+	[ -L "$HOME/.profile-test" ]
+
+	run "$SYNC" setup
+	[[ "$output" == *"shell/profile: removed from engramma, ~/.profile-test is now an independent copy of its last version"* ]]
+	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
+}
+
+@test "sync keeps a file removed from engramma while downloading the update" {
+	link_global_profile
+	remove_global_profile_on_other_computer
+
+	run "$SYNC" sync demo
+	[[ "$output" == *"~/.profile-test is now an independent copy of its last version"* ]]
+	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
+}
+
+@test "a global file deleted but not committed is reported, never restored" {
+	link_global_profile
+	rm "$ENGRAMMA_DIR/global/shell/profile"
+
+	run "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"shell/profile: deleted in engramma but not committed, ~/.profile-test points to nothing"* ]]
+
+	run "$SYNC" session-start
+	[[ "$output" == *"shell/profile is deleted in engramma but not committed"* ]]
+	[ -L "$HOME/.profile-test" ]
+}
+
 # What bash would propose after the given words of the command line.
 complete_eng() {
 	mkdir -p "$TEST_ROOT/bin"

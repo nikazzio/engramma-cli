@@ -69,6 +69,12 @@ Or in a Bash prompt:
 PS1='$(eng status 2>/dev/null) '"$PS1"
 ```
 
+Or once, when a terminal opens, as the last line of `~/.zshrc` or `~/.bashrc`:
+
+```bash
+eng status 2>/dev/null
+```
+
 ## Merged settings
 
 Use `merge` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, the values are preserved and interactive setup asks which to keep.
