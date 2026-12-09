@@ -46,7 +46,10 @@ link_global() {
 			continue
 		fi
 		read -ra tokens <<<"$how $rest"
-		global_link_enabled "$source" "$destination" "${tokens[@]}" || continue
+		if ! global_link_enabled "$source" "$destination" "${tokens[@]}"; then
+			release_disabled_integration_link "$source" "$destination" "${tokens[@]}"
+			continue
+		fi
 		if [[ ! -f "$GLOBAL_DIR/$source" ]]; then
 			problem "${FILE}$source${RESET}: listed in global/links.txt but missing from global/"
 		elif [[ "$how" == merge ]]; then
@@ -56,6 +59,22 @@ link_global() {
 		fi
 	done < <(global_entries)
 	if agent_enabled claude; then check_claude_hooks; fi
+}
+
+# A file of an integration off on this computer is not linked. A link made before
+# (the integration was on, or the archive marked the file only later) becomes an
+# independent copy, as when the integration is turned off.
+release_disabled_integration_link() {
+	local source="$1" link="$2" integration
+	integration="$(link_integration "${@:3}")"
+	[[ -n "$integration" ]] && ! integration_enabled "$integration" || return 0
+	[[ -L "$link" && "$(readlink -- "$link")" == "$GLOBAL_DIR/$source" ]] || return 0
+	if [[ "$MODE" == check ]]; then
+		problem "${FILE}$source${RESET}: integration $integration off on this computer, still linked in $(path "$link")"
+		fix_with 30 "${CMD}eng setup${RESET} ${DIM}(turns the link into an independent copy)${RESET}"
+	else
+		detach_link "$link" "$source"
+	fi
 }
 
 # A file removed from global/ leaves its link pointing nowhere on every computer
@@ -785,15 +804,43 @@ claude_hook_paths() {
 	while IFS= read -r text; do
 		excluded+=(-e "$text")
 	done < <(excluded_hook_texts)
-	grep '"command"' "$1" | { if ((${#excluded[@]})); then grep -vF "${excluded[@]}"; else cat; fi; } |
+	claude_settings_commands "$1" | { if ((${#excluded[@]})); then grep -vF "${excluded[@]}"; else cat; fi; } |
 		grep -oE "(\\\$HOME|~|$HOME)/[^\"' :\\\\]+" |
 		sed -E "s#^(\\\$HOME|~)#$HOME#"
+}
+
+# Every "command" value of a settings file, one per line, wherever it is in the JSON.
+claude_settings_commands() {
+	[[ -n "$PYTHON" ]] || return 0
+	"$PYTHON" -c '
+import json, sys
+def walk(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "command" and isinstance(item, str):
+                print(" ".join(item.splitlines()))
+            else:
+                walk(item)
+    elif isinstance(value, list):
+        for item in value:
+            walk(item)
+try:
+    walk(json.load(open(sys.argv[1], encoding="utf-8")))
+except (OSError, ValueError):
+    pass
+' "$1"
 }
 
 # The program of requires.txt or the integration that a path belongs to: a file named after it
 # (boost-hook-claude.sh) or a folder with its name (mise/shims).
 hook_owner() {
-	local name folder command
+	local name folder command integration
+	while read -r integration; do
+		if [[ "$1" == *"$(integration_hook_text "$integration")"* ]]; then
+			echo "$integration"
+			return
+		fi
+	done < <(archive_integrations)
 	name="$(basename "$1")"
 	folder="/$(dirname "${1#"$HOME"/}")/"
 	while read -r command; do

@@ -79,7 +79,7 @@ List active tools in `global/integrations.txt`, one per line: `<name> [hooks=<te
 | `code-review-graph` | Tool and MCP registration for Claude and Codex, which `eng setup` adds when missing |
 | `repomix` | Claude plugin and Codex skill |
 
-Any other name is a custom integration, without checks of its own. `hooks=<text>` marks the Claude Code hooks whose command contains the text as part of the integration, and `@<name>` after a destination in `links.txt` marks its files.
+Any other name is a custom integration, without checks of its own. `hooks=<text>` marks the Claude Code hooks whose command contains the text as part of the integration; without it, the name of the integration is the text, as for the known ones (`boost-hook-claude.sh` belongs to `boost`). `@<name>` after a destination in `links.txt` marks its files.
 
 ```text
 # global/integrations.txt
@@ -96,7 +96,7 @@ eng setup --integrations boost      # only boost here
 eng setup --integrations all        # back to every integration
 ```
 
-On a computer where an integration is off, its files in `links.txt` are not linked, and the merge of the Claude settings leaves its hooks out: they stay in the archive for the other computers, and changes made here never remove them. Turning an integration off replaces its links with independent copies and removes its hooks from this computer at the next merge. The guided setup asks the same question for an archive already on the computer.
+On a computer where an integration is off, its files in `links.txt` are not linked, and the merge of the Claude settings leaves its hooks out: they stay in the archive for the other computers, and changes made here never remove them. Turning an integration off replaces its links with independent copies and removes its hooks from this computer at the next merge. `eng setup` does the same for a file the archive marks later for an integration already off here, and `eng check` reports it. The guided setup asks the same question for an archive already on the computer.
 
 ## Optional project notes plugin
 

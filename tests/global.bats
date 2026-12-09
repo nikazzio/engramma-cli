@@ -872,3 +872,53 @@ EOF2
 	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/helper-hook.sh: file does not exist, it comes with helper"* ]]
 	[[ "$output" == *"install helper: curl https://example.test/helper | sh"* ]]
 }
+
+@test "a file marked later for an integration off here becomes an independent copy" {
+	use_integration_off_here
+	sed -i 's/  @tool$//' "$GLOBAL/links.txt"
+	"$SYNC" setup --integrations other >/dev/null
+	[ -L "$XDG_CONFIG_HOME/tool/config.toml" ]
+
+	sed -i 's#tool/config.toml$#tool/config.toml  @tool#' "$GLOBAL/links.txt"
+	run "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"integration tool off on this computer, still linked in ~/.config/tool/config.toml"* ]]
+
+	run "$SYNC" setup
+	[ ! -L "$XDG_CONFIG_HOME/tool/config.toml" ]
+	[ "$(cat "$XDG_CONFIG_HOME/tool/config.toml")" = 'key = 1' ]
+}
+
+@test "a hook of an integration off here does not hide a missing hook on the same JSON line" {
+	use_integration_off_here
+	# Linked, not merged: the settings Claude Code reads keep the compact line.
+	sed -i 's#  merge$##' "$GLOBAL/links.txt"
+	printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}, {"type": "command", "command": "~/.claude/hooks/active-missing.sh"}]}]}}\n' >"$GLOBAL/claude/settings.json"
+	run "$SYNC" setup --integrations other
+	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/active-missing.sh: file does not exist"* ]]
+	[[ "$output" != *"tool-agent-state"* ]]
+}
+
+@test "a missing hook matched by hooks= names its integration and how to install it" {
+	use_merged_settings
+	printf 'terminal  hooks=tool-agent-state  # install terminal\n' >"$GLOBAL/integrations.txt"
+	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
+{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}]}]}}
+EOF2
+	run "$SYNC" setup
+	[[ "$output" == *"tool-agent-state.sh: file does not exist, it comes with terminal"* ]]
+	[[ "$output" == *"install terminal: install terminal"* ]]
+}
+
+@test "turning off a built-in integration without hooks= leaves out the hooks named after it" {
+	use_merged_settings
+	printf 'boost  # curl https://example.test/boost | sh\n' >"$GLOBAL/integrations.txt"
+	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
+{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/boost-hook-claude.sh"}]}]}}
+EOF2
+	run "$SYNC" setup --integrations none
+	[ "$status" -eq 0 ]
+	! grep -q boost-hook-claude "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q boost-hook-claude "$GLOBAL/claude/settings.json"
+	[[ "$output" != *"boost-hook-claude"* ]]
+}

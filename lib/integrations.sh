@@ -6,7 +6,8 @@
 # knows how the known ones show up in the program, in Claude Code and in Codex;
 # any other name is a custom integration, with no checks of its own. hooks=<text>
 # marks the Claude Code hooks whose command contains the text as belonging to the
-# integration, and links.txt marks its files with @<name>.
+# integration (without it, the name of the integration), and links.txt marks its
+# files with @<name>.
 #
 # Each computer can keep only some of them active (eng setup --integrations):
 # where one is off, its hooks and files stay in the archive and are left out here.
@@ -49,13 +50,19 @@ integration_enabled() {
 	archive_integrations | grep -qxF "$1" && integration_selected "$1"
 }
 
-# The hooks= texts of the integrations of the archive that are off on this computer.
+# The text that marks the Claude Code hooks of an integration: its hooks= value,
+# otherwise its name (boost-hook-claude.sh belongs to boost).
+integration_hook_text() {
+	local text
+	text="$(integration_property "$1" hooks)"
+	echo "${text:-$1}"
+}
+
+# The hook texts of the integrations of the archive that are off on this computer.
 excluded_hook_texts() {
-	local name text
+	local name
 	while read -r name; do
-		integration_selected "$name" && continue
-		text="$(integration_property "$name" hooks)"
-		[[ -z "$text" ]] || echo "$text"
+		integration_selected "$name" || integration_hook_text "$name"
 	done < <(archive_integrations)
 }
 

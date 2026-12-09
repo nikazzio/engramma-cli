@@ -59,7 +59,7 @@ Setup links Bash completions under `$XDG_DATA_HOME/bash-completion/completions/`
 fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)
 ```
 
-In Zsh, `eng check` reports a completion that is not in `fpath`.
+In Zsh, `eng check` reports a completion that no active line of `~/.zshenv`, `~/.zprofile` or `~/.zshrc` puts in `fpath`.
 
 ## Limits
 

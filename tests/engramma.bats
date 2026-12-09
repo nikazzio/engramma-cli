@@ -188,6 +188,9 @@ push_from_other_computer() {
 	"$SYNC" setup >/dev/null
 	rm "$HOME/.zshenv"
 
+	# A commented line or a mention outside fpath does not count.
+	printf '# fpath=(~/.local/share/zsh/site-functions $fpath)\nexport NOTE=zsh/site-functions\n' >"$HOME/.zshenv"
+
 	SHELL=/bin/zsh run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"completion of eng not in fpath"* ]]
@@ -262,6 +265,20 @@ remove_global_profile_on_other_computer() {
 @test "sync keeps a file removed from engramma while downloading the update" {
 	link_global_profile
 	remove_global_profile_on_other_computer
+
+	run "$SYNC" sync demo
+	[[ "$output" == *"~/.profile-test is now an independent copy of its last version"* ]]
+	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
+}
+
+@test "a workspace sync keeps a file removed from engramma even with nothing to download" {
+	link_global_profile
+	remove_global_profile_on_other_computer
+	git -C "$ENGRAMMA_DIR" pull --quiet
+
+	run "$SYNC" sync demo --dry-run
+	[[ "$output" == *"~/.profile-test would become an independent copy of its last version"* ]]
+	[ -L "$HOME/.profile-test" ]
 
 	run "$SYNC" sync demo
 	[[ "$output" == *"~/.profile-test is now an independent copy of its last version"* ]]

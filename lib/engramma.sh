@@ -76,7 +76,6 @@ pull_engramma() {
 	stop_activity
 	put " engramma: fast-forward of $(plural "$behind" commit) from $(engramma_git rev-parse --abbrev-ref '@{upstream}')$BADGE_MARK${BADGES[ok]}"
 	ENGRAMMA_UPDATED=$behind
-	keep_removed_global_links
 }
 
 report_engramma() {
@@ -88,6 +87,7 @@ report_engramma() {
 report_project_sync() {
 	block "archive" "$(tilde "$ENGRAMMA_DIR")"
 	report_engramma
+	keep_removed_global_links
 	block_end
 
 	if [[ "$(readlink -f -- "$ENGRAMMA_SHORT_LINK")" != "$PROGRAM_DIR/bin/sync.sh" ]]; then
@@ -196,7 +196,7 @@ ensure_engramma_command() {
 check_zsh_completion() {
 	local folder="$ENGRAMMA_DATA_HOME/zsh/site-functions" line
 	[[ "$(basename "${SHELL:-bash}")" == zsh && -L "$folder/_eng" ]] || return 0
-	if grep -qsF "zsh/site-functions" "$HOME/.zshenv" "$HOME/.zprofile" "$HOME/.zshrc"; then
+	if grep -qsE '^[^#]*fpath[^#]*zsh/site-functions' "$HOME/.zshenv" "$HOME/.zprofile" "$HOME/.zshrc"; then
 		fine "completion of eng in fpath"
 		return 0
 	fi
