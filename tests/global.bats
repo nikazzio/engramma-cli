@@ -526,11 +526,13 @@ EOF2
 @test "reports code-review-graph not connected to Claude Code and Codex" {
 	fake_command "$TEST_ROOT/bin/code-review-graph"
 	fake_command "$TEST_ROOT/bin/codex"
+	# A claude that registers nothing, never the one installed on the computer.
+	fake_command "$TEST_ROOT/bin/claude"
 	printf 'code-review-graph\ncodex\n' >"$GLOBAL/requires.txt"
 	echo 'code-review-graph' >"$GLOBAL/integrations.txt"
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
-	"$SYNC" setup >/dev/null || true
+	PATH="$TEST_ROOT/bin:$PATH" "$SYNC" setup >/dev/null || true
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]

@@ -598,7 +598,7 @@ check_code_graph_servers() {
 	fi
 	case "$MODE" in
 		dry) would "MCP code-review-graph: would register it in Claude Code" ;;
-		run) register_code_graph_server Claude claude mcp add -s user code-review-graph -- "$(code_graph_server)" serve --auto-watch ;;
+		run) register_code_graph_server "Claude Code" claude mcp add -s user code-review-graph -- "$(code_graph_server)" serve --auto-watch ;;
 		*)
 			problem "MCP code-review-graph not registered in Claude Code ${DIM}(eng setup registers it)${RESET}"
 			# shellcheck disable=SC2088 # shown to the user, who runs it in a shell
