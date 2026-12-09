@@ -298,6 +298,30 @@ remove_global_profile_on_other_computer() {
 	[ -L "$HOME/.profile-test" ]
 }
 
+@test "the commands pointing to a copy of the program that no longer exists move to this one" {
+	local program="$(realpath "$BATS_TEST_DIRNAME/..")"
+	"$SYNC" setup >/dev/null
+	ln -sfn "$TEST_ROOT/deleted-clone/bin/sync.sh" "$HOME/.local/bin/eng"
+	ln -sfn "$TEST_ROOT/deleted-clone/completions/_eng" "$HOME/.local/share/zsh/site-functions/_eng"
+
+	run "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"points to $TEST_ROOT/deleted-clone/bin/sync.sh, which no longer exists"* ]]
+
+	run "$SYNC" setup
+	[[ "$output" == *"no longer exists, now points to $program/bin/sync.sh"* ]]
+	[ "$(readlink "$HOME/.local/bin/eng")" = "$program/bin/sync.sh" ]
+	[ "$(readlink "$HOME/.local/share/zsh/site-functions/_eng")" = "$program/completions/_eng" ]
+
+	# A copy that still exists is never taken over.
+	mkdir -p "$TEST_ROOT/other/bin"
+	touch "$TEST_ROOT/other/bin/sync.sh"
+	ln -sfn "$TEST_ROOT/other/bin/sync.sh" "$HOME/.local/bin/eng"
+	run "$SYNC" setup
+	[ "$(readlink "$HOME/.local/bin/eng")" = "$TEST_ROOT/other/bin/sync.sh" ]
+	[[ "$output" == *"point to another copy of the program"* ]]
+}
+
 # What bash would propose after the given words of the command line.
 complete_eng() {
 	mkdir -p "$TEST_ROOT/bin"
