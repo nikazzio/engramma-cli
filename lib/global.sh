@@ -517,16 +517,43 @@ check_zoxide_init() {
 }
 
 # code-review-graph answers Claude Code through an MCP server registered in the
-# configuration of this computer (not linked: it holds machine data).
+# configuration of this computer (not linked: it holds machine data): setup
+# registers it there, check says how.
 check_code_graph_servers() {
 	agent_enabled claude || return 0
 	integration_enabled code-review-graph && command -v code-review-graph >/dev/null || return 0
 	if grep -qs '"code-review-graph"' "$HOME/.claude.json"; then
 		fine "MCP code-review-graph registered in Claude Code"
+		return 0
+	fi
+	case "$MODE" in
+		dry) would "MCP code-review-graph: would register it in Claude Code" ;;
+		run) register_code_graph_server Claude claude mcp add -s user code-review-graph -- "$(code_graph_server)" serve --auto-watch ;;
+		*)
+			problem "MCP code-review-graph not registered in Claude Code ${DIM}(eng setup registers it)${RESET}"
+			# shellcheck disable=SC2088 # shown to the user, who runs it in a shell
+			fix_with 50 "${CMD}claude mcp add -s user code-review-graph -- ~/.local/share/mise/shims/code-review-graph serve --auto-watch${RESET}"
+			;;
+	esac
+}
+
+# The command the agents start for code-review-graph: the mise shim, which stays
+# valid when mise updates the tool, or the program on PATH.
+code_graph_server() {
+	local shim="$HOME/.local/share/mise/shims/code-review-graph"
+	if [[ -x "$shim" ]]; then echo "$shim"; else command -v code-review-graph; fi
+}
+
+# register_code_graph_server <agent label> <command...>: runs the agent's mcp add.
+register_code_graph_server() {
+	local label="$1" output
+	shift
+	if output="$(timeout 60 "$@" 2>&1 </dev/null)"; then
+		log_output "$output"
+		ok "MCP code-review-graph registered in $label"
 	else
-		problem "MCP code-review-graph not registered in Claude Code"
-		# shellcheck disable=SC2088 # shown to the user, who runs it in a shell
-		fix_with 50 "${CMD}claude mcp add -s user code-review-graph -- ~/.local/share/mise/shims/code-review-graph serve --auto-watch${RESET}"
+		log_output "$output"
+		problem "MCP code-review-graph: $1 mcp add failed: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
 	fi
 }
 

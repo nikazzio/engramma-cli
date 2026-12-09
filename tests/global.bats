@@ -543,6 +543,22 @@ EOF2
 	[ "$status" -eq 0 ]
 }
 
+@test "setup registers the code-review-graph MCP in Claude Code" {
+	fake_command "$TEST_ROOT/bin/code-review-graph"
+	printf '#!/bin/sh\necho "$*" >>"%s/claude.log"\n' "$TEST_ROOT" >"$TEST_ROOT/bin/claude"
+	chmod +x "$TEST_ROOT/bin/claude"
+	echo 'claude' >"$GLOBAL/requires.txt"
+	echo 'code-review-graph' >"$GLOBAL/integrations.txt"
+
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --dry-run
+	[[ "$output" == *"MCP code-review-graph: would register it in Claude Code"* ]]
+	! grep -qs 'mcp add' "$TEST_ROOT/claude.log"
+
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	[[ "$output" == *"MCP code-review-graph registered in Claude Code"* ]]
+	grep -q "mcp add -s user code-review-graph -- $TEST_ROOT/bin/code-review-graph serve --auto-watch" "$TEST_ROOT/claude.log"
+}
+
 use_merged_settings() {
 	cat >"$GLOBAL/links.txt" <<'EOF2'
 claude/settings.json  ${CLAUDE_HOME}/settings.json  merge

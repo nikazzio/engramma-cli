@@ -76,7 +76,7 @@ List active tools in `global/integrations.txt`, one per line: `<name> [hooks=<te
 |---|---|
 | `boost` | Tool, Claude hooks, and Codex boost instructions |
 | `caveman` | Claude plugin and Codex installation |
-| `code-review-graph` | Tool and MCP registration for Claude and Codex |
+| `code-review-graph` | Tool and MCP registration for Claude and Codex, which `eng setup` adds when missing |
 | `repomix` | Claude plugin and Codex skill |
 
 Any other name is a custom integration, without checks of its own. `hooks=<text>` marks the Claude Code hooks whose command contains the text as part of the integration, and `@<name>` after a destination in `links.txt` marks its files.
