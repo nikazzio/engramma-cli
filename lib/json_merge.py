@@ -14,7 +14,12 @@ Objects are merged key by key; anything else (arrays included) is one value.
 Without a base every key present on one side only is taken, as if added there.
 A computer file emptied to {} is merged without a base: it never empties engramma.
 
+With --exclude-hooks <text>, the Claude Code hooks whose command contains the
+text belong to an integration that is off on this computer: they are left out
+of the merge, kept as they are in engramma and never copied onto the computer.
+
 Usage: json_merge.py <engramma> <computer> <base> <run|dry> [--choose path=side]...
+       [--exclude-hooks text]...
 Prints one tab-separated line per change: kind, path, detail. Kinds: applied,
 adopted, conflict, invalid. In run mode it writes the files that changed.
 """
@@ -146,6 +151,108 @@ def parse_choices(arguments):
     return choices
 
 
+def parse_excluded_hooks(arguments):
+    return [
+        arguments[index + 1]
+        for index, argument in enumerate(arguments)
+        if argument == "--exclude-hooks" and index + 1 < len(arguments) and arguments[index + 1]
+    ]
+
+
+def is_excluded_hook(hook, texts):
+    command = hook.get("command") if isinstance(hook, dict) else None
+    return isinstance(command, str) and any(text in command for text in texts)
+
+
+def hook_groups(settings):
+    """The hook events of a settings object, or None when they are not in the documented shape."""
+    if not isinstance(settings, dict) or not isinstance(settings.get("hooks"), dict):
+        return None
+    events = settings["hooks"]
+    for groups in events.values():
+        if not isinstance(groups, list) or not all(
+            isinstance(group, dict) and isinstance(group.get("hooks"), list) for group in groups
+        ):
+            return None
+    return events
+
+
+def without_excluded_hooks(settings, texts):
+    """The settings without the excluded hooks: groups and events left empty disappear."""
+    events = hook_groups(settings) if texts else None
+    if events is None:
+        return settings
+    visible = {}
+    for event, groups in events.items():
+        kept = []
+        for group in groups:
+            hooks = [hook for hook in group["hooks"] if not is_excluded_hook(hook, texts)]
+            if hooks:
+                kept.append({**group, "hooks": hooks})
+        if kept:
+            visible[event] = kept
+    result = dict(settings)
+    if visible:
+        result["hooks"] = visible
+    else:
+        del result["hooks"]
+    return result
+
+
+def matching_group(groups, original, visible):
+    """The merged group an original one became: same keys besides its hooks, and
+    the same visible hooks or, failing that, the most of them in common."""
+    if not visible:
+        return None
+    keys = {key: value for key, value in original.items() if key != "hooks"}
+    candidates = [group for group in groups if {key: value for key, value in group.items() if key != "hooks"} == keys]
+    exact = next((group for group in candidates if group["hooks"] == visible), None)
+    if exact is not None:
+        return exact
+    shared = [(sum(hook in group["hooks"] for hook in visible), group) for group in candidates]
+    best = max(shared, key=lambda item: item[0], default=(0, None))
+    return best[1] if best[0] else None
+
+
+def with_excluded_hooks(merged, original, texts):
+    """Puts the excluded hooks of the original settings back into the merged ones.
+
+    When the visible part did not change the original is returned as it is, so a
+    computer that does not see some hooks never rewrites them. Otherwise every
+    excluded hook goes back into the group it came from, found by its visible
+    hooks and other keys, or into a group of its own at its original position.
+    """
+    events = hook_groups(original) if texts else None
+    if events is None or merged is MISSING:
+        return merged
+    if merged == without_excluded_hooks(original, texts):
+        return original
+    if not isinstance(merged, dict):
+        return merged
+    merged_events = merged.get("hooks", {})
+    if not isinstance(merged_events, dict):
+        return merged
+    result_events = {event: [dict(group) for group in groups] for event, groups in merged_events.items()}
+    for event, groups in events.items():
+        for position, group in enumerate(groups):
+            hidden = [(index, hook) for index, hook in enumerate(group["hooks"]) if is_excluded_hook(hook, texts)]
+            if not hidden:
+                continue
+            visible = [hook for hook in group["hooks"] if not is_excluded_hook(hook, texts)]
+            target_groups = result_events.setdefault(event, [])
+            target = matching_group(target_groups, group, visible)
+            if target is None:
+                target_groups.insert(min(position, len(target_groups)), {**group, "hooks": [hook for _, hook in hidden]})
+                continue
+            hooks = list(target["hooks"])
+            for index, hook in hidden:
+                hooks.insert(min(index, len(hooks)), hook)
+            target["hooks"] = hooks
+    result = dict(merged)
+    result["hooks"] = result_events
+    return result
+
+
 def settings_base(archive, source, destination, state):
     # Resolve the parent only, to keep the same identity when converting the
     # old destination symlink into a regular file.
@@ -197,6 +304,7 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
             return 0
 
     original_computer, original_base = computer, base
+    excluded = parse_excluded_hooks(options)
     if mode == "convert":
         if not os.path.islink(computer_path) or os.path.realpath(computer_path) != os.path.realpath(engramma_path):
             print("failed\t\tthe link has changed")
@@ -207,9 +315,10 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
         except OSError:
             print("failed\t\tcannot read the archive copy")
             return 1
+        visible = without_excluded_hooks(engramma, excluded)
         return 0 if publish([
-            ("base", base_path, engramma),
-            ("computer", computer_path, original_bytes),
+            ("base", base_path, visible),
+            ("computer", computer_path, original_bytes if visible == engramma else visible),
         ]) else 1
     if computer is MISSING:
         computer, base = engramma, engramma
@@ -217,7 +326,17 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
         base = MISSING
 
     merge = Merge(parse_choices(options), mode == "dry" and "--show-values" in options)
-    new_engramma, new_computer, new_base = merge.walk(engramma, computer, base, [])
+    visible_computer = without_excluded_hooks(computer, excluded)
+    new_engramma, new_computer, new_base = merge.walk(
+        without_excluded_hooks(engramma, excluded),
+        visible_computer,
+        without_excluded_hooks(base, excluded),
+        [],
+    )
+    new_engramma = with_excluded_hooks(new_engramma, engramma, excluded)
+    if visible_computer != computer and original_computer is not MISSING:
+        # Hooks of an integration that is off here leave this computer, not engramma.
+        merge.events.append(("applied", "hooks", "hooks of integrations off on this computer removed"))
     if mode == "run":
         changes = [
             (label, path, after)

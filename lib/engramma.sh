@@ -253,11 +253,12 @@ status_line() {
 # Merges the settings marked "merge" in links.txt, without asking anything.
 session_merge_report() {
 	[[ -n "$PYTHON" ]] && has_global_config || return 0
-	local source destination how kind path result applied=() adopted=() conflicts=() failed=()
-	while read -r source destination how _; do
+	local source destination how rest kind path result applied=() adopted=() conflicts=() failed=() tokens=()
+	while read -r source destination how rest; do
 		[[ "$how" == merge && -f "$GLOBAL_DIR/$source" ]] || continue
 		destination="$(expand_global_destination "$destination")" || continue
-		global_link_enabled "$source" "$destination" || continue
+		read -ra tokens <<<"$rest"
+		global_link_enabled "$source" "$destination" "${tokens[@]}" || continue
 		[[ -L "$destination" ]] && continue
 		if ! result="$(run_json_merge "$GLOBAL_DIR/$source" "$destination" "$ENGRAMMA_STATE_DIR/global/$source" run)"; then
 			failed+=("$source")

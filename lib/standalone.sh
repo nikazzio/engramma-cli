@@ -175,6 +175,7 @@ attach_archive() {
 	$NON_INTERACTIVE && setup_args+=(--non-interactive)
 	[[ -z "$REQUESTED_AGENTS" ]] || setup_args+=(--agents "$REQUESTED_AGENTS")
 	[[ -z "$REQUESTED_CLAUDE_MEMORY" ]] || setup_args+=(--claude-memory "$REQUESTED_CLAUDE_MEMORY")
+	[[ -z "$REQUESTED_INTEGRATIONS" ]] || setup_args+=(--integrations "$REQUESTED_INTEGRATIONS")
 
 	if [[ -d "$source" ]]; then
 		[[ -z "$destination" ]] || fail_usage "The destination directory is only used with a Git address"

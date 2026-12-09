@@ -35,7 +35,7 @@ teardown() {
 @test "first wizard setup creates an archive with Claude and defaults memory to off" {
 	run_in_terminal 110 '\n\nclaude\n\ny\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1. Archive"*"2. Agents"*"3. Claude memory"*"4. Preview"* ]]
+	[[ "$output" == *"1. Archive"*"2. Agents"*"3. Claude memory"*"5. Preview: nothing has been changed yet"* ]]
 	[[ "$output" == *"Claude memory: off"* ]]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/engramma-data" ]
 	[ -L "$HOME/.local/bin/eng" ]
@@ -47,7 +47,7 @@ teardown() {
 @test "the wizard can go back and change agent choice before cancelling at review" {
 	run_in_terminal 110 '\n\nclaude\nb\nnone\ne\nnone\nn\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"3. Claude memory"*"2. Agents"*"Agents: none"*"4. Preview"*"Setup cancelled"* ]]
+	[[ "$output" == *"3. Claude memory"*"2. Agents"*"Agents: none"*"5. Preview: nothing has been changed yet"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -e "$HOME/engramma-data" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
@@ -56,7 +56,7 @@ teardown() {
 @test "wizard preview on an existing local archive writes neither settings nor logs" {
 	run_in_terminal 110 "2\n$SOURCE\nnone\nn\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"4. Preview"*"dry run finished"*"Setup cancelled"* ]]
+	[[ "$output" == *"5. Preview: nothing has been changed yet"*"dry run finished"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -d "$XDG_STATE_HOME/engramma" ]
 	[ ! -e "$XDG_CONFIG_HOME/engramma/agent-profiles" ]
@@ -66,7 +66,7 @@ teardown() {
 @test "the guided dry run stops at review and does not clone the remote" {
 	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n\nnone\n" '"$SYNC" setup --wizard -n --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"4. Preview"*"would clone"* ]]
+	[[ "$output" == *"5. Preview: nothing has been changed yet"*"would clone"* ]]
 	[[ "$output" != *"Apply the setup?"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -e "$HOME/engramma-data" ]
@@ -75,7 +75,7 @@ teardown() {
 @test "the wizard clones a remote to a path with spaces and syncs the chosen workspace" {
 	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n$HOME/my data\nnone\ny\ndemo\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"archive cloned"*"5. First workspace"* ]]
+	[[ "$output" == *"archive cloned"*"6. First workspace"* ]]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/my data" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 }
@@ -103,4 +103,29 @@ teardown() {
 	run_in_terminal 110 '' '"$SYNC" setup --agents none --plain'
 	[ "$status" -eq 1 ]
 	[[ "$output" != *"Engramma guided setup"* ]]
+}
+
+@test "the wizard asks again for a path that is not absolute" {
+	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n:~/data\n3\nfile://$TEST_ROOT/archive.git\n$HOME/data\nnone\nn\n" '"$SYNC" setup --wizard --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Write a full path: one starting with / or with ~/."* ]]
+	[[ "$output" == *"Archive: ~/data"* ]]
+	[ ! -e "$PWD/:~" ]
+}
+
+@test "the wizard says nothing has changed before asking to apply" {
+	run_in_terminal 110 "2\n$SOURCE\nnone\nn\n" '"$SYNC" setup --wizard --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Nothing has been changed yet: the lines above are a preview."*"Apply the setup?"* ]]
+}
+
+@test "the wizard asks which integrations of the archive stay active on this computer" {
+	mkdir -p "$SOURCE/global"
+	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/global/integrations.txt"
+	run_in_terminal 110 "2\n$SOURCE\nnone\nmade-up\nboost\ny\n" '"$SYNC" setup --wizard --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"4. Integrations"*"In the archive: boost tool"* ]]
+	[[ "$output" == *"Choose from boost tool, all or none."* ]]
+	[[ "$output" == *"Integrations: boost"*"selection saved for this computer: boost"* ]]
+	[ "$(cat "$XDG_CONFIG_HOME"/engramma/integration-profiles/*)" = boost ]
 }

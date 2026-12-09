@@ -70,7 +70,7 @@ Use `eng sync global` to link a new shared skill and `eng save global` to send i
 
 ## Integrations
 
-List active tools in `global/integrations.txt`. An optional trailing comment is an installation hint. `eng integrations` shows their state.
+List active tools in `global/integrations.txt`, one per line: `<name> [hooks=<text>]  # how to install it`. `eng integrations` shows their state.
 
 | Integration | Checked components |
 |---|---|
@@ -78,6 +78,25 @@ List active tools in `global/integrations.txt`. An optional trailing comment is 
 | `caveman` | Claude plugin and Codex installation |
 | `code-review-graph` | Tool and MCP registration for Claude and Codex |
 | `repomix` | Claude plugin and Codex skill |
+
+Any other name is a custom integration, without checks of its own. `hooks=<text>` marks the Claude Code hooks whose command contains the text as part of the integration, and `@<name>` after a destination in `links.txt` marks its files.
+
+```text
+# global/integrations.txt
+boost                                # curl -fsSL https://boost.example/install.sh | bash
+terminal  hooks=terminal-agent-state # installed on the desktop only
+```
+
+### Integrations per computer
+
+Every integration of the archive is active on each computer until you choose otherwise:
+
+```bash
+eng setup --integrations boost      # only boost here
+eng setup --integrations all        # back to every integration
+```
+
+On a computer where an integration is off, its files in `links.txt` are not linked, and the merge of the Claude settings leaves its hooks out: they stay in the archive for the other computers, and changes made here never remove them. Turning an integration off replaces its links with independent copies and removes its hooks from this computer at the next merge. The guided setup asks the same question for an archive already on the computer.
 
 ## Optional project notes plugin
 

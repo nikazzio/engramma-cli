@@ -34,14 +34,15 @@ link_global() {
 	has_global_config || return 0
 	section "global files"
 
-	local source destination how
-	while read -r source destination how _; do
+	local source destination how rest tokens=()
+	while read -r source destination how rest; do
 		[[ -n "$destination" ]] || continue
 		if ! destination="$(expand_global_destination "$destination")"; then
 			problem "${FILE}$source${RESET}: placeholder not allowed in the destination ${DIM}(use the documented paths)${RESET}"
 			continue
 		fi
-		global_link_enabled "$source" "$destination" || continue
+		read -ra tokens <<<"$how $rest"
+		global_link_enabled "$source" "$destination" "${tokens[@]}" || continue
 		if [[ ! -f "$GLOBAL_DIR/$source" ]]; then
 			problem "${FILE}$source${RESET}: listed in global/links.txt but missing from global/"
 		elif [[ "$how" == merge ]]; then
@@ -263,8 +264,15 @@ merge_global_file() {
 	done <<<"$result"
 }
 
+# Claude Code settings leave out the hooks of the integrations off on this computer.
 run_json_merge() {
-	"$PYTHON" "$LIB_DIR/json_merge.py" "${@:1:4}" --state "$ENGRAMMA_STATE_DIR" "$ENGRAMMA_DIR" "${@:5}" 2>/dev/null
+	local text excluded=()
+	if [[ "$2" == "$CLAUDE_HOME/settings.json" ]]; then
+		while IFS= read -r text; do
+			excluded+=(--exclude-hooks "$text")
+		done < <(excluded_hook_texts)
+	fi
+	"$PYTHON" "$LIB_DIR/json_merge.py" "${@:1:4}" --state "$ENGRAMMA_STATE_DIR" "$ENGRAMMA_DIR" "${@:5}" "${excluded[@]}" 2>/dev/null
 }
 
 report_json_merge_failure() {
@@ -669,7 +677,12 @@ claude_settings_files() {
 # Paths under the home folder named by the commands of the settings, written as
 # the home path, ~ or $HOME.
 claude_hook_paths() {
-	grep '"command"' "$1" | grep -oE "(\\\$HOME|~|$HOME)/[^\"' :\\\\]+" |
+	local text excluded=()
+	while IFS= read -r text; do
+		excluded+=(-e "$text")
+	done < <(excluded_hook_texts)
+	grep '"command"' "$1" | { if ((${#excluded[@]})); then grep -vF "${excluded[@]}"; else cat; fi; } |
+		grep -oE "(\\\$HOME|~|$HOME)/[^\"' :\\\\]+" |
 		sed -E "s#^(\\\$HOME|~)#$HOME#"
 }
 

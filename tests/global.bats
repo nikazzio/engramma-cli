@@ -775,3 +775,62 @@ json_value() {
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"blue"' ]
 }
+
+# An integration off on this computer: its hooks and files stay in engramma only.
+use_integration_off_here() {
+	cat >"$GLOBAL/links.txt" <<'EOF2'
+claude/settings.json  ${CLAUDE_HOME}/settings.json  merge
+tool/config.toml      ${XDG_CONFIG_HOME}/tool/config.toml  @tool
+EOF2
+	mkdir -p "$GLOBAL/tool"
+	echo 'key = 1' >"$GLOBAL/tool/config.toml"
+	printf 'tool  hooks=tool-agent-state  # install tool\nother\n' >"$GLOBAL/integrations.txt"
+	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
+{"theme": "dark", "hooks": {"SessionStart": [
+  {"hooks": [{"type": "command", "command": "eng session-start"}]},
+  {"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}]}
+]}}
+EOF2
+}
+
+@test "an integration active everywhere keeps its hooks and files on this computer" {
+	use_integration_off_here
+	run "$SYNC" setup
+	[ "$(readlink "$XDG_CONFIG_HOME/tool/config.toml")" = "$GLOBAL/tool/config.toml" ]
+	grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	[[ "$output" == *"tool-agent-state.sh: file does not exist"* ]]
+}
+
+@test "an integration off on this computer leaves out its hooks and files, kept in engramma" {
+	use_integration_off_here
+	run "$SYNC" setup --integrations other
+	[ "$status" -eq 0 ]
+	[ ! -e "$XDG_CONFIG_HOME/tool/config.toml" ]
+	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q 'eng session-start' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q tool-agent-state "$GLOBAL/claude/settings.json"
+	[[ "$output" != *"tool-agent-state"* ]]
+
+	# A change made here reaches engramma without dropping the hooks of the other computers.
+	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["theme"] = "light"; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" session-start
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"light"' ]
+	grep -q tool-agent-state "$GLOBAL/claude/settings.json"
+	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+
+	run "$SYNC" check
+	[[ "$output" != *"tool-agent-state"* ]]
+}
+
+@test "turning an integration off detaches its files and removes its hooks here" {
+	use_integration_off_here
+	run "$SYNC" setup
+	[ -L "$XDG_CONFIG_HOME/tool/config.toml" ]
+	run "$SYNC" setup --integrations other
+	[ "$status" -eq 0 ]
+	[ ! -L "$XDG_CONFIG_HOME/tool/config.toml" ]
+	[ "$(cat "$XDG_CONFIG_HOME/tool/config.toml")" = 'key = 1' ]
+	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q tool-agent-state "$GLOBAL/claude/settings.json"
+}

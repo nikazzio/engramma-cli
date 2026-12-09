@@ -79,6 +79,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--wizard` | Setup | Open interactive setup. With `-n`, stop after preview. |
 | `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
 | <code>--claude-memory on&#124;off</code> | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
+| `--integrations <list>` | Setup | Integrations of the archive active on this computer, comma-separated, `all` or `none`. |
 | `-v`, `--verbose` | Check, sync, setup, detach | Show full details and successful checks. |
 | `--repo <folder>` | Sync of one named workspace | Update only this registered repository. Use separately from `--path`. |
 | `--path <dir>` | Sync of one workspace | Set and remember its local directory. |
