@@ -13,6 +13,7 @@ Engramma reads settings from two places. What is the same on every computer live
 | This computer | `archive` | Path of the archive, written by `eng init` and `eng setup`. |
 | This computer | `paths` | Workspace directories chosen with `eng sync <ws> --path`. |
 | This computer | `agent-profiles/` | Agents and Claude memory chosen on this computer. They replace `agents-defaults.txt`. |
+| This computer | `integration-profiles/` | Integrations of the archive active on this computer, chosen with `eng setup --integrations`. Without it every integration is active. |
 
 The archive path cannot live in the archive: Engramma reads it to find the archive.
 

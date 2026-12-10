@@ -161,8 +161,12 @@ global_link_agent() {
 	esac
 }
 
+# A links.txt entry applies here when its agent is selected and its @integration,
+# if any (the words after the destination), is active on this computer.
 global_link_enabled() {
-	local agent
+	local agent integration
+	integration="$(link_integration "${@:3}")"
+	[[ -z "$integration" ]] || integration_enabled "$integration" || return 1
 	$EXPLICIT_AGENTS || return 0
 	agent="$(global_link_agent "$1" "$2")"
 	[[ -z "$agent" ]] || agent_enabled "$agent"

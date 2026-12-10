@@ -9,6 +9,14 @@ Engramma uses Bash 5 and the Python standard library. Developer tools are separa
 | `tests/` | Bats and Python tests with isolated profiles and local Git remotes |
 | `examples/archive/` | Sample archive layout |
 
+## Development checkout
+
+Work in a clone and run it directly: `bin/sync.sh` finds its files from where it is. Keep the `eng` command on an installed release (see [Quickstart](getting-started.md)), so a change in progress never runs as your daily command; run the clone with its full path, for example `~/code/engramma-cli/bin/sync.sh check`.
+
+```bash
+git clone git@github.com:nikazzio/engramma-cli.git ~/code/engramma-cli
+```
+
 ## Checks
 
 ```bash

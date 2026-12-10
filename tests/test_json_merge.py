@@ -13,7 +13,7 @@ from unittest.mock import patch
 MERGE = pathlib.Path(__file__).resolve().parent.parent / "lib" / "json_merge.py"
 
 
-class JsonMergeTest(unittest.TestCase):
+class MergeFiles(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.directory.name)
@@ -39,6 +39,8 @@ class JsonMergeTest(unittest.TestCase):
     def read(path):
         return json.loads(path.read_text(encoding="utf-8"))
 
+
+class JsonMergeTest(MergeFiles):
     def test_choice_follows_the_key_not_the_position(self):
         # The user answered about "y" only; meanwhile "x" became a conflict too.
         paths = self.files({"x": 1, "y": 1}, {"x": 2, "y": 2}, {"x": 0, "y": 0})
@@ -84,6 +86,103 @@ class JsonMergeTest(unittest.TestCase):
         self.merge(paths, "run")
         for path in paths:
             self.assertEqual(self.read(path), {"archived": 1, "local": 2})
+
+
+class ExcludedHooksTest(MergeFiles):
+    """Hooks of an integration that is off on this computer (--exclude-hooks)."""
+
+    @staticmethod
+    def hook(command):
+        return {"type": "command", "command": command}
+
+    def archive(self):
+        return {
+            "theme": "dark",
+            "hooks": {
+                "SessionStart": [
+                    {"hooks": [self.hook("eng session-start")]},
+                    {"matcher": "startup", "hooks": [self.hook("bash ~/.claude/hooks/other-agent-state.sh")]},
+                ],
+                "PreToolUse": [
+                    {"matcher": "*", "hooks": [self.hook("~/.other/agent-hooks/hook.sh"), self.hook("guard.sh")]},
+                ],
+                "Stop": [{"hooks": [self.hook("~/.other/agent-hooks/hook.sh")]}],
+            },
+        }
+
+    def visible(self):
+        return {
+            "theme": "dark",
+            "hooks": {
+                "SessionStart": [{"hooks": [self.hook("eng session-start")]}],
+                "PreToolUse": [{"matcher": "*", "hooks": [self.hook("guard.sh")]}],
+            },
+        }
+
+    def merge_excluding(self, paths):
+        arguments = [sys.executable, "-I", str(MERGE), *map(str, paths), "run"]
+        arguments += ["--exclude-hooks", "other-agent-state", "--exclude-hooks", "/.other/agent-hooks/"]
+        return subprocess.run(arguments, capture_output=True, text=True, check=True).stdout
+
+    def test_new_computer_gets_only_the_visible_hooks(self):
+        paths = self.files(self.archive(), {}, {})
+        paths[1].unlink()
+        paths[2].unlink()
+        self.merge_excluding(paths)
+        engramma, computer, base = map(self.read, paths)
+        self.assertEqual(engramma, self.archive())
+        self.assertEqual(computer, self.visible())
+        self.assertEqual(base, self.visible())
+
+    def test_unchanged_visible_part_leaves_engramma_untouched(self):
+        paths = self.files(self.archive(), self.visible(), self.visible())
+        before = paths[0].read_bytes()
+        output = self.merge_excluding(paths)
+        self.assertEqual(output, "")
+        self.assertEqual(paths[0].read_bytes(), before)
+
+    def test_change_of_excluded_hooks_in_engramma_is_not_applied(self):
+        archive = self.archive()
+        archive["hooks"]["Stop"][0]["hooks"].append(self.hook("~/.other/agent-hooks/second.sh"))
+        paths = self.files(archive, self.visible(), self.visible())
+        self.assertEqual(self.merge_excluding(paths), "")
+        self.assertEqual(self.read(paths[0]), archive)
+        self.assertEqual(self.read(paths[1]), self.visible())
+
+    def test_computer_change_keeps_the_excluded_hooks_in_engramma(self):
+        computer = self.visible()
+        computer["hooks"]["PreToolUse"][0]["hooks"].append(self.hook("lint.sh"))
+        computer["theme"] = "auto"
+        paths = self.files(self.archive(), computer, self.visible())
+        self.merge_excluding(paths)
+        expected = self.archive()
+        expected["theme"] = "auto"
+        expected["hooks"]["PreToolUse"][0]["hooks"] = [
+            self.hook("~/.other/agent-hooks/hook.sh"), self.hook("guard.sh"), self.hook("lint.sh"),
+        ]
+        self.assertEqual(self.read(paths[0]), expected)
+        self.assertEqual(self.read(paths[1]), computer)
+
+    def test_removed_visible_hook_keeps_the_excluded_group_in_place(self):
+        computer = self.visible()
+        del computer["hooks"]["SessionStart"]
+        paths = self.files(self.archive(), computer, self.visible())
+        self.merge_excluding(paths)
+        expected = self.archive()
+        del expected["hooks"]["SessionStart"][0]
+        self.assertEqual(self.read(paths[0]), expected)
+
+    def test_excluded_hooks_already_on_the_computer_are_removed_there_only(self):
+        paths = self.files(self.archive(), self.archive(), self.archive())
+        output = self.merge_excluding(paths)
+        self.assertIn("applied\thooks", output)
+        self.assertEqual(self.read(paths[0]), self.archive())
+        self.assertEqual(self.read(paths[1]), self.visible())
+
+    def test_without_exclusions_hooks_merge_as_before(self):
+        paths = self.files(self.archive(), self.visible(), self.archive())
+        self.merge(paths, "run")
+        self.assertEqual(self.read(paths[0]), self.visible())
 
 
 if __name__ == "__main__":

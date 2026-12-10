@@ -1,0 +1,87 @@
+#!/usr/bin/env bats
+
+load helpers
+
+INSTALLER="$BATS_TEST_DIRNAME/../install.sh"
+
+setup() {
+	TEST_ROOT="$(mktemp -d)"
+	export HOME="$TEST_ROOT/home" XDG_DATA_HOME="$TEST_ROOT/home/.local/share"
+	mkdir -p "$HOME" "$TEST_ROOT/releases"
+	export ENGRAMMA_RELEASES_API="file://$TEST_ROOT/releases.json"
+	export ENGRAMMA_DOWNLOADS="file://$TEST_ROOT/releases"
+	PROGRAM="$XDG_DATA_HOME/engramma/program"
+}
+
+teardown() {
+	rm -rf "$TEST_ROOT"
+}
+
+# A published release: its package, as scripts/package.py builds it, and SHA256SUMS.
+publish() {
+	local version="$1" source="$TEST_ROOT/build/engramma-$1" release="$TEST_ROOT/releases/v$1"
+	mkdir -p "$source/bin" "$release"
+	echo "$version" >"$source/VERSION"
+	printf '#!/bin/sh\necho "setup $*"\n' >"$source/bin/sync.sh"
+	chmod +x "$source/bin/sync.sh"
+	tar -czf "$release/engramma-$version.tar.gz" -C "$TEST_ROOT/build" "engramma-$version"
+	(cd "$release" && sha256sum "engramma-$version.tar.gz" >SHA256SUMS)
+}
+
+releases() {
+	"$PYTHON" -c 'import json, sys; print(json.dumps([{"tag_name": t, "draft": t.endswith("+draft")} for t in sys.argv[1:]]))' "$@" >"$TEST_ROOT/releases.json"
+}
+
+@test "installs the highest published release, betas included, verified" {
+	publish 0.1.0-beta.3
+	publish 0.1.0-beta.4
+	releases v0.1.0-beta.3 v0.1.0-beta.4 v0.2.0+draft
+	run bash "$INSTALLER" --no-setup
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Engramma 0.1.0-beta.4 installed in $PROGRAM"* ]]
+	[[ "$output" == *"Next step, in a terminal: $PROGRAM/bin/sync.sh setup --wizard"* ]]
+	[ "$(cat "$PROGRAM/VERSION")" = 0.1.0-beta.4 ]
+	[ -x "$PROGRAM/bin/sync.sh" ]
+	[ -z "$(find "$XDG_DATA_HOME/engramma" -maxdepth 1 -name '.engramma-install-*')" ]
+}
+
+@test "a stable release wins over the betas of the same version" {
+	publish 0.1.0
+	publish 0.1.0-beta.9
+	releases v0.1.0-beta.9 v0.1.0
+	run bash "$INSTALLER" --no-setup
+	[ "$(cat "$PROGRAM/VERSION")" = 0.1.0 ]
+}
+
+@test "a package that does not match its checksum installs nothing" {
+	publish 0.1.0
+	releases v0.1.0
+	echo tampered >>"$TEST_ROOT/releases/v0.1.0/engramma-0.1.0.tar.gz"
+	run bash "$INSTALLER" --no-setup
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"checksum of engramma-0.1.0.tar.gz does not match: nothing installed"* ]]
+	[ ! -e "$PROGRAM" ]
+	[ -z "$(find "$XDG_DATA_HOME/engramma" -mindepth 1 -maxdepth 1)" ]
+}
+
+@test "an existing installation is left as it is" {
+	publish 0.1.0
+	releases v0.1.0
+	mkdir -p "$PROGRAM"
+	echo 0.0.9 >"$PROGRAM/VERSION"
+	run bash "$INSTALLER" --no-setup
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"already installed in $PROGRAM"*"eng update"* ]]
+	[ "$(cat "$PROGRAM/VERSION")" = 0.0.9 ]
+}
+
+@test "without published releases or with an unknown option nothing is installed" {
+	releases
+	run bash "$INSTALLER" --no-setup
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"no published release found"* ]]
+	run bash "$INSTALLER" --force
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"unknown option --force"* ]]
+	[ ! -e "$PROGRAM" ]
+}

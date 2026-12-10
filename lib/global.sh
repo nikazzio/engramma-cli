@@ -31,17 +31,25 @@ global_entries() {
 }
 
 link_global() {
-	has_global_config || return 0
+	if ! has_global_config; then
+		keep_removed_global_links
+		return 0
+	fi
 	section "global files"
+	keep_removed_global_links
 
-	local source destination how
-	while read -r source destination how _; do
+	local source destination how rest tokens=()
+	while read -r source destination how rest; do
 		[[ -n "$destination" ]] || continue
 		if ! destination="$(expand_global_destination "$destination")"; then
 			problem "${FILE}$source${RESET}: placeholder not allowed in the destination ${DIM}(use the documented paths)${RESET}"
 			continue
 		fi
-		global_link_enabled "$source" "$destination" || continue
+		read -ra tokens <<<"$how $rest"
+		if ! global_link_enabled "$source" "$destination" "${tokens[@]}"; then
+			release_disabled_integration_link "$source" "$destination" "${tokens[@]}"
+			continue
+		fi
 		if [[ ! -f "$GLOBAL_DIR/$source" ]]; then
 			problem "${FILE}$source${RESET}: listed in global/links.txt but missing from global/"
 		elif [[ "$how" == merge ]]; then
@@ -50,7 +58,154 @@ link_global() {
 			ensure_global_link "$source" "$destination"
 		fi
 	done < <(global_entries)
-	if agent_enabled claude; then check_claude_hooks; fi
+	if agent_enabled claude; then
+		check_claude_hooks
+		ensure_claude_archive_access
+	fi
+}
+
+# The notes of the workspaces are links into the archive, and Claude Code allows
+# a file through a link only when its real location is allowed too: the archive
+# folder of this computer goes in permissions.additionalDirectories of the
+# Claude Code settings, a value the merge keeps on this computer only.
+ensure_claude_archive_access() {
+	local settings="$CLAUDE_HOME/settings.json" archive destination how merged=false
+	[[ -n "$PYTHON" && -f "$settings" && ! -L "$settings" ]] || return 0
+	# Only a merged copy keeps a value of its own; a linked or unmanaged file is left as it is.
+	while read -r _ destination how _; do
+		# shellcheck disable=SC2016 # the placeholder is compared as written in links.txt
+		[[ "$destination" == '${CLAUDE_HOME}/settings.json' && "$how" == merge ]] && merged=true
+	done < <(global_entries)
+	$merged && [[ ! -v 'MERGE_PENDING[$settings]' ]] || return 0
+	archive="$(realpath -- "$ENGRAMMA_DIR")" || return 0
+	if "$PYTHON" -c '
+import json, sys
+settings = json.load(open(sys.argv[1], encoding="utf-8"))
+folders = settings.get("permissions", {}).get("additionalDirectories", []) if isinstance(settings, dict) else []
+sys.exit(0 if isinstance(folders, list) and sys.argv[2] in folders else 1)
+' "$settings" "$archive" 2>/dev/null; then
+		fine "Claude Code can read the archive through the workspace links"
+		return 0
+	fi
+	case "$MODE" in
+		dry) would "archive folder → Claude Code permissions.additionalDirectories ${DIM}($(path "$archive"))${RESET}" ;;
+		check)
+			problem "Claude Code asks before reading the workspace notes: the archive folder is not in permissions.additionalDirectories"
+			fix_with 30 "${CMD}eng setup${RESET} ${DIM}(adds $(path "$archive") on this computer only)${RESET}"
+			;;
+		*)
+			local before
+			before="$(installation_fingerprint "$settings")" || before=""
+			if add_claude_archive_access "$settings" "$archive"; then
+				# The settings stay a file engramma installed: uninstall still recognises them.
+				track_installed_file "$settings" "$before"
+				ok "archive folder added to Claude Code permissions.additionalDirectories ${DIM}(this computer only)${RESET}"
+			else
+				problem "cannot add the archive folder to $(path "$settings")"
+			fi
+			;;
+	esac
+}
+
+add_claude_archive_access() (
+	local settings="$1" archive="$2" staging
+	staging="$(mktemp -- "$settings.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	"$PYTHON" -c '
+import json, sys
+path, archive, staging = sys.argv[1:]
+settings = json.load(open(path, encoding="utf-8"))
+permissions = settings.setdefault("permissions", {})
+folders = permissions.get("additionalDirectories")
+if not isinstance(folders, list):
+    folders = []
+permissions["additionalDirectories"] = folders + [archive]
+with open(staging, "w", encoding="utf-8") as handle:
+    json.dump(settings, handle, indent=2, ensure_ascii=False)
+    handle.write("\n")
+' "$settings" "$archive" "$staging" && chmod --reference="$settings" -- "$staging" && mv -T -- "$staging" "$settings"
+)
+
+# A file of an integration off on this computer is not linked. A link made before
+# (the integration was on, or the archive marked the file only later) becomes an
+# independent copy, as when the integration is turned off.
+release_disabled_integration_link() {
+	local source="$1" link="$2" integration
+	integration="$(link_integration "${@:3}")"
+	[[ -n "$integration" ]] && ! integration_enabled "$integration" || return 0
+	[[ -L "$link" && "$(readlink -- "$link")" == "$GLOBAL_DIR/$source" ]] || return 0
+	if [[ "$MODE" == check ]]; then
+		problem "${FILE}$source${RESET}: integration $integration off on this computer, still linked in $(path "$link")"
+		fix_with 30 "${CMD}eng setup${RESET} ${DIM}(turns the link into an independent copy)${RESET}"
+	else
+		detach_link "$link" "$source"
+	fi
+}
+
+# A file removed from global/ leaves its link pointing nowhere on every computer
+# where engramma had linked it. Like detach, the link becomes an independent copy,
+# here of the last version in the history: the computer keeps working as before.
+# The candidates are the destinations ever listed in links.txt, so an archive
+# updated with a plain git pull and links made by older versions are covered too.
+# Prints "<result>\t<source>\t<link>", result kept, failed, pending or uncommitted.
+removed_global_links() {
+	local mode="$1" source destination link commit
+	is_engramma_repo || return 0
+	while read -r source destination _; do
+		[[ -n "$destination" ]] || continue
+		link="$(expand_global_destination "$destination")" || continue
+		[[ -L "$link" && "$(readlink -- "$link")" == "$GLOBAL_DIR/$source" && ! -e "$link" ]] || continue
+		if engramma_git cat-file -e "HEAD:global/$source" 2>/dev/null; then
+			printf 'uncommitted\t%s\t%s\n' "$source" "$link"
+			continue
+		fi
+		if [[ "$mode" != run ]]; then
+			printf 'pending\t%s\t%s\n' "$source" "$link"
+			continue
+		fi
+		commit="$(engramma_git log -1 --format=%H --diff-filter=D -- "global/$source" 2>/dev/null)"
+		if [[ -n "$commit" ]] && restore_removed_global_file "$commit^" "global/$source" "$link"; then
+			printf 'kept\t%s\t%s\n' "$source" "$link"
+		else
+			printf 'failed\t%s\t%s\n' "$source" "$link"
+		fi
+	done < <(engramma_git log --format= -p -- "global/links.txt" 2>/dev/null |
+		sed -nE 's/^[-+]([^-+].*)$/\1/p' | sed -E 's/[[:space:]]*#.*$//' | grep -vE '^[[:space:]]*$' | sort -u)
+}
+
+# Writes the file as it was in the given commit in place of the link.
+restore_removed_global_file() (
+	local revision="$1" file="$2" link="$3" entry permissions staging
+	entry="$(engramma_git ls-tree "$revision" -- "$file")" || return 1
+	case "${entry%% *}" in
+		100644) permissions=644 ;;
+		100755) permissions=755 ;;
+		*) return 1 ;;
+	esac
+	staging="$(mktemp -- "${link}.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	engramma_git show "$revision:$file" >"$staging" &&
+		chmod "$permissions" -- "$staging" &&
+		mv -T -- "$staging" "$link"
+)
+
+keep_removed_global_links() {
+	local result source link
+	while IFS=$'\t' read -r result source link; do
+		case "$result" in
+			kept) ok "${FILE}$source${RESET}: removed from engramma, $(path "$link") is now an independent copy of its last version" ;;
+			failed) problem "${FILE}$source${RESET}: removed from engramma, cannot restore its last version in $(path "$link")" ;;
+			uncommitted) problem "${FILE}$source${RESET}: deleted in engramma but not committed, $(path "$link") points to nothing" ;;
+			pending)
+				if [[ "$MODE" == dry ]]; then
+					would "${FILE}$source${RESET}: removed from engramma, $(path "$link") would become an independent copy of its last version"
+				else
+					problem "${FILE}$source${RESET}: removed from engramma, $(path "$link") points to nothing"
+					fix_with 30 "${CMD}eng setup${RESET} ${DIM}(keeps its last version as an independent copy)${RESET}"
+				fi
+				;;
+		esac
+	done < <(removed_global_links "$MODE")
 }
 
 ensure_global_link() {
@@ -173,6 +328,8 @@ resolve_global_difference() {
 }
 
 ENGRAMMA_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/engramma"
+# Merged files left with a conflict, a suspension or a failure in this run: nothing else touches them.
+declare -A MERGE_PENDING=()
 
 # A settings file that its program rewrites at every change (Claude Code does it
 # with settings.json) cannot stay a link: engramma keeps the shared copy and
@@ -213,6 +370,7 @@ merge_global_file() {
 		merge_mode=run
 		if $IS_INTERACTIVE; then
 			if ! result="$(run_json_merge "$target" "$destination" "$base" dry --show-values)"; then
+				MERGE_PENDING[$destination]=1
 				report_json_merge_failure "$name" "$result"
 				return
 			fi
@@ -237,9 +395,11 @@ merge_global_file() {
 	fi
 
 	if ! result="$(run_json_merge "$target" "$destination" "$base" "$merge_mode" "${choices[@]}")"; then
+		MERGE_PENDING[$destination]=1
 		report_json_merge_failure "$name" "$result"
 		return
 	fi
+	if grep -qE '^(blocked|invalid|conflict)'$'\t' <<<"$result"; then MERGE_PENDING[$destination]=1; fi
 	if [[ "$MODE" == run ]]; then track_installed_file "$destination" "$before"; fi
 	if [[ -z "$result" ]]; then
 		fine "${FILE}$name${RESET}: 3-way merge, no differences"
@@ -263,8 +423,15 @@ merge_global_file() {
 	done <<<"$result"
 }
 
+# Claude Code settings leave out the hooks of the integrations off on this computer.
 run_json_merge() {
-	"$PYTHON" "$LIB_DIR/json_merge.py" "${@:1:4}" --state "$ENGRAMMA_STATE_DIR" "$ENGRAMMA_DIR" "${@:5}" 2>/dev/null
+	local text excluded=()
+	if [[ "$2" == "$CLAUDE_HOME/settings.json" ]]; then
+		while IFS= read -r text; do
+			excluded+=(--exclude-hooks "$text")
+		done < <(excluded_hook_texts)
+	fi
+	"$PYTHON" "$LIB_DIR/json_merge.py" "${@:1:4}" --state "$ENGRAMMA_STATE_DIR" "$ENGRAMMA_DIR" "${@:5}" "${excluded[@]}" 2>/dev/null
 }
 
 report_json_merge_failure() {
@@ -475,7 +642,7 @@ interactive_rc_file() {
 	esac
 }
 
-# Login shells get mise from shell/zprofile, interactive ones need it in their rc file.
+# The interactive shell gets the tools of mise only when its rc file activates it.
 check_mise_activation() {
 	local mise="$1" shell_name rc activation
 	shell_name="$(basename "${SHELL:-bash}")"
@@ -509,16 +676,43 @@ check_zoxide_init() {
 }
 
 # code-review-graph answers Claude Code through an MCP server registered in the
-# configuration of this computer (not linked: it holds machine data).
+# configuration of this computer (not linked: it holds machine data): setup
+# registers it there, check says how.
 check_code_graph_servers() {
 	agent_enabled claude || return 0
 	integration_enabled code-review-graph && command -v code-review-graph >/dev/null || return 0
 	if grep -qs '"code-review-graph"' "$HOME/.claude.json"; then
 		fine "MCP code-review-graph registered in Claude Code"
+		return 0
+	fi
+	case "$MODE" in
+		dry) would "MCP code-review-graph: would register it in Claude Code" ;;
+		run) register_code_graph_server "Claude Code" claude mcp add -s user code-review-graph -- "$(code_graph_server)" serve --auto-watch ;;
+		*)
+			problem "MCP code-review-graph not registered in Claude Code ${DIM}(eng setup registers it)${RESET}"
+			# shellcheck disable=SC2088 # shown to the user, who runs it in a shell
+			fix_with 50 "${CMD}claude mcp add -s user code-review-graph -- ~/.local/share/mise/shims/code-review-graph serve --auto-watch${RESET}"
+			;;
+	esac
+}
+
+# The command the agents start for code-review-graph: the mise shim, which stays
+# valid when mise updates the tool, or the program on PATH.
+code_graph_server() {
+	local shim="$HOME/.local/share/mise/shims/code-review-graph"
+	if [[ -x "$shim" ]]; then echo "$shim"; else command -v code-review-graph; fi
+}
+
+# register_code_graph_server <agent label> <command...>: runs the agent's mcp add.
+register_code_graph_server() {
+	local label="$1" output
+	shift
+	if output="$(timeout 60 "$@" 2>&1 </dev/null)"; then
+		log_output "$output"
+		ok "MCP code-review-graph registered in $label"
 	else
-		problem "MCP code-review-graph not registered in Claude Code"
-		# shellcheck disable=SC2088 # shown to the user, who runs it in a shell
-		fix_with 50 "${CMD}claude mcp add -s user code-review-graph -- ~/.local/share/mise/shims/code-review-graph serve --auto-watch${RESET}"
+		log_output "$output"
+		problem "MCP code-review-graph: $1 mcp add failed: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
 	fi
 }
 
@@ -643,18 +837,25 @@ with open(settings_path, "w", encoding="utf-8") as output:
 # Claude Code runs the hooks of its settings at every event: a script that does not
 # exist makes each of them fail.
 check_claude_hooks() {
-	local path owner
+	local path owner hint integration_hint
 	while read -r path; do
 		[[ -n "$path" && ! -e "$path" ]] || continue
 		owner="$(hook_owner "$path")"
+		hint="" integration_hint=""
+		if [[ -n "$owner" ]]; then
+			hint="$(global_requirement_hint "$owner")"
+			integration_hint="$(integration_install_hint "$owner")"
+		fi
 		if [[ -z "$owner" ]]; then
 			problem "Claude Code hook to $(path "$path"): file does not exist, every event will fail"
 			fix_with 35 "$(path "$path") missing: install what provides it, or remove the hook with ${CMD}/hooks${RESET} in Claude Code"
 		elif command -v "$owner" >/dev/null; then
 			problem "Claude Code hook to $(path "$path"): file does not exist, $owner installs it"
-			fix_with 35 "reinstall the hooks of $owner: ${CMD}$(global_requirement_hint "$owner")${RESET}"
+			fix_with 35 "reinstall the hooks of $owner: ${CMD}${hint:-$integration_hint}${RESET}"
 		else
+			# A program of requires.txt has its own line with the install command.
 			problem "Claude Code hook to $(path "$path"): file does not exist, it comes with $owner"
+			[[ -n "$hint" || -z "$integration_hint" ]] || fix_with 35 "install $owner: ${CMD}$integration_hint${RESET}"
 		fi
 	done < <(claude_settings_files | while read -r settings; do claude_hook_paths "$settings"; done | sort -u)
 }
@@ -669,14 +870,47 @@ claude_settings_files() {
 # Paths under the home folder named by the commands of the settings, written as
 # the home path, ~ or $HOME.
 claude_hook_paths() {
-	grep '"command"' "$1" | grep -oE "(\\\$HOME|~|$HOME)/[^\"' :\\\\]+" |
+	local text excluded=()
+	while IFS= read -r text; do
+		excluded+=(-e "$text")
+	done < <(excluded_hook_texts)
+	claude_settings_commands "$1" | { if ((${#excluded[@]})); then grep -vF "${excluded[@]}"; else cat; fi; } |
+		grep -oE "(\\\$HOME|~|$HOME)/[^\"' :\\\\]+" |
 		sed -E "s#^(\\\$HOME|~)#$HOME#"
 }
 
-# The program of requires.txt that a path belongs to: a file named after it
+# Every "command" value of a settings file, one per line, wherever it is in the JSON.
+claude_settings_commands() {
+	[[ -n "$PYTHON" ]] || return 0
+	"$PYTHON" -c '
+import json, sys
+def walk(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "command" and isinstance(item, str):
+                print(" ".join(item.splitlines()))
+            else:
+                walk(item)
+    elif isinstance(value, list):
+        for item in value:
+            walk(item)
+try:
+    walk(json.load(open(sys.argv[1], encoding="utf-8")))
+except (OSError, ValueError):
+    pass
+' "$1"
+}
+
+# The program of requires.txt or the integration that a path belongs to: a file named after it
 # (boost-hook-claude.sh) or a folder with its name (mise/shims).
 hook_owner() {
-	local name folder command
+	local name folder command integration
+	while read -r integration; do
+		if [[ "$1" == *"$(integration_hook_text "$integration")"* ]]; then
+			echo "$integration"
+			return
+		fi
+	done < <(archive_integrations)
 	name="$(basename "$1")"
 	folder="/$(dirname "${1#"$HOME"/}")/"
 	while read -r command; do
@@ -684,7 +918,7 @@ hook_owner() {
 			echo "$command"
 			return
 		fi
-	done < <(global_required_commands)
+	done < <(global_required_commands; archive_integrations)
 }
 
 detach_global() {

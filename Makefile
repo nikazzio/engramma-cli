@@ -18,7 +18,7 @@ test-python:
 	python3 -B -m unittest discover -s tests -p 'test_*.py'
 
 lint:
-	shellcheck -x bin/*.sh lib/*.sh tests/*.bash scripts/*.sh completions/eng.bash
+	shellcheck -x install.sh bin/*.sh lib/*.sh tests/*.bash scripts/*.sh completions/eng.bash
 	zsh -n completions/_eng
 	python3 -c 'import ast, pathlib; [ast.parse(p.read_text()) for p in [*pathlib.Path("lib").glob("*.py"), *pathlib.Path("scripts").glob("*.py")]]'
 

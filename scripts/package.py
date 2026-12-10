@@ -11,7 +11,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORIES = {"bin", "lib", "completions", "docs", "tests", "scripts", "plugins", "examples", ".github"}
-FILES = {"README.md", "LICENSE", "VERSION", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md", "Makefile", "tools.lock.json", "zensical.toml", ".shellcheckrc", ".editorconfig", ".gitattributes", ".gitignore"}
+FILES = {"README.md", "install.sh", "LICENSE", "VERSION", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md", "Makefile", "tools.lock.json", "zensical.toml", ".shellcheckrc", ".editorconfig", ".gitattributes", ".gitignore"}
 
 
 def main():

@@ -151,6 +151,8 @@ Options
   --wizard             with setup: open the guided configuration in the terminal
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync
+  --integrations <list>   with setup: integrations of the archive active on this
+                       computer (comma-separated), all or none
   --plain              static output without colours
   --require-push       with save: report success only after Git confirms the push
   --json               with check and list: print the result as JSON (format version 1)
@@ -190,7 +192,7 @@ command_help() {
 	case "$1" in
 		check) syntax='check [workspace ... | global] [--refresh] [-v] [--json]'; example='eng check demo --json' ;;
 		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]'; example='eng sync demo --dry-run' ;;
-		setup) syntax='setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [-n] [-v] or setup --wizard [-n]'; example='eng setup --wizard' ;;
+		setup) syntax='setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [--integrations <list>] [-n] [-v] or setup --wizard [-n]'; example='eng setup --wizard' ;;
 		init) syntax='init [<directory>] [-n]'; example='eng init ~/engramma-data' ;;
 		detach) syntax='detach <workspace | global | all> [-n] [-v] [--uninstall with all]'; example='eng detach all --uninstall --dry-run' ;;
 		list) syntax='list [workspace ...] [--json]'; example='eng list --json' ;;
@@ -302,6 +304,12 @@ while [[ $# -gt 0 ]]; do
 			REQUESTED_AGENTS="$2"
 			shift
 			;;
+		--integrations)
+			[[ "$COMMAND" == setup ]] || fail_usage "--integrations only works with setup"
+			valid_integration_selection "${2:-}" || fail_usage "Choose integrations of the archive (comma-separated), all or none"
+			REQUESTED_INTEGRATIONS="$2"
+			shift
+			;;
 		--claude-memory)
 			[[ "$COMMAND" == setup ]] || fail_usage "--claude-memory only works with setup"
 			[[ "${2:-}" =~ ^(on|off)$ ]] || fail_usage "--claude-memory needs on or off"
@@ -394,7 +402,7 @@ case "$COMMAND" in
 		((${#WORKSPACES[@]} <= 2)) || fail_usage "Usage: eng setup [<address or directory> [destination]]"
 		if $REQUESTED_WIZARD; then
 			$IS_INTERACTIVE || fail_usage "--wizard needs an interactive terminal"
-			[[ -z "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" && ${#WORKSPACES[@]} -eq 0 ]] ||
+			[[ -z "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY$REQUESTED_INTEGRATIONS" && ${#WORKSPACES[@]} -eq 0 ]] ||
 				fail_usage "With --wizard, choose the archive and agents during the guided setup"
 		fi
 		if $REQUESTED_WIZARD || automatic_setup_wizard; then run_setup_wizard; exit $?; fi
@@ -431,7 +439,7 @@ if ! $HAS_ARCHIVE; then
 		echo "$ARCHIVE_ERROR" >&2
 		exit 1
 	fi
-	if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then
+	if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY$REQUESTED_INTEGRATIONS" ]]; then
 		say_fail "$ARCHIVE_ERROR"
 		exit 1
 	fi
@@ -447,7 +455,7 @@ esac
 
 case "$COMMAND" in
 	detach | list | new | add) ;;
-	*) load_agent_profile || exit 1 ;;
+	*) load_agent_profile && load_integration_profile || exit 1 ;;
 esac
 if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then resolve_agent_request; fi
 
@@ -679,6 +687,7 @@ if [[ "$COMMAND" == list ]]; then
 fi
 
 if [[ "$COMMAND" == tools ]]; then
+	use_mise_tools
 	tools_command "$TOOLS_INSTALL" "$TOOLS_GLOBAL" "${WORKSPACES[@]}"
 	exit $?
 fi
@@ -740,9 +749,10 @@ case "$COMMAND" in
 		;;
 esac
 
-if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then
+if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY$REQUESTED_INTEGRATIONS" ]]; then
 	print_header "$HEADER"
-	apply_agent_request || finish
+	if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then apply_agent_request || finish; fi
+	if [[ -n "$REQUESTED_INTEGRATIONS" ]]; then apply_integration_request || finish; fi
 	if [[ "$MODE" == run ]]; then load_ssh_agent; pull_engramma; fi
 else
 	if [[ "$MODE" == run ]]; then load_ssh_agent; pull_engramma; fi

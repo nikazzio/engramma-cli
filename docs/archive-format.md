@@ -54,7 +54,7 @@ To give one workspace exclusive ownership of a shared folder’s Claude memory, 
 | `AGENTS.md` | General Codex and Copilot instructions. Declare an appropriate link to use them in Claude. |
 | `links.txt` | `<source> <destination> [merge]` records for links or JSON merges |
 | `requires.txt` | `<command> [optional] # installation hint` |
-| `integrations.txt` | Active integrations and their installation hints |
+| `integrations.txt` | Active integrations, their `hooks=` text and installation hints |
 | `mise/config.toml` | Workstation tool versions |
 | `claude/CLAUDE.md`, `claude/settings.json` | Claude instructions and settings |
 | `codex/plugins.txt` | Codex plugin, skill, and path declarations |
@@ -67,7 +67,11 @@ claude/settings.json  ${CLAUDE_HOME}/settings.json  merge
 mise/config.toml      ${XDG_CONFIG_HOME}/mise/config.toml
 ```
 
+An entry can end with `@<integration>`, after `merge` if present: the file is linked only on computers where that integration is active. See [Integrations per computer](agents.md#integrations-per-computer).
+
 Supported placeholders are `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPILOT_HOME}`, and `${XDG_CONFIG_HOME}`. The `merge` mode keeps a local JSON copy and merges it in both directions. See [Merged settings](multi-computer.md#merged-settings).
+
+To stop sharing a linked file, delete it from `global/` and its entry from `links.txt`, then commit. On every computer that had it linked, the session start hook, `eng setup` and `eng sync` (also of a single workspace) replace the link with an independent copy of its last version, so the computer keeps working as before. After a plain `git pull`, `eng check` reports the link that points to nothing and `eng setup` keeps the copy.
 
 ## Skills
 

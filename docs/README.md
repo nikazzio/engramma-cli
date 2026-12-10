@@ -29,11 +29,10 @@ Engramma keeps agent instructions, notes, skills, and Claude Code memory in a pr
 <div class="eng-install" markdown="1">
 
 ```bash
-git clone https://github.com/nikazzio/engramma-cli.git ~/engramma-cli
-~/engramma-cli/bin/sync.sh setup --wizard
+curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-<p class="eng-meta">Want to look first? <code>~/engramma-cli/scripts/demo.sh</code> runs a full sync with fake data in a temporary directory.</p>
+<p class="eng-meta">Want to look first? <code>~/.local/share/engramma/program/scripts/demo.sh</code> runs a full sync with fake data in a temporary directory.</p>
 
 </div>
 
