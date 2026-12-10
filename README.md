@@ -19,13 +19,13 @@ Engramma keeps agent instructions, notes, and skills in a private Git archive. I
 
 ## Quickstart
 
-**Status:** beta. **Platforms:** Linux and WSL. Requires Bash 5+, Python 3.10+, Git, OpenSSH, `flock`, and [mise](https://mise.jdx.dev).
+**Status:** beta. **Platforms:** Linux and WSL. Requires Bash 5+, Python 3.10+, Git, OpenSSH, `flock`, and `curl`, `tar` and `sha256sum` for the installer. Setup offers to install [mise](https://mise.jdx.dev) when it is missing.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer downloads the latest release, verifies its checksum, installs it in `~/.local/share/engramma/program` and starts the guided setup. The wizard creates a private archive or attaches the one you already have. See the [quickstart](docs/getting-started.md).
+The installer downloads the latest release, verifies its checksum, installs it in `~/.local/share/engramma/program` and starts the guided setup. The wizard creates a private archive or attaches the one you already have. Later updates: `eng update`. See the [quickstart](docs/getting-started.md).
 
 Try it first with fake data and local remotes. Nothing outside a temporary directory is touched.
 
