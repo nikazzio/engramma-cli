@@ -9,6 +9,10 @@ CODEX_HOME_DIR="${CODEX_HOME:-$HOME/.codex}"
 CODEX_CONFIG="$CODEX_HOME_DIR/config.toml"
 CODEX_SKILLS_DIR="$HOME/.agents/skills"
 CODEX_INSTRUCTIONS_MARKER='<!-- Written by engramma'
+# The header the Italian versions of the program wrote: those files are generated too.
+LEGACY_CODEX_INSTRUCTIONS_MARKER='<!-- Scritto da engramma'
+# Seconds to wait for a Codex plugin listing.
+CODEX_LIST_TIMEOUT=15
 # Codex stops reading instructions past this size (project_doc_max_bytes).
 CODEX_MAX_BYTES=32768
 
@@ -109,7 +113,8 @@ global_source_for() {
 is_replaceable_codex_instructions() {
 	local file="$1" first
 	first="$(grep -m 1 -vE '^[[:space:]]*$' "$file")"
-	[[ "$first" == "$CODEX_INSTRUCTIONS_MARKER"* || "$first" == '<!-- Content of BOOST.md'* ]] && return 0
+	[[ "$first" == "$CODEX_INSTRUCTIONS_MARKER"* || "$first" == "$LEGACY_CODEX_INSTRUCTIONS_MARKER"* ||
+		"$first" == '<!-- Content of BOOST.md'* ]] && return 0
 	[[ "$first" =~ ^@[^[:space:]]+$ && "$(grep -cvE '^[[:space:]]*$' "$file")" == 1 ]] && return 0
 	cmp -s "$file" "$CODEX_HOME_DIR/BOOST.md"
 }
@@ -251,30 +256,35 @@ check_codex_plugins() {
 	# shellcheck disable=SC2034 # filled by ensure_codex_plugin through its name
 	local kind name rest source state="" hint reported=" "
 	[[ -f "$CODEX_PLUGINS_FILE" ]] || return 0
-	grep -q '^[[:space:]]*plugin[[:space:]]' "$CODEX_PLUGINS_FILE" && state="$(codex_plugin_state)"
+	if grep -q '^[[:space:]]*plugin[[:space:]]' "$CODEX_PLUGINS_FILE"; then
+		state="$(codex_plugin_state)"
+		if [[ "$state" == unknown ]]; then
+			warn "Codex plugins not checked: Codex did not list them within ${CODEX_LIST_TIMEOUT}s ${DIM}(nothing installed or reinstalled)${RESET}"
+		fi
+	fi
 
 	while read -r kind name rest; do
 		hint="$(sed -nE 's/^[^#]*#[[:space:]]*//p' <<<"$rest")"
 		case "$kind" in
 			plugin)
+				[[ "$state" != unknown ]] || continue
 				source="${rest%%#*}"
 				source="${source%"${source##*[![:space:]]}"}"
 				ensure_codex_plugin "$name" "$source" "$state" reported
 				;;
 			skill)
-				if [[ -d "$CODEX_SKILLS_DIR/$name" || -d "$CODEX_HOME_DIR/skills/$name" ]]; then
+				if codex_component_present skill "$name"; then
 					fine "skill $name"
 				else
-					problem "skill $name missing in Codex"
-					fix_with 52 "${CMD}$hint${RESET}"
+					offer_codex_component skill "$name" "$hint" "skill $name" "skill $name missing in Codex"
 				fi
 				;;
 			path)
-				if [[ -e "${name/#\~/$HOME}" ]]; then
+				if codex_component_present path "$name"; then
 					fine "${REF}$name${RESET}"
 				else
-					problem "${REF}$name${RESET} not found: cannot confirm the Codex component is installed"
-					fix_with 52 "${CMD}$hint${RESET}"
+					offer_codex_component path "$name" "$hint" "${REF}$name${RESET}" \
+						"${REF}$name${RESET} not found: cannot confirm the Codex component is installed"
 				fi
 				;;
 			*) problem "global/codex/plugins.txt: invalid line \"$kind $name\" ${DIM}(types: plugin, skill, path)${RESET}" ;;
@@ -308,24 +318,77 @@ ensure_codex_plugin() {
 }
 
 # One line per marketplace and per installed plugin of Codex.
+codex_component_present() {
+	case "$1" in
+		skill) [[ -d "$CODEX_SKILLS_DIR/$2" || -d "$CODEX_HOME_DIR/skills/$2" ]] ;;
+		*) [[ -e "${2/#\~/$HOME}" ]] ;;
+	esac
+}
+
+# A skill or component missing in Codex. Its hint in plugins.txt reads
+# "<command> ## <note>": an interactive setup shows the command and runs it only
+# after confirmation; the note is only shown. Elsewhere the command is suggested.
+offer_codex_component() {
+	local kind="$1" name="$2" hint="$3" label="$4" message="$5" command note="" output
+	command="${hint%%##*}"
+	command="${command%"${command##*[![:space:]]}"}"
+	if [[ "$hint" == *"##"* ]]; then
+		note="${hint#*##}"
+		note="${note#"${note%%[![:space:]]*}"}"
+	fi
+	if [[ "$MODE" == run && -n "$command" ]] && $IS_INTERACTIVE; then
+		ask "$label is missing in Codex. Run: $command ? [y/N]"
+		if [[ "$ASK_ANSWER" == y || "$ASK_ANSWER" == yes ]]; then
+			activity "codex › $label"
+			output="$(timeout 600 bash -c "$command" 2>&1 </dev/null)"
+			log_output "$output"
+			if codex_component_present "$kind" "$name"; then
+				ok "$label installed"
+				[[ -z "$note" ]] || info "$note"
+				return
+			fi
+			message="$label still missing after running the command"
+		fi
+	fi
+	problem "$message"
+	[[ -z "$command" ]] || fix_with 52 "${CMD}$command${RESET}${note:+ ${DIM}· $note${RESET}}"
+}
+
+# The marketplaces and plugins Codex knows, one per line: "marketplace <name>"
+# and "plugin <id>", or "unknown" when Codex does not answer. Plugins are listed
+# per declared marketplace: the unfiltered list also queries remote catalogs and
+# can wait on the network indefinitely.
 codex_plugin_state() {
-	{
-		timeout 60 codex plugin marketplace list --json 2>/dev/null </dev/null
-		echo
-		timeout 60 codex plugin list --json 2>/dev/null </dev/null
-	} | "$PYTHON" -c '
+	local registered name listing
+	local -a wanted=()
+	if ! registered="$(timeout "$CODEX_LIST_TIMEOUT" codex plugin marketplace list --json 2>/dev/null </dev/null)" ||
+		! registered="$(codex_state_lines <<<"$registered")"; then
+		echo unknown
+		return
+	fi
+	printf '%s\n' "$registered"
+	mapfile -t wanted < <(read_list_file "$CODEX_PLUGINS_FILE" | awk '$1 == "plugin" { sub(/^[^@]*@/, "", $2); print $2 }' | sort -u)
+	for name in "${wanted[@]}"; do
+		grep -qxF "marketplace $name" <<<"$registered" || continue
+		if ! listing="$(timeout "$CODEX_LIST_TIMEOUT" codex plugin list --json -m "$name" 2>/dev/null </dev/null)" ||
+			! listing="$(codex_state_lines <<<"$listing")"; then
+			echo unknown
+			return
+		fi
+		[[ -z "$listing" ]] || printf '%s\n' "$listing"
+	done
+}
+
+# Turns one JSON answer of codex plugin into state lines; fails on anything else.
+codex_state_lines() {
+	"$PYTHON" -c '
 import json, sys
-decoder, text, index = json.JSONDecoder(), sys.stdin.read(), 0
-while index < len(text):
-    if text[index].isspace():
-        index += 1
-        continue
-    data, index = decoder.raw_decode(text, index)
-    for item in data.get("marketplaces", []):
-        print("marketplace", item.get("name"))
-    for item in data.get("installed", []):
-        if item.get("installed"):
-            print("plugin", item.get("pluginId"))
+data = json.load(sys.stdin)
+for item in data.get("marketplaces", []):
+    print("marketplace", item.get("name"))
+for item in data.get("installed", []):
+    if item.get("installed"):
+        print("plugin", item.get("pluginId"))
 ' 2>/dev/null
 }
 
