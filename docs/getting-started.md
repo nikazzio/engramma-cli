@@ -1,6 +1,6 @@
 # Quickstart
 
-You need Linux or WSL with Bash 5+, Python 3.10+, Git, OpenSSH, and [mise](https://mise.jdx.dev). Set your Git name and email first. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory.
+You need Linux or WSL with Bash 5+, Python 3.10+, Git, OpenSSH, and `curl`, `tar` and `sha256sum` for the installer. Setup offers to install [mise](https://mise.jdx.dev) when it is missing. Set your Git name and email first. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory.
 
 ## 1. Install
 
