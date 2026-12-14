@@ -642,6 +642,16 @@ interactive_rc_file() {
 	esac
 }
 
+# True when an uncommented line of the rc file runs the program, by name or by a
+# full or quoted path, followed by the subcommand. These all count:
+#   eval "$(mise activate zsh)"
+#   eval "$(~/.local/bin/mise activate zsh)"
+#   eval "$("$HOME/.local/bin/mise" activate zsh)"
+rc_runs() {
+	local rc="$1" program="$2" subcommand="$3"
+	grep -qsE "^[^#]*${program}[\"']?[[:space:]]+${subcommand}([[:space:]]|\$)" "$rc"
+}
+
 # The interactive shell gets the tools of mise only when its rc file activates it.
 check_mise_activation() {
 	local mise="$1" shell_name rc activation
@@ -649,7 +659,7 @@ check_mise_activation() {
 	rc="$(interactive_rc_file)"
 	[[ -n "$rc" ]] || return 0
 
-	if grep -qs 'mise activate' "$rc"; then
+	if rc_runs "$rc" mise activate; then
 		fine "mise activate in $(path "$rc")"
 	else
 		problem "mise not activated in $(path "$rc"): the shell may not use the version the project asks for"
@@ -667,7 +677,7 @@ check_zoxide_init() {
 	rc="$(interactive_rc_file)"
 	[[ -n "$rc" ]] || return 0
 
-	if grep -qs 'zoxide init' "$rc"; then
+	if rc_runs "$rc" zoxide init; then
 		fine "zoxide init in $(path "$rc")"
 	else
 		problem "zoxide not activated in $(path "$rc"): the z command to change directory is not available"
