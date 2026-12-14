@@ -91,10 +91,11 @@ save_engramma() {
 }
 
 # The end of a sync: the archive saves and pushes the selected workspaces in its
-# own block.
+# own block, then reports what is still only on this computer.
 save_and_send_archive() {
 	block "archive" "$(tilde "$ENGRAMMA_DIR")"
 	send_workspace_updates "$@"
+	report_engramma_unsaved
 	block_end
 }
 
