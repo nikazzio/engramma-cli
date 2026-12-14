@@ -530,3 +530,14 @@ complete_eng() {
 	[ "$(git -C "$archive" show HEAD:workspaces/demo/docs/guide.md)" = guide ]
 	[ "$(git -C "$ENGRAMMA_DIR" diff --cached --name-only)" = workspaces/demo/repo-notes/beta.md ]
 }
+
+@test "archive save messages belong to the archive, not to the last workspace" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$ENGRAMMA_DIR" branch --unset-upstream
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	local summary="${output##*────}"
+	[[ "$summary" =~ archive[[:space:]]+Local-only\ archive ]]
+	[[ ! "$summary" =~ demo[[:space:]]+Local-only\ archive ]]
+}

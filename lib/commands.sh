@@ -90,6 +90,14 @@ save_engramma() {
 	fi
 }
 
+# The end of a sync: the archive saves and pushes the selected workspaces in its
+# own block.
+save_and_send_archive() {
+	block "archive" "$(tilde "$ENGRAMMA_DIR")"
+	send_workspace_updates "$@"
+	block_end
+}
+
 # Exchange only the selected workspace data. Git pushes earlier commits on
 # the same branch too, including a commit left by an interrupted sync.
 send_workspace_updates() {
