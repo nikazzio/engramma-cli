@@ -54,10 +54,20 @@ is_branch_finished() {
 	is_upstream_gone "$1" "$2" || is_merged_into "$1" "$2" "$3"
 }
 
+# The main branches of a repo are never finished work: the workspace default
+# branch (declared in repos.txt or chosen by sync), main, master, develop and the
+# default branch of the remote (origin/HEAD).
+is_main_branch() {
+	local branch="$2" default_branch="$3" remote_head
+	[[ "$branch" == "$default_branch" || "$branch" == main || "$branch" == master || "$branch" == develop ]] && return 0
+	remote_head="$(git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" || return 1
+	[[ "$branch" == "${remote_head#origin/}" ]]
+}
+
 stale_branches_of() {
 	local repo="$1" default_branch="$2" branch
 	while read -r branch; do
-		[[ "$branch" == "$default_branch" || "$branch" == main || "$branch" == develop ]] && continue
+		is_main_branch "$repo" "$branch" "$default_branch" && continue
 		is_branch_finished "$repo" "$branch" "$default_branch" && echo "$branch"
 	done < <(git -C "$repo" for-each-ref --format='%(refname:lstrip=2)' refs/heads/)
 }
