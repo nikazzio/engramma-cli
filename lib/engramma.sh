@@ -86,7 +86,11 @@ report_engramma() {
 
 report_project_sync() {
 	block "archive" "$(tilde "$ENGRAMMA_DIR")"
-	report_engramma
+	check_git_lock "$ENGRAMMA_DIR"
+	report_engramma_updates
+	# A sync saves and pushes the archive at the end (save_and_send_archive): what
+	# stays unsaved or unpushed is reported there, after the push.
+	[[ "$MODE" == run ]] || report_engramma_unsaved
 	keep_removed_global_links
 	block_end
 

@@ -346,6 +346,28 @@ EOF2
 	[ "$status" -eq 0 ]
 }
 
+@test "recognises a mise activation written with a quoted path or without a shell and ignores a commented one" {
+	"$SYNC" setup >/dev/null || true
+
+	# shellcheck disable=SC2016 # the line is written as the user writes it
+	echo '# eval "$(mise activate zsh)"' >"$HOME/.zshrc"
+	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"mise not activated in ~/.zshrc"* ]]
+
+	# shellcheck disable=SC2016
+	echo 'eval "$("$HOME/.local/bin/mise" activate zsh)"' >"$HOME/.zshrc"
+	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"mise not activated"* ]]
+
+	# shellcheck disable=SC2016 # mise infers the shell from SHELL
+	echo 'eval "$(mise activate)"' >"$HOME/.zshrc"
+	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"mise not activated"* ]]
+}
+
 @test "counts the copy installed under the Ubuntu name as a copy of the same program" {
 	fake_command "$HOME/.local/share/mise/installs/fd/1/bin/fd"
 	fake_command "$TEST_ROOT/usr/bin/fdfind"
@@ -370,6 +392,17 @@ EOF2
 	echo 'eval "$(zoxide init zsh)"' >>"$HOME/.zshrc"
 	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 0 ]
+}
+
+@test "recognises a zoxide init written with a quoted path" {
+	fake_command "$TEST_ROOT/bin/zoxide"
+	echo 'zoxide' >"$GLOBAL/requires.txt"
+	"$SYNC" setup >/dev/null || true
+
+	# shellcheck disable=SC2016 # the line is written as the user writes it
+	echo 'eval "$("$HOME/.local/bin/zoxide" init zsh)"' >>"$HOME/.zshrc"
+	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
+	[[ "$output" != *"zoxide not activated"* ]]
 }
 
 @test "turns off the Codex shell snapshot and makes Codex read the CLAUDE.md of the repos" {

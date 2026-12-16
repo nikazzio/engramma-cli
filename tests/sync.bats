@@ -886,6 +886,22 @@ stable_output() {
 	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
+@test "--prune never deletes master or the default branch of the remote" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$WORKSPACE/alpha" branch master
+	git -C "$WORKSPACE/alpha" branch trunk
+	git -C "$WORKSPACE/alpha" branch issue/finished
+	git -C "$WORKSPACE/alpha" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+
+	run "$SYNC" sync demo --prune
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"alpha: local branch issue/finished deleted"* ]]
+	[[ "$output" != *"master"* ]]
+	[[ "$output" != *"trunk"* ]]
+	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/master
+	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/trunk
+}
+
 @test "names the slow repos and the failed ones in the summary" {
 	echo "broken $TEST_ROOT/remotes/manca.git" >>"$NOTES/repos.txt"
 

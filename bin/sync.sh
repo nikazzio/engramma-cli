@@ -815,7 +815,7 @@ for name in "${WORKSPACES[@]}"; do
 done
 if [[ "$COMMAND" == sync ]]; then
 	if [[ "$MODE" == run ]]; then
-		send_workspace_updates "${WORKSPACES[@]}"
+		save_and_send_archive "${WORKSPACES[@]}"
 	else
 		preview_memory_transfers "${WORKSPACES[@]}"
 	fi

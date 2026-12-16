@@ -530,3 +530,44 @@ complete_eng() {
 	[ "$(git -C "$archive" show HEAD:workspaces/demo/docs/guide.md)" = guide ]
 	[ "$(git -C "$ENGRAMMA_DIR" diff --cached --name-only)" = workspaces/demo/repo-notes/beta.md ]
 }
+
+@test "the summary does not list archive work that the sync saved and pushed" {
+	"$SYNC" sync demo >/dev/null
+	echo "earlier note" >>"$NOTES/docs/guide.md"
+	git -C "$ENGRAMMA_DIR" commit --quiet -am "earlier note"
+	echo "new note" >>"$NOTES/docs/guide.md"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Context saved on this computer"* ]]
+	[[ "$output" == *"2 archive commits pushed"* ]]
+	[[ "$output" != *"not pushed to the remote"* ]]
+	[[ "$output" != *"push engramma:"* ]]
+	[[ "$output" != *"uncommitted file"* ]]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" -eq 0 ]
+}
+
+@test "the summary keeps the archive commits a failed push left on this computer" {
+	"$SYNC" sync demo >/dev/null
+	echo "new note" >>"$NOTES/docs/guide.md"
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/remotes/engramma.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/remotes/engramma.git/hooks/pre-receive"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"push failed"* ]]
+	[[ "$output" == *"archive"*"1 commit not pushed to the remote"* ]]
+	[[ "$output" == *"push engramma:"* ]]
+}
+
+@test "archive save messages belong to the archive, not to the last workspace" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$ENGRAMMA_DIR" branch --unset-upstream
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	local summary="${output##*────}"
+	[[ "$summary" =~ archive[[:space:]]+Local-only\ archive ]]
+	[[ ! "$summary" =~ demo[[:space:]]+Local-only\ archive ]]
+}
