@@ -647,9 +647,10 @@ interactive_rc_file() {
 #   eval "$(mise activate zsh)"
 #   eval "$(~/.local/bin/mise activate zsh)"
 #   eval "$("$HOME/.local/bin/mise" activate zsh)"
+#   eval "$(mise activate)"
 rc_runs() {
 	local rc="$1" program="$2" subcommand="$3"
-	grep -qsE "^[^#]*${program}[\"']?[[:space:]]+${subcommand}([[:space:]]|\$)" "$rc"
+	grep -qsE "^[^#]*${program}[\"']?[[:space:]]+${subcommand}([[:space:])]|\$)" "$rc"
 }
 
 # The interactive shell gets the tools of mise only when its rc file activates it.

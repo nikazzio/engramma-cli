@@ -346,7 +346,7 @@ EOF2
 	[ "$status" -eq 0 ]
 }
 
-@test "recognises a mise activation written with a quoted path and ignores a commented one" {
+@test "recognises a mise activation written with a quoted path or without a shell and ignores a commented one" {
 	"$SYNC" setup >/dev/null || true
 
 	# shellcheck disable=SC2016 # the line is written as the user writes it
@@ -357,6 +357,12 @@ EOF2
 
 	# shellcheck disable=SC2016
 	echo 'eval "$("$HOME/.local/bin/mise" activate zsh)"' >"$HOME/.zshrc"
+	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"mise not activated"* ]]
+
+	# shellcheck disable=SC2016 # mise infers the shell from SHELL
+	echo 'eval "$(mise activate)"' >"$HOME/.zshrc"
 	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"mise not activated"* ]]
