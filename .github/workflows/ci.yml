@@ -14,12 +14,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint-and-unit:
+    name: Lint and Python unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.scope.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Identify documentation-only changes
+        if: github.event_name == 'pull_request'
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The checkout is the PR merge commit. Include both sides of renames.
+          changed="$RUNNER_TEMP/engramma-changed-files"
+          git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$changed"
+          docs_only=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              docs/*|*.md) docs_only=true ;;
+              *) docs_only=false; break ;;
+            esac
+          done < "$changed"
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+      - name: Install lint tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck zsh
+      - run: make lint
+      - run: make test-python
+
   tests:
     name: Tests (${{ matrix.os }})
+    needs: lint-and-unit
+    if: needs.lint-and-unit.outputs.docs-only != 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-22.04","ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -29,9 +67,10 @@ jobs:
       - name: Install test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bats parallel shellcheck zsh
-      - run: make lint
-      - run: make test
+          sudo apt-get install -y bats parallel zsh
+      - run: make test-bats
+      - if: matrix.os == 'ubuntu-22.04'
+        run: make test-python
       - name: Verify source distribution
         run: |
           make dist
@@ -51,7 +90,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        id: tools-cache
+        with:
+          path: .tools/bin
+          key: devtools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools.lock.json', 'scripts/devtools.py') }}
       - name: Install pinned development tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         run: python3 scripts/devtools.py install
       - run: make check-tools
       - name: Scan repository history
