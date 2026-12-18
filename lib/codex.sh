@@ -13,8 +13,7 @@ CODEX_INSTRUCTIONS_MARKER='<!-- Written by engramma'
 LEGACY_CODEX_INSTRUCTIONS_MARKER='<!-- Scritto da engramma'
 # Seconds to wait for a Codex plugin listing.
 CODEX_LIST_TIMEOUT=15
-# Codex stops reading instructions past this size (project_doc_max_bytes).
-CODEX_MAX_BYTES=32768
+CODEX_MAX_BYTES=""
 
 uses_codex() {
 	agent_enabled codex && command -v codex >/dev/null
@@ -257,9 +256,9 @@ check_codex_plugins() {
 	local kind name rest source state="" hint reported=" "
 	[[ -f "$CODEX_PLUGINS_FILE" ]] || return 0
 	if grep -q '^[[:space:]]*plugin[[:space:]]' "$CODEX_PLUGINS_FILE"; then
-		state="$(codex_plugin_state)"
-		if [[ "$state" == unknown ]]; then
-			warn "Codex plugins not checked: Codex did not list them within ${CODEX_LIST_TIMEOUT}s ${DIM}(nothing installed or reinstalled)${RESET}"
+		if ! state="$(codex_plugin_state)"; then
+			state=unknown
+			warn "Codex plugins not checked: incomplete response or timeout (${CODEX_LIST_TIMEOUT}s) ${DIM}(nothing installed or reinstalled)${RESET}"
 		fi
 	fi
 
@@ -355,25 +354,23 @@ offer_codex_component() {
 }
 
 # The marketplaces and plugins Codex knows, one per line: "marketplace <name>"
-# and "plugin <id>", or "unknown" when Codex does not answer. Plugins are listed
+# and "plugin <id>". Discard the whole result on any error. Plugins are listed
 # per declared marketplace: the unfiltered list also queries remote catalogs and
 # can wait on the network indefinitely.
 codex_plugin_state() {
 	local registered name listing
 	local -a wanted=()
 	if ! registered="$(timeout "$CODEX_LIST_TIMEOUT" codex plugin marketplace list --json 2>/dev/null </dev/null)" ||
-		! registered="$(codex_state_lines <<<"$registered")"; then
-		echo unknown
-		return
+		! registered="$(codex_state_lines marketplaces <<<"$registered")"; then
+		return 1
 	fi
 	printf '%s\n' "$registered"
 	mapfile -t wanted < <(read_list_file "$CODEX_PLUGINS_FILE" | awk '$1 == "plugin" { sub(/^[^@]*@/, "", $2); print $2 }' | sort -u)
 	for name in "${wanted[@]}"; do
 		grep -qxF "marketplace $name" <<<"$registered" || continue
 		if ! listing="$(timeout "$CODEX_LIST_TIMEOUT" codex plugin list --json -m "$name" 2>/dev/null </dev/null)" ||
-			! listing="$(codex_state_lines <<<"$listing")"; then
-			echo unknown
-			return
+			! listing="$(codex_state_lines installed <<<"$listing")"; then
+			return 1
 		fi
 		[[ -z "$listing" ]] || printf '%s\n' "$listing"
 	done
@@ -383,13 +380,21 @@ codex_plugin_state() {
 codex_state_lines() {
 	"$PYTHON" -c '
 import json, sys
-data = json.load(sys.stdin)
-for item in data.get("marketplaces", []):
-    print("marketplace", item.get("name"))
-for item in data.get("installed", []):
-    if item.get("installed"):
-        print("plugin", item.get("pluginId"))
-' 2>/dev/null
+kind = sys.argv[1]
+items = json.load(sys.stdin)[kind]
+if not isinstance(items, list):
+    sys.exit(1)
+for item in items:
+    name = item["name" if kind == "marketplaces" else "pluginId"]
+    if not isinstance(name, str) or not name or len(name.splitlines()) != 1:
+        sys.exit(1)
+    if kind == "marketplaces":
+        print("marketplace", name)
+    elif not isinstance(item["installed"], bool):
+        sys.exit(1)
+    elif item["installed"]:
+        print("plugin", name)
+' "$1" 2>/dev/null
 }
 
 codex_plugin_command() {
@@ -405,14 +410,45 @@ codex_plugin_command() {
 	return 1
 }
 
-# Codex reads at most 32 KB of instructions from the folders it was started in:
-# past that the rest is dropped without notice.
+codex_instruction_limit() {
+	[[ -f "$CODEX_CONFIG" ]] || { echo 32768; return; }
+	"$PYTHON" - "$CODEX_CONFIG" <<'PY'
+import re, sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+try:
+    import tomllib
+except ImportError:
+    # Python 3.10 has no TOML parser. Only consider the top-level integer.
+    root = re.split(r"(?m)^[ \t]*\[", text, maxsplit=1)[0]
+    match = re.search(r"(?m)^[ \t]*project_doc_max_bytes[ \t]*=[ \t]*(\+?[0-9_]+)[ \t]*(?:#.*)?$", root)
+    limit = int(match[1]) if match else 32768
+else:
+    try:
+        limit = tomllib.loads(text).get("project_doc_max_bytes", 32768)
+    except tomllib.TOMLDecodeError:
+        sys.exit(1)
+if type(limit) is not int or not 0 <= limit <= sys.maxsize:
+    sys.exit(1)
+print(limit)
+PY
+}
+
 check_codex_instructions_size() {
-	local file="$1" label="$2" size
+	local file="$1" label="$2" size limit
 	uses_codex && [[ -f "$file" ]] || return 0
+	if [[ -z "$CODEX_MAX_BYTES" ]] && ! CODEX_MAX_BYTES="$(codex_instruction_limit)"; then
+		CODEX_MAX_BYTES=unknown
+		warn "Cannot read project_doc_max_bytes from $(path "$CODEX_CONFIG")"
+	fi
+	[[ "$CODEX_MAX_BYTES" != unknown ]] || return 0
 	size="$(wc -c <"$file")"
 	((size > CODEX_MAX_BYTES)) || return 0
-	warn "${REF}$label${RESET}: $((size / 1024)) KB, over the 32 KB of project_doc_max_bytes ${DIM}(Codex truncates the rest without warning · $(path "$file"))${RESET}"
+	limit="$CODEX_MAX_BYTES bytes"
+	((CODEX_MAX_BYTES % 1024)) || limit="$((CODEX_MAX_BYTES / 1024)) KB"
+	if ((size < 1024 || CODEX_MAX_BYTES % 1024)); then size="$size bytes"; else size="$((size / 1024)) KB"; fi
+	warn "${REF}$label${RESET}: $size, over the $limit of project_doc_max_bytes ${DIM}(Codex truncates the rest without warning · $(path "$file"))${RESET}"
 }
 
 # The file Codex reads at the root of a repo: the first it finds of these.

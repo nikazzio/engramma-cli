@@ -822,6 +822,13 @@ setup_full_workspace() {
 	[[ "$output" == *"AGENTS.md: 39 KB, over the 32 KB of project_doc_max_bytes"* ]]
 	[[ "$output" != *"workspace AGENTS.md"* ]]
 	[ ! -e "$WORKSPACE/alpha/AGENTS.override.md" ]
+
+	printf 'project_doc_max_bytes = 40_000 # exact size\n[features]\nproject_doc_max_bytes = 1\n' >"$HOME/.codex/config.toml"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check demo
+	[[ "$output" != *"over the"*'project_doc_max_bytes'* ]]
+	printf 'project_doc_max_bytes = 39999\n' >"$HOME/.codex/config.toml"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check demo
+	[[ "$output" == *"over the 39999 bytes of project_doc_max_bytes"* ]]
 }
 
 @test "refuses a repo listed in a folder reserved to the notes of the workspace" {

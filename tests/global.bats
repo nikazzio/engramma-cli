@@ -566,7 +566,10 @@ fake_codex_plugins() {
 echo "$*" >>"$TEST_ROOT/codex-calls"
 case "$*" in
 	"plugin marketplace list --json") [ -e "$TEST_ROOT/codex-down" ] && exit 1; echo '{"marketplaces": [{"name": "team"}]}' ;;
-	"plugin list --json -m team") echo '{"installed": [{"pluginId": "plugin@team", "installed": true}], "available": []}' ;;
+	"plugin list --json -m team")
+		[ ! -e "$TEST_ROOT/list-down" ] || exit 1
+		[ ! -e "$TEST_ROOT/list-partial" ] || { echo '{"available": []}'; exit 0; }
+		echo '{"installed": [{"pluginId": "plugin@team", "installed": true}], "available": []}' ;;
 	"plugin list --json") sleep 30 ;;
 esac
 exit 0
@@ -602,6 +605,17 @@ EOF2
 	[[ "$output" == *"Codex plugins not checked"* ]]
 	[[ "$output" != *"not installed in Codex"* ]]
 	! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
+}
+
+@test "a marketplace followed by a failed or incomplete plugin list installs nothing" {
+	fake_codex_plugins
+	for failure in list-down list-partial; do
+		touch "$TEST_ROOT/$failure"
+		TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+		[[ "$output" == *"Codex plugins not checked"* ]]
+		! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
+		rm "$TEST_ROOT/$failure"
+	done
 }
 
 @test "in a terminal setup runs the command of a missing Codex skill only after confirmation" {
