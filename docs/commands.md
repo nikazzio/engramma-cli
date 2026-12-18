@@ -71,7 +71,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | Init, new, add | None | Archive or manifest | Init creates the first commit |
 | Uninstall | None | Independent project copies and removal of unchanged, recorded workstation files and command links | None |
 | Detach | None | Independent copies and, on successful `all`, selection and command removal | None |
-| Session start | Archive fetch | Archive update and settings merge | None |
+| Session start | Archive fetch | With `update` or `manual`, archive fast-forward and settings merge; with `check`, none | None |
 | Tools install | Downloads through mise | Installed tools | None |
 
 ## Options
@@ -84,6 +84,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--wizard` | Setup | Open interactive setup. With `-n`, stop after preview. |
 | `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
 | <code>--claude-memory on&#124;off</code> | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
+| `--session-start <mode>` | Setup | Save `session_start` for this computer (`manual`, `off`, `check` or `update`) and add or remove the Claude Code hook to match. Claude must be among the agents. |
 | `--integrations <list>` | Setup | Integrations of the archive active on this computer, comma-separated, `all` or `none`. |
 | `-v`, `--verbose` | Check, sync, setup, detach, status | Show full details and successful checks. |
 | `--repo <folder>` | Sync of one named workspace | Update only this registered repository. Use separately from `--path`. |
