@@ -71,7 +71,7 @@ json() {
 	run_json sync demo --json
 	[ "$status" -eq 2 ]
 	[ -z "$output" ]
-	grep -q -- "--json only works with check and list" "$TEST_ROOT/stderr"
+	grep -q -- "--json only works with check, list and search" "$TEST_ROOT/stderr"
 
 	run_json check --json --help
 	[ "$status" -eq 0 ]

@@ -58,6 +58,15 @@ _eng() {
 			mapfile -t COMPREPLY < <(compgen -W 'auto always never' -- "$current")
 			return 0
 			;;
+		--workspace)
+			mapfile -t COMPREPLY < <(compgen -W "$workspaces" -- "$current")
+			return 0
+			;;
+		--scope)
+			mapfile -t COMPREPLY < <(compgen -W 'all instructions notes memory' -- "$current")
+			return 0
+			;;
+		--limit) return 0 ;;
 	esac
 	if [[ "$current" == -* ]]; then
 		words="--version --plain --color --non-interactive -h --help"
@@ -76,11 +85,12 @@ _eng() {
 				init) words+=" -n --dry-run" ;;
 				check | global) words+=" -v --verbose --refresh --json" ;;
 				list) words+=" --json" ;;
+				search) words+=" --workspace --scope --limit --json" ;;
 				status) words+=" --browse --short -v --verbose" ;;
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="check sync setup init detach list tools integrations agents save note changes diff resolve update new add log config status help global $workspaces"
+		words="check sync setup init detach list tools integrations agents save note changes search diff resolve update new add log config status help global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then
 		words="all global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == tools ]]; then

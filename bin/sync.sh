@@ -108,7 +108,7 @@ source "$LIB_DIR/integrations.sh"
 source "$LIB_DIR/session_start.sh"
 
 # Names a workspace cannot take: eng <name> would run the command instead.
-RESERVED_NAMES="check sync setup init list tools integrations agents save diff resolve note changes update new add log config status detach help session-start global all"
+RESERVED_NAMES="check sync setup init list tools integrations agents save diff resolve note changes search update new add log config status detach help session-start global all"
 
 
 usage() {
@@ -127,6 +127,7 @@ Commands
   resolve <ws>             review conflicting local and archive copies
   note <ws> [repo] <text>  append a personal note to the archive
   changes <ws>             show files changed since your last review
+  search <query>           search instructions, notes and memory across all workspaces
   update                   upgrade the program to a verified release
   sync [ws | global]       receives the archive, updates the repos and links the context,
                            then saves and pushes the notes and memory of the workspaces.
@@ -221,6 +222,7 @@ command_help() {
 		resolve) syntax='resolve <workspace>'; example='eng resolve studio' ;;
 		note) syntax='note <workspace> [repo] <text>'; example='eng note studio "Review the release"' ;;
 		changes) syntax='changes <workspace>'; example='eng changes studio' ;;
+		search) syntax='search <query> [--workspace <ws>] [--scope all|instructions|notes|memory] [--limit <n>] [--json]'; example='eng search "release checklist" --scope notes' ;;
 		update) syntax='update'; example='eng update' ;;
 		save) syntax='save <workspace | global> [<message>] [--require-push]'; example='eng save demo "Update the notes"' ;;
 		new) syntax='new <workspace> [<directory>]'; example='eng new demo clienti/demo' ;;
@@ -257,6 +259,9 @@ REQUESTED_CLAUDE_MEMORY=""
 REQUESTED_PATH=""
 REQUESTED_REPO=""
 REQUESTED_JOBS=""
+SEARCH_WORKSPACE=""
+SEARCH_SCOPE="all"
+SEARCH_LIMIT="30"
 REQUIRE_PUSH=false
 REQUESTED_UNINSTALL=false
 PRUNE=false
@@ -289,7 +294,7 @@ case "${1:-}" in
 		esac
 		exit 0
 		;;
-	check | sync | setup | init | detach | list | session-start | status | tools | save | diff | resolve | note | changes | update | new | add | log | config | integrations | agents)
+	check | sync | setup | init | detach | list | session-start | status | tools | save | diff | resolve | note | changes | search | update | new | add | log | config | integrations | agents)
 		COMMAND="$1"
 		EXPLICIT_COMMAND="$1"
 		shift
@@ -308,7 +313,7 @@ done
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--)
-			[[ "$COMMAND" == note ]] || fail_usage "Unexpected --"
+			[[ "$COMMAND" == note || "$COMMAND" == search ]] || fail_usage "Unexpected --"
 			shift
 			WORKSPACES+=("$@")
 			break
@@ -381,6 +386,24 @@ while [[ $# -gt 0 ]]; do
 			[[ "$COMMAND" == status ]] || fail_usage "--short only works with status"
 			STATUS_SHORT=true
 			;;
+		--workspace)
+			[[ "$COMMAND" == search ]] || fail_usage "--workspace only works with search"
+			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Missing workspace after --workspace"
+			SEARCH_WORKSPACE="$2"
+			shift
+			;;
+		--scope)
+			[[ "$COMMAND" == search ]] || fail_usage "--scope only works with search"
+			[[ "${2:-}" =~ ^(all|instructions|notes|memory)$ ]] || fail_usage "--scope needs all, instructions, notes or memory"
+			SEARCH_SCOPE="$2"
+			shift
+			;;
+		--limit)
+			[[ "$COMMAND" == search ]] || fail_usage "--limit only works with search"
+			[[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || fail_usage "Missing number after --limit"
+			SEARCH_LIMIT="$2"
+			shift
+			;;
 		-*)
 			case "$COMMAND" in
 				save | new | add | init | log | config | integrations | agents | session-start | status)
@@ -407,8 +430,8 @@ fi
 if $REFRESH && [[ "$COMMAND" != check ]]; then
 	fail_usage "--refresh only works with check"
 fi
-if $JSON_OUTPUT && [[ "$COMMAND" != check && "$COMMAND" != list ]]; then
-	fail_usage "--json only works with check and list"
+if $JSON_OUTPUT && [[ "$COMMAND" != check && "$COMMAND" != list && "$COMMAND" != search ]]; then
+	fail_usage "--json only works with check, list and search"
 fi
 if $JSON_OUTPUT && [[ "$COMMAND" == check ]]; then JSON_READY=true; fi
 if [[ -n "$REQUESTED_JOBS" ]] || $PRUNE; then
@@ -475,13 +498,16 @@ case "$COMMAND" in
 	detach)
 		((${#WORKSPACES[@]} == 1)) || fail_usage "eng detach needs a workspace, or global or all"
 		;;
+	search)
+		((${#WORKSPACES[@]} >= 1)) || fail_usage "Usage: eng search <query> [--workspace <ws>] [--scope all|instructions|notes|memory] [--limit <n>] [--json]"
+		;;
 esac
 
 if [[ "$COMMAND" == update ]]; then python3 "$LIB_DIR/update.py" "$PROGRAM_DIR" "${ENGRAMMA_DIR:-}"; exit $?; fi
 if [[ "$COMMAND" == log ]]; then show_last_log; exit $?; fi
 if [[ "$COMMAND" == config ]]; then config_command "${WORKSPACES[@]}"; exit $?; fi
 if ! $HAS_ARCHIVE; then
-	if [[ "$COMMAND" == list ]] && $JSON_OUTPUT; then
+	if [[ "$COMMAND" == list && $JSON_OUTPUT == true ]] || [[ "$COMMAND" == search ]]; then
 		echo "$ARCHIVE_ERROR" >&2
 		exit 1
 	fi
@@ -490,6 +516,17 @@ if ! $HAS_ARCHIVE; then
 		exit 1
 	fi
 	run_without_archive
+fi
+if [[ "$COMMAND" == search ]]; then
+	search_query="${WORKSPACES[*]}"
+	search_args=(search "$ENGRAMMA_DIR" "$search_query" --scope "$SEARCH_SCOPE" --limit "$SEARCH_LIMIT")
+	[[ -n "$SEARCH_WORKSPACE" ]] && search_args+=(--workspace "$SEARCH_WORKSPACE")
+	if $JSON_OUTPUT; then
+		"$PYTHON" -I "$LIB_DIR/search.py" "${search_args[@]}" --json >&3
+	else
+		"$PYTHON" -I "$LIB_DIR/search.py" "${search_args[@]}"
+	fi
+	exit $?
 fi
 if [[ "$COMMAND" == status ]] && $STATUS_SHORT; then status_line; exit 0; fi
 
