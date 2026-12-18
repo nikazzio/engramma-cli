@@ -135,3 +135,23 @@ teardown() {
 	"$SYNC" check >/dev/null || true
 	[ "$(find "$XDG_STATE_HOME/engramma/logs" -name '*.log' | wc -l)" -eq 2 ]
 }
+
+@test "config set keeps backslashes in a value and a comment written without a space" {
+	run "$SYNC" config set workspaces_root '/tmp/new\notes'
+	[ "$status" -eq 0 ]
+	[ "$("$SYNC" config get workspaces_root)" = '/tmp/new\notes' ]
+	[ "$(grep -c '^workspaces_root' "$CONFIG")" -eq 1 ]
+	printf 'threads = 4#keep this\n' >>"$CONFIG"
+	"$SYNC" config set threads 5 >/dev/null
+	grep -qE '^threads = 5 +#keep this$' "$CONFIG"
+	"$SYNC" config unset threads >/dev/null
+	grep -qE '^# threads = 3 +#keep this$' "$CONFIG"
+}
+
+@test "the commented settings file never replaces a file written meanwhile" {
+	echo "threads = 2" >"$CONFIG"
+	run bash -c 'source "$1/lib/config.sh"; ensure_config_file' _ "$BATS_TEST_DIRNAME/.."
+	[ "$status" -eq 0 ]
+	[ "$(cat "$CONFIG")" = "threads = 2" ]
+	[ -z "$(find "$(dirname "$CONFIG")" -name 'config.*')" ]
+}

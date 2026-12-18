@@ -116,7 +116,17 @@ config_template() {
 # Writes the commented settings file when it does not exist yet.
 ensure_config_file() {
 	[[ ! -e "$CONFIG_FILE" ]] || return 0
-	mkdir -p -- "${CONFIG_FILE%/*}" && write_config_file < <(config_template)
+	local staging
+	mkdir -p -- "${CONFIG_FILE%/*}" || return 1
+	staging="$(mktemp -- "$CONFIG_FILE.XXXXXXXX")" || return 1
+	# A hard link fails when the file exists: a file written meanwhile by eng
+	# config set is never replaced by the template.
+	if config_template >"$staging" && { ln -- "$staging" "$CONFIG_FILE" 2>/dev/null || [[ -e "$CONFIG_FILE" ]]; }; then
+		rm -f -- "$staging"
+		return 0
+	fi
+	rm -f -- "$staging"
+	return 1
 }
 
 # Replaces the settings file with standard input: a copy next to it, then a rename.
@@ -138,8 +148,15 @@ config_file_set() {
 	local key="$1" value="$2" content
 	[[ -e "$CONFIG_FILE" ]] || ensure_config_file || return 1
 	# The new content is complete before the file is replaced: a failure keeps it.
-	content="$(awk -v key="$key" -v value="$value" -v fallback="${CONFIG_DEFAULTS[$key]}" '
-		function comment_of(text) { return (match(text, /[[:space:]]+#.*$/) ? substr(text, RSTART) : "") }
+	# The value goes through the environment: awk -v would read its backslashes.
+	content="$(CONFIG_SET_VALUE="$value" CONFIG_SET_DEFAULT="${CONFIG_DEFAULTS[$key]}" awk -v key="$key" '
+		BEGIN { value = ENVIRON["CONFIG_SET_VALUE"]; fallback = ENVIRON["CONFIG_SET_DEFAULT"] }
+		# The comment of a line: what follows "#" after the assignment, as the
+		# reader sees it, with or without spaces before it.
+		function comment_of(text) {
+			sub("^[[:space:]]*#?[[:space:]]*" key "[[:space:]]*=[[:space:]]*[^#[:space:]]*", "", text)
+			return (match(text, /#.*$/) ? substr(text, RSTART) : "")
+		}
 		function entry(text, comment) {
 			sub(/^[[:space:]]+/, "", comment)
 			return comment == "" ? text : sprintf("%-34s %s", text, comment)
