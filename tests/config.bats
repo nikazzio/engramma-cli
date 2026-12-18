@@ -44,11 +44,78 @@ teardown() {
 	[[ "$output" == *"configuration: unknown key 'log_keep'"* ]]
 }
 
-@test "config rejects arguments and options" {
+@test "config rejects unknown actions, keys, values and options" {
 	run "$SYNC" config demo
 	[ "$status" -eq 2 ]
 	run "$SYNC" config -v
 	[ "$status" -eq 2 ]
+	run "$SYNC" config get log_keep
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"Unknown setting: log_keep"* ]]
+	run "$SYNC" config set threads many
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"Invalid value for threads: 'many' (expected a number from 1)"* ]]
+	run "$SYNC" config set threads
+	[ "$status" -eq 2 ]
+	[ ! -e "$CONFIG" ]
+}
+
+@test "config set writes a commented file, keeps comments and unset restores the default" {
+	rm -rf "$(dirname "$CONFIG")"
+	run "$SYNC" config set threads 6
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"threads = 6 in ~/.config/engramma/config"* ]]
+	grep -qE '^threads = 6 +# repos cloned or updated at the same time' "$CONFIG"
+	grep -qE '^# parallel = true +# false updates one repo at a time' "$CONFIG"
+	[ "$("$SYNC" config get threads)" = 6 ]
+
+	printf 'logs_keep = 5  # mine\nlogs_keep = 7\n' >>"$CONFIG"
+	"$SYNC" config set logs_keep 9 >/dev/null
+	[ "$(grep -c '^logs_keep' "$CONFIG")" -eq 1 ]
+	grep -qE '^logs_keep = 9 +# mine$' "$CONFIG"
+
+	run "$SYNC" config unset threads
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"threads removed from ~/.config/engramma/config: default 3"* ]]
+	grep -qE '^# threads = 3 +# repos cloned' "$CONFIG"
+	[ "$("$SYNC" config get threads)" = 3 ]
+	[ "$("$SYNC" config path)" = "$CONFIG" ]
+}
+
+@test "every setting has an ENGRAMMA_ variable, and set says when one overrides the file" {
+	run env ENGRAMMA_THREADS=2 ENGRAMMA_LOGS_KEEP=4 "$SYNC" config
+	[[ "$output" == *"threads"*"2"*"ENGRAMMA_THREADS"* ]]
+	[[ "$output" == *"logs_keep"*"4"*"ENGRAMMA_LOGS_KEEP"* ]]
+	run env ENGRAMMA_THREADS=2 "$SYNC" config set threads 6
+	[[ "$output" == *"ENGRAMMA_THREADS=2 in this shell still overrides it"* ]]
+	run env ENGRAMMA_PARALLEL=sometimes "$SYNC" config
+	[[ "$output" == *"ENGRAMMA_PARALLEL=sometimes is not valid (expected true or false)"* ]]
+}
+
+@test "config edit opens the editor and reports the lines that are not valid" {
+	printf '#!/bin/sh\necho "threads = lots" >>"$1"\n' >"$TEST_ROOT/editor"
+	chmod +x "$TEST_ROOT/editor"
+	run env VISUAL="$TEST_ROOT/editor" "$SYNC" config edit
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"threads = lots is not valid"* ]]
+	grep -q '^# logs_keep = 20' "$CONFIG"
+
+	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/editor"
+	sed -i '/^threads = lots/d' "$CONFIG"
+	run env VISUAL="$TEST_ROOT/editor --wait" "$SYNC" config edit
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"settings checked"* ]]
+}
+
+@test "setup writes the commented settings file once, and never over an existing one" {
+	rm -rf "$(dirname "$CONFIG")"
+	run "$SYNC" setup
+	[[ "$output" == *"settings file with every key commented"* ]]
+	grep -q '^# threads = 3' "$CONFIG"
+	echo "threads = 2" >"$CONFIG"
+	run "$SYNC" setup
+	[[ "$output" != *"settings file with every key commented"* ]]
+	[ "$(cat "$CONFIG")" = "threads = 2" ]
 }
 
 @test "workspaces_root chooses where workspace directories are created" {

@@ -67,8 +67,7 @@ wizard_appearance() {
 wizard_save_appearance() {
 	[[ -n "$wizard_icons" ]] || return 0
 	[[ "$(config_file_value icons)" != "$wizard_icons" ]] || return 0
-	mkdir -p -- "${CONFIG_FILE%/*}" &&
-		printf '\nicons = %s\n' "$wizard_icons" >>"$CONFIG_FILE"
+	lock_config && config_file_set icons "$wizard_icons"
 }
 
 wizard_profile_defaults() {

@@ -19,7 +19,7 @@ The archive path cannot live in the archive: Engramma reads it to find the archi
 
 ## Settings file
 
-`~/.config/engramma/config` has one `key = value` per line. `#` starts a comment. A missing file or key means the default.
+`~/.config/engramma/config` has one `key = value` per line. `#` starts a comment. A missing file or key means the default. `eng setup` creates the file when it is missing, with every key commented out at its default and a line on what it does.
 
 ```ini
 threads = 3                    # repos cloned or updated at the same time
@@ -41,7 +41,19 @@ logs_keep = 20                 # run logs kept
 | `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/`, without spaces | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
 | `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |
 
-`ENGRAMMA_ICONS` and `ENGRAMMA_THEME` override `icons` and `theme` for one shell or one command.
+Every key has an environment variable, `ENGRAMMA_` and the key in capitals, that overrides it for one shell or one command: `ENGRAMMA_THREADS=1 eng sync`, `ENGRAMMA_ICONS=ascii eng check`.
+
+## Change the settings
+
+| Command | Result |
+|---|---|
+| `eng config set <key> <value>` | Write the value on the line of the key, keeping its comment. An invalid value is refused with the values expected. |
+| `eng config unset <key>` | Comment the key out again: the default applies. |
+| `eng config get <key>` | Print the value in use, from the variable, the file or the default. |
+| `eng config edit` | Open the file in `$VISUAL` or `$EDITOR`, then report the lines that are not valid. |
+| `eng config path` | Print where the file is. |
+
+`set` and `unset` write a new copy of the file and then replace it, so an interruption leaves the previous file intact. When an `ENGRAMMA_` variable overrides the key in the current shell, they say so.
 
 ## Check the settings
 

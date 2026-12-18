@@ -3,8 +3,9 @@
 
 # The local configuration of this computer: "key = value" lines in
 # ~/.config/engramma/config, # for comments. Every key has a default, a pattern
-# for its valid values and a description; some also an environment variable,
-# which wins over the file. A missing or invalid value means the default.
+# for its valid values, a description and an environment variable,
+# ENGRAMMA_<KEY>, which wins over the file. A missing or invalid value means the
+# default.
 
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/config"
 CONFIG_KEYS=(threads parallel icons theme courier workspaces_root logs_keep)
@@ -33,7 +34,11 @@ declare -A CONFIG_DESCRIPTIONS=(
 	[workspaces_root]="where the directories of the workspaces are created"
 	[logs_keep]="how many run logs are kept"
 )
-declare -A CONFIG_ENV=([icons]=ENGRAMMA_ICONS [theme]=ENGRAMMA_THEME)
+declare -A CONFIG_ENV=()
+for config_key in "${CONFIG_KEYS[@]}"; do
+	CONFIG_ENV[$config_key]="ENGRAMMA_${config_key^^}"
+done
+unset config_key
 
 # The last value of a key written in the file, empty when there is none.
 config_file_value() {
@@ -89,4 +94,127 @@ config_problems() {
 			echo "$variable=${!variable} is not valid (expected ${CONFIG_EXPECTED[$key]})"
 		fi
 	done
+}
+
+is_config_key() {
+	[[ -n "${1:-}" && -n "${CONFIG_DEFAULTS[$1]+set}" ]]
+}
+
+# The settings file with every key commented out at its default, for a new
+# computer: each line shows the key, its default and what it does.
+config_template() {
+	local key line
+	echo "# Engramma settings for this computer: one \"key = value\" per line, # starts a comment."
+	echo "# eng config shows the values in use, eng config set <key> <value> changes one,"
+	echo "# eng config unset <key> goes back to the default. ENGRAMMA_<KEY> overrides a key."
+	for key in "${CONFIG_KEYS[@]}"; do
+		line="# $key = ${CONFIG_DEFAULTS[$key]}"
+		printf '%-34s # %s (%s)\n' "$line" "${CONFIG_DESCRIPTIONS[$key]}" "${CONFIG_EXPECTED[$key]}"
+	done
+}
+
+# Writes the commented settings file when it does not exist yet.
+ensure_config_file() {
+	[[ ! -e "$CONFIG_FILE" ]] || return 0
+	mkdir -p -- "${CONFIG_FILE%/*}" && write_config_file < <(config_template)
+}
+
+# Replaces the settings file with standard input: a copy next to it, then a rename.
+write_config_file() {
+	local staging
+	staging="$(mktemp -- "$CONFIG_FILE.XXXXXXXX")" || return 1
+	if cat >"$staging" && mv -f -- "$staging" "$CONFIG_FILE"; then
+		return 0
+	fi
+	rm -f -- "$staging"
+	return 1
+}
+
+# Writes "key = value" on the line of the key, keeping its comment: the first
+# active line of the key, otherwise its commented line, otherwise at the end.
+# Other active lines of the key are removed. With an empty value the line goes
+# back to "# key = <default>", the key to its default.
+config_file_set() {
+	local key="$1" value="$2" content
+	[[ -e "$CONFIG_FILE" ]] || ensure_config_file || return 1
+	# The new content is complete before the file is replaced: a failure keeps it.
+	content="$(awk -v key="$key" -v value="$value" -v fallback="${CONFIG_DEFAULTS[$key]}" '
+		function comment_of(text) { return (match(text, /[[:space:]]+#.*$/) ? substr(text, RSTART) : "") }
+		function entry(text, comment) {
+			sub(/^[[:space:]]+/, "", comment)
+			return comment == "" ? text : sprintf("%-34s %s", text, comment)
+		}
+		{ lines[NR] = $0 }
+		$0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+			active[NR] = 1
+			if (!first_active) first_active = NR
+		}
+		$0 ~ "^#[[:space:]]*" key "[[:space:]]*=" && !first_commented { first_commented = NR }
+		END {
+			target = first_active ? first_active : first_commented
+			for (i = 1; i <= NR; i++) {
+				if (i == target && value != "") {
+					print entry(key " = " value, comment_of(lines[i]))
+				} else if (i == target && i in active) {
+					print entry("# " key " = " fallback, comment_of(lines[i]))
+				} else if (!(i in active)) {
+					print lines[i]
+				}
+			}
+			if (value != "" && !target) print key " = " value
+		}' "$CONFIG_FILE")" || return 1
+	printf '%s\n' "$content" | write_config_file
+}
+
+# eng config [path | get <key> | set <key> <value> | unset <key> | edit].
+config_command() {
+	local action="${1:-}" key="${2:-}" value="${3:-}" variable
+	case "$action:$#" in
+		:0) show_config; return ;;
+		path:1) echo "$CONFIG_FILE"; return ;;
+		edit:1) edit_config; return ;;
+		get:2 | unset:2 | set:3) ;;
+		*) fail_usage "Usage: eng config [path | get <key> | set <key> <value> | unset <key> | edit]" ;;
+	esac
+	is_config_key "$key" || fail_usage "Unknown setting: $key (settings: ${CONFIG_KEYS[*]})"
+	variable="${CONFIG_ENV[$key]}"
+	case "$action" in
+		get) config_value "$key"; echo ;;
+		set)
+			[[ "$value" =~ ${CONFIG_PATTERNS[$key]} ]] ||
+				fail_usage "Invalid value for $key: '$value' (expected ${CONFIG_EXPECTED[$key]})"
+			if ! { lock_config && config_file_set "$key" "$value"; }; then
+				say_fail "cannot write $(tilde "$CONFIG_FILE")"
+				return 1
+			fi
+			say_done "$key = $value in $(tilde "$CONFIG_FILE")"
+			;;
+		unset)
+			if ! { lock_config && config_file_set "$key" ""; }; then
+				say_fail "cannot write $(tilde "$CONFIG_FILE")"
+				return 1
+			fi
+			say_done "$key removed from $(tilde "$CONFIG_FILE"): default ${CONFIG_DEFAULTS[$key]}"
+			;;
+	esac
+	if [[ "$action" != get && -n "${!variable:-}" ]]; then
+		echo " ${DIM}$variable=${!variable} in this shell still overrides it${RESET}"
+	fi
+	return 0
+}
+
+# Opens the settings file in the editor of the terminal, then reports the lines
+# that are not valid.
+edit_config() {
+	local editor="${VISUAL:-${EDITOR:-vi}}" problem problems=0
+	ensure_config_file || { say_fail "cannot write $(tilde "$CONFIG_FILE")"; return 1; }
+	# The editor may come with options, such as "code --wait".
+	read -ra editor <<<"$editor"
+	"${editor[@]}" "$CONFIG_FILE" || { say_fail "the editor ${editor[0]} exited with an error"; return 1; }
+	while IFS= read -r problem; do
+		echo " ${YELLOW}$ICON_WARN${RESET} $problem"
+		problems=$((problems + 1))
+	done < <(config_problems)
+	((problems == 0)) || return 1
+	say_done "settings checked: $(tilde "$CONFIG_FILE")"
 }

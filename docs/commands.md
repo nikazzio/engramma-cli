@@ -18,6 +18,8 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
 | `eng config` | Show every setting of this computer with its value, origin and meaning. |
+| `eng config set <key> <value>`, `eng config unset <key>`, `eng config get <key>` | Change, reset or read one setting. See [Change the settings](configuration.md#change-the-settings). |
+| `eng config edit`, `eng config path` | Open the settings file in the editor and check it, or print where it is. |
 | `eng status` | Summarize archive changes, workspace and repo counts, and the last fetch. Suggest commands when action is needed. |
 | `eng status -v`, `eng status --verbose` | Compare the archive and each local project with the last known remote state. List uncommitted changes, stashes and unsent branches. Reads local state only. |
 | `eng status --browse` | Open project details in a terminal. Type to filter projects, use arrows and Enter to inspect branches, local changes and the latest 20 commits absent from known remote branches. Home/End jump to the first/last match, Page Up/Down move a page, Ctrl-U clears the filter and Esc closes the picker. |
