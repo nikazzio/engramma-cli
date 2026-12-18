@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.0-beta.6](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.5...v0.1.0-beta.6) (2026-12-18)
+
+
+### 🐛 Bug Fixes
+
+* keep an editor's save made while a file is published ([e4b0cb8](https://github.com/nikazzio/engramma-cli/commit/e4b0cb85e0d3c3ae3fc1900fb6e946eddb3077f1))
+* keep diffs, installer commands and raw diagnostics out of operation logs ([8689efa](https://github.com/nikazzio/engramma-cli/commit/8689efa9e8f56a234b25492828cba64cec39e154))
+* omit the longest private value first, show tool output without the live zone, and check the index before the first commit ([7036b5c](https://github.com/nikazzio/engramma-cli/commit/7036b5cc75810e2b753cb5c9be11d4259c4f7975))
+* preserve setup choices and check all published releases during installation ([acdfec7](https://github.com/nikazzio/engramma-cli/commit/acdfec70fd6fb5a743a1b609316dde1319760647))
+* protect team files and local settings, improve setup and release discovery ([90f83ae](https://github.com/nikazzio/engramma-cli/commit/90f83aed9249a0ab0dd7202c577ee0bf47e43f7d))
+* protect team files in the index and HEAD during sync and detach ([ef903e1](https://github.com/nikazzio/engramma-cli/commit/ef903e1a30cd3c488cfa695a9e53f9697cccd411))
+* recognize linked Git worktrees in checkout listings ([8281bcd](https://github.com/nikazzio/engramma-cli/commit/8281bcd39f074a03adbee0f985266c0e26599c98))
+* respect Codex instruction limits and skip installs on incomplete plugin queries ([98c5477](https://github.com/nikazzio/engramma-cli/commit/98c547763e28b3fbfd5e1bb017bacf6f031a2816))
+* stage note and settings updates and recheck originals before replacement ([c18b600](https://github.com/nikazzio/engramma-cli/commit/c18b6009888c7fc7a3e240d279a556247b4a0384))
+
 ## [0.1.0-beta.5](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.4...v0.1.0-beta.5) (2026-12-18)
 
 
