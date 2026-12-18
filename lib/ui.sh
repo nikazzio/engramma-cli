@@ -601,8 +601,16 @@ section() {
 	activity "$BLOCK_TITLE › $1"
 }
 
+# Where this run changed something, "<block>" or "<block>/<repo>", in order.
+CHANGED_PLACES=()
+
+mark_changed() {
+	[[ " ${CHANGED_PLACES[*]} " == *" $1 "* ]] || CHANGED_PLACES+=("$1")
+}
+
 raise_level() {
 	((${1} == LEVEL_DONE || ${1} == LEVEL_INFO || ${1} == LEVEL_DRY)) && BLOCK_CHANGES=$((BLOCK_CHANGES + 1))
+	((${1} == LEVEL_DONE)) && mark_changed "$BLOCK_TITLE${REPO_NAME:+/$REPO_NAME}"
 	((${1} > BLOCK_LEVEL)) && BLOCK_LEVEL=$1
 	[[ -n "$REPO_NAME" ]] && ((${1} > REPO_LEVEL)) && REPO_LEVEL=$1
 	return 0
@@ -743,6 +751,7 @@ repo_end() {
 		fi
 	fi
 	! $JSON_OUTPUT || json_repo "$(json_repo_status "$REPO_STATUS")" "$REPO_MESSAGE"
+	[[ "$REPO_STATUS" != ok ]] || mark_changed "$BLOCK_TITLE/$REPO_NAME"
 	local body="$REPO_STATUS"$'\x1f'"$REPO_MESSAGE" index
 	((${#REPO_LINES[@]})) && body+=$'\x1f'"$(printf '%s\x1e' "${REPO_LINES[@]}")"
 	for index in "${!REPO_BODIES[@]}"; do
@@ -1006,31 +1015,37 @@ put_wrapped() {
 	done
 }
 
-# The standard summary: one entry per message, the icon of its kind, where it
-# comes from, the text, and under it the command that fixes it.
+# The standard summary: one group per kind of message, with its title and count.
+# Each place is on its own line, its messages under it with a short indent so
+# they use the whole width, and under a message the command that fixes it.
 print_notes_standard() {
-	local wanted="$1" icon="$2" entry kind where message step width=0 label previous="" pad indent
+	local wanted="$1" icon="$2" title="$3" color="$4" entry kind where message step count=0 previous=""
 	for entry in "${NOTES[@]}"; do
-		IFS=$'\t' read -r kind where message step <<<"$entry"
-		[[ "$kind" == "$wanted" ]] || continue
-		((${#where} > width)) && width=${#where}
+		IFS=$'\t' read -r kind _ <<<"$entry"
+		[[ "$kind" == "$wanted" ]] && count=$((count + 1))
 	done
-	((width)) || return 0
-	printf -v indent '%*s' $((width + 5)) ''
+	((count)) || return 0
+	put " $icon ${BOLD}$color$title${RESET} ${DIM}($count)${RESET}"
 	for entry in "${NOTES[@]}"; do
 		IFS=$'\t' read -r kind where message step <<<"$entry"
 		[[ "$kind" == "$wanted" ]] || continue
-		printf -v pad '%*s' $((width - ${#where})) ''
-		# The place is written once for a run of messages from it.
-		if [[ "$where" == "$previous" ]]; then
-			label="${where//?/ }"
-		else
-			label="${REPO}$where${RESET}"
-		fi
+		[[ "$where" == "$previous" ]] || put "   ${REPO}$where${RESET}"
 		previous="$where"
-		put_wrapped " $icon $label$pad  ${TEXT}" $((width + 5)) "$message${RESET}" "$indent"
-		[[ -n "$step" ]] && put_wrapped "$indent${DIM}$ICON_FIX${RESET} " $((width + 7)) "$step" "$indent  "
+		put_wrapped "     ${TEXT}" 5 "$message${RESET}" "     "
+		[[ -n "$step" ]] && put_wrapped "       ${DIM}$ICON_FIX${RESET} " 9 "$step" "         "
 	done
+	put ""
+}
+
+# What this run changed, by block and repo: the details are in the blocks above.
+print_changed() {
+	((${#CHANGED_PLACES[@]})) || return 0
+	local text="" place
+	for place in "${CHANGED_PLACES[@]}"; do
+		text+="${text:+${DIM} · ${RESET}}${TEXT}$place${RESET}"
+	done
+	put_wrapped " ${GREEN}$ICON_OK${RESET} ${BOLD}${GREEN}changed${RESET} ${DIM}(${#CHANGED_PLACES[@]})${RESET}  " 16 "$text" "                "
+	put ""
 }
 
 # One list of the summary: the messages of a kind, aligned on where they come from.
@@ -1105,16 +1120,14 @@ print_summary_standard() {
 	put ""
 	put " $separator"
 	put ""
-	if ((${#NOTES[@]})); then
-		if $HAS_TTY; then
-			print_notes_standard problem "${RED}$ICON_ERR${RESET}"
-		else
-			print_notes_standard problem "${RED}$ICON_ERR${RESET}" >&2
-		fi
-		print_notes_standard local "${YELLOW}$ICON_WARN${RESET}"
-		print_notes_standard warning "${BLUE}$ICON_INFO${RESET}"
-		put ""
+	print_changed
+	if $HAS_TTY; then
+		print_notes_standard problem "${RED}$ICON_ERR${RESET}" "to fix" "$RED"
+	else
+		print_notes_standard problem "${RED}$ICON_ERR${RESET}" "to fix" "$RED" >&2
 	fi
+	print_notes_standard local "${YELLOW}$ICON_WARN${RESET}" "local changes and outdated repos" "$YELLOW"
+	print_notes_standard warning "${BLUE}$ICON_INFO${RESET}" "warnings" "$BLUE"
 	print_next_steps
 	print_slow_and_failed
 	print_memory_inventory
@@ -1147,6 +1160,7 @@ print_summary() {
 	put ""
 	put " $separator"
 	put ""
+	print_changed
 	if $HAS_TTY; then
 		print_notes problem "to fix" "$RED"
 	else
