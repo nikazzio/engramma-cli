@@ -75,21 +75,18 @@ pub(crate) fn workspaces(dir: &Path) -> Result<Vec<String>> {
 
 pub(crate) fn status_short(dir: &Path) -> Result<()> {
     let git = Repository::new(dir);
-    let Some(status) = git.probe(&["status", "--porcelain", "--untracked-files=all"])? else {
-        return Ok(());
+    let count = git.changed_files()?;
+    let ahead = if git.has_upstream()? {
+        git.commit_count("@{upstream}..HEAD")?
+    } else {
+        0
     };
-    let count = status.iter().filter(|&&byte| byte == b'\n').count();
-    let ahead = git.probe(&["rev-list", "--count", "@{upstream}..HEAD"])?;
     let mut badge = String::new();
     if count > 0 {
         badge.push_str(&format!(" ●{count}"));
     }
-    if let Some(ahead) = ahead {
-        let text = String::from_utf8_lossy(&ahead);
-        let number = text.trim_end();
-        if number != "0" {
-            badge.push_str(&format!(" ↑{number}"));
-        }
+    if ahead > 0 {
+        badge.push_str(&format!(" ↑{ahead}"));
     }
     if !badge.is_empty() {
         println!("engramma{badge}");
@@ -139,7 +136,18 @@ pub(crate) fn list(
         let ws = config::Workspace::read(&dir.join("workspaces").join(name), name, config, &paths)?;
         let present = ws.directory.is_dir();
         if json_output {
-            let repos=ws.repos.iter().map(|r|json!({"directory":r.folder,"url":r.url,"branch":r.branch,"cloned":r.cloned})).collect::<Vec<_>>();
+            let repos = ws
+                .repos
+                .iter()
+                .map(|r| {
+                    json!({
+                        "directory": r.folder,
+                        "url": r.url,
+                        "branch": r.branch,
+                        "cloned": r.checkout_present(&ws.directory),
+                    })
+                })
+                .collect::<Vec<_>>();
             workspaces.push(
                 json!({"name":name,"directory":ws.directory,"present":present,"repos":repos}),
             );
@@ -159,7 +167,7 @@ pub(crate) fn list(
             .max()
             .unwrap_or_default();
         for r in ws.repos {
-            let mark = if r.cloned {
+            let mark = if r.checkout_present(&ws.directory) {
                 style.ok("●")
             } else {
                 style.dim("○")

@@ -1,5 +1,41 @@
 use crate::config::{Config, variable};
 use std::io::{self, IsTerminal};
+use std::path::Path;
+
+pub(crate) fn shell_path(path: &Path) -> String {
+    let shown = crate::config::short(path);
+    if let Some(relative) = shown.strip_prefix("~/") {
+        format!("~/{}", quote(relative))
+    } else {
+        quote(&shown)
+    }
+}
+
+fn quote(value: &str) -> String {
+    if value.is_empty() {
+        return "''".into();
+    }
+    if value.chars().any(char::is_control) {
+        let escaped: String = value
+            .chars()
+            .map(|c| match c {
+                '\\' => "\\\\".into(),
+                '\'' => "\\'".into(),
+                c if c.is_control() => format!("\\u{:04x}", u32::from(c)),
+                _ => c.to_string(),
+            })
+            .collect();
+        return format!("$'{escaped}'");
+    }
+    let mut result = String::new();
+    for c in value.chars() {
+        if !(c.is_alphanumeric() || "/._-+:,@%=".contains(c)) {
+            result.push('\\');
+        }
+        result.push(c);
+    }
+    result
+}
 
 pub(crate) struct Style {
     enabled: bool,
@@ -113,6 +149,37 @@ impl Style {
     }
     pub(crate) fn command(&self, text: &str) -> String {
         self.paint(text, "96", "148;226;213", false)
+    }
+    pub(crate) fn brand(&self) -> String {
+        if !self.enabled {
+            return "engramma".to_owned();
+        }
+        let colors = if self.mocha {
+            [
+                "255;60;200",
+                "255;90;230",
+                "225;120;255",
+                "180;150;255",
+                "130;180;255",
+                "80;210;255",
+                "40;235;255",
+                "60;255;220",
+            ]
+        } else {
+            [
+                "1;95", "1;95", "1;95", "1;95", "1;94", "1;94", "1;96", "1;96",
+            ]
+        };
+        let mut brand = String::new();
+        for (letter, color) in "engramma".chars().zip(colors) {
+            brand.push_str(&format!(
+                "\x1b[1m\x1b[{}{}m{letter}",
+                if self.mocha { "38;2;" } else { "" },
+                color
+            ));
+        }
+        brand.push_str("\x1b[0m");
+        brand
     }
     pub(crate) fn ascii_icons(&self) -> bool {
         matches!(self.icons, Icons::Ascii)

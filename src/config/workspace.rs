@@ -15,9 +15,13 @@ pub(crate) struct Repository {
     pub(crate) folder: String,
     pub(crate) url: String,
     pub(crate) branch: Option<String>,
-    pub(crate) cloned: bool,
 }
 
+impl Repository {
+    pub(crate) fn checkout_present(&self, workspace: &Path) -> bool {
+        checkout_present(&workspace.join(self.folder.trim_start_matches('/')))
+    }
+}
 pub(crate) fn workspace_paths() -> Result<BTreeMap<String, PathBuf>> {
     let mut paths = BTreeMap::new();
     for line in storage::read_optional(&root().join("paths"))?.lines() {
@@ -87,7 +91,6 @@ impl Workspace {
                     folder: folder.to_owned(),
                     url: url.to_owned(),
                     branch: (!branch.is_empty()).then(|| branch.trim_start().to_owned()),
-                    cloned: checkout_present(&directory.join(folder.trim_start_matches('/'))),
                 });
             }
         }

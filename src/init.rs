@@ -1,4 +1,8 @@
-use crate::{Error, Result, archive_config, config, destination, git::Repository, style::Style};
+use crate::{
+    Error, Result, archive_config, config, destination,
+    git::Repository,
+    style::{Style, shell_path},
+};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
     env, fs, io,
@@ -57,41 +61,6 @@ fn populate(dir: &Path) -> io::Result<()> {
         fs::write(file, bytes)?;
     }
     Ok(())
-}
-
-fn shell_path(path: &Path) -> String {
-    let shown = config::short(path);
-    if let Some(relative) = shown.strip_prefix("~/") {
-        format!("~/{}", quote(relative))
-    } else {
-        quote(&shown)
-    }
-}
-
-fn quote(value: &str) -> String {
-    if value.is_empty() {
-        return "''".into();
-    }
-    if value.chars().any(char::is_control) {
-        let escaped: String = value
-            .chars()
-            .map(|c| match c {
-                '\\' => "\\\\".into(),
-                '\'' => "\\'".into(),
-                c if c.is_control() => format!("\\u{:04x}", u32::from(c)),
-                _ => c.to_string(),
-            })
-            .collect();
-        return format!("$'{escaped}'");
-    }
-    let mut result = String::new();
-    for c in value.chars() {
-        if !(c.is_alphanumeric() || "/._-+:,@%=".contains(c)) {
-            result.push('\\');
-        }
-        result.push(c);
-    }
-    result
 }
 
 pub(crate) fn run(args: &[&str], style: &Style) -> Result<()> {

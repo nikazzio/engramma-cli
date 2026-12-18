@@ -64,4 +64,19 @@ impl<'a> Repository<'a> {
             .probe(&["rev-parse", "--abbrev-ref", "@{upstream}"])?
             .is_some())
     }
+
+    pub(crate) fn changed_files(&self) -> Result<usize> {
+        Ok(self
+            .probe(&["status", "--porcelain", "--untracked-files=all"])?
+            .map_or(0, |status| {
+                status.iter().filter(|&&byte| byte == b'\n').count()
+            }))
+    }
+
+    pub(crate) fn commit_count(&self, range: &str) -> Result<usize> {
+        Ok(self
+            .probe(&["rev-list", "--count", range])?
+            .and_then(|output| std::str::from_utf8(&output).ok()?.trim().parse().ok())
+            .unwrap_or(0))
+    }
 }

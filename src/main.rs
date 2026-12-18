@@ -14,6 +14,7 @@ mod note;
 mod profile;
 mod review;
 mod session;
+mod status;
 mod storage;
 mod style;
 mod workspace_edit;
@@ -179,7 +180,6 @@ impl<'a> Options<'a> {
             command,
             "list"
                 | "config"
-                | "status"
                 | "log"
                 | "changes"
                 | "diff"
@@ -191,7 +191,6 @@ impl<'a> Options<'a> {
             for &arg in args {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
-                    "--short" if command == "status" => {}
                     "--short" => {
                         return Err(Error::usage(command, "--short only works with status"));
                     }
@@ -207,13 +206,20 @@ impl<'a> Options<'a> {
                 }
             }
         }
-        if command == "status" && args == ["--short"] {
-            return archive::status_short(&archive::select(self.directory)?);
-        }
         let config = config::Config::load()?;
         let style = style::Style::new(&config, self.plain, self.color);
         match command {
             "config" => config.command(args, &style),
+            "status" => {
+                use std::io::{self, IsTerminal};
+                let interactive = !self.plain
+                    && !self.non_interactive
+                    && io::stdin().is_terminal()
+                    && io::stdout().is_terminal()
+                    && config::variable("TERM").is_some_and(|term| term != "dumb");
+                let mode = status::mode(args, interactive)?;
+                status::report(&archive::select(self.directory)?, &config, &style, mode)
+            }
             "init" => init::run(args, &style),
             "new" | "add" => {
                 let expected = if command == "new" { 1..=2 } else { 2..=3 };
