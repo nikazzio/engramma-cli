@@ -1,0 +1,268 @@
+use crate::{config::Workspace, git::Repository, log::RunLog, style::shell_quote};
+use std::{io::Write, path::Path};
+
+const MEMORY: &str = ":(glob)workspaces/*/memory/**";
+
+#[derive(Default)]
+pub(crate) struct MemoryReport {
+    saved: usize,
+    excluded_save: usize,
+    excluded_push: usize,
+    pushed: usize,
+    retry: usize,
+    already_sent: usize,
+    diagnostics: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Transfer {
+    Saved,
+    ExcludedSave,
+    ExcludedPush,
+    Pushed,
+    Retry,
+    AlreadySent,
+}
+
+impl Transfer {
+    fn labels(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Saved => ("save", "saved"),
+            Self::ExcludedSave => ("save", "excluded"),
+            Self::ExcludedPush => ("push", "excluded"),
+            Self::Pushed => ("push", "pushed"),
+            Self::Retry => ("push", "push to retry"),
+            Self::AlreadySent => ("push", "already on the remote"),
+        }
+    }
+
+    fn accounts_for_scope(self) -> bool {
+        !matches!(self, Self::ExcludedSave | Self::ExcludedPush)
+    }
+}
+
+impl MemoryReport {
+    pub(crate) fn diagnostic(&mut self, log: &mut RunLog, action: &str, scope: &str, reason: &str) {
+        let line = format!(
+            "   memory · {action} · blocked · scope {} · {reason}",
+            shell_quote(scope)
+        );
+        log.line(&line);
+        self.diagnostics.push(line);
+    }
+
+    pub(crate) fn between(
+        &mut self,
+        log: &mut RunLog,
+        dir: &Path,
+        transfer: Transfer,
+        refs: &[&str],
+        reason: &str,
+    ) {
+        let git = Repository::new(dir);
+        let mut args = vec!["diff", "--name-status", "--no-renames", "-z"];
+        args.extend_from_slice(refs);
+        args.extend(["--", MEMORY]);
+        let Ok(Some(output)) = git.probe(&args) else {
+            self.diagnostic(
+                log,
+                transfer.labels().0,
+                "archive",
+                "cannot rebuild the files from the Git references",
+            );
+            return;
+        };
+        let mut entries = output.split(|&byte| byte == 0);
+        while let (Some(change), Some(file)) = (entries.next(), entries.next()) {
+            self.record(log, dir, transfer, change.first().copied(), file, reason);
+        }
+    }
+
+    pub(crate) fn excluded_worktree(
+        &mut self,
+        log: &mut RunLog,
+        dir: &Path,
+        workspace: &str,
+    ) -> bool {
+        let spec = format!(":(top,literal)workspaces/{workspace}/memory");
+        let git = Repository::new(dir);
+        let Ok(Some(output)) = git.probe(&[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+            "--",
+            &spec,
+        ]) else {
+            self.diagnostic(
+                log,
+                "save",
+                workspace,
+                "cannot read the changed files in the archive",
+            );
+            return false;
+        };
+        let mut any = false;
+        for entry in output.split(|&byte| byte == 0) {
+            let (Some(change), Some(file)) = (entry.get(..2), entry.get(3..)) else {
+                continue;
+            };
+            let code = if change == b"??" || change.contains(&b'A') {
+                b'A'
+            } else if change.contains(&b'D') {
+                b'D'
+            } else if change.contains(&b'T') {
+                b'T'
+            } else {
+                b'M'
+            };
+            any = true;
+            self.record(
+                log,
+                dir,
+                Transfer::ExcludedSave,
+                Some(code),
+                file,
+                "memory sync is off",
+            );
+        }
+        any
+    }
+
+    fn record(
+        &mut self,
+        log: &mut RunLog,
+        dir: &Path,
+        transfer: Transfer,
+        code: Option<u8>,
+        file: &[u8],
+        reason: &str,
+    ) {
+        let file = String::from_utf8_lossy(file);
+        let Some((workspace, remaining)) = file
+            .strip_prefix("workspaces/")
+            .and_then(|path| path.split_once("/memory/"))
+        else {
+            return;
+        };
+        let (scope, file, scope_note) = match remaining.split_once('/') {
+            Some((scope, file)) => {
+                let note = if transfer.accounts_for_scope() {
+                    scope_note(dir, workspace, scope)
+                } else {
+                    ""
+                };
+                (format!("{workspace}/{scope}"), file, note)
+            }
+            None => (workspace.to_owned(), remaining, ""),
+        };
+        let change = match code {
+            Some(b'A') => "added",
+            Some(b'D') => "deleted",
+            Some(b'T') => "type change",
+            _ => "modified",
+        };
+        let (action, state) = transfer.labels();
+        let mut line = format!(
+            "   memory · {action} · {state} · scope {} · file {} · {change}",
+            shell_quote(&scope),
+            shell_quote(file)
+        );
+        for detail in [reason, scope_note]
+            .into_iter()
+            .filter(|detail| !detail.is_empty())
+        {
+            line.push_str(" · ");
+            line.push_str(detail);
+        }
+        log.line(&line);
+        *match transfer {
+            Transfer::Saved => &mut self.saved,
+            Transfer::ExcludedSave => &mut self.excluded_save,
+            Transfer::ExcludedPush => &mut self.excluded_push,
+            Transfer::Pushed => &mut self.pushed,
+            Transfer::Retry => &mut self.retry,
+            Transfer::AlreadySent => &mut self.already_sent,
+        } += 1;
+    }
+
+    pub(crate) fn finish(self, log: &mut RunLog) {
+        let mut lines = Vec::new();
+        for (action, counters) in [
+            (
+                "save",
+                [
+                    (self.excluded_save, "excluded"),
+                    (self.saved, "saved"),
+                    (0, ""),
+                    (0, ""),
+                ],
+            ),
+            (
+                "push",
+                [
+                    (self.excluded_push, "excluded"),
+                    (self.pushed, "pushed"),
+                    (self.retry, "push to retry"),
+                    (self.already_sent, "already on the remote"),
+                ],
+            ),
+        ] {
+            let totals = counters
+                .into_iter()
+                .filter(|(count, _)| *count != 0)
+                .map(|(count, label)| format!("{count} {label}"))
+                .collect::<Vec<_>>();
+            if !totals.is_empty() {
+                lines.push(format!("   {action} · {}", totals.join(" · ")));
+            }
+        }
+        let shown = !lines.is_empty();
+        if shown {
+            let mut out = std::io::stdout().lock();
+            let title = " Claude memory · inventory";
+            let _ = writeln!(out, "{title}");
+            log.line(title);
+            for line in lines {
+                let _ = writeln!(out, "{line}");
+                log.line(&line);
+            }
+        }
+        for diagnostic in &self.diagnostics {
+            println!("{diagnostic}");
+        }
+        if shown || !self.diagnostics.is_empty() {
+            if log.enabled() {
+                println!("   Per-file detail: eng log");
+                log.line("   Per-file detail: eng log");
+            }
+            println!();
+        }
+    }
+}
+
+fn scope_note(dir: &Path, workspace: &str, scope: &str) -> &'static str {
+    let workspace = dir.join("workspaces").join(workspace);
+    if scope == "_workspace" {
+        let choice =
+            std::fs::read_to_string(workspace.join("workspace-memory.txt")).unwrap_or_default();
+        let entries = choice
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or_default().trim())
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>();
+        return if entries == ["off"] {
+            "directory memory excluded from local links"
+        } else {
+            ""
+        };
+    }
+    if Workspace::repositories(&workspace)
+        .is_ok_and(|repos| repos.iter().any(|repo| repo.folder == scope))
+    {
+        ""
+    } else {
+        "undeclared scope: excluded from local links"
+    }
+}

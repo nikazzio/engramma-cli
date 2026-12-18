@@ -3,19 +3,24 @@
 mod agents;
 mod archive;
 mod archive_config;
+mod archive_push;
 mod config;
 mod destination;
 mod git;
 mod help;
+mod hooks;
 mod init;
 mod integrations;
 mod log;
+mod memory_report;
 mod mise;
 mod note;
 mod picker;
 mod profile;
 mod program;
 mod review;
+mod save;
+mod secret_scan;
 mod session;
 mod status;
 mod storage;
@@ -215,6 +220,7 @@ impl<'a> Options<'a> {
         let style = style::Style::new(&config, self.plain, self.color);
         match command {
             "config" => config.command(args, &style),
+            "save" => save::run(self.directory, args, &config, &style, self.plain),
             "status" => {
                 use std::io::{self, IsTerminal};
                 let interactive = !self.plain
@@ -343,7 +349,7 @@ fn run() -> Result<()> {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    match hooks::invoked_hook().unwrap_or_else(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             if !error.message.is_empty() {

@@ -15,7 +15,7 @@ impl<'a> Repository<'a> {
         Self { directory }
     }
 
-    fn command(&self, args: &[&str]) -> Command {
+    pub(crate) fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("git");
         command.arg("-C").arg(self.directory).args(args);
         command

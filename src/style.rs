@@ -5,13 +5,13 @@ use std::path::Path;
 pub(crate) fn shell_path(path: &Path) -> String {
     let shown = crate::config::short(path);
     if let Some(relative) = shown.strip_prefix("~/") {
-        format!("~/{}", quote(relative))
+        format!("~/{}", shell_quote(relative))
     } else {
-        quote(&shown)
+        shell_quote(&shown)
     }
 }
 
-fn quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     if value.is_empty() {
         return "''".into();
     }
