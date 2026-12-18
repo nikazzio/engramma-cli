@@ -204,6 +204,14 @@ pub(crate) struct AgentProfile {
 }
 
 impl Config {
+    pub(crate) fn workspaces_root(&self) -> PathBuf {
+        let configured = self.get("workspaces_root");
+        configured.strip_prefix("~/").map_or_else(
+            || PathBuf::from(&configured),
+            |suffix| home().join(suffix.trim_start_matches('/')),
+        )
+    }
+
     pub(crate) fn agent_profile(&self, archive: &Path, style: &Style) -> Result<AgentProfile> {
         let profile = root()
             .join("agent-profiles")

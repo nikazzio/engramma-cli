@@ -9,8 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const RESERVED_REPO_FOLDERS: &[&str] = &[".claude", "docs", "AGENTS.md", "mise.toml"];
-
 fn destination(dir: &Path, repo: Option<&str>) -> Result<PathBuf> {
     let Some(repo) = repo else {
         return Ok(dir.join("docs/notes.md"));
@@ -20,7 +18,7 @@ fn destination(dir: &Path, repo: Option<&str>) -> Result<PathBuf> {
         || repo.starts_with('-')
         || matches!(repo, "." | "..")
         || repo.chars().any(|c| c.is_ascii_control())
-        || RESERVED_REPO_FOLDERS.contains(&repo)
+        || crate::workspace_edit::RESERVED_REPO_FOLDERS.contains(&repo)
     {
         return Err(invalid());
     }

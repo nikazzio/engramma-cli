@@ -111,6 +111,9 @@ impl Style {
     pub(crate) fn cyan(&self, text: &str) -> String {
         self.paint(text, "96", "137;220;235", false)
     }
+    pub(crate) fn command(&self, text: &str) -> String {
+        self.paint(text, "96", "148;226;213", false)
+    }
     pub(crate) fn ascii_icons(&self) -> bool {
         matches!(self.icons, Icons::Ascii)
     }

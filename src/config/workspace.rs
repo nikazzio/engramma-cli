@@ -1,4 +1,4 @@
-use super::{Config, home, root};
+use super::{Config, root};
 use crate::{Result, storage};
 use std::{
     collections::BTreeMap,
@@ -69,12 +69,7 @@ impl Workspace {
             } else {
                 String::new()
             };
-            let root = config.get("workspaces_root");
-            let base = root.strip_prefix("~/").map_or_else(
-                || PathBuf::from(&root),
-                |suffix| home().join(suffix.trim_start_matches('/')),
-            );
-            base.join(
+            config.workspaces_root().join(
                 entries(&location)
                     .next()
                     .unwrap_or(name)

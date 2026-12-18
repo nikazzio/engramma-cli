@@ -2,14 +2,18 @@
 
 mod agents;
 mod archive;
+mod archive_config;
 mod config;
+mod destination;
 mod help;
+mod init;
 mod log;
 mod note;
 mod review;
 mod session;
 mod storage;
 mod style;
+mod workspace_edit;
 
 use std::{env, io, process::ExitCode};
 
@@ -170,7 +174,7 @@ impl<'a> Options<'a> {
         }
         if matches!(
             command,
-            "list" | "config" | "status" | "log" | "changes" | "diff" | "agents"
+            "list" | "config" | "status" | "log" | "changes" | "diff" | "agents" | "new" | "add"
         ) {
             for &arg in args {
                 match arg {
@@ -198,6 +202,24 @@ impl<'a> Options<'a> {
         let style = style::Style::new(&config, self.plain, self.color);
         match command {
             "config" => config.command(args, &style),
+            "init" => init::run(args, &style),
+            "new" | "add" => {
+                let expected = if command == "new" { 1..=2 } else { 2..=3 };
+                if !expected.contains(&args.len()) {
+                    return Err(Error::usage(
+                        command,
+                        format!("Invalid number of arguments for eng {command}"),
+                    ));
+                }
+                let dir = archive::select(self.directory)?;
+                let _guard = archive::lock(&dir)?;
+                println!("Archive: {}", config::short(&dir));
+                if command == "new" {
+                    workspace_edit::create(&dir, args, &config, &style)
+                } else {
+                    workspace_edit::add(&dir, args, &style)
+                }
+            }
             "log" if args.is_empty() => log::show(self.non_interactive, &style),
             "log" => Err(Error::usage(command, "eng log does not accept arguments")),
             "agents" if args.is_empty() => {
@@ -245,6 +267,11 @@ impl<'a> Options<'a> {
                     ));
                 };
                 let dir = archive::select(self.directory)?;
+                let _guard = if command == "changes" {
+                    Some(archive::lock(&dir)?)
+                } else {
+                    None
+                };
                 review::validate_workspace(&dir, command, workspace)?;
                 if command == "diff" {
                     review::diff(&dir, workspace, &config, &style)

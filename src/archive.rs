@@ -1,10 +1,15 @@
 use crate::{
-    Error, Result,
+    Error, Result, archive_config,
     config::{self, Config, short, variable},
     storage,
     style::Style,
 };
 use serde_json::json;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 pub(crate) fn lock(dir: &Path) -> Result<fs::File> {
     fs::File::open(dir)
@@ -16,11 +21,14 @@ pub(crate) fn lock(dir: &Path) -> Result<fs::File> {
             ))
         })
 }
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+pub(crate) fn valid_workspace(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().enumerate().all(|(index, byte)| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || (index > 0 && b"._-".contains(&byte))
+        })
+}
 
 fn git(dir: &Path, args: &[&str]) -> Result<Option<String>> {
     let output = Command::new("git")
@@ -41,11 +49,7 @@ pub(crate) fn select(explicit: Option<&str>) -> Result<PathBuf> {
         .map(String::from)
         .or_else(|| variable("ENGRAMMA_DATA_DIR"));
     if selected.is_none() {
-        selected = storage::read_optional(&config::root().join("archive"))?
-            .lines()
-            .next()
-            .filter(|s| !s.is_empty())
-            .map(String::from);
+        selected = archive_config::saved()?;
     }
     let legacy = selected.is_none();
     let raw=selected.or_else(||variable("ENGRAMMA_DIR")).ok_or_else(||Error::fail("Archive not configured: eng init creates a new one, eng setup <address or directory> links an existing one"))?;
@@ -131,10 +135,7 @@ pub(crate) fn list(
         ));
     }
     for &name in requested {
-        if !name.bytes().enumerate().all(|(i, b)| {
-            b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && b"._-".contains(&b))
-        }) || !names.iter().any(|n| n == name)
-        {
+        if !valid_workspace(name) || !names.iter().any(|n| n == name) {
             let available = if names.is_empty() {
                 "none".into()
             } else {

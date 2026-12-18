@@ -11,14 +11,7 @@ use std::{
 };
 
 pub(crate) fn validate_workspace(dir: &Path, command: &str, name: &str) -> Result<()> {
-    if name.is_empty()
-        || !name.bytes().enumerate().all(|(index, byte)| {
-            byte.is_ascii_lowercase()
-                || byte.is_ascii_digit()
-                || (index > 0 && b"._-".contains(&byte))
-        })
-        || !dir.join("workspaces").join(name).is_dir()
-    {
+    if !crate::archive::valid_workspace(name) || !dir.join("workspaces").join(name).is_dir() {
         return Err(Error::usage(command, format!("Unknown workspace: {name}")));
     }
     Ok(())
