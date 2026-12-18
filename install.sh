@@ -68,6 +68,21 @@ tar -xzf "$staging/$package" -C "$staging/unpacked" --no-same-owner --no-same-pe
 mv -T -- "$staging/unpacked/engramma-$version" "$PROGRAM_DIR"
 printf 'Engramma %s installed in %s.\n' "$version" "$PROGRAM_DIR"
 
+# mise installs the programs of the archive and of each workspace: offered here,
+# before the guided setup, when it is missing and a terminal can answer.
+if ! command -v mise >/dev/null && [[ ! -x "$HOME/.local/bin/mise" ]]; then
+	if $RUN_SETUP && { : <>/dev/tty; } 2>/dev/null; then
+		printf 'mise is not installed: Engramma uses it for the programs of your workspaces.\n'
+		printf 'Install it now with its official installer (curl https://mise.run | sh)? [Y/n] '
+		read -r answer </dev/tty || answer=n
+		if [[ -z "$answer" || "${answer,,}" == y || "${answer,,}" == yes ]]; then
+			curl -fsSL https://mise.run | sh || printf 'mise was not installed: eng setup offers it again.\n'
+		fi
+	else
+		printf 'mise is not installed. Install it with: curl https://mise.run | sh\n'
+	fi
+fi
+
 if $RUN_SETUP && { : <>/dev/tty; } 2>/dev/null; then
 	exec "$PROGRAM_DIR/bin/sync.sh" setup --wizard </dev/tty
 fi
