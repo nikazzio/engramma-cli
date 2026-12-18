@@ -183,7 +183,7 @@ push_from_other_computer() {
 	git -C "$ENGRAMMA_DIR" branch --quiet --unset-upstream
 	run "$SYNC" status
 	[ "$status" -eq 0 ]
-	[[ "$output" == "engramma ✓ all saved · no remote branch: nothing is sent"* ]]
+	[[ "$output" == *"local archive only"* && "$output" == *"No upstream configured for this archive."* ]]
 	[[ "$output" != *"all saved and sent"* ]]
 }
 
