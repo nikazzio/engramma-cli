@@ -31,6 +31,18 @@ teardown() {
 	[[ "$(ls -A "$HOME")" != *".engramma-init-"* ]]
 }
 
+@test "attaching an archive forwards the session choice and color to setup" {
+	run "$SYNC" setup "$SOURCE" --agents claude --session-start check --color always -n
+	[[ "$output" == *$'\e['*"would set session_start = check"* ]]
+	[ ! -e "$ARCHIVE_CONFIG" ]
+	mkdir -p "$HOME/.local/bin"
+	ln -s /bin/true "$HOME/.local/bin/claude"
+	run "$SYNC" setup "file://$SOURCE" "$HOME/data" --agents claude --session-start check
+	[ "$status" -eq 0 ]
+	[ "$("$SYNC" config get session_start)" = check ]
+	grep -q 'engramma session-start' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+}
+
 @test "init without a folder uses the default one" {
 	run "$SYNC" init
 	[ "$status" -eq 0 ]

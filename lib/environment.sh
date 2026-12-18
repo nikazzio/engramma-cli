@@ -138,7 +138,9 @@ check_ssh() {
 		if ssh_probe_accepted "$host"; then
 			fine "ssh ${host#*@} authenticated"
 		else
-			problem "ssh ${REF}${host#*@}${RESET} not authenticated ${DIM}($(tail -n 1 <<<"${output:-no response}"))${RESET}: clone and fetch of its repos skipped"
+			output="${output##*$'\n'}"
+			keep_off_log "$output"
+			problem "ssh ${REF}${host#*@}${RESET} not authenticated ${DIM}(${output:-no response})${RESET}: clone and fetch of its repos skipped"
 			ssh_agent_has_keys || next_step 15 "load the key into the SSH agent: open a terminal (keychain asks for the passphrase), then run again"
 		fi
 	done < <(ssh_hosts_of_repos)

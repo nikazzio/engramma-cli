@@ -28,7 +28,7 @@ Disabling an agent converts its managed links to local copies. Team instructions
 |---|---|---|
 | General instructions | `global/claude/CLAUDE.md` | `~/.claude/CLAUDE.md` |
 | Workspace rules | `workspaces/<ws>/AGENTS.md` | Workspace instructions can import them from `.claude/CLAUDE.md`. |
-| Team rules | The team’s repository | The team’s instructions remain in the checkout. |
+| Team rules | The team’s repository | Sync and detach preserve paths tracked in the index or the current commit, including staged deletions. |
 | Personal repository notes | `repo-notes/<repo>.md` | `CLAUDE.local.md` imports the personal note. |
 | Automatic memory | `memory/_workspace/` and `memory/<repo>/` | Claude’s local memory directory when sync is enabled. |
 
@@ -53,7 +53,7 @@ path <path>                 # <install command>  ## <note>
 
 Setup installs missing plugins. It reads the installed ones per declared marketplace; if Codex does not answer, it reports the state as unknown and installs nothing. For a missing skill or path, an interactive setup shows the command and runs it only after confirmation. Elsewhere the command is suggested. The note after `##` is shown, never run.
 
-Engramma reports when instruction size exceeds Codex’s configured `project_doc_max_bytes` limit. The default is 32 KB.
+Engramma checks instruction files against the top-level `project_doc_max_bytes` setting in Codex’s `config.toml`. The default is 32 KB. If Codex returns an incomplete marketplace or plugin list, setup reports the problem and skips plugin installation.
 
 ## Copilot CLI
 

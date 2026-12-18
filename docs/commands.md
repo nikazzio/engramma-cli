@@ -12,7 +12,7 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng <ws>`, `eng check <ws>` | Check one workspace. |
 | `eng global`, `eng check global` | Check workstation configuration. |
 | `eng check --refresh` | Fetch archive references and check SSH access to the repositories. |
-| `eng list [ws...]` | Show workspace paths and checkout status. |
+| `eng list [ws...]` | Show workspace paths and checkout status, including linked Git worktrees. |
 | <code>eng tools [ws &#124; global]</code> | List installed and missing tools. |
 | `eng agents` | Show selected agents and Claude memory settings. |
 | `eng integrations` | Show the active agent integrations and missing components. |
@@ -119,6 +119,8 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 ## Output and logs
 
 Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. `FORCE_COLOR` or `CLICOLOR_FORCE` keeps colors in a pipe. The `color`, `density`, `width` and `progress` settings change the default output, see [Configuration](configuration.md). Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
+
+Interactive file comparisons, installer commands, and raw Git and installer output stay out of the log. The log records operation results and omits URLs. Review paths and names before sharing a log.
 
 ### JSON output
 

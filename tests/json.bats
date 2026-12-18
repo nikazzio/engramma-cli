@@ -56,6 +56,17 @@ json() {
 	[ "$(json 'all(r["cloned"] and r["branch"] is None for r in d["workspaces"][0]["repos"])')" = True ]
 }
 
+@test "list recognizes a linked worktree in text and JSON and rejects a broken gitfile" {
+	mkdir -p "$WORKSPACE/beta"
+	git clone -q "$TEST_ROOT/remotes/alpha.git" "$TEST_ROOT/main"
+	git -C "$TEST_ROOT/main" worktree add -q --detach "$WORKSPACE/alpha"
+	echo "gitdir: missing" >"$WORKSPACE/beta/.git"
+	run "$SYNC" list demo --plain
+	[[ "$output" == *"● alpha"*"○ beta"* ]]
+	run_json list demo --json
+	[ "$(json '[r["cloned"] for r in d["workspaces"][0]["repos"]]')" = '[True, False]' ]
+}
+
 @test "--json is refused by other commands and keeps help readable" {
 	run_json sync demo --json
 	[ "$status" -eq 2 ]

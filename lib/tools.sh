@@ -38,12 +38,12 @@ ensure_mise() {
 			ask "mise is not installed: install it now with its official installer? [y/N]"
 			if [[ "$ASK_ANSWER" == y || "$ASK_ANSWER" == yes ]]; then
 				if output="$(sh -c "$MISE_INSTALL_COMMAND" 2>&1 </dev/null)" && [[ -n "$(mise_command)" ]]; then
-					log_output "$output"
+					show_tool_output "$output"
 					ok "mise installed in $(path "$(mise_command)")"
 					check_mise_activation "$(mise_command)"
 					return 0
 				fi
-				log_output "$output"
+				show_tool_output "$output"
 			fi
 			;;
 	esac

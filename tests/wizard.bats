@@ -35,7 +35,7 @@ teardown() {
 @test "first wizard setup creates an archive with Claude and defaults memory to off" {
 	run_in_terminal 110 '\n\nclaude\n\n\ny\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1. Archive"*"2. Agents"*"3. Claude memory"*"4. Session start"*"6. Preview: nothing has been changed yet"* ]]
+	[[ "$output" == *"1. Archive"*"2. Agents"*"3. Claude memory"*"4. Session start"*"6. Preview"*"Review the destination"* ]]
 	[[ "$output" == *"Claude memory: off"*"Session start: check"* ]]
 	grep -q "engramma session-start" "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	[ "$("$SYNC" config get session_start)" = check ]
@@ -49,7 +49,7 @@ teardown() {
 @test "the wizard can go back and change agent choice before cancelling at review" {
 	run_in_terminal 110 '\n\nclaude\nb\nnone\ne\nnone\nn\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"3. Claude memory"*"2. Agents"*"Agents: none"*"6. Preview: nothing has been changed yet"*"Setup cancelled"* ]]
+	[[ "$output" == *"3. Claude memory"*"2. Agents"*"Agents: none"*"6. Preview"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -e "$HOME/engramma-data" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
@@ -66,7 +66,7 @@ teardown() {
 @test "wizard preview on an existing local archive writes neither settings nor logs" {
 	run_in_terminal 110 "2\n$SOURCE\nnone\nn\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"6. Preview: nothing has been changed yet"*"dry run finished"*"Setup cancelled"* ]]
+	[[ "$output" == *"6. Preview"*"dry run finished"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -d "$XDG_STATE_HOME/engramma" ]
 	[ ! -e "$XDG_CONFIG_HOME/engramma/agent-profiles" ]
@@ -76,7 +76,7 @@ teardown() {
 @test "the guided dry run stops at review and does not clone the remote" {
 	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n\nnone\n" '"$SYNC" setup --wizard -n --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"6. Preview: nothing has been changed yet"*"would clone"* ]]
+	[[ "$output" == *"6. Preview"*"would clone"* ]]
 	[[ "$output" != *"Apply the setup?"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -e "$HOME/engramma-data" ]
@@ -123,10 +123,10 @@ teardown() {
 	[ ! -e "$PWD/:~" ]
 }
 
-@test "the wizard says nothing has changed before asking to apply" {
+@test "the wizard distinguishes the setup preview from approved SSH changes" {
 	run_in_terminal 110 "2\n$SOURCE\nnone\nn\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Nothing has been changed yet: the lines above are a preview."*"Apply the setup?"* ]]
+	[[ "$output" == *"setup shown above has not been applied."*"Apply the setup?"* ]]
 }
 
 @test "the wizard asks which integrations of the archive stay active on this computer" {
@@ -260,5 +260,7 @@ teardown() {
 	run_in_terminal 110 "3\ngit@github.invalid:account/archive.git\ny\nq\n" '"$SYNC" setup --wizard --plain'
 	kill "$SSH_AGENT_PID"
 	[[ "$output" == *"github.invalid added to ~/.ssh/known_hosts"* ]]
+	[[ "$output" == *"SSH changes you approve now take effect immediately"*"Trust github.invalid"* ]]
+	[[ "$output" != *"othing has been changed yet"* ]]
 	ssh-keygen -F github.invalid -f "$HOME/.ssh/known_hosts" >/dev/null
 }

@@ -96,7 +96,7 @@ sys.exit(0 if isinstance(folders, list) and sys.argv[2] in folders else 1)
 		*)
 			local before
 			before="$(installation_fingerprint "$settings")" || before=""
-			if add_claude_archive_access "$settings" "$archive"; then
+			if add_claude_archive_access "$settings" "$archive" "$before"; then
 				# The settings stay a file engramma installed: uninstall still recognises them.
 				track_installed_file "$settings" "$before"
 				ok "archive folder added to Claude Code permissions.additionalDirectories ${DIM}(this computer only)${RESET}"
@@ -123,7 +123,7 @@ permissions["additionalDirectories"] = folders + [archive]
 with open(staging, "w", encoding="utf-8") as handle:
     json.dump(settings, handle, indent=2, ensure_ascii=False)
     handle.write("\n")
-' "$settings" "$archive" "$staging" && chmod --reference="$settings" -- "$staging" && mv -T -- "$staging" "$settings"
+' "$settings" "$archive" "$staging" && publish_staged_file "$staging" "$settings" "$3"
 )
 
 # A file of an integration off on this computer is not linked. A link made before
@@ -284,7 +284,7 @@ resolve_global_difference() {
 			[[ "$answer" == d ]] || break
 			local line
 			while IFS= read -r line; do
-				put "     $line"
+				screen_line "     $line"
 			done < <(diff -u --label "engramma/$name" --label "$(tilde "$link")" "$target" "$link")
 		done
 	fi
@@ -485,6 +485,7 @@ check_global_commands() {
 		if $EXPLICIT_AGENTS; then
 			case "$command" in claude | codex | copilot) continue ;; esac
 		fi
+		keep_off_log "$hint"
 		report_global_command "$command" "$optional" "$hint"
 	done < <(read_list_file "$GLOBAL_REQUIRES_FILE")
 
@@ -513,15 +514,11 @@ offer_install() {
 	ask "${REF}$command${RESET} is missing: run ${CMD}$hint${RESET} now? [y/N]"
 	[[ "$ASK_ANSWER" == y || "$ASK_ANSWER" == yes ]] || return 1
 	# The installer may ask for a password or a confirmation: the live zone stops
-	# and its output goes to the terminal as it comes, and to the log.
+	# and its output goes directly to the terminal.
 	local resume=false
 	[[ -n "$LIVE_PID" ]] && resume=true && stop_activity
 	printf '        %s$ %s%s\n' "$DIM" "$hint" "$RESET" >/dev/tty
-	if [[ -n "$LOG_FD" ]]; then
-		bash -c "$hint" </dev/tty 2>&1 | tee >(cat >&"$LOG_FD") >/dev/tty
-	else
-		bash -c "$hint" </dev/tty >/dev/tty 2>&1
-	fi
+	bash -c "$hint" </dev/tty >/dev/tty 2>&1
 	$resume && start_activity
 	hash -r
 	if command -v "$command" >/dev/null; then
@@ -750,11 +747,10 @@ register_code_graph_server() {
 	local label="$1" output
 	shift
 	if output="$(timeout 60 "$@" 2>&1 </dev/null)"; then
-		log_output "$output"
+		show_tool_output "$output"
 		ok "MCP code-review-graph registered in $label"
 	else
-		log_output "$output"
-		problem "MCP code-review-graph: $1 mcp add failed: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
+		tool_failure "MCP code-review-graph: $1 mcp add failed" "$output"
 	fi
 }
 
@@ -770,7 +766,7 @@ check_claude_plugins() {
 			missing:dry) would "claude plugin install $plugin" ;;
 			missing:check) problem "${REF}$plugin${RESET}: enabled in settings.json, not installed ${DIM}(eng setup installs it)${RESET}" ;;
 			missing:run) install_claude_plugin "$plugin" ;;
-			error:*) problem "${REF}$plugin${RESET}: ${DIM}$detail${RESET}" ;;
+			error:*) keep_off_log "$detail"; problem "${REF}$plugin${RESET}: ${DIM}$detail${RESET}" ;;
 			fine:*) fine "${REF}$plugin${RESET}" ;;
 		esac
 	done < <(timeout 60 claude plugin list --json 2>/dev/null </dev/null | "$PYTHON" -c '
@@ -798,11 +794,10 @@ install_claude_plugin() {
 	local plugin="$1" output
 	add_claude_marketplace "${plugin#*@}" || return 0
 	if output="$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" timeout 300 claude plugin install "$plugin" 2>&1 </dev/null)"; then
-		log_output "$output"
+		show_tool_output "$output"
 		ok "${REF}$plugin${RESET} installed ${DIM}(active after /reload-plugins or in the next session)${RESET}"
 	else
-		log_output "$output"
-		problem "claude plugin install $plugin failed: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
+		tool_failure "claude plugin install $plugin failed" "$output"
 		ssh_agent_has_keys || next_step 15 "load the key into the SSH agent: open a terminal (keychain asks for the passphrase), then run again"
 	fi
 }
@@ -851,18 +846,25 @@ print(source.get("url") or source.get("repo") or source.get("path") or "")
 	[[ -n "$source" ]] || return 0
 	entry="$("$PYTHON" -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1], encoding="utf-8"))["extraKnownMarketplaces"][sys.argv[2]]))' "$CLAUDE_HOME/settings.json" "$name")"
 	if output="$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" timeout 300 claude plugin marketplace add "$source" 2>&1 </dev/null)"; then
-		log_output "$output"
+		show_tool_output "$output"
 		ok "marketplace ${REF}$name${RESET} registered in Claude Code"
-		restore_claude_marketplace_entry "$name" "$entry"
+		if ! restore_claude_marketplace_entry "$name" "$entry"; then
+			problem "cannot restore the settings for marketplace $name"
+			return 1
+		fi
 	else
-		log_output "$output"
-		problem "claude plugin marketplace add $source failed: ${DIM}$(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1)${RESET}"
+		tool_failure "claude plugin marketplace add $name failed" "$output"
 		ssh_agent_has_keys || next_step 15 "load the key into the SSH agent: open a terminal (keychain asks for the passphrase), then run again"
 		return 1
 	fi
 }
 
-restore_claude_marketplace_entry() {
+restore_claude_marketplace_entry() (
+	local settings before staging
+	settings="$(realpath -e -- "$CLAUDE_HOME/settings.json")" || return 1
+	before="$(installation_fingerprint "$settings")" || return 1
+	staging="$(mktemp -- "$settings.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
 	"$PYTHON" -c '
 import json, sys
 settings_path, name, declared = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
@@ -870,11 +872,12 @@ settings = json.load(open(settings_path, encoding="utf-8"))
 if settings.get("extraKnownMarketplaces", {}).get(name) == declared:
     sys.exit(0)
 settings.setdefault("extraKnownMarketplaces", {})[name] = declared
-with open(settings_path, "w", encoding="utf-8") as output:
-    json.dump(settings, output, ensure_ascii=False, indent=2)
-    output.write("\n")
-' "$CLAUDE_HOME/settings.json" "$1" "$2"
-}
+print(json.dumps(settings, ensure_ascii=False, indent=2))
+' "$settings" "$1" "$2" >"$staging" || return 1
+	[[ -s "$staging" ]] || return 0
+	[[ "$(realpath -e -- "$CLAUDE_HOME/settings.json")" == "$settings" ]] &&
+		publish_staged_file "$staging" "$settings" "$before"
+)
 
 # Claude Code runs the hooks of its settings at every event: a script that does not
 # exist makes each of them fail.
@@ -887,6 +890,7 @@ check_claude_hooks() {
 		if [[ -n "$owner" ]]; then
 			hint="$(global_requirement_hint "$owner")"
 			integration_hint="$(integration_install_hint "$owner")"
+			keep_off_log "$hint" "$integration_hint"
 		fi
 		if [[ -z "$owner" ]]; then
 			problem "Claude Code hook to $(path "$path"): file does not exist, every event will fail"

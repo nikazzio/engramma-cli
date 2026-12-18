@@ -84,13 +84,10 @@ load_agent_profile() {
 }
 
 save_agent_profile() (
-	local staging
+	local before
 	lock_config || return 1
-	mkdir -p -- "${AGENT_PROFILE%/*}" || return 1
-	staging="$(mktemp -- "$AGENT_PROFILE.XXXXXXXX")" || return 1
-	trap 'rm -f -- "$staging"' EXIT
-	printf '%s %s\n' "$1" "$2" >"$staging" &&
-		mv -T -- "$staging" "$AGENT_PROFILE"
+	before="$(installation_fingerprint "$AGENT_PROFILE")" || return 1
+	write_file_atomically "$AGENT_PROFILE" "$before" printf '%s %s\n' "$1" "$2"
 )
 
 resolve_agent_request() {
@@ -187,9 +184,11 @@ global_link_enabled() {
 
 check_selected_agent() {
 	$EXPLICIT_AGENTS || return 0
-	local agent="$1" help
+	local agent="$1" help hint
 	command -v "$agent" >/dev/null && return 0
-	offer_install "$agent" "$(global_requirement_hint "$agent")" && return 0
+	hint="$(global_requirement_hint "$agent")"
+	keep_off_log "$hint"
+	offer_install "$agent" "$hint" && return 0
 	case "$agent" in
 		claude) help=https://code.claude.com/docs/en/setup ;;
 		codex) help=https://github.com/openai/codex ;;

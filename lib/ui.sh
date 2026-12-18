@@ -194,12 +194,16 @@ plural() {
 
 put() {
 	local text="$1"
-	[[ "$text" == *["$BADGE_MARK$DOTS_MARK"]* ]] && align_badge text
 	log_line "$text"
+	[[ "$text" == *["$BADGE_MARK$DOTS_MARK"]* ]] && align_badge text
+	screen_line "$text"
+}
+
+screen_line() {
 	if [[ -n "$LIVE_PID" ]]; then
-		printf '%s\n' "$text" >&"$LIVE_QUEUE_FD"
+		printf '%s\n' "$1" >&"$LIVE_QUEUE_FD"
 	else
-		printf '%s\n' "$text"
+		printf '%s\n' "$1"
 	fi
 }
 
@@ -495,19 +499,55 @@ logs_newest_first() {
 		LC_ALL=C sort -z -nr | cut -z -f2-
 }
 
-log_line() {
-	[[ -n "$LOG_FD" ]] && printf '%s\n' "$1" >&"$LOG_FD"
-	return 0
+# A hint or diagnostic can be repeated in a block and in the final summary.
+# Omit its literal value before terminal line wrapping splits it into pieces.
+PRIVATE_LOG_VALUES=()
+# Kept longest first: a shorter value replaced first could leave the rest of a
+# longer one, such as the arguments after "curl … | bash", in the log.
+keep_off_log() {
+	local value index
+	for value in "$@"; do
+		[[ -n "$value" ]] || continue
+		for ((index = 0; index < ${#PRIVATE_LOG_VALUES[@]}; index++)); do
+			((${#value} > ${#PRIVATE_LOG_VALUES[index]})) && break
+		done
+		PRIVATE_LOG_VALUES=("${PRIVATE_LOG_VALUES[@]:0:index}" "$value" "${PRIVATE_LOG_VALUES[@]:index}")
+	done
 }
 
-# The output of a command, in the log and in the zone.
-log_output() {
+log_line() {
+	[[ -n "$LOG_FD" ]] || return 0
+	local text="$1" value
+	for value in "${PRIVATE_LOG_VALUES[@]}"; do
+		text="${text//"$value"/[omitted]}"
+	done
+	while [[ "$text" =~ [a-zA-Z]+://[^[:space:][:cntrl:]]+ ]]; do
+		text="${text//"${BASH_REMATCH[0]}"/[url]}"
+	done
+	[[ "$text" == *["$BADGE_MARK$DOTS_MARK"]* ]] && align_badge text
+	printf '%s\n' "$text" >&"$LOG_FD"
+}
+
+# Raw tool output belongs only in the live terminal.
+show_tool_output() {
 	local line
 	while IFS= read -r line; do
 		[[ -n "${line//[[:space:]]/}" ]] || continue
-		log_line "     │ $line"
-		trail_line "$line"
+		# Without the live zone (--plain, NO_COLOR, a pipe) the line is printed.
+		if [[ -n "$LIVE_DIR" ]]; then
+			trail_line "$line"
+		else
+			screen_line "     $line"
+		fi
 	done <<<"$1"
+}
+
+tool_failure() {
+	local detail
+	show_tool_output "$2"
+	detail="$(grep -vE '^(WARNING|[[:space:]]*$)' <<<"$2" | tail -n 1)"
+	keep_off_log "$detail"
+	problem "$1${detail:+: $DIM$detail$RESET}"
 }
 
 # The log is written with the colors of the screen: they are removed at the end.
@@ -899,7 +939,6 @@ block_end() {
 	if block_collapsed; then
 		for text in "${BLOCK_LINES[@]}"; do
 			text="   $text"
-			[[ "$text" == *["$BADGE_MARK$DOTS_MARK"]* ]] && align_badge text
 			log_line "$text"
 		done
 	else
@@ -908,7 +947,6 @@ block_end() {
 			# a block it shows for other reasons: the log keeps the line.
 			if is_summarized_line "$text"; then
 				text="   $text"
-				align_badge text
 				log_line "$text"
 				continue
 			fi
@@ -974,7 +1012,6 @@ ask() {
 	local resume=false
 	[[ -n "$LIVE_PID" ]] && resume=true && stop_activity
 	read -r -p "        ${BOLD}$1${RESET} " ASK_ANSWER </dev/tty || ASK_ANSWER=""
-	log_line "        $1 $ASK_ANSWER"
 	ASK_ANSWER="${ASK_ANSWER,,}"
 	$resume && start_activity
 	return 0
@@ -1023,6 +1060,8 @@ fix_with() {
 # under it. Every continuation line starts with $4.
 put_wrapped() {
 	local first="$1" width="$2" text="$3" indent="$4" room head
+	log_line "$first$text"
+	local LOG_FD=""
 	room=$((OUTPUT_WIDTH - width))
 	((room < 20)) && room=20
 	split_visible "$text" "$room"

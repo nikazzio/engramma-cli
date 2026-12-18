@@ -50,8 +50,8 @@ install_fixture() {
 
 	run "$eng" detach all --uninstall --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"rimuoverei ~/.claude/settings.json"* ]]
-	[[ "$output" == *"rimuoverei ~/.config/mise/config.toml"* ]]
+	[[ "$output" == *"would remove ~/.claude/settings.json"* ]]
+	[[ "$output" == *"would remove ~/.config/mise/config.toml"* ]]
 	[[ "$output" != *"mise/config.toml: symlink → copia"* ]]
 	[ "$(snapshot)" = "$before" ]
 

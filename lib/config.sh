@@ -161,24 +161,14 @@ ensure_config_file() {
 	return 1
 }
 
-# Replaces the settings file with standard input: a copy next to it, then a rename.
-write_config_file() {
-	local staging
-	staging="$(mktemp -- "$CONFIG_FILE.XXXXXXXX")" || return 1
-	if cat >"$staging" && mv -f -- "$staging" "$CONFIG_FILE"; then
-		return 0
-	fi
-	rm -f -- "$staging"
-	return 1
-}
-
 # Writes "key = value" on the line of the key, keeping its comment: the first
 # active line of the key, otherwise its commented line, otherwise at the end.
 # Other active lines of the key are removed. With an empty value the line goes
 # back to "# key = <default>", the key to its default.
 config_file_set() {
-	local key="$1" value="$2" content
+	local key="$1" value="$2" content before
 	[[ -e "$CONFIG_FILE" ]] || ensure_config_file || return 1
+	before="$(installation_fingerprint "$CONFIG_FILE")" || return 1
 	# The new content is complete before the file is replaced: a failure keeps it.
 	# The value goes through the environment: awk -v would read its backslashes.
 	content="$(CONFIG_SET_VALUE="$value" CONFIG_SET_DEFAULT="${CONFIG_DEFAULTS[$key]}" awk -v key="$key" '
@@ -212,7 +202,7 @@ config_file_set() {
 			}
 			if (value != "" && !target) print key " = " value
 		}' "$CONFIG_FILE")" || return 1
-	printf '%s\n' "$content" | write_config_file
+	write_file_atomically "$CONFIG_FILE" "$before" printf '%s\n' "$content"
 }
 
 # eng config [path | get <key> | set <key> <value> | unset <key> | edit].

@@ -45,6 +45,27 @@ releases() {
 	[ -z "$(find "$XDG_DATA_HOME/engramma" -maxdepth 1 -name '.engramma-install-*')" ]
 }
 
+@test "the installer compares published releases across pages" {
+	mkdir -p "$TEST_ROOT/bin"
+	releases v0.1.0-beta.{1..100}
+	publish 0.1.0-beta.101
+	export TEST_ROOT
+	export REAL_CURL
+	REAL_CURL="$(command -v curl)"
+	cat >"$TEST_ROOT/bin/curl" <<'EOF'
+#!/bin/bash
+case "$*" in
+	*'?per_page=100') cat "$TEST_ROOT/releases.json" ;;
+	*'?per_page=100&page=2') echo '[{"tag_name":"v0.1.0-beta.101","draft":false},{"tag_name":"v0.1.0","draft":true}]' ;;
+	*) exec "$REAL_CURL" "$@" ;;
+esac
+EOF
+	chmod +x "$TEST_ROOT/bin/curl"
+	PATH="$TEST_ROOT/bin:$PATH" ENGRAMMA_RELEASES_API="https://example.invalid/releases?per_page=100" run bash "$INSTALLER" --no-setup
+	[ "$status" -eq 0 ]
+	[ "$(cat "$PROGRAM/VERSION")" = 0.1.0-beta.101 ]
+}
+
 @test "a stable release wins over the betas of the same version" {
 	publish 0.1.0
 	publish 0.1.0-beta.9

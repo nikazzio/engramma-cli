@@ -61,6 +61,8 @@ Every key has an environment variable, `ENGRAMMA_` and the key in capitals, that
 
 ## Change the settings
 
+Engramma prepares local settings and notes in a temporary file beside the destination. It preserves existing permissions and checks for concurrent edits before replacing the file. If publication fails, review the current file before retrying.
+
 | Command | Result |
 |---|---|
 | `eng config set <key> <value>` | Write the value on the line of the key, keeping its comment. An invalid value is refused with the values expected. |

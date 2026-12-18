@@ -162,6 +162,21 @@ teardown() {
 	[ "$status" -eq 1 ]
 }
 
+@test "interactive diffs and installation commands stay out of the log" {
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	echo '{"theme":"computer-private-value"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	echo 'demo-tool # echo installer-private-value && cp /bin/true ~/.local/bin/demo-tool' >"$GLOBAL/requires.txt"
+	echo 'other-tool # echo other-private-value' >>"$GLOBAL/requires.txt"
+	run_in_terminal 64 'y\nn\nd\ns\n' '"$SYNC" setup --plain'
+	[[ "$output" == *"installer-private-value"*"computer-private-value"* ]]
+	[ -x "$HOME/.local/bin/demo-tool" ]
+	run "$SYNC" log
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"demo-tool"*"installed"* ]]
+	[[ "$output" != *"private-value"* ]]
+	[[ "$output" != *"cp /bin/true"* ]]
+}
+
 @test "keeps the local file when copying it into engramma fails" {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"theme": "light"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -418,6 +433,7 @@ EOF2
 	echo 'codex' >"$GLOBAL/requires.txt"
 	mkdir -p "$HOME/.codex"
 	printf "model = 'example'\n\n[tui]\ntheme = 'dark'\n" >"$HOME/.codex/config.toml"
+	chmod 640 "$HOME/.codex/config.toml"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -428,6 +444,7 @@ EOF2
 	[ "$status" -eq 0 ]
 	[ "$(sed -n 3p "$HOME/.codex/config.toml")" = 'project_doc_fallback_filenames = ["CLAUDE.md"]' ]
 	[ "$(sed -n 5p "$HOME/.codex/config.toml")" = '[tui]' ]
+	[ "$(stat -c %a "$HOME/.codex/config.toml")" = 640 ]
 	grep -qx 'shell_snapshot = false' "$HOME/.codex/config.toml"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
@@ -457,7 +474,10 @@ EOF2
 	[ "$status" -eq 0 ]
 	[ ! -e "$TEST_ROOT/added" ]
 
+	chmod 640 "$GLOBAL/claude/settings.json"
 	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync global
+	[ -L "$HOME/.claude/settings.json" ]
+	[ "$(stat -c %a "$GLOBAL/claude/settings.json")" = 640 ]
 	[[ "$output" == *"marketplace team registered in Claude Code"* ]]
 	[[ "$output" == *"plugin@team installed"* ]]
 	"$PYTHON" -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["extraKnownMarketplaces"]["team"].get("autoUpdate") is True else 1)' "$HOME/.claude/settings.json"
@@ -549,11 +569,13 @@ EOF2
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	printf '<!-- Scritto da engramma da ~/archive/CLAUDE.md: non modificare qui. -->\n\n# Old rules\n' >"$HOME/.codex/AGENTS.md"
+	chmod 640 "$HOME/.codex/AGENTS.md"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"written by hand"* ]]
 	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
+	[ "$(stat -c %a "$HOME/.codex/AGENTS.md")" = 640 ]
 	! grep -q 'Old rules' "$HOME/.codex/AGENTS.md"
 }
 
@@ -566,7 +588,10 @@ fake_codex_plugins() {
 echo "$*" >>"$TEST_ROOT/codex-calls"
 case "$*" in
 	"plugin marketplace list --json") [ -e "$TEST_ROOT/codex-down" ] && exit 1; echo '{"marketplaces": [{"name": "team"}]}' ;;
-	"plugin list --json -m team") echo '{"installed": [{"pluginId": "plugin@team", "installed": true}], "available": []}' ;;
+	"plugin list --json -m team")
+		[ ! -e "$TEST_ROOT/list-down" ] || exit 1
+		[ ! -e "$TEST_ROOT/list-partial" ] || { echo '{"available": []}'; exit 0; }
+		echo '{"installed": [{"pluginId": "plugin@team", "installed": true}], "available": []}' ;;
 	"plugin list --json") sleep 30 ;;
 esac
 exit 0
@@ -602,6 +627,17 @@ EOF2
 	[[ "$output" == *"Codex plugins not checked"* ]]
 	[[ "$output" != *"not installed in Codex"* ]]
 	! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
+}
+
+@test "a marketplace followed by a failed or incomplete plugin list installs nothing" {
+	fake_codex_plugins
+	for failure in list-down list-partial; do
+		touch "$TEST_ROOT/$failure"
+		TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+		[[ "$output" == *"Codex plugins not checked"* ]]
+		! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
+		rm "$TEST_ROOT/$failure"
+	done
 }
 
 @test "in a terminal setup runs the command of a missing Codex skill only after confirmation" {

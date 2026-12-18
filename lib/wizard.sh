@@ -267,6 +267,7 @@ wizard_setup_command() {
 	local memory="$wizard_memory"
 	local -a invocation=("$wizard_program") options=()
 	$PLAIN && options+=(--plain)
+	[[ -z "$COLOR_FLAG" ]] || options+=(--color "$COLOR_FLAG")
 	$VERBOSE && options+=(-v)
 	agent_in_list "$wizard_agents" claude || memory=off
 	options+=(--agents "$wizard_agents" --claude-memory "$memory")
@@ -293,7 +294,7 @@ wizard_setup_command() {
 wizard_preview() {
 	local memory="off"
 	if agent_in_list "$wizard_agents" claude && [[ "$wizard_memory" == on ]]; then memory="on"; fi
-	wizard_stage 6 "Preview: nothing has been changed yet" "Review the destination and the choices below before applying."
+	wizard_stage 6 "Preview" "Review the destination and the choices below before applying."
 	printf '   Archive: %s\n   Agents: %s\n   Claude memory: %s\n' "$(tilde "$wizard_destination")" "$wizard_agents" "$memory"
 	if agent_in_list "$wizard_agents" claude && [[ -n "$wizard_session_start" ]]; then
 		printf '   Session start: %s\n' "$wizard_session_start"
@@ -494,6 +495,7 @@ wizard_check_remote() {
 	fi
 	WIZARD_PUBLIC_KEYS=()
 	if [[ -n "$host" ]]; then
+		echo "   SSH changes you approve now take effect immediately, even if you cancel setup."
 		wizard_prepare_ssh || return 1
 		wizard_trust_host "${host#*@}" "$port" || return 1
 	fi
@@ -581,7 +583,7 @@ run_setup_wizard() (
 				[[ "$MODE" != dry ]] || return "$result"
 				if ((result > 1)); then return "$result"; fi
 				echo ""
-				echo "Nothing has been changed yet: the lines above are a preview."
+				echo "The archive and workstation setup shown above has not been applied."
 				while wizard_read "Apply the setup? [y apply, e edit, N cancel]"; do
 					case "${wizard_answer,,}" in
 						y | yes)

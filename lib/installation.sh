@@ -36,6 +36,53 @@ installation_fingerprint() {
 	fi
 }
 
+# The caller captures the fingerprint before reading or validating the file.
+# Recheck it under the operation's lock before publishing the completed copy.
+publish_staged_file() {
+	local staging="$1" file="$2" before="$3" current
+	if [[ "$before" == absent ]]; then
+		mv -Tn -- "$staging" "$file" && [[ ! -e "$staging" ]]
+		return
+	fi
+	[[ "$before" == file:* && -w "$file" ]] || return 1
+	chmod -- "${before##*:}" "$staging" || return 1
+	[[ "$(installation_fingerprint "$file")" == "$before" ]] || return 1
+	# An editor can save between the check and the replacement: the original is
+	# first renamed aside (an open editor keeps its inode), verified there, and the
+	# new copy is linked in only where no file has appeared meanwhile, as
+	# lib/resolve.py does. A version saved in between is kept, never overwritten.
+	local aside displaced
+	aside="$(mktemp -d -- "${file%/*}/.engramma-displaced-XXXXXXXX")" || return 1
+	displaced="$aside/original"
+	mv -T -- "$file" "$displaced" || { rmdir -- "$aside"; return 1; }
+	if [[ "$(installation_fingerprint "$displaced")" != "$before" ]]; then
+		if mv -Tn -- "$displaced" "$file" && [[ ! -e "$displaced" ]]; then
+			rmdir -- "$aside"
+		else
+			printf 'the previous version of %s is kept in %s\n' "$file" "$displaced" >&2
+		fi
+		return 1
+	fi
+	if ! ln -- "$staging" "$file" 2>/dev/null; then
+		# A file appeared at the destination: it stays, the original is kept aside.
+		[[ -e "$file" ]] && printf 'the previous version of %s is kept in %s\n' "$file" "$displaced" >&2
+		[[ -e "$file" ]] || { mv -Tn -- "$displaced" "$file" && rmdir -- "$aside"; }
+		return 1
+	fi
+	rm -f -- "$staging" "$displaced"
+	rmdir -- "$aside"
+}
+
+# Never publish partial output from a failed writer.
+write_file_atomically() (
+	local file="$1" before="$2" staging
+	shift 2
+	mkdir -p -- "${file%/*}" || return 1
+	staging="$(mktemp -- "$file.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	"$@" >"$staging" && publish_staged_file "$staging" "$file" "$before"
+)
+
 outside_project_checkout() {
 	local file="$1"
 	[[ "$file" != "$ENGRAMMA_DIR/"* && "$file" != "$PROGRAM_DIR/"* ]] &&
@@ -115,7 +162,7 @@ remove_recorded_installation() {
 		if [[ "$current" == link:* ]]; then UNINSTALL_LINKS[$file]=1; fi
 		if [[ "$current" == "$expected" && "$current" != absent ]] && outside_project_checkout "$file"; then
 			if [[ "$MODE" == dry ]]; then
-				would "rimuoverei $(path "$file")"
+				would "would remove $(path "$file")"
 			else
 				removal=0
 				remove_unchanged_file "$file" "$expected" || removal=$?

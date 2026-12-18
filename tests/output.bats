@@ -91,7 +91,7 @@ log_files() {
 	grep -q 'localhost.demo.test in the hosts file' "$(log_files | tail -n 1)"
 }
 
-@test "the log keeps the stderr of git and only the last 20 runs" {
+@test "Git errors stay on screen and the last 20 logs keep the failure status" {
 	mkdir -p "$HOME/.local/state/engramma/logs"
 	for day in $(seq -w 1 25); do
 		touch "$HOME/.local/state/engramma/logs/2020-01-$day-000000.log"
@@ -101,8 +101,10 @@ log_files() {
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
 	[ "$(log_files | wc -l)" -eq 20 ]
+	[[ "$output" == *"fatal"*"missing.git"* ]]
 	grep -q "missing.git" "$(log_files | tail -n 1)"
-	grep -q "fatal" "$(log_files | tail -n 1)"
+	grep -q "git clone failed (exit 128)" "$(log_files | tail -n 1)"
+	! grep -q "fatal" "$(log_files | tail -n 1)"
 }
 
 @test "outcome labels end in one column on the right, long lines keep it after the text" {
@@ -301,4 +303,33 @@ log_files() {
 	run "$SYNC" check
 	[[ "$output" != *"changed ("* ]]
 	[[ "$output" == *"local changes and outdated repos ("*$'\n'"   demo/alpha"$'\n'"     1 uncommitted file"* ]]
+}
+
+@test "the log omits the longer of two overlapping private values, and plain output shows tool output" {
+	run bash -c 'PLAIN=true NON_INTERACTIVE=true JSON_OUTPUT=false LIB_DIR="$1/lib"
+		source "$1/lib/config.sh"; source "$1/lib/ui.sh"
+		exec {LOG_FD}>"$2"
+		keep_off_log "curl https://x.test/i | bash"
+		keep_off_log "curl https://x.test/i | bash -s -- --token SECRET"
+		log_line "run curl https://x.test/i | bash -s -- --token SECRET"
+		show_tool_output "$(printf "first line\nsecond line")"' _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/log"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"first line"*"second line"* ]]
+	[ "$(cat "$TEST_ROOT/log")" = "run [omitted]" ]
+}
+
+@test "before the first commit the index alone says whether a path belongs to the team" {
+	git init -q "$TEST_ROOT/empty"
+	local check='problem() { echo "PROBLEM $*"; }; source "$1/lib/links.sh"; repo_path_untracked "$2" CLAUDE.local.md'
+	run bash -c "$check" _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/empty"
+	[ "$status" -eq 0 ]
+	touch "$TEST_ROOT/empty/CLAUDE.local.md"
+	git -C "$TEST_ROOT/empty" add CLAUDE.local.md
+	run bash -c "$check" _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/empty"
+	[ "$status" -eq 1 ]
+	# A branch reference that exists but cannot be read still stops the check.
+	git -C "$TEST_ROOT/empty" commit -qm first
+	echo broken >"$TEST_ROOT/empty/.git/refs/heads/main"
+	run bash -c "$check" _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/empty"
+	[ "$status" -eq 2 ]
 }

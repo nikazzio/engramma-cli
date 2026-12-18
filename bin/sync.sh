@@ -574,6 +574,14 @@ load_workspace() {
 
 # Each workspace with its folder and its repos, read from engramma only: no
 # network, nothing changed.
+# A linked worktree has a .git file. Verify it refers to a real checkout.
+checkout_present() {
+	[[ ! -L "$1" ]] || return 1
+	[[ -d "$1/.git" ]] || {
+		[[ -f "$1/.git" ]] && git rev-parse --resolve-git-dir "$1/.git" >/dev/null 2>&1
+	}
+}
+
 list_workspaces_json() {
 	local name entry folder url branch present cloned workspaces=() repos=()
 	for name in "$@"; do
@@ -585,7 +593,7 @@ list_workspaces_json() {
 			read -r folder url branch <<<"$entry"
 			[[ -n "$folder" ]] || continue
 			cloned=0
-			[[ -d "$WORKSPACE_DIR/$folder/.git" ]] && cloned=1
+			checkout_present "$WORKSPACE_DIR/$folder" && cloned=1
 			repos+=("$name"$'\x1f'"$folder"$'\x1f'"$url"$'\x1f'"${branch:-}"$'\x1f'"$cloned")
 		done < <(repo_entries)
 	done
@@ -626,7 +634,7 @@ list_workspaces() {
 			[[ -n "$folder" ]] || continue
 			shown="${url#*@}" shown="${shown#*://}" shown="${shown/://}" shown="${shown%.git}"
 			repo_dir="$WORKSPACE_DIR/$folder"
-			if [[ -d "$repo_dir/.git" ]]; then
+			if checkout_present "$repo_dir"; then
 				mark="${GREEN}●${RESET}"
 			else
 				mark="${DIM}○${RESET}"
@@ -676,7 +684,7 @@ status_summary() {
 		while IFS= read -r entry; do
 			read -r folder _ <<<"$entry"
 			case "$folder" in "" | . | .. | .git | _workspace | -* | */* | *[[:cntrl:]]*) continue ;; esac
-			[[ -e "$WORKSPACE_DIR/$folder/.git" && ! -L "$WORKSPACE_DIR/$folder" ]] || continue
+			checkout_present "$WORKSPACE_DIR/$folder" || continue
 			repo_count=$((repo_count + 1))
 			$STATUS_VERBOSE || continue
 			detail_start=${#project_work[@]}

@@ -822,6 +822,13 @@ setup_full_workspace() {
 	[[ "$output" == *"AGENTS.md: 39 KB, over the 32 KB of project_doc_max_bytes"* ]]
 	[[ "$output" != *"workspace AGENTS.md"* ]]
 	[ ! -e "$WORKSPACE/alpha/AGENTS.override.md" ]
+
+	printf 'project_doc_max_bytes = 40_000 # exact size\n[features]\nproject_doc_max_bytes = 1\n' >"$HOME/.codex/config.toml"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check demo
+	[[ "$output" != *"over the"*'project_doc_max_bytes'* ]]
+	printf 'project_doc_max_bytes = 39999\n' >"$HOME/.codex/config.toml"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check demo
+	[[ "$output" == *"over the 39999 bytes of project_doc_max_bytes"* ]]
 }
 
 @test "refuses a repo listed in a folder reserved to the notes of the workspace" {
@@ -917,6 +924,29 @@ stable_output() {
 	[[ "$output" != *"trunk"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/master
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/trunk
+}
+
+@test "Git diagnostics and authenticated URLs are visible only during the run" {
+	mkdir -p "$TEST_ROOT/bin"
+	export REAL_GIT
+	REAL_GIT="$(command -v git)"
+	cat >"$TEST_ROOT/bin/git" <<'EOF'
+#!/bin/bash
+if [[ "$1" == clone ]]; then
+	echo 'private-git-diagnostic' >&2
+	exit 1
+fi
+exec "$REAL_GIT" "$@"
+EOF
+	chmod +x "$TEST_ROOT/bin/git"
+	echo "alpha https://user:private-url@example.invalid/demo.git" >"$NOTES/repos.txt"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"private-git-diagnostic"* ]]
+	run "$SYNC" log
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"git clone failed"* ]]
+	[[ "$output" != *"private-git-diagnostic"* && "$output" != *"private-url"* ]]
 }
 
 @test "names the slow repos and the failed ones in the summary" {

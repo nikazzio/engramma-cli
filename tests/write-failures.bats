@@ -14,12 +14,19 @@ teardown() {
 fail_publish() {
 	export FAILED_DESTINATION="$1"
 	mkdir -p "$TEST_ROOT/bin"
+	# The publication fails: a rename or, over an existing file, the final link.
+	# Putting a displaced original back is still allowed.
 	cat >"$TEST_ROOT/bin/mv" <<'EOF'
 #!/usr/bin/env bash
-[[ "${!#}" != "$FAILED_DESTINATION" ]] || exit 1
+[[ "${!#}" != "$FAILED_DESTINATION" || "${*: -2:1}" == */.engramma-displaced-*/original ]] || exit 1
 exec /bin/mv "$@"
 EOF
-	chmod +x "$TEST_ROOT/bin/mv"
+	cat >"$TEST_ROOT/bin/ln" <<'EOF'
+#!/usr/bin/env bash
+[[ " $* " == *" -s"* || "${!#}" != "$FAILED_DESTINATION" ]] || exit 1
+exec /bin/ln "$@"
+EOF
+	chmod +x "$TEST_ROOT/bin/mv" "$TEST_ROOT/bin/ln"
 	export PATH="$TEST_ROOT/bin:$PATH"
 }
 
@@ -34,12 +41,81 @@ EOF
 }
 
 @test "failed detach of a repo note keeps its import and reports failure" {
-	mkdir -p "$WORKSPACE/alpha/.git"
+	git clone -q "$(remote_path alpha)" "$WORKSPACE/alpha"
 	echo "@$NOTES/repo-notes/alpha.md" >"$WORKSPACE/alpha/CLAUDE.local.md"
 	fail_publish "$WORKSPACE/alpha/CLAUDE.local.md"
 	run "$SYNC" detach demo
 	[ "$status" -eq 1 ]
+	[[ "$output" == *"note copy failed"* ]]
 	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
+}
+
+@test "detach preserves a tracked import and a staged personal symlink" {
+	local repo="$WORKSPACE/alpha"
+	mkdir -p "$NOTES/repo-files/alpha"
+	echo demo >"$NOTES/repo-files/alpha/local.txt"
+	"$SYNC" sync demo >/dev/null
+	git -C "$repo" add -f CLAUDE.local.md
+	git -C "$repo" commit -qm "track import"
+	git -C "$repo" rm -q --cached CLAUDE.local.md
+	git -C "$repo" add -f local.txt
+	run "$SYNC" detach demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cannot detach a team file"* ]]
+	[ "$(cat "$repo/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
+	[ "$(readlink "$repo/local.txt")" = "$NOTES/repo-files/alpha/local.txt" ]
+}
+
+@test "sync does not recreate team files or skill directories staged for deletion" {
+	local repo="$WORKSPACE/alpha"
+	git clone -q -b develop "$(remote_path alpha)" "$repo"
+	mkdir -p "$repo/.agents/skills/demo" "$NOTES/skills/alpha/demo" "$NOTES/repo-files/alpha"
+	echo team >"$repo/.agents/skills/demo/SKILL.md"
+	echo team >"$repo/.worktreeinclude"
+	echo team >"$repo/AGENTS.md"
+	echo personal >"$NOTES/skills/alpha/demo/SKILL.md"
+	echo personal >"$NOTES/repo-files/alpha/AGENTS.md"
+	git -C "$repo" add -f .agents .worktreeinclude AGENTS.md
+	git -C "$repo" commit -qm "track team files"
+	git -C "$repo" rm -qr .agents .worktreeinclude AGENTS.md
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ ! -e "$repo/AGENTS.md" ]
+	[ ! -e "$repo/.worktreeinclude" ]
+	[ ! -e "$repo/.agents/skills/demo" ]
+}
+
+@test "config and notes retain permissions and preserve the original on publication failure" {
+	local config="$XDG_CONFIG_HOME/engramma/config" notes="$NOTES/docs/notes.md"
+	mkdir -p "${config%/*}"
+	echo 'threads = 3' >"$config"
+	echo 'first' >"$notes"
+	chmod 640 "$config" "$notes"
+	"$SYNC" config set threads 5
+	"$SYNC" note demo second
+	[ "$(stat -c %a "$config")" = 640 ]
+	[ "$(stat -c %a "$notes")" = 640 ]
+	[ "$(cat "$notes")" = $'first\n\nsecond' ]
+	fail_publish "$notes"
+	run "$SYNC" note demo third
+	[ "$status" -eq 1 ]
+	[ "$(cat "$notes")" = $'first\n\nsecond' ]
+	[ -z "$(find "$NOTES/docs" -name 'notes.md.engramma-*')" ]
+}
+
+@test "a concurrent editor wins when adding a note" {
+	export NOTE="$NOTES/docs/notes.md"
+	echo 'first' >"$NOTE"
+	mkdir -p "$TEST_ROOT/bin"
+	cat >"$TEST_ROOT/bin/cat" <<'EOF'
+#!/usr/bin/env bash
+/bin/cat "$@" || exit 1
+if [[ "${!#}" == "$NOTE" ]]; then echo 'editor' >"$NOTE"; fi
+EOF
+	chmod +x "$TEST_ROOT/bin/cat"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" note demo second
+	[ "$status" -eq 1 ]
+	[ "$(cat "$NOTE")" = editor ]
 }
 
 @test "failed new workspace leaves no partial folder and can be retried" {
@@ -187,4 +263,22 @@ EOF
 	[ "$status" -eq 1 ]
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
 	[ "$(git -C "$WORKSPACE/alpha" status --porcelain)" = "D  CLAUDE.local.md" ]
+}
+
+@test "an editor saving while a note is published keeps its version" {
+	export NOTE="$NOTES/docs/notes.md"
+	echo 'first' >"$NOTE"
+	mkdir -p "$TEST_ROOT/bin"
+	# The editor writes into the file just as engramma renames it aside.
+	cat >"$TEST_ROOT/bin/mv" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${!#}" == */.engramma-displaced-*/original && "${*: -2:1}" == "$NOTE" ]]; then echo 'editor' >"$NOTE"; fi
+exec /bin/mv "$@"
+EOF
+	chmod +x "$TEST_ROOT/bin/mv"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" note demo second
+	[ "$status" -eq 1 ]
+	[ "$(cat "$NOTE")" = editor ]
+	[ -z "$(find "$NOTES/docs" -name '.engramma-displaced-*')" ]
+	[ -z "$(find "$NOTES/docs" -name 'notes.md.engramma-*')" ]
 }
