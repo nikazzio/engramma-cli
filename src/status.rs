@@ -323,19 +323,19 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     let mut project_labels = Vec::new();
     let mut project_paths = Vec::new();
     for name in archive::workspaces(dir)? {
-        let workspace =
-            config::Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)?;
-        if !workspace.directory.is_dir() {
+        let manifest = dir.join("workspaces").join(&name);
+        let workspace = config::Workspace::directory(&manifest, &name, config, &paths)?;
+        if !workspace.is_dir() {
             continue;
         }
         workspace_count += 1;
-        for repo in workspace.repos {
+        for repo in config::Workspace::repositories(&manifest)? {
             let folder = &repo.folder;
             if matches!(folder.as_str(), "" | "." | ".." | ".git" | "_workspace")
                 || folder.contains('/')
                 || folder.starts_with('-')
                 || folder.chars().any(|c| c.is_ascii_control())
-                || !repo.checkout_present(&workspace.directory)
+                || !repo.checkout_present(&workspace)
             {
                 continue;
             }
@@ -343,7 +343,7 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             if !verbose {
                 continue;
             }
-            let dir = workspace.directory.join(folder);
+            let dir = workspace.join(folder);
             let repo_git = Repository::new(&dir);
             let label = format!("{name}/{folder}");
             let details = repo_details(&repo_git)?;

@@ -64,7 +64,18 @@ impl Workspace {
         config: &Config,
         paths: &BTreeMap<String, PathBuf>,
     ) -> Result<Self> {
-        let directory = if let Some(path) = paths.get(name) {
+        let directory = Self::directory(dir, name, config, paths)?;
+        let repos = Self::repositories(dir)?;
+        Ok(Self { directory, repos })
+    }
+
+    pub(crate) fn directory(
+        dir: &Path,
+        name: &str,
+        config: &Config,
+        paths: &BTreeMap<String, PathBuf>,
+    ) -> Result<PathBuf> {
+        Ok(if let Some(path) = paths.get(name) {
             path.clone()
         } else {
             let file = dir.join("location.txt");
@@ -79,7 +90,10 @@ impl Workspace {
                     .unwrap_or(name)
                     .trim_start_matches('/'),
             )
-        };
+        })
+    }
+
+    pub(crate) fn repositories(dir: &Path) -> Result<Vec<Repository>> {
         let mut repos = Vec::new();
         let file = dir.join("repos.txt");
         if file.is_file() {
@@ -94,6 +108,6 @@ impl Workspace {
                 });
             }
         }
-        Ok(Self { directory, repos })
+        Ok(repos)
     }
 }

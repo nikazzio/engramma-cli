@@ -10,14 +10,17 @@ mod help;
 mod init;
 mod integrations;
 mod log;
+mod mise;
 mod note;
 mod picker;
 mod profile;
+mod program;
 mod review;
 mod session;
 mod status;
 mod storage;
 mod style;
+mod tools;
 mod workspace_edit;
 
 use std::{env, io, process::ExitCode};
@@ -188,6 +191,7 @@ impl<'a> Options<'a> {
                 | "new"
                 | "add"
                 | "integrations"
+                | "tools"
         ) {
             for &arg in args {
                 match arg {
@@ -196,7 +200,7 @@ impl<'a> Options<'a> {
                         return Err(Error::usage(command, "--short only works with status"));
                     }
                     flag if flag.starts_with('-') => {
-                        let message = if matches!(command, "list" | "changes" | "diff") {
+                        let message = if matches!(command, "list" | "changes" | "diff" | "tools") {
                             format!("Unknown option: {flag}")
                         } else {
                             format!("eng {command} does not accept options: {flag}")
@@ -222,6 +226,7 @@ impl<'a> Options<'a> {
                 status::report(&archive::select(self.directory)?, &config, &style, mode)
             }
             "init" => init::run(args, &style),
+            "tools" => tools::run(&archive::select(self.directory)?, args, &config, &style),
             "new" | "add" => {
                 let expected = if command == "new" { 1..=2 } else { 2..=3 };
                 if !expected.contains(&args.len()) {

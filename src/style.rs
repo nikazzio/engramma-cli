@@ -150,6 +150,13 @@ impl Style {
     pub(crate) fn command(&self, text: &str) -> String {
         self.paint(text, "96", "148;226;213", false)
     }
+    pub(crate) fn bold(&self, text: &str) -> String {
+        if self.enabled {
+            format!("\x1b[1m{text}\x1b[0m")
+        } else {
+            text.to_owned()
+        }
+    }
     pub(crate) fn brand(&self) -> String {
         if !self.enabled {
             return "engramma".to_owned();

@@ -1,16 +1,10 @@
-use crate::{Result, config::AgentProfile, storage};
-use std::{env, fs, os::unix::fs::PermissionsExt, path::Path};
+use crate::{Result, config::AgentProfile, program, storage};
+use std::{env, path::Path};
 
 const KNOWN: &[&str] = &["claude", "codex", "copilot"];
 
 pub(crate) fn installed(program: &str) -> bool {
-    let Some(path) = env::var_os("PATH") else {
-        return false;
-    };
-    env::split_paths(&path).any(|dir| {
-        fs::metadata(dir.join(program))
-            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-    })
+    program::find(program, env::var_os("PATH").as_deref()).is_some()
 }
 
 pub(crate) fn report(dir: &Path, profile: &AgentProfile) -> Result<()> {
