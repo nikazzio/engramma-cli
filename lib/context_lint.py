@@ -376,7 +376,7 @@ def check_precedence_conflicts(
                 findings.append({
                     "code": "precedence_conflict",
                     "message": f"{repo_name}: AGENTS.md and CLAUDE.local.md coexist (precedence depends on agent loading order)",
-                    "suggestion": "set Claude Code Project instructions to claude-md-and-agents-md so both files load",
+                    "suggestion": "add @AGENTS.md to CLAUDE.local.md: otherwise Claude Code does not read AGENTS.md",
                 })
     return findings
 

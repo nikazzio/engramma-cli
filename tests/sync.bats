@@ -99,6 +99,27 @@ teardown() {
 	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "my notes" ]
 }
 
+@test "the personal note imports a team AGENTS.md and detach keeps the import" {
+	"$SYNC" sync demo >/dev/null
+	echo "team rules" >"$WORKSPACE/alpha/AGENTS.md"
+	git -C "$WORKSPACE/alpha" add AGENTS.md
+	git -C "$WORKSPACE/alpha" commit --quiet -m "team rules"
+
+	run "$SYNC" check demo
+	[[ "$output" == *"@import out of date"* ]]
+
+	"$SYNC" sync demo >/dev/null
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "$(printf '@AGENTS.md\n@%s' "$NOTES/repo-notes/alpha.md")" ]
+	run "$SYNC" check demo
+	[[ "$output" != *"CLAUDE.local.md coexist"* ]]
+
+	"$SYNC" detach demo >/dev/null
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "$(printf '@AGENTS.md\n\n%s' "$(cat "$NOTES/repo-notes/alpha.md")")" ]
+	run "$SYNC" sync demo
+	[[ "$output" != *"has its own content"* ]]
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "$(printf '@AGENTS.md\n@%s' "$NOTES/repo-notes/alpha.md")" ]
+}
+
 @test "warns about a leftover CLAUDE.md in the workspace folder" {
 	"$SYNC" sync demo >/dev/null
 	echo "# old" >"$WORKSPACE/CLAUDE.md"
