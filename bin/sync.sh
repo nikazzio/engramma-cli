@@ -139,7 +139,7 @@ Commands
   log                      shows the log of the last run
   config                   the settings of this computer: value, origin and meaning
   config get|set|unset     read, change or reset one setting (config set threads 6)
-  config path|edit         where the settings file is, or open it in $VISUAL/$EDITOR
+  config path|edit         where the settings file is, or open it in \$VISUAL/\$EDITOR
   status                   archive summary and suggested actions
     -v, --verbose          compare each project with its last known remote state
     --browse               select a project and inspect branches and local commits
