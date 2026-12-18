@@ -259,24 +259,33 @@ detach_engramma_command() {
 
 # One line per thing to know, for Claude Code at the start of a session: nothing
 # when engramma is up to date, saved, and its merged settings already agree.
+# session_start = check only fetches and reports; off does nothing; update and
+# manual (a hook added by hand) also fast-forward the archive and merge settings.
 session_start_report() {
+	local setting
+	setting="$(config_value session_start)"
+	[[ "$setting" != off ]] || return 0
 	MODE=run
 	((ENGRAMMA_FETCH_TIMEOUT_SECONDS <= 8)) || ENGRAMMA_FETCH_TIMEOUT_SECONDS=8
 	load_ssh_agent
 	if has_engramma_remote && fetch_engramma; then
 		local behind
 		behind="$(engramma_count 'HEAD..@{upstream}')"
-		if ((behind)); then
-			if engramma_git merge --ff-only --quiet '@{upstream}' 2>/dev/null; then
-				echo "engramma: downloaded $(plural "$behind" commit) from the other computer."
-			else
-				echo "engramma: $(plural "$behind" "new commit") on the remote not downloaded (conflict with local changes or unpushed commits)."
-			fi
+		if ((behind == 0)); then
+			:
+		elif [[ "$setting" == check ]]; then
+			echo "engramma: $(plural "$behind" "new commit") on the remote, not applied (session_start = check): run eng sync global to receive them."
+		elif engramma_git merge --ff-only --quiet '@{upstream}' 2>/dev/null; then
+			echo "engramma: downloaded $(plural "$behind" commit) from the other computer."
+		else
+			echo "engramma: $(plural "$behind" "new commit") on the remote not downloaded (conflict with local changes or unpushed commits)."
 		fi
 	fi
 
-	session_merge_report
-	session_removed_links_report
+	if [[ "$setting" != check ]]; then
+		session_merge_report
+		session_removed_links_report
+	fi
 
 	local changed ahead=0
 	changed="$(engramma_changed_files)"

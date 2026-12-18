@@ -946,7 +946,7 @@ EOF2
 	printf 'tool  hooks=tool-agent-state  # install tool\nother\n' >"$GLOBAL/integrations.txt"
 	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
 {"theme": "dark", "hooks": {"SessionStart": [
-  {"hooks": [{"type": "command", "command": "eng session-start"}]},
+  {"hooks": [{"type": "command", "command": "notify.sh"}]},
   {"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}]}
 ]}}
 EOF2
@@ -966,7 +966,7 @@ EOF2
 	[ "$status" -eq 0 ]
 	[ ! -e "$XDG_CONFIG_HOME/tool/config.toml" ]
 	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
-	grep -q 'eng session-start' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	grep -q 'notify.sh' "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	grep -q tool-agent-state "$GLOBAL/claude/settings.json"
 	[[ "$output" != *"tool-agent-state"* ]]
 

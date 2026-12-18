@@ -45,6 +45,10 @@ _eng() {
 			mapfile -t COMPREPLY < <(compgen -W 'on off' -- "$current")
 			return 0
 			;;
+		--session-start)
+			mapfile -t COMPREPLY < <(compgen -W 'manual off check update' -- "$current")
+			return 0
+			;;
 		--integrations)
 			mapfile -t COMPREPLY < <(compgen -W "all none $(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/global/integrations.txt" 2>/dev/null)" -- "$current")
 			return 0
@@ -64,7 +68,7 @@ _eng() {
 			case "${COMP_WORDS[offset]}" in
 				save) words+=" --require-push" ;;
 				sync) words+=" -v --verbose -n --dry-run --path --repo -j --jobs --prune" ;;
-				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --integrations" ;;
+				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --session-start --integrations" ;;
 				detach)
 					words+=" -v --verbose -n --dry-run"
 					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
@@ -89,7 +93,7 @@ _eng() {
 		return 0
 	elif [[ "${COMP_WORDS[offset]}" == config ]]; then
 		# The settings of lib/config.sh, and the values of the keys with a fixed set.
-		local keys="threads parallel icons theme color density width progress courier prune fetch_timeout default_agents workspaces_root logs_keep"
+		local keys="threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep"
 		case "$((COMP_CWORD - offset)):${COMP_WORDS[offset + 1]}" in
 			1:*) words="path get set unset edit" ;;
 			2:get | 2:set | 2:unset) words="$keys" ;;
@@ -102,6 +106,7 @@ _eng() {
 					density) words="compact detailed" ;;
 					progress) words="live plain" ;;
 					prune) words="ask never" ;;
+					session_start) words="manual off check update" ;;
 					*) return 0 ;;
 				esac
 				;;

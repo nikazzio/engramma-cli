@@ -33,10 +33,12 @@ teardown() {
 }
 
 @test "first wizard setup creates an archive with Claude and defaults memory to off" {
-	run_in_terminal 110 '\n\nclaude\n\ny\n' '"$SYNC" setup --plain'
+	run_in_terminal 110 '\n\nclaude\n\n\ny\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1. Archive"*"2. Agents"*"3. Claude memory"*"5. Preview: nothing has been changed yet"* ]]
-	[[ "$output" == *"Claude memory: off"* ]]
+	[[ "$output" == *"1. Archive"*"2. Agents"*"3. Claude memory"*"4. Session start"*"6. Preview: nothing has been changed yet"* ]]
+	[[ "$output" == *"Claude memory: off"*"Session start: check"* ]]
+	grep -q "engramma session-start" "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	[ "$("$SYNC" config get session_start)" = check ]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/engramma-data" ]
 	[ -L "$HOME/.local/bin/eng" ]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
@@ -47,14 +49,14 @@ teardown() {
 @test "the wizard can go back and change agent choice before cancelling at review" {
 	run_in_terminal 110 '\n\nclaude\nb\nnone\ne\nnone\nn\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"3. Claude memory"*"2. Agents"*"Agents: none"*"5. Preview: nothing has been changed yet"*"Setup cancelled"* ]]
+	[[ "$output" == *"3. Claude memory"*"2. Agents"*"Agents: none"*"6. Preview: nothing has been changed yet"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -e "$HOME/engramma-data" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
 }
 
 @test "the wizard accepts spaces between agent names and explains a rejected answer" {
-	run_in_terminal 110 '\n\nclaude, cursor\n claude , codex \nn\nn\n' '"$SYNC" setup --plain'
+	run_in_terminal 110 '\n\nclaude, cursor\n claude , codex \nn\n\nn\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"'claude,cursor' is not valid: write claude, codex or copilot once each"* ]]
 	[[ "$output" == *"Agents: claude,codex"* ]]
@@ -64,7 +66,7 @@ teardown() {
 @test "wizard preview on an existing local archive writes neither settings nor logs" {
 	run_in_terminal 110 "2\n$SOURCE\nnone\nn\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"5. Preview: nothing has been changed yet"*"dry run finished"*"Setup cancelled"* ]]
+	[[ "$output" == *"6. Preview: nothing has been changed yet"*"dry run finished"*"Setup cancelled"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -d "$XDG_STATE_HOME/engramma" ]
 	[ ! -e "$XDG_CONFIG_HOME/engramma/agent-profiles" ]
@@ -74,7 +76,7 @@ teardown() {
 @test "the guided dry run stops at review and does not clone the remote" {
 	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n\nnone\n" '"$SYNC" setup --wizard -n --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"5. Preview: nothing has been changed yet"*"would clone"* ]]
+	[[ "$output" == *"6. Preview: nothing has been changed yet"*"would clone"* ]]
 	[[ "$output" != *"Apply the setup?"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ ! -e "$HOME/engramma-data" ]
@@ -83,7 +85,7 @@ teardown() {
 @test "the wizard clones a remote to a path with spaces and syncs the chosen workspace" {
 	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n$HOME/my data\nnone\ny\ndemo\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"archive cloned"*"6. First workspace"* ]]
+	[[ "$output" == *"archive cloned"*"7. First workspace"* ]]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/my data" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 }
@@ -132,7 +134,7 @@ teardown() {
 	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/global/integrations.txt"
 	run_in_terminal 110 "2\n$SOURCE\nnone\nmade-up\nboost\ny\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"4. Integrations"*"In the archive: boost tool"* ]]
+	[[ "$output" == *"5. Integrations"*"In the archive: boost tool"* ]]
 	[[ "$output" == *"Choose from boost tool, all or none."* ]]
 	[[ "$output" == *"Integrations: boost"*"selection saved for this computer: boost"* ]]
 	[ "$(cat "$XDG_CONFIG_HOME"/engramma/integration-profiles/*)" = boost ]
@@ -166,7 +168,7 @@ teardown() {
 }
 
 @test "keyboard agent selection filters and toggles an agent before preview" {
-	run_in_terminal 100 '\n\n\n?\nclaude \n\n' 'timeout 12 "$SYNC" setup --wizard --dry-run'
+	run_in_terminal 100 '\n\n\n?\nclaude \n\n\n' 'timeout 12 "$SYNC" setup --wizard --dry-run'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Agents: claude"* && "$output" == *"Claude memory: off"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]

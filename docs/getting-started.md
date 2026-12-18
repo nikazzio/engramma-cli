@@ -29,9 +29,10 @@ The wizard asks for:
 1. **Archive.** Create one, attach an existing directory, or clone a private Git URL. Write a full path, starting with `/` or `~/`. New archives go to `~/engramma-data`.
 2. **Agents.** Any combination of `claude`, `codex`, and `copilot`, or `none`.
 3. **Claude memory.** On or off, when Claude is selected. Off by default.
-4. **Integrations.** For an archive already on the computer, the integrations active here. A cloned archive keeps them all; change them later with `eng setup --integrations`.
-5. **Confirmation.** A preview of every change: nothing changes until you press `y` to apply. `e` edits, Enter cancels.
-6. **First workspace.** Optionally sync one right away.
+4. **Session start.** When Claude is selected, what Engramma does when a Claude Code session starts on this computer: `check` (proposed) reports what changed in the archive without touching files, `update` also applies it, `off` does nothing. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start).
+5. **Integrations.** For an archive already on the computer, the integrations active here. A cloned archive keeps them all; change them later with `eng setup --integrations`.
+6. **Confirmation.** A preview of every change: nothing changes until you press `y` to apply. `e` edits, Enter cancels.
+7. **First workspace.** Optionally sync one right away.
 
 Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 

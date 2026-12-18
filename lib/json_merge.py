@@ -22,6 +22,11 @@ With --exclude-hooks <text>, the Claude Code hooks whose command contains the
 text belong to an integration that is off on this computer: they are left out
 of the merge, kept as they are in engramma and never copied onto the computer.
 
+The hook that runs "engramma session-start" (or "eng session-start") belongs to
+each computer, which turns it on or off with the session_start setting: it is
+left out of the merge, each side keeps its own and it never travels between
+engramma and the computer.
+
 Usage: json_merge.py <engramma> <computer> <base> <run|dry> [--choose path=side]...
        [--exclude-hooks text]...
 Prints one tab-separated line per change: kind, path, detail. Kinds: applied,
@@ -34,6 +39,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -204,9 +210,27 @@ def parse_excluded_hooks(arguments):
     ]
 
 
-def is_excluded_hook(hook, texts):
+# The command of the session-start hook that each computer installs for itself.
+SESSION_START_HOOK = re.compile(r"\b(?:engramma|eng) session-start\b")
+
+
+def excluded_hook_matcher(texts):
+    """Whether a hook command belongs to an integration off on this computer."""
+    return (lambda command: any(text in command for text in texts)) if texts else None
+
+
+def is_local_hook_command(command):
+    return SESSION_START_HOOK.search(command) is not None
+
+
+def either_matcher(*matchers):
+    active = [matcher for matcher in matchers if matcher is not None]
+    return (lambda command: any(matcher(command) for matcher in active)) if active else None
+
+
+def is_hidden_hook(hook, matches):
     command = hook.get("command") if isinstance(hook, dict) else None
-    return isinstance(command, str) and any(text in command for text in texts)
+    return isinstance(command, str) and matches(command)
 
 
 def hook_groups(settings):
@@ -222,16 +246,16 @@ def hook_groups(settings):
     return events
 
 
-def without_excluded_hooks(settings, texts):
-    """The settings without the excluded hooks: groups and events left empty disappear."""
-    events = hook_groups(settings) if texts else None
+def without_hidden_hooks(settings, matches):
+    """The settings without the hooks that match: groups and events left empty disappear."""
+    events = hook_groups(settings) if matches else None
     if events is None:
         return settings
     visible = {}
     for event, groups in events.items():
         kept = []
         for group in groups:
-            hooks = [hook for hook in group["hooks"] if not is_excluded_hook(hook, texts)]
+            hooks = [hook for hook in group["hooks"] if not is_hidden_hook(hook, matches)]
             if hooks:
                 kept.append({**group, "hooks": hooks})
         if kept:
@@ -259,18 +283,18 @@ def matching_group(groups, original, visible):
     return best[1] if best[0] else None
 
 
-def with_excluded_hooks(merged, original, texts):
-    """Puts the excluded hooks of the original settings back into the merged ones.
+def with_hidden_hooks(merged, original, matches):
+    """Puts the hidden hooks of the original settings back into the merged ones.
 
     When the visible part did not change the original is returned as it is, so a
-    computer that does not see some hooks never rewrites them. Otherwise every
-    excluded hook goes back into the group it came from, found by its visible
+    side that does not see some hooks never rewrites them. Otherwise every
+    hidden hook goes back into the group it came from, found by its visible
     hooks and other keys, or into a group of its own at its original position.
     """
-    events = hook_groups(original) if texts else None
+    events = hook_groups(original) if matches else None
     if events is None or merged is MISSING:
         return merged
-    if merged == without_excluded_hooks(original, texts):
+    if merged == without_hidden_hooks(original, matches):
         return original
     if not isinstance(merged, dict):
         return merged
@@ -278,12 +302,14 @@ def with_excluded_hooks(merged, original, texts):
     if not isinstance(merged_events, dict):
         return merged
     result_events = {event: [dict(group) for group in groups] for event, groups in merged_events.items()}
+    restored = False
     for event, groups in events.items():
         for position, group in enumerate(groups):
-            hidden = [(index, hook) for index, hook in enumerate(group["hooks"]) if is_excluded_hook(hook, texts)]
+            hidden = [(index, hook) for index, hook in enumerate(group["hooks"]) if is_hidden_hook(hook, matches)]
             if not hidden:
                 continue
-            visible = [hook for hook in group["hooks"] if not is_excluded_hook(hook, texts)]
+            restored = True
+            visible = [hook for hook in group["hooks"] if not is_hidden_hook(hook, matches)]
             target_groups = result_events.setdefault(event, [])
             target = matching_group(target_groups, group, visible)
             if target is None:
@@ -293,6 +319,8 @@ def with_excluded_hooks(merged, original, texts):
             for index, hook in hidden:
                 hooks.insert(min(index, len(hooks)), hook)
             target["hooks"] = hooks
+    if not restored:
+        return merged
     result = dict(merged)
     result["hooks"] = result_events
     return result
@@ -349,7 +377,9 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
             return 0
 
     original_computer, original_base = computer, base
-    excluded = parse_excluded_hooks(options)
+    excluded = excluded_hook_matcher(parse_excluded_hooks(options))
+    # Hidden from the merge: the hooks of integrations off here and the session-start hook.
+    hidden = either_matcher(excluded, is_local_hook_command)
     if mode == "convert":
         if not os.path.islink(computer_path) or os.path.realpath(computer_path) != os.path.realpath(engramma_path):
             print("failed\t\tthe link has changed")
@@ -360,26 +390,30 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
         except OSError:
             print("failed\t\tcannot read the archive copy")
             return 1
-        visible = without_local_settings(without_excluded_hooks(engramma, excluded))
+        visible = without_local_settings(without_hidden_hooks(engramma, excluded))
         return 0 if publish([
             ("base", base_path, visible),
             ("computer", computer_path, original_bytes if visible == engramma else visible),
         ]) else 1
     if computer is MISSING:
         computer, base = engramma, engramma
-    elif computer == {}:
+    elif without_local_settings(without_hidden_hooks(computer, hidden)) == {}:
+        # Nothing shared left here (a reset file, perhaps with only the hook of
+        # this computer): the archive restores it instead of losing its settings.
         base = MISSING
 
     merge = Merge(parse_choices(options), mode == "dry" and "--show-values" in options)
-    visible_computer = without_excluded_hooks(computer, excluded)
+    visible_computer = without_hidden_hooks(computer, excluded)
     new_engramma, new_computer, new_base = merge.walk(
-        without_local_settings(without_excluded_hooks(engramma, excluded)),
-        without_local_settings(visible_computer),
-        without_local_settings(without_excluded_hooks(base, excluded)),
+        without_local_settings(without_hidden_hooks(engramma, hidden)),
+        without_local_settings(without_hidden_hooks(visible_computer, hidden)),
+        without_local_settings(without_hidden_hooks(base, hidden)),
         [],
     )
-    new_engramma = with_local_settings(with_excluded_hooks(new_engramma, engramma, excluded), engramma)
+    new_engramma = with_local_settings(with_hidden_hooks(new_engramma, engramma, hidden), engramma)
     local_computer = original_computer if original_computer is not MISSING else {}
+    # The session-start hook of this computer stays as it is, never the one of engramma.
+    new_computer = with_hidden_hooks(new_computer, visible_computer if original_computer is not MISSING else {}, is_local_hook_command)
     new_computer = with_local_settings(new_computer, local_computer)
     if visible_computer != computer and original_computer is not MISSING:
         # Hooks of an integration that is off here leave this computer, not engramma.

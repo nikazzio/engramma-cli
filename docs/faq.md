@@ -39,7 +39,7 @@ eng detach all --uninstall --dry-run
 eng detach all --uninstall
 ```
 
-Uninstall detaches the active archive and removes unchanged workstation files recorded by Engramma. It preserves the program checkout, private archive, project checkouts, local edits, and plugins managed by the agents. Workspace notes and memory become independent local copies. For older installations, Engramma detaches existing managed links and keeps workstation files whose origin it cannot verify.
+Uninstall detaches the active archive, removes unchanged workstation files recorded by Engramma and removes the Claude Code session-start hook, as `detach all` does. It preserves the program checkout, private archive, project checkouts, local edits, and plugins managed by the agents. Workspace notes and memory become independent local copies. For older installations, Engramma detaches existing managed links and keeps workstation files whose origin it cannot verify.
 
 To reinstall, use `~/.local/share/engramma/program/bin/sync.sh setup <archive>` and then sync the workspace. Reconcile any edits to the detached copies with the archive first.
 

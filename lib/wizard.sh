@@ -4,7 +4,7 @@
 # plan, so the guided and scripted paths share the same safety checks.
 automatic_setup_wizard() {
 	$IS_INTERACTIVE && [[ "$MODE" == run ]] &&
-		[[ -z "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]] &&
+		[[ -z "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY$REQUESTED_SESSION_START" ]] &&
 		((${#WORKSPACES[@]} == 0)) && ! $EXPLICIT_ARCHIVE || return 1
 	if ! $HAS_ARCHIVE; then
 		[[ -z "$ARCHIVE_PATH" ]]
@@ -237,6 +237,28 @@ wizard_choose_memory() {
 	return 1
 }
 
+# The session-start hook of this computer: check is proposed unless a choice exists.
+wizard_choose_session_start() {
+	local default
+	agent_in_list "$wizard_agents" claude || return 0
+	default="${wizard_session_start:-$(config_value session_start)}"
+	[[ "$default" != manual ]] || default=check
+	wizard_stage 4 "Session start" "Choose what Engramma does when a Claude Code session starts on this computer."
+	echo "   check   fetch the archive and tell Claude what is new or unsaved, without changing files"
+	echo "   update  also download the archive and apply the shared settings"
+	echo "   off     nothing: eng sync receives the archive when you run it"
+	echo "   Only this computer: eng config set session_start <mode> changes it later."
+	while wizard_read "Session start [check/update/off, enter=$default, b back, q cancel]"; do
+		local answer="${wizard_answer:-$default}"
+		case "${answer,,}" in
+			check | update | off) wizard_session_start="${answer,,}"; return 0 ;;
+			b) return 2 ;;
+			*) echo "   Answer check, update or off." ;;
+		esac
+	done
+	return 1
+}
+
 wizard_setup_command() {
 	local memory="$wizard_memory"
 	local -a invocation=("$wizard_program") options=()
@@ -244,6 +266,9 @@ wizard_setup_command() {
 	$VERBOSE && options+=(-v)
 	agent_in_list "$wizard_agents" claude || memory=off
 	options+=(--agents "$wizard_agents" --claude-memory "$memory")
+	if agent_in_list "$wizard_agents" claude && [[ -n "$wizard_session_start" ]]; then
+		options+=(--session-start "$wizard_session_start")
+	fi
 	[[ -z "$wizard_integrations" ]] || options+=(--integrations "$wizard_integrations")
 	case "$wizard_kind" in
 		remote) invocation+=(setup "$wizard_source" "$wizard_destination") ;;
@@ -264,8 +289,11 @@ wizard_setup_command() {
 wizard_preview() {
 	local memory="off"
 	if agent_in_list "$wizard_agents" claude && [[ "$wizard_memory" == on ]]; then memory="on"; fi
-	wizard_stage 5 "Preview: nothing has been changed yet" "Review the destination and the choices below before applying."
+	wizard_stage 6 "Preview: nothing has been changed yet" "Review the destination and the choices below before applying."
 	printf '   Archive: %s\n   Agents: %s\n   Claude memory: %s\n' "$(tilde "$wizard_destination")" "$wizard_agents" "$memory"
+	if agent_in_list "$wizard_agents" claude && [[ -n "$wizard_session_start" ]]; then
+		printf '   Session start: %s\n' "$wizard_session_start"
+	fi
 	[[ -z "$wizard_integrations" ]] || printf '   Integrations: %s\n' "$wizard_integrations"
 	case "$wizard_kind" in
 		new)
@@ -291,7 +319,7 @@ wizard_choose_integrations() {
 	local profile
 	profile="$(integration_profile_path "$wizard_destination")" || return 1
 	if [[ -f "$profile" ]]; then default="$(head -n 1 "$profile")"; fi
-	wizard_stage 4 "Integrations" "Select the integrations you use on this computer."
+	wizard_stage 5 "Integrations" "Select the integrations you use on this computer."
 	printf '   In the archive: %s\n' "${names[*]}"
 	echo "   Write the ones active on this computer separated by commas, all or none."
 	echo "   The others keep their hooks and files in the archive, for the other computers."
@@ -330,7 +358,7 @@ wizard_offer_workspace() {
 		[[ " $RESERVED_NAMES " != *" $workspace "* ]] && is_workspace "$workspace" && list+=("$workspace")
 	done
 	((${#list[@]})) || return 0
-	wizard_stage 6 "First workspace" "Pick a workspace to bring onto this computer."
+	wizard_stage 7 "First workspace" "Pick a workspace to bring onto this computer."
 	printf '   Available: %s\n' "${list[*]}"
 	echo "   Sync can clone or update the repos and push notes and memory to the archive remote."
 	if ! $PLAIN; then echo "   Type ? to search workspaces with the keyboard."; fi
@@ -360,6 +388,7 @@ wizard_offer_workspace() {
 run_setup_wizard() (
 	local wizard_tty wizard_answer="" wizard_program="$PROGRAM_DIR/bin/sync.sh"
 	local wizard_kind="" wizard_source="" wizard_destination="" wizard_agents=none wizard_memory=off wizard_integrations=""
+	local wizard_session_start=""
 	local step=archive result wizard_icons=""
 	if ! { exec {wizard_tty}<>/dev/tty; } 2>/dev/null; then
 		say_fail "the guided setup needs an interactive terminal"
@@ -380,13 +409,17 @@ run_setup_wizard() (
 				;;
 			memory)
 				wizard_choose_memory
-				case $? in 0) step=integrations ;; 2) step=agents ;; *) break ;; esac
+				case $? in 0) step=session ;; 2) step=agents ;; *) break ;; esac
+				;;
+			session)
+				wizard_choose_session_start
+				case $? in 0) step=integrations ;; 2) step=memory ;; *) break ;; esac
 				;;
 			integrations)
 				wizard_choose_integrations
 				case $? in
 					0) step=review ;;
-					2) if agent_in_list "$wizard_agents" claude; then step=memory; else step=agents; fi ;;
+					2) if agent_in_list "$wizard_agents" claude; then step=session; else step=agents; fi ;;
 					*) break ;;
 				esac
 				;;
