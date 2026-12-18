@@ -1,6 +1,6 @@
 # Quickstart
 
-You need Linux or WSL with Bash 5+, Python 3.10+, Git, OpenSSH, and `curl`, `tar` and `sha256sum` for the installer. Setup offers to install [mise](https://mise.jdx.dev) when it is missing. Set your Git name and email first. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory.
+You need Linux or WSL with Bash 5+, Python 3.10+, Git, OpenSSH, and `curl`, `tar` and `sha256sum` for the installer. The installer offers to install [mise](https://mise.jdx.dev) when it is missing, and the wizard checks your Git name and email and your SSH access. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
 
 ## 1. Install
 
@@ -24,9 +24,11 @@ At the archive, agent, integration and first-workspace prompts, type `?` and pre
 
 ![Agent selection filtered to matching names, with the current row and selection count visible](assets/agent-picker.png)
 
+The wizard first shows the Git identity the archive commits will use, or the two `git config --global` commands to set it.
+
 The wizard asks for:
 
-1. **Archive.** Create one, attach an existing directory, or clone a private Git URL. Write a full path, starting with `/` or `~/`. New archives go to `~/engramma-data`.
+1. **Archive.** Create one, attach an existing directory, or clone a private Git URL. Write a full path, starting with `/` or `~/`. New archives go to `~/engramma-data`. Before a clone over SSH, the wizard offers to create a key when `~/.ssh` has none and to load it into an agent when the agent holds no key; that agent lasts for the setup. Then it checks that the archive answers. If it does not, it shows your public key and the page where your Git host registers it, and lets you check again, go back or continue.
 2. **Agents.** Any combination of `claude`, `codex`, and `copilot`, or `none`.
 3. **Claude memory.** On or off, when Claude is selected. Off by default.
 4. **Session start.** When Claude is selected, what Engramma does when a Claude Code session starts on this computer: `check` (proposed) reports what changed in the archive without touching files, `update` also applies it, `off` does nothing. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start).
@@ -34,7 +36,7 @@ The wizard asks for:
 6. **Confirmation.** A preview of every change: nothing changes until you press `y` to apply. `e` edits, Enter cancels.
 7. **First workspace.** Optionally sync one right away.
 
-Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
 ## 2. Connect the archive to a private remote
 
@@ -61,6 +63,20 @@ The first sync clones the repositories into the workspace directory and links th
 ## 4. Add a second computer
 
 Install Engramma there and choose **clone a private Git archive** in the wizard. Then run `eng sync studio`.
+
+The archive does not manage the shell, personal files outside it, or system packages. On a new computer:
+
+- **Shell.** Keep your own `~/.zshrc` or `~/.bashrc` on each computer. A file copied from another computer can call tools that arrive only after `eng tools install global`: guard each such line, so a half-installed computer still opens a working terminal.
+
+  ```bash
+  command -v mise >/dev/null && eval "$(mise activate zsh)"
+  command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
+  command -v eza >/dev/null && alias ls=eza
+  ```
+
+  `eng check` reports a missing mise activation, zoxide init or completion path, with the line to add.
+- **Personal files.** Files that are the same everywhere can live in the archive and be linked by `global/links.txt`, for example `git/gitconfig ${HOME}/.gitconfig` or `starship/starship.toml ${XDG_CONFIG_HOME}/starship.toml`. Keep secrets out: link the non-secret part of `~/.ssh/config`, never the keys. Files on the Windows side of WSL, such as `.wslconfig`, stay out of the archive.
+- **System packages.** List the commands you need in `global/requires.txt` with the install command after `#`, for example `git # sudo apt install git`. `eng check` reports the missing ones, and setup offers to run that command. Package names change between distribution releases, so keep the line in sync with the release you use.
 
 [Sync across computers →](multi-computer.md)
 
