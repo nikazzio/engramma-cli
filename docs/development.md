@@ -75,7 +75,7 @@ On both test profiles, verify that a new session reads a team rule, a personal n
 
 PRs and pushes to `main` run lint and Python unit tests on Ubuntu 24.04, validate repository workflows and secrets, and build the documentation. The lint job checks Python syntax in the CLI, developer scripts, plugin, and unit tests. The repository checks cache pinned tools by installer and lockfile version.
 
-Code PRs run Bats and check the source distribution checksum, version, and packaged demo on Ubuntu 24.04. PRs that change only Markdown or files under `docs/` skip those package and CLI checks. Pushes to `main` and manual CI runs cover Ubuntu 22.04 and 24.04, including Python unit tests on Ubuntu 22.04.
+Code PRs run Bats and check the source distribution checksum, version, and packaged demo on Ubuntu 24.04. PRs that change only Markdown or files under `docs/` skip those package and CLI checks. Both required Ubuntu jobs report a result even when they skip the test steps. Pushes to `main` and manual CI runs cover Ubuntu 22.04 and 24.04, including Python unit tests on Ubuntu 22.04.
 
 Releases are automated with release-please. Commit messages follow Conventional Commits: `feat`, `fix`, `perf`, and `refactor` appear in the changelog, other types are hidden. After each merge to `main`, release-please updates a release PR that bumps `VERSION` and adds the changelog entry. Versions stay in the `0.1.0-beta.N` series.
 

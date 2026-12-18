@@ -53,25 +53,38 @@ jobs:
   tests:
     name: Tests (${{ matrix.os }})
     needs: lint-and-unit
-    if: needs.lint-and-unit.outputs.docs-only != 'true'
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-22.04","ubuntu-24.04"]') }}
+        os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      RUN_CLI_TESTS: ${{ github.event_name != 'pull_request' || (matrix.os == 'ubuntu-24.04' && needs.lint-and-unit.outputs.docs-only != 'true') }}
     steps:
+      # Branch protection requires both named checks on every PR.
+      - name: Require lint and Python unit tests
+        if: needs.lint-and-unit.result != 'success'
+        run: exit 1
+      - name: Record skipped CLI and package checks
+        if: env.RUN_CLI_TESTS != 'true'
+        run: echo 'Full CLI and package checks run on main. Code PRs run them on Ubuntu 24.04.'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.RUN_CLI_TESTS == 'true'
         with:
           persist-credentials: false
       - name: Install test tools
+        if: env.RUN_CLI_TESTS == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y bats parallel zsh
       - run: make test-bats
-      - if: matrix.os == 'ubuntu-22.04'
+        if: env.RUN_CLI_TESTS == 'true'
+      - if: env.RUN_CLI_TESTS == 'true' && matrix.os == 'ubuntu-22.04'
         run: make test-python
       - name: Verify source distribution
+        if: env.RUN_CLI_TESTS == 'true'
         run: |
           make dist
           cd dist
