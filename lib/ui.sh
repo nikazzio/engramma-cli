@@ -30,7 +30,7 @@ else
 fi
 # shellcheck source=icons.sh
 source "$(dirname "${BASH_SOURCE[0]}")/icons.sh"
-load_icons
+load_icons "$(config_value icons)"
 
 # The outcome of a line is a label of the same width on its right, in the color
 # of the outcome: the eye reads one column. OK is what was already in place,
