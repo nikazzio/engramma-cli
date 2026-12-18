@@ -12,7 +12,7 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng <ws>`, `eng check <ws>` | Check one workspace. |
 | `eng global`, `eng check global` | Check workstation configuration. |
 | `eng check --refresh` | Fetch archive references and check SSH access to the repositories. |
-| `eng list [ws...]` | Show workspace paths and checkout status. |
+| `eng list [ws...]` | Show workspace paths and checkout status, including linked Git worktrees. |
 | <code>eng tools [ws &#124; global]</code> | List installed and missing tools. |
 | `eng agents` | Show selected agents and Claude memory settings. |
 | `eng integrations` | Show the active agent integrations and missing components. |
