@@ -166,7 +166,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[ "$(current_branch alpha)" = develop ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse develop)" ]
-	[[ "$output" == *"issue/finished"* ]]
+	[[ "$output" == *"issue/finished → develop @ "*"· issue/finished merged into develop"* ]]
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
@@ -963,7 +963,8 @@ stable_output() {
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha left feat/locale: commits not on the remote"* ]]
+	[[ "$output" == *"alpha left feat/locale: commits not on the remote · git -C ~/workspace/demo/alpha log --oneline feat/locale --not --remotes lists the commits of feat/locale that are on no remote branch"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" log --oneline feat/locale --not --remotes | wc -l)" -eq 1 ]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/feat/locale
 
 	run "$SYNC" sync demo --prune
