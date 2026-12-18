@@ -8,13 +8,13 @@
 # default.
 
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/config"
-CONFIG_KEYS=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep)
+CONFIG_KEYS=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep context_budget_bytes)
 # shellcheck disable=SC2088 # the default is shown as written; config_path expands it
 declare -A CONFIG_DEFAULTS=(
 	[courier]=false [threads]=3 [parallel]=true [icons]=auto [theme]=auto
 	[color]=auto [density]=compact [width]=100 [progress]=live [prune]=ask
 	[fetch_timeout]=20 [default_agents]=archive [session_start]=manual
-	[workspaces_root]="~/workspace" [logs_keep]=20
+	[workspaces_root]="~/workspace" [logs_keep]=20 [context_budget_bytes]=32768
 )
 declare -A CONFIG_PATTERNS=(
 	[courier]='^(true|false)$' [threads]='^[1-9][0-9]*$' [parallel]='^(true|false)$'
@@ -25,6 +25,7 @@ declare -A CONFIG_PATTERNS=(
 	[default_agents]='^(archive|none|(claude|codex|copilot)(,(claude|codex|copilot))*)$'
 	[session_start]='^(manual|off|check|update)$'
 	[workspaces_root]='^~?/[^[:space:]#]*$' [logs_keep]='^[1-9][0-9]*$'
+	[context_budget_bytes]='^[1-9][0-9]*$'
 )
 declare -A CONFIG_EXPECTED=(
 	[courier]="true or false" [threads]="a number from 1" [parallel]="true or false"
@@ -36,6 +37,7 @@ declare -A CONFIG_EXPECTED=(
 	[session_start]="manual, off, check or update"
 	[workspaces_root]="an absolute path or one starting with ~/, without spaces"
 	[logs_keep]="a number from 1"
+	[context_budget_bytes]="bytes, from 1"
 )
 declare -A CONFIG_DESCRIPTIONS=(
 	[courier]="show the archive courier during interactive pushes"
@@ -53,6 +55,7 @@ declare -A CONFIG_DESCRIPTIONS=(
 	[session_start]="Claude Code hook at session start; check: fetch and report, update: also apply; manual: engramma leaves it alone"
 	[workspaces_root]="where the directories of the workspaces are created"
 	[logs_keep]="how many run logs are kept"
+	[context_budget_bytes]="warning threshold in bytes for combined agent instruction files"
 )
 declare -A CONFIG_ENV=()
 for config_key in "${CONFIG_KEYS[@]}"; do

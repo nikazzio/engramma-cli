@@ -729,3 +729,49 @@ review_conflict() {
 	((status == 0)) || return 1
 	ok "Copies agree: $(path "$computer")"
 }
+
+# Check MEMORY.md startup limits, combined agent instruction budgets, broken
+# local @import / docs/ references, and AGENTS.md / CLAUDE.md coexistence.
+check_context_health() {
+	local agent enabled=() agents_csv="" budget codex_limit=0
+	local entry folder repo_args=() output message suggestion found=false
+	for agent in "${KNOWN_AGENTS[@]}"; do
+		agent_enabled "$agent" && enabled+=("$agent")
+	done
+	((${#enabled[@]})) || return 0
+	agents_csv="$(IFS=,; printf '%s' "${enabled[*]}")"
+	budget="$(config_value context_budget_bytes)"
+	if agent_enabled codex; then
+		if [[ -z "$CODEX_MAX_BYTES" ]] && ! CODEX_MAX_BYTES="$(codex_instruction_limit)"; then
+			CODEX_MAX_BYTES=unknown
+		fi
+		[[ "$CODEX_MAX_BYTES" =~ ^[0-9]+$ ]] && codex_limit="$CODEX_MAX_BYTES"
+	fi
+	while IFS= read -r entry; do
+		read -r folder _ <<<"$entry"
+		case "$folder" in "" | . | .. | .git | _workspace | -* | */* | *[[:cntrl:]]*) continue ;; esac
+		[[ -d "$WORKSPACE_DIR/$folder" ]] || continue
+		repo_args+=(--repo "$folder=$WORKSPACE_DIR/$folder")
+	done < <(selected_repo_entries)
+	output="$("$PYTHON" "$LIB_DIR/context_lint.py" \
+		--global-dir "$GLOBAL_DIR" \
+		--workspace-notes-dir "$WORKSPACE_NOTES_DIR" \
+		--workspace-dir "$WORKSPACE_DIR" \
+		--agents "$agents_csv" \
+		--budget-bytes "$budget" \
+		--codex-max-bytes "$codex_limit" \
+		--codex-home "$CODEX_HOME_DIR" \
+		--requested-repo "${REQUESTED_REPO:-}" \
+		"${repo_args[@]}")" || {
+		warn "Context health check failed"
+		return 0
+	}
+	while IFS=$'\x1f' read -r message suggestion; do
+		[[ -n "$message" ]] || continue
+		found=true
+		warn "$message"
+		[[ -z "$suggestion" ]] || fix_with 60 "$suggestion"
+	done <<<"$output"
+	$found || fine "context files within limits"
+}
+

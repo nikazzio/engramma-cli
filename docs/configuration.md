@@ -37,6 +37,7 @@ default_agents = archive       # agents without a choice on this computer
 session_start = manual         # Claude Code hook: manual, off, check or update
 workspaces_root = ~/workspace  # where workspace directories are created
 logs_keep = 20                 # run logs kept
+context_budget_bytes = 32768   # warning threshold for combined agent instructions
 ```
 
 | Key | Default | Values | Effect |
@@ -56,6 +57,7 @@ logs_keep = 20                 # run logs kept
 | `session_start` | `manual` | `manual`, `off`, `check`, `update` | The Claude Code hook that runs when a session starts or resumes on this computer. `check` fetches the archive and tells Claude what is new or unsaved, without changing files. `update` also fast-forwards the archive and merges the shared settings. `off` removes the hook. `manual` leaves the hook as it is, and a hook added by hand works as `update`. `eng config set` adds or removes the hook at once. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start). |
 | `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/`, without spaces | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
 | `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |
+| `context_budget_bytes` | `32768` | bytes, from 1 | Warning threshold in `eng check` for combined global, workspace, and repository instructions per enabled agent (Codex uses `project_doc_max_bytes` from `~/.codex/config.toml`). |
 
 Every key has an environment variable, `ENGRAMMA_` and the key in capitals, that overrides it for one shell or one command: `ENGRAMMA_THREADS=1 eng sync`, `ENGRAMMA_ICONS=ascii eng check`.
 

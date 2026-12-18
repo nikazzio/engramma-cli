@@ -854,6 +854,8 @@ workspace_steps() {
 		check_absolute_paths "$WORKSPACE_NOTES_DIR"
 	fi
 	process_repos
+	section "context health"
+	check_context_health
 	block_end
 }
 

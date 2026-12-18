@@ -93,7 +93,7 @@ _eng() {
 		return 0
 	elif [[ "${COMP_WORDS[offset]}" == config ]]; then
 		# The settings of lib/config.sh, and the values of the keys with a fixed set.
-		local keys="threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep"
+		local keys="threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep context_budget_bytes"
 		case "$((COMP_CWORD - offset)):${COMP_WORDS[offset + 1]}" in
 			1:*) words="path get set unset edit" ;;
 			2:get | 2:set | 2:unset) words="$keys" ;;
