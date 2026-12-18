@@ -91,7 +91,7 @@ log_files() {
 	grep -q 'localhost.demo.test in the hosts file' "$(log_files | tail -n 1)"
 }
 
-@test "the log keeps the stderr of git and only the last 20 runs" {
+@test "Git errors stay on screen and the last 20 logs keep the failure status" {
 	mkdir -p "$HOME/.local/state/engramma/logs"
 	for day in $(seq -w 1 25); do
 		touch "$HOME/.local/state/engramma/logs/2020-01-$day-000000.log"
@@ -101,8 +101,10 @@ log_files() {
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
 	[ "$(log_files | wc -l)" -eq 20 ]
+	[[ "$output" == *"fatal"*"missing.git"* ]]
 	grep -q "missing.git" "$(log_files | tail -n 1)"
-	grep -q "fatal" "$(log_files | tail -n 1)"
+	grep -q "git clone failed (exit 128)" "$(log_files | tail -n 1)"
+	! grep -q "fatal" "$(log_files | tail -n 1)"
 }
 
 @test "outcome labels end in one column on the right, long lines keep it after the text" {
