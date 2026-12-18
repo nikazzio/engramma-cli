@@ -1183,6 +1183,7 @@ print_header() {
 		[[ -n "$ENGRAMMA_DIR" ]] && where="$(tilde "$ENGRAMMA_DIR")"
 		put ""
 		put " $(brand ◆) $(brand engramma)  ${TITLE}$1${RESET}${mode_label:+  ${RULE}·${RESET} $mode_label}  ${RULE}·${RESET} ${DIM}$(hostname -s 2>/dev/null) · $where${RESET}"
+		put "   ${DIM}$(header_details)${RESET}"
 		start_activity
 		return
 	fi
@@ -1195,8 +1196,47 @@ print_header() {
 	else
 		put "    ${DIM}archive: ${RESET}${RED}not available${RESET}"
 	fi
+	put "    ${DIM}$(header_details)${RESET}"
 	$VERBOSE || put "    ${DIM}one line per section, summary at the end; eng <workspace> or -v for details${RESET}"
 	start_activity
+}
+
+# The version and, once the agent selection is loaded, the agents of this
+# computer, Claude memory sync and the session-start hook.
+header_details() {
+	local text agent agents=""
+	text="v$(cat "$PROGRAM_DIR/VERSION" 2>/dev/null || echo unknown)"
+	if $AGENTS_LOADED; then
+		for agent in "${KNOWN_AGENTS[@]}"; do
+			agent_enabled "$agent" && agents+="${agents:+, }$agent"
+		done
+		text+=" · agents ${agents:-none}"
+		if agent_enabled claude; then
+			text+=" · Claude memory sync $CLAUDE_MEMORY"
+			if session_start_hook_installed; then
+				text+=" · session-start hook on"
+			else
+				text+=" · session-start hook off"
+			fi
+		fi
+	fi
+	echo "$text"
+}
+
+# Whether Claude's settings run "engramma session-start" or "eng session-start"
+# at the start of a session.
+session_start_hook_installed() {
+	[[ -n "$PYTHON" && -f "$CLAUDE_HOME/settings.json" ]] || return 1
+	"$PYTHON" -I -c '
+import json, re, sys
+try:
+    settings = json.load(open(sys.argv[1], encoding="utf-8"))
+    groups = settings.get("hooks", {}).get("SessionStart", [])
+    commands = [hook.get("command", "") for group in groups for hook in group.get("hooks", [])]
+except (OSError, ValueError, AttributeError, TypeError):
+    sys.exit(1)
+sys.exit(0 if any(re.search(r"\b(engramma|eng) session-start\b", c) for c in commands) else 1)
+' "$CLAUDE_HOME/settings.json" 2>/dev/null
 }
 
 engramma_revision() {

@@ -247,3 +247,18 @@ log_files() {
 	[[ "$output" == *"done with warnings"* ]]
 	[[ "$output" != *"all in place"* ]]
 }
+
+@test "the header shows the version, the agents, Claude memory sync and the session-start hook" {
+	"$SYNC" setup --agents claude --claude-memory off >/dev/null
+	run "$SYNC" check
+	[[ "$output" == *"v$(cat "$BATS_TEST_DIRNAME/../VERSION") · agents claude · Claude memory sync off · session-start hook off"* ]]
+
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	echo '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" check
+	[[ "$output" == *"· session-start hook on"* ]]
+
+	"$SYNC" setup --agents codex >/dev/null
+	run "$SYNC" check
+	[[ "$output" == *"· agents codex"* && "$output" != *"Claude memory sync"* ]]
+}

@@ -245,6 +245,7 @@ REQUIRE_PUSH=false
 REQUESTED_UNINSTALL=false
 PRUNE=false
 STATUS_SHORT=false
+AGENTS_LOADED=false
 REFRESH=false
 TOOLS_INSTALL=false
 TOOLS_GLOBAL=false
@@ -462,7 +463,10 @@ esac
 
 case "$COMMAND" in
 	detach | list | new | add) ;;
-	*) load_agent_profile && load_integration_profile || exit 1 ;;
+	*)
+		load_agent_profile && load_integration_profile || exit 1
+		AGENTS_LOADED=true
+		;;
 esac
 if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then resolve_agent_request; fi
 
