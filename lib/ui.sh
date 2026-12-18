@@ -734,18 +734,27 @@ repo_end() {
 	REPO_NAME=""
 }
 
-# "a, b, c +4": the names of a group, cut to fit one line.
-name_list() {
-	local names=("$@") text="" width=0 shown=0 name
-	for name in "${names[@]}"; do
-		if ((width + ${#name} > 46 && shown > 0)); then
-			echo "$text${RESET} ${DIM}+$((${#names[@]} - shown))${RESET}"
-			return
+# "a, b, c": every name of a group, one line of at most 46 characters each.
+# A line that continues on the next one ends with a comma.
+name_lines() {
+	local text="" width=0 name
+	for name in "$@"; do
+		if ((width && width + 2 + ${#name} > 46)); then
+			echo "$text${RESET}${DIM},${RESET}"
+			text="" width=0
 		fi
-		((shown)) && text+="${RESET}${DIM}, ${RESET}${TEXT}" && width=$((width + 2))
+		((width)) && text+="${RESET}${DIM}, ${RESET}${TEXT}" && width=$((width + 2))
 		text+="$name"
 		width=$((width + ${#name}))
-		shown=$((shown + 1))
+	done
+	echo "$text"
+}
+
+# Every name of a group on one line.
+name_list() {
+	local text="" name
+	for name in "$@"; do
+		text+="${text:+${RESET}${DIM}, ${RESET}${TEXT}}$name"
 	done
 	echo "$text"
 }
@@ -753,14 +762,16 @@ name_list() {
 # Renders the repos as a tree, one branch per group of repos with the same outcome.
 render_repos() {
 	local count=${#REPO_BODIES[@]} index status message rest names branch rail detail
-	local listed plain column=0
+	local listed plain column=0 lines=() line
 	((count)) || return 0
-	# The messages start in one column, after the longest list of names.
+	# The messages start in one column, after the longest line of names.
 	for index in "${!REPO_NAMES[@]}"; do
 		read -ra names <<<"${REPO_NAMES[index]}"
-		listed="$(name_list "${names[@]}")"
-		strip_colors plain "$listed"
-		((${#plain} > column)) && column=${#plain}
+		mapfile -t lines < <(name_lines "${names[@]}")
+		for line in "${lines[@]}"; do
+			strip_colors plain "$line"
+			((${#plain} > column)) && column=${#plain}
+		done
 	done
 	BLOCK_LINES+=("${DIM}repo${RESET}")
 	for index in "${!REPO_BODIES[@]}"; do
@@ -771,10 +782,14 @@ render_repos() {
 		else
 			branch="├─" rail="${RULE}│${RESET}  "
 		fi
-		listed="$(name_list "${names[@]}")"
+		mapfile -t lines < <(name_lines "${names[@]}")
+		listed="${lines[0]}"
 		strip_colors plain "$listed"
 		printf -v plain '%*s' $((column - ${#plain})) ''
 		BLOCK_LINES+=("${RULE}$branch${RESET} ${TEXT}$listed${RESET}$plain  ${DIM}$message${RESET}$BADGE_MARK${BADGES[$status]}")
+		for line in "${lines[@]:1}"; do
+			BLOCK_LINES+=("$rail${TEXT}$line${RESET}")
+		done
 		[[ -n "$rest" ]] || continue
 		while IFS= read -r -d $'\x1e' detail; do
 			BLOCK_LINES+=("$rail  $detail")

@@ -262,3 +262,19 @@ log_files() {
 	run "$SYNC" check
 	[[ "$output" == *"· agents codex"* && "$output" != *"Claude memory sync"* ]]
 }
+
+@test "a group of repos with the same outcome names every repo" {
+	local name
+	for name in repository-one repository-two repository-three repository-four; do
+		make_remote "$name" main
+		echo "$name $(remote_path "$name")" >>"$NOTES/repos.txt"
+	done
+	"$SYNC" sync demo >/dev/null
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[[ "$output" != *" +"[0-9]* ]]
+	for name in alpha beta repository-one repository-two repository-three repository-four; do
+		[[ "$output" == *"$name"* ]]
+	done
+	[[ "$output" == *"repository-two,"*"already up to date"*$'\n'*"repository-three, repository-four"* ]]
+}
