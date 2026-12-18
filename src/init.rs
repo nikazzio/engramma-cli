@@ -1,10 +1,9 @@
-use crate::{Error, Result, archive_config, config, destination, style::Style};
+use crate::{Error, Result, archive_config, config, destination, git::Repository, style::Style};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
     env, fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 macro_rules! template {
@@ -58,15 +57,6 @@ fn populate(dir: &Path) -> io::Result<()> {
         fs::write(file, bytes)?;
     }
     Ok(())
-}
-
-fn git(path: &Path, args: &[&str]) -> bool {
-    Command::new("git")
-        .arg("-C")
-        .arg(path)
-        .args(args)
-        .status()
-        .is_ok_and(|status| status.success())
 }
 
 fn shell_path(path: &Path) -> String {
@@ -153,13 +143,14 @@ pub(crate) fn run(args: &[&str], style: &Style) -> Result<()> {
         .prefix(".engramma-init-")
         .tempdir_in(parent)
         .map_err(|_| fail("cannot prepare the archive".into()))?;
+    let git = Repository::new(staging.path());
     if populate(staging.path()).is_err()
-        || !git(staging.path(), &["init", "-q", "-b", "main"])
-        || !git(staging.path(), &["add", "-A"])
+        || git.run(&["init", "-q", "-b", "main"]).is_err()
+        || git.run(&["add", "-A"]).is_err()
     {
         return Err(fail("archive preparation failed".into()));
     }
-    if !git(staging.path(), &["commit", "-q", "-m", "initial archive"]) {
+    if git.run(&["commit", "-q", "-m", "initial archive"]).is_err() {
         return Err(fail(format!(
             "first commit failed {}",
             style.dim("(set git user.name and user.email: I do not change them)")

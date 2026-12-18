@@ -1,13 +1,13 @@
 use crate::{
     Error, Result,
     config::{self, AgentProfile},
+    git::Repository,
     storage::Snapshot,
     style::Style,
 };
 use std::{
     io::{self, Write},
     path::Path,
-    process::{Command, Stdio},
 };
 
 pub(crate) fn validate_workspace(dir: &Path, command: &str, name: &str) -> Result<()> {
@@ -17,22 +17,9 @@ pub(crate) fn validate_workspace(dir: &Path, command: &str, name: &str) -> Resul
     Ok(())
 }
 
-fn git(dir: &Path) -> Command {
-    let mut git = Command::new("git");
-    git.arg("-C").arg(dir).env("GIT_OPTIONAL_LOCKS", "0");
-    git
-}
-
-fn output(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let result = git(dir).args(args).stderr(Stdio::inherit()).output()?;
-    if !result.status.success() {
-        return Err(Error::fail(""));
-    }
-    Ok(result.stdout)
-}
-
 pub(crate) fn changes(dir: &Path, archive_key: &str, workspace: &str) -> Result<()> {
-    let head = output(dir, &["rev-parse", "--verify", "HEAD"])?;
+    let git = Repository::new(dir);
+    let head = git.read(&["rev-parse", "--verify", "HEAD"])?;
     let checkpoint = config::directory("XDG_STATE_HOME", ".local/state")
         .join("engramma/reviews")
         .join(archive_key)
@@ -50,17 +37,14 @@ pub(crate) fn changes(dir: &Path, archive_key: &str, workspace: &str) -> Result<
             })
             .ok_or_else(|| Error::fail(""))?;
         let head = std::str::from_utf8(&head).map_err(|error| Error::fail(error.to_string()))?;
-        let changes = output(
-            dir,
-            &[
-                "diff",
-                "--name-status",
-                previous,
-                head.trim_end(),
-                "--",
-                &format!("workspaces/{workspace}"),
-            ],
-        )?;
+        let changes = git.read(&[
+            "diff",
+            "--name-status",
+            previous,
+            head.trim_end(),
+            "--",
+            &format!("workspaces/{workspace}"),
+        ])?;
         io::stdout().lock().write_all(&changes)?;
     } else {
         println!("Tracking committed changes in {workspace} from this review.");
@@ -145,16 +129,11 @@ pub(crate) fn diff(
     if !agents.claude_memory {
         args.push(&excluded_memory);
     }
-    let local = output(dir, &args)?;
-    let upstream = git(dir)
-        .args(["rev-parse", "--abbrev-ref", "@{upstream}"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?
-        .success();
-    let history = if upstream {
+    let git = Repository::new(dir);
+    let local = git.read(&args)?;
+    let history = if git.has_upstream()? {
         let count = |range| -> Result<u64> {
-            String::from_utf8_lossy(&output(dir, &["rev-list", "--count", range])?)
+            String::from_utf8_lossy(&git.read(&["rev-list", "--count", range])?)
                 .trim()
                 .parse()
                 .map_err(|error| Error::fail(format!("Invalid Git commit count: {error}")))
@@ -162,8 +141,8 @@ pub(crate) fn diff(
         Some((
             count("@{upstream}..HEAD")?,
             count("HEAD..@{upstream}")?,
-            output(dir, &["diff", "--name-status", "@{upstream}...HEAD"])?,
-            output(dir, &["diff", "--name-status", "HEAD...@{upstream}"])?,
+            git.read(&["diff", "--name-status", "@{upstream}...HEAD"])?,
+            git.read(&["diff", "--name-status", "HEAD...@{upstream}"])?,
         ))
     } else {
         None

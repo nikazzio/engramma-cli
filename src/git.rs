@@ -1,0 +1,67 @@
+use crate::{Error, Result};
+use std::{
+    ffi::OsStr,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+pub(crate) struct Repository<'a> {
+    directory: &'a Path,
+}
+
+impl<'a> Repository<'a> {
+    pub(crate) fn new(directory: &'a Path) -> Self {
+        Self { directory }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new("git");
+        command.arg("-C").arg(self.directory).args(args);
+        command
+    }
+
+    fn read_command(&self, args: &[&str]) -> Command {
+        let mut command = self.command(args);
+        command.env("GIT_OPTIONAL_LOCKS", "0");
+        command
+    }
+
+    pub(crate) fn probe(&self, args: &[&str]) -> Result<Option<Vec<u8>>> {
+        let output = self.read_command(args).output()?;
+        Ok(output.status.success().then_some(output.stdout))
+    }
+
+    pub(crate) fn read(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let output = self.read_command(args).stderr(Stdio::inherit()).output()?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(Error::fail(""))
+        }
+    }
+
+    pub(crate) fn run(&self, args: &[&str]) -> Result<()> {
+        let status = self.command(args).status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(Error::invalid_status(status))
+        }
+    }
+
+    pub(crate) fn root(&self) -> Result<Option<PathBuf>> {
+        Ok(self
+            .probe(&["rev-parse", "--show-toplevel"])?
+            .map(|output| {
+                let path = output.strip_suffix(b"\n").unwrap_or(&output);
+                PathBuf::from(OsStr::from_bytes(path))
+            }))
+    }
+
+    pub(crate) fn has_upstream(&self) -> Result<bool> {
+        Ok(self
+            .probe(&["rev-parse", "--abbrev-ref", "@{upstream}"])?
+            .is_some())
+    }
+}

@@ -5,6 +5,7 @@ mod archive;
 mod archive_config;
 mod config;
 mod destination;
+mod git;
 mod help;
 mod init;
 mod integrations;

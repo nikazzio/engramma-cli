@@ -1,6 +1,7 @@
 use crate::{
     Error, Result, archive_config,
     config::{self, Config, short, variable},
+    git::Repository,
     storage,
     style::Style,
 };
@@ -8,7 +9,6 @@ use serde_json::json;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 pub(crate) fn lock(dir: &Path) -> Result<fs::File> {
@@ -28,20 +28,6 @@ pub(crate) fn valid_workspace(name: &str) -> bool {
                 || byte.is_ascii_digit()
                 || (index > 0 && b"._-".contains(&byte))
         })
-}
-
-fn git(dir: &Path, args: &[&str]) -> Result<Option<String>> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()?;
-    Ok(output.status.success().then(|| {
-        String::from_utf8_lossy(&output.stdout)
-            .trim_end()
-            .to_owned()
-    }))
 }
 
 pub(crate) fn select(explicit: Option<&str>) -> Result<PathBuf> {
@@ -65,12 +51,7 @@ pub(crate) fn select(explicit: Option<&str>) -> Result<PathBuf> {
             dir.display()
         )));
     }
-    if !legacy
-        && git(&dir, &["rev-parse", "--show-toplevel"])?
-            .as_deref()
-            .map(Path::new)
-            != Some(dir.as_path())
-    {
+    if !legacy && Repository::new(&dir).root()?.as_deref() != Some(dir.as_path()) {
         return Err(Error::fail(format!(
             "Invalid archive: {} (it must be the root of a Git repository)",
             dir.display()
@@ -93,17 +74,22 @@ pub(crate) fn workspaces(dir: &Path) -> Result<Vec<String>> {
 }
 
 pub(crate) fn status_short(dir: &Path) -> Result<()> {
-    let Some(status) = git(dir, &["status", "--porcelain", "--untracked-files=all"])? else {
+    let git = Repository::new(dir);
+    let Some(status) = git.probe(&["status", "--porcelain", "--untracked-files=all"])? else {
         return Ok(());
     };
-    let count = status.lines().count();
-    let ahead = git(dir, &["rev-list", "--count", "@{upstream}..HEAD"])?;
+    let count = status.iter().filter(|&&byte| byte == b'\n').count();
+    let ahead = git.probe(&["rev-list", "--count", "@{upstream}..HEAD"])?;
     let mut badge = String::new();
     if count > 0 {
         badge.push_str(&format!(" ●{count}"));
     }
-    if let Some(n) = ahead.filter(|n| n != "0") {
-        badge.push_str(&format!(" ↑{n}"));
+    if let Some(ahead) = ahead {
+        let text = String::from_utf8_lossy(&ahead);
+        let number = text.trim_end();
+        if number != "0" {
+            badge.push_str(&format!(" ↑{number}"));
+        }
     }
     if !badge.is_empty() {
         println!("engramma{badge}");
