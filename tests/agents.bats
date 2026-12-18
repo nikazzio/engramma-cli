@@ -98,6 +98,24 @@ teardown() {
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME" ]
 }
 
+@test "without Claude a team AGENTS.md gets no CLAUDE.local.md and no precedence warning" {
+	mkdir -p "$CODEX_HOME"
+	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$CODEX_HOME/config.toml"
+	"$SYNC" setup --agents codex,copilot >/dev/null
+	"$SYNC" sync demo >/dev/null
+	echo "team rules" >"$WORKSPACE/alpha/AGENTS.md"
+	git -C "$WORKSPACE/alpha" add AGENTS.md
+	git -C "$WORKSPACE/alpha" commit --quiet -m "team rules"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
+	[ -f "$WORKSPACE/alpha/.engramma-notes.md" ]
+	run "$SYNC" check demo
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"coexist"* ]]
+}
+
 @test "Copilot personal instructions and team-owned context are preserved" {
 	mkdir -p "$COPILOT_HOME"
 	printf '# Hand-written instructions\n' >"$COPILOT_HOME/copilot-instructions.md"

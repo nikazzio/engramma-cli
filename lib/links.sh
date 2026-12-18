@@ -256,11 +256,25 @@ repo_path_untracked() {
 	[[ -z "$tracked" ]]
 }
 
+# Claude Code counts CLAUDE.local.md as a CLAUDE.md and then stops reading
+# AGENTS.md by default. Where the team keeps AGENTS.md without a CLAUDE.md, the
+# note file imports it before the personal note.
+repo_note_imports_agents() {
+	[[ -f "$1/AGENTS.md" && ! -e "$1/CLAUDE.md" ]]
+}
+
+# True when $1 is a note file written by engramma for the note $2, with or
+# without the AGENTS.md import.
+is_repo_note_import() {
+	[[ "$1" == "@$2" || "$1" == "@AGENTS.md"$'\n'"@$2" ]]
+}
+
 ensure_repo_note() {
 	local repo="$1" name="$2"
 	local note="$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
 	local file="$repo/$REPO_NOTE_FILE"
-	local expected="@$note"
+	local expected="@$note" current=""
+	if repo_note_imports_agents "$repo"; then expected="@AGENTS.md"$'\n'"$expected"; fi
 
 	[[ -f "$note" ]] || return 0
 	if ! repo_path_untracked "$repo" "$REPO_NOTE_FILE"; then
@@ -271,16 +285,20 @@ ensure_repo_note() {
 		problem "${FILE}$REPO_NOTE_FILE${RESET}: invalid note destination"
 		return
 	fi
-	if [[ -f "$file" && "$(cat "$file")" == "$expected" ]]; then
+	[[ -f "$file" ]] && current="$(cat -- "$file")"
+	if [[ -f "$file" && "$current" == "$expected" ]]; then
 		fine "${FILE}$REPO_NOTE_FILE${RESET} → @import ok"
-	elif [[ -f "$file" ]] && ! cmp -s -- "$file" "$note"; then
+	elif [[ -f "$file" ]] && ! is_repo_note_import "$current" "$note" && ! cmp -s -- "$file" "$note" \
+		&& [[ "$current" != "@AGENTS.md"$'\n\n'"$(cat -- "$note")" ]]; then
 		problem "${FILE}$REPO_NOTE_FILE${RESET} has its own content: not overwriting it ${DIM}(move it to repo-notes/$name.md)${RESET}"
 		return
 	else
 		case "$MODE" in
 			dry) would "${FILE}$REPO_NOTE_FILE${RESET} → @import of the personal note" ;;
 			check)
-				if [[ -f "$file" ]]; then
+				if is_repo_note_import "$current" "$note"; then
+					problem "${FILE}$REPO_NOTE_FILE${RESET}: @import out of date ${DIM}(eng sync updates it)${RESET}"
+				elif [[ -f "$file" ]]; then
 					problem "${FILE}$REPO_NOTE_FILE${RESET}: copy of the note in place of the @import ${DIM}(eng sync replaces it)${RESET}"
 				else
 					problem "${FILE}$REPO_NOTE_FILE${RESET} missing: Claude does not load the personal note"
@@ -729,3 +747,49 @@ review_conflict() {
 	((status == 0)) || return 1
 	ok "Copies agree: $(path "$computer")"
 }
+
+# Check MEMORY.md startup limits, combined agent instruction budgets, broken
+# local @import / docs/ references, and AGENTS.md / CLAUDE.md coexistence.
+check_context_health() {
+	local agent enabled=() agents_csv="" budget codex_limit=0
+	local entry folder repo_args=() output message suggestion found=false
+	for agent in "${KNOWN_AGENTS[@]}"; do
+		agent_enabled "$agent" && enabled+=("$agent")
+	done
+	((${#enabled[@]})) || return 0
+	agents_csv="$(IFS=,; printf '%s' "${enabled[*]}")"
+	budget="$(config_value context_budget_bytes)"
+	if agent_enabled codex; then
+		if [[ -z "$CODEX_MAX_BYTES" ]] && ! CODEX_MAX_BYTES="$(codex_instruction_limit)"; then
+			CODEX_MAX_BYTES=unknown
+		fi
+		[[ "$CODEX_MAX_BYTES" =~ ^[0-9]+$ ]] && codex_limit="$CODEX_MAX_BYTES"
+	fi
+	while IFS= read -r entry; do
+		read -r folder _ <<<"$entry"
+		case "$folder" in "" | . | .. | .git | _workspace | -* | */* | *[[:cntrl:]]*) continue ;; esac
+		[[ -d "$WORKSPACE_DIR/$folder" ]] || continue
+		repo_args+=(--repo "$folder=$WORKSPACE_DIR/$folder")
+	done < <(selected_repo_entries)
+	output="$("$PYTHON" "$LIB_DIR/context_lint.py" \
+		--global-dir "$GLOBAL_DIR" \
+		--workspace-notes-dir "$WORKSPACE_NOTES_DIR" \
+		--workspace-dir "$WORKSPACE_DIR" \
+		--agents "$agents_csv" \
+		--budget-bytes "$budget" \
+		--codex-max-bytes "$codex_limit" \
+		--codex-home "$CODEX_HOME_DIR" \
+		--requested-repo "${REQUESTED_REPO:-}" \
+		"${repo_args[@]}")" || {
+		warn "Context health check failed"
+		return 0
+	}
+	while IFS=$'\x1f' read -r message suggestion; do
+		[[ -n "$message" ]] || continue
+		found=true
+		warn "$message"
+		[[ -z "$suggestion" ]] || fix_with 60 "$suggestion"
+	done <<<"$output"
+	$found || fine "context files within limits"
+}
+
