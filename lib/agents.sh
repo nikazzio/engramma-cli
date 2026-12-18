@@ -189,6 +189,7 @@ check_selected_agent() {
 	$EXPLICIT_AGENTS || return 0
 	local agent="$1" help
 	command -v "$agent" >/dev/null && return 0
+	offer_install "$agent" "$(global_requirement_hint "$agent")" && return 0
 	case "$agent" in
 		claude) help=https://code.claude.com/docs/en/setup ;;
 		codex) help=https://github.com/openai/codex ;;
