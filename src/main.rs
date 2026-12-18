@@ -1,0 +1,224 @@
+#![forbid(unsafe_code)]
+
+mod archive;
+mod config;
+mod help;
+mod session;
+mod storage;
+mod style;
+
+use std::{env, io, process::ExitCode};
+
+type Result<T> = std::result::Result<T, Error>;
+
+struct Error {
+    message: String,
+    code: u8,
+}
+
+impl Error {
+    fn fail(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            code: 1,
+        }
+    }
+    fn invalid(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            code: 2,
+        }
+    }
+    fn usage(command: &str, message: impl Into<String>) -> Self {
+        let prefix = if command.is_empty() {
+            String::new()
+        } else {
+            format!("{command} ")
+        };
+        Self::invalid(format!("{}\nHelp: eng {prefix}--help", message.into()))
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::fail(error.to_string())
+    }
+}
+
+#[derive(Default)]
+struct Options<'a> {
+    directory: Option<&'a str>,
+    color: Option<&'a str>,
+    plain: bool,
+    json: bool,
+    help: bool,
+    words: Vec<&'a str>,
+}
+
+impl<'a> Options<'a> {
+    fn parse(args: &'a [String]) -> Result<Self> {
+        let mut options = Self::default();
+        let mut args = args.iter().map(String::as_str).peekable();
+        if args.next_if_eq(&"--data-dir").is_some() {
+            let directory = args
+                .next()
+                .filter(|s| !s.is_empty() && !s.starts_with('-'))
+                .ok_or_else(|| Error::invalid("Missing directory after --data-dir"))?;
+            options.directory = Some(directory);
+        }
+        if args.peek() == Some(&"--print-data-dir") {
+            options.words.extend(args);
+            return Ok(options);
+        }
+        let invalid_color = || Error::invalid("--color needs auto, always or never");
+        while let Some(arg) = args.next() {
+            match arg {
+                "--" => {
+                    options.words.push(arg);
+                    options.words.extend(args);
+                    break;
+                }
+                "--plain" => options.plain = true,
+                "--non-interactive" => {}
+                "--json" => {
+                    options.json = true;
+                    options.plain = true;
+                }
+                "--color" => options.color = Some(args.next().ok_or_else(invalid_color)?),
+                "-h" | "--help" if options.words.first() != Some(&"help") => options.help = true,
+                _ => {
+                    if let Some(value) = arg.strip_prefix("--color=") {
+                        options.color = Some(value)
+                    } else {
+                        options.words.push(arg)
+                    }
+                }
+            }
+        }
+        if let Some(value) = options.color
+            && !matches!(value, "auto" | "always" | "never")
+        {
+            return Err(invalid_color());
+        }
+        Ok(options)
+    }
+
+    fn general_help(&self) {
+        let names = archive::select(self.directory)
+            .and_then(|dir| archive::workspaces(&dir))
+            .unwrap_or_default();
+        let available = if names.is_empty() {
+            "none".into()
+        } else {
+            names.join(" ")
+        };
+        println!("{} {available}", include_str!("help.txt").trim_end());
+    }
+
+    fn run(&self) -> Result<()> {
+        let words = self.words.as_slice();
+        match words {
+            ["--print-data-dir", rest @ ..] => {
+                let dir = archive::select(self.directory)?;
+                if !rest.is_empty() {
+                    return Err(Error::invalid("Usage: eng --print-data-dir"));
+                }
+                println!("{}", dir.display());
+                return Ok(());
+            }
+            ["help"] => {
+                self.general_help();
+                return Ok(());
+            }
+            ["help", name] => return help::show(name),
+            ["help", ..] => return Err(Error::usage("", "Usage: eng help [command]")),
+            _ => {}
+        }
+        let (command, args) = match words {
+            [name, rest @ ..] if help::known(name) => (*name, rest),
+            _ => ("", words),
+        };
+        if self.help {
+            if command.is_empty() {
+                self.general_help();
+                return Ok(());
+            }
+            return help::show(command);
+        }
+        if self.json && !matches!(command, "" | "check" | "list") {
+            return Err(Error::usage(
+                command,
+                "--json only works with check and list",
+            ));
+        }
+        if matches!(command, "list" | "config" | "status") {
+            for &arg in args {
+                match arg {
+                    "--" => return Err(Error::usage(command, "Unexpected --")),
+                    "--short" if command == "status" => {}
+                    "--short" => {
+                        return Err(Error::usage(command, "--short only works with status"));
+                    }
+                    flag if flag.starts_with('-') => {
+                        let message = if command == "list" {
+                            format!("Unknown option: {flag}")
+                        } else {
+                            format!("eng {command} does not accept options: {flag}")
+                        };
+                        return Err(Error::usage(command, message));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if command == "status" && args == ["--short"] {
+            return archive::status_short(&archive::select(self.directory)?);
+        }
+        let config = config::Config::load()?;
+        let style = style::Style::new(&config, self.plain, self.color);
+        match command {
+            "config" => config.command(args, &style),
+            "list" => archive::list(
+                &archive::select(self.directory)?,
+                args,
+                &config,
+                &style,
+                self.json,
+            ),
+            _ => Err(Error::fail(
+                "This command is not yet available in the Rust build.",
+            )),
+        }
+    }
+}
+
+fn run() -> Result<()> {
+    let args = env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| Error::invalid("Arguments must be valid UTF-8"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if args
+        .iter()
+        .take_while(|s| s.as_str() != "--")
+        .any(|s| s == "--version")
+    {
+        println!("Engramma {}", include_str!("../VERSION").trim_end());
+        return Ok(());
+    }
+    Options::parse(&args)?.run()
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            if !error.message.is_empty() {
+                eprintln!("{}", error.message);
+            }
+            ExitCode::from(error.code)
+        }
+    }
+}

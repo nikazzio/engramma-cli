@@ -1,5 +1,6 @@
 /.tools/
 /dist/
+/target/
 /workspaces/
 /global/
 /skills/

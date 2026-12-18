@@ -1,0 +1,19 @@
+[package]
+name = "engramma"
+version = "0.1.0-beta.5"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+[[bin]]
+name = "eng"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+tempfile = "3"
+regex = "1"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
