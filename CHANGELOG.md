@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.1.0-beta.5](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.4...v0.1.0-beta.5) (2026-12-18)
+
+
+### ✨ Features
+
+* add interactive project handoff and guided terminal menus ([#41](https://github.com/nikazzio/engramma-cli/issues/41)) ([1f323ea](https://github.com/nikazzio/engramma-cli/commit/1f323eae9dfb7625579e94700d054a653d631c52))
+* change settings from the command line ([#44](https://github.com/nikazzio/engramma-cli/issues/44)) ([e035bb6](https://github.com/nikazzio/engramma-cli/commit/e035bb662e42fed1ea2ef59639c104dffdba92ce))
+* color, density, width, progress, prune, fetch_timeout and default_agents settings ([470cdcf](https://github.com/nikazzio/engramma-cli/commit/470cdcf2b12af46fce15c60968f9117fb23d6d09))
+* group the summary by kind, one place per line, and list what the run changed ([#42](https://github.com/nikazzio/engramma-cli/issues/42)) ([c5e568a](https://github.com/nikazzio/engramma-cli/commit/c5e568a2fd4d73b7133e8195af9650d3315c125e))
+* guided first setup on a new computer ([c185ff0](https://github.com/nikazzio/engramma-cli/commit/c185ff0fa5c21a3243186716d95cce93f4f1929a))
+* manage the Claude Code session-start hook per computer ([dcdd7c2](https://github.com/nikazzio/engramma-cli/commit/dcdd7c2fab7f107899ae4ea660f0e6620d726876))
+* manage the Claude Code session-start hook per computer ([11a2d62](https://github.com/nikazzio/engramma-cli/commit/11a2d62e96116adb202a6f0f35317bcc5f03821f))
+* settings for colors, output, prune, fetch wait and default agents ([7429325](https://github.com/nikazzio/engramma-cli/commit/742932525d0d53def8435a1804eff76fb1693410))
+* setup offers the install command of requires.txt for missing programs and agents ([13c8d44](https://github.com/nikazzio/engramma-cli/commit/13c8d44b9936b6afe60139e6a61a1cb91dc9b6a9))
+* the installer offers mise before the guided setup ([49757a5](https://github.com/nikazzio/engramma-cli/commit/49757a55e5335a87cf9f81bfcc4e8f6dc1f06af3))
+* the wizard checks Git identity and SSH access before a clone and ends with the next steps ([f3f47e2](https://github.com/nikazzio/engramma-cli/commit/f3f47e2756c4571c9add0f036d5df0316c81fc73))
+
+
+### 🐛 Bug Fixes
+
+* accept a mise activation that leaves the shell to mise ([66966f8](https://github.com/nikazzio/engramma-cli/commit/66966f82f9f941b992896e115961ed5b7c9aab86))
+* default_agents refuses an agent named twice and the wizard proposes it for a new archive ([ab6010f](https://github.com/nikazzio/engramma-cli/commit/ab6010fedc6a4590021c7b3558385e9d9d8feb33))
+* never list the main branches of a repo as stale ([b273c82](https://github.com/nikazzio/engramma-cli/commit/b273c8232b46745b57743b3882a7a1ef984633b7)), closes [#27](https://github.com/nikazzio/engramma-cli/issues/27)
+* read Codex plugins per declared marketplace, recognise legacy instructions and confirm installs ([ed7d486](https://github.com/nikazzio/engramma-cli/commit/ed7d486245d3ebf609a20a0dc03902d85c4c9a27))
+* recognise mise and zoxide activations written with a quoted path ([367a2a9](https://github.com/nikazzio/engramma-cli/commit/367a2a91960990e8c0273cb5f1c95729a425ae59)), closes [#35](https://github.com/nikazzio/engramma-cli/issues/35)
+* report the archive state after the sync pushed it ([7911c2f](https://github.com/nikazzio/engramma-cli/commit/7911c2f4828f29f469406b04370097d08477fde3)), closes [#34](https://github.com/nikazzio/engramma-cli/issues/34)
+* session hook changes share the merge lock, count only a SessionStart hook, and a hook-only file is restored ([ed3e74c](https://github.com/nikazzio/engramma-cli/commit/ed3e74cb5d1be839df5bd3a3b451aa70dd6e49bd))
+* show archive save messages in their own block ([e37d089](https://github.com/nikazzio/engramma-cli/commit/e37d089dffcd0d13ab62e274c700b9629a631463)), closes [#22](https://github.com/nikazzio/engramma-cli/issues/22)
+* show the output of an install command as it runs ([0b457ec](https://github.com/nikazzio/engramma-cli/commit/0b457ecd85a7b496e079ae96792e9ae81b935c4e))
+* small setup, save and prune message fixes ([#40](https://github.com/nikazzio/engramma-cli/issues/40)) ([ed2d977](https://github.com/nikazzio/engramma-cli/commit/ed2d977b22b34a0acd6cfa0e38d4e9537696b34b))
+* sync summary, stale branches and shell activation checks ([dfc78fd](https://github.com/nikazzio/engramma-cli/commit/dfc78fd5a09ea89cd1595e60cee8221175801e79))
+* wizard SSH checks skip the preview, cover ssh:// and new hosts, read the archive identity and stop their agent ([64f3ecd](https://github.com/nikazzio/engramma-cli/commit/64f3ecd937394c2a4d0842f62e5ab6e6e9c55c04))
+
 ## [0.1.0-beta.4](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.3...v0.1.0-beta.4) (2026-12-09)
 
 
