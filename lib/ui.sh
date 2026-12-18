@@ -502,10 +502,16 @@ logs_newest_first() {
 # A hint or diagnostic can be repeated in a block and in the final summary.
 # Omit its literal value before terminal line wrapping splits it into pieces.
 PRIVATE_LOG_VALUES=()
+# Kept longest first: a shorter value replaced first could leave the rest of a
+# longer one, such as the arguments after "curl … | bash", in the log.
 keep_off_log() {
-	local value
+	local value index
 	for value in "$@"; do
-		[[ -z "$value" ]] || PRIVATE_LOG_VALUES+=("$value")
+		[[ -n "$value" ]] || continue
+		for ((index = 0; index < ${#PRIVATE_LOG_VALUES[@]}; index++)); do
+			((${#value} > ${#PRIVATE_LOG_VALUES[index]})) && break
+		done
+		PRIVATE_LOG_VALUES=("${PRIVATE_LOG_VALUES[@]:0:index}" "$value" "${PRIVATE_LOG_VALUES[@]:index}")
 	done
 }
 
@@ -527,7 +533,12 @@ show_tool_output() {
 	local line
 	while IFS= read -r line; do
 		[[ -n "${line//[[:space:]]/}" ]] || continue
-		trail_line "$line"
+		# Without the live zone (--plain, NO_COLOR, a pipe) the line is printed.
+		if [[ -n "$LIVE_DIR" ]]; then
+			trail_line "$line"
+		else
+			screen_line "     $line"
+		fi
 	done <<<"$1"
 }
 

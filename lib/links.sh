@@ -241,8 +241,15 @@ write_repo_note() (
 # Include HEAD so staging a deletion cannot turn a team path into a personal
 # one. A failed lookup never grants permission to replace a file.
 repo_path_untracked() {
-	local tracked
-	if ! tracked="$(git -C "$1" ls-files --with-tree=HEAD -- ":(literal)$2" 2>/dev/null)"; then
+	local tracked tree=(--with-tree=HEAD)
+	# Before the first commit there is no HEAD to compare: the index alone is
+	# checked, only when HEAD is a branch that does not exist yet.
+	if ! git -C "$1" rev-parse --verify --quiet HEAD >/dev/null 2>&1 &&
+		git -C "$1" symbolic-ref --quiet HEAD >/dev/null 2>&1 &&
+		! git -C "$1" show-ref --verify --quiet "$(git -C "$1" symbolic-ref --quiet HEAD)"; then
+		tree=()
+	fi
+	if ! tracked="$(git -C "$1" ls-files "${tree[@]}" -- ":(literal)$2" 2>/dev/null)"; then
 		problem "$2: cannot verify the Git index and current commit, leaving the path untouched"
 		return 2
 	fi
