@@ -368,6 +368,18 @@ complete_eng() {
 	[[ "$output" == *"nothing to save"* ]]
 }
 
+@test "save counts every file of a new folder, not the folder as one change" {
+	mkdir -p "$NOTES/docs/topic"
+	echo "a" >"$NOTES/docs/topic/a.md"
+	echo "b" >"$NOTES/docs/topic/b.md"
+	echo "c" >"$NOTES/docs/topic/c.md"
+
+	run "$SYNC" save demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"3 files"*"in one commit"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" show --name-only --format= HEAD | wc -l)" -eq 3 ]
+}
+
 @test "save, new and add refuse options instead of storing them as data" {
 	run "$SYNC" save demo --dry-run
 	[ "$status" -eq 2 ]

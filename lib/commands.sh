@@ -54,7 +54,7 @@ save_engramma() {
 		echo "   Claude memory excluded from the save of $area"
 		memory_worktree_changes "$area" excluded "memory sync is off"
 	fi
-	changed="$(engramma_git status --porcelain -- "${paths[@]}" | wc -l)"
+	changed="$(engramma_git status --porcelain --untracked-files=all -- "${paths[@]}" | wc -l)"
 	if ((changed == 0)); then
 		echo " ${DIM}nothing to save in $area${RESET}"
 		if ! $REQUIRE_PUSH; then
