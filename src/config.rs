@@ -1,5 +1,5 @@
 mod workspace;
-pub(crate) use workspace::{Workspace, workspace_paths};
+pub(crate) use workspace::{Workspace, WorkspacePaths, workspace_paths};
 
 use crate::{Error, Result, session, storage, style::Style};
 use std::{

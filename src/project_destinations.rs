@@ -1,6 +1,6 @@
 use crate::{
     Result, archive, checkout,
-    config::{self, AgentProfile, Config, Workspace},
+    config::{self, AgentProfile, Config, Workspace, WorkspacePaths},
     destination,
     git::Repository,
     workspace_edit::RESERVED_REPO_FOLDERS,
@@ -339,7 +339,7 @@ fn children(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn memory_link(claude: &Path, directory: &Path) -> PathBuf {
+pub(crate) fn memory_link(claude: &Path, directory: &Path) -> PathBuf {
     let key: String = directory
         .to_string_lossy()
         .chars()
@@ -354,7 +354,7 @@ fn memory_link(claude: &Path, directory: &Path) -> PathBuf {
     claude.join("projects").join(key).join("memory")
 }
 
-fn agent(profile: &AgentProfile, agent: &str) -> bool {
+pub(crate) fn agent(profile: &AgentProfile, agent: &str) -> bool {
     profile
         .selected
         .as_ref()
@@ -363,7 +363,7 @@ fn agent(profile: &AgentProfile, agent: &str) -> bool {
         })
 }
 
-fn enabled_file(profile: &AgentProfile, name: &str) -> bool {
+pub(crate) fn enabled_file(profile: &AgentProfile, name: &str) -> bool {
     if profile.selected.is_none() {
         return true;
     }
@@ -382,6 +382,7 @@ pub(crate) fn validate(
     dir: &Path,
     selected: &[&str],
     config: &Config,
+    paths: &WorkspacePaths,
     agents: &AgentProfile,
 ) -> Result<Vec<String>> {
     let mut scan = Scan {
@@ -390,7 +391,6 @@ pub(crate) fn validate(
         claims: Vec::new(),
         problems: Vec::new(),
     };
-    let paths = config::workspace_paths()?;
     let claude = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
     for name in archive::workspaces(dir)? {
         if !archive::valid_workspace(&name) {
@@ -400,7 +400,7 @@ pub(crate) fn validate(
         let root = if notes.is_symlink() {
             PathBuf::new()
         } else {
-            Workspace::directory(&notes, &name, config, &paths)?
+            Workspace::directory(&notes, &name, config, paths)?
         };
         scan.workspace(&name, &notes, &root, agents, &claude)?;
     }

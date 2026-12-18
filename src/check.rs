@@ -6,6 +6,7 @@ use crate::{
     profile::ComputerProfile,
     project_destinations,
     style::Style,
+    workspace_checks,
 };
 use serde_json::json;
 use std::path::Path;
@@ -52,8 +53,12 @@ pub(crate) fn run(
             ));
         }
     }
+    let paths = if names == ["global"] {
+        config::WorkspacePaths::new()
+    } else {
+        config::workspace_paths()?
+    };
     if names.is_empty() {
-        let paths = config::workspace_paths()?;
         for name in &available {
             let manifest = dir.join("workspaces").join(name);
             if config::Workspace::directory(&manifest, name, config, &paths)?.is_dir() {
@@ -63,7 +68,8 @@ pub(crate) fn run(
     }
     let mut groups = Vec::new();
     if !names.is_empty() && names != ["global"] {
-        let problems = project_destinations::validate(dir, &names, config, &profile.agents)?;
+        let problems =
+            project_destinations::validate(dir, &names, config, &paths, &profile.agents)?;
         if !problems.is_empty() {
             groups.push(("destinations", problems));
         }
@@ -100,16 +106,50 @@ pub(crate) fn run(
             groups.push(("configuration", problems));
         }
     }
-    if !groups.is_empty() {
+    let mut audits = Vec::new();
+    if groups.iter().all(|(name, _)| *name != "destinations") && names != ["global"] {
+        for name in names {
+            audits.push(workspace_checks::inspect(
+                dir,
+                name,
+                config,
+                &paths,
+                &profile.agents,
+            )?);
+        }
+    }
+    let problem_count = groups
+        .iter()
+        .map(|(_, problems)| problems.len())
+        .sum::<usize>()
+        + audits
+            .iter()
+            .flat_map(|audit| &audit.items)
+            .filter(|notice| notice.status == "problem")
+            .count();
+    if problem_count > 0 {
         if json_output {
-            let results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
+            let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
                 json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
             })).collect::<Vec<_>>();
+            let mut repos = Vec::new();
+            for audit in audits {
+                let detail = config::short(&audit.directory);
+                results.extend(audit.items.iter().map(|notice| {
+                    json!({
+                        "section": audit.name, "detail": detail, "repo": notice.repo,
+                        "status": notice.status, "message": notice.message, "suggestion": null
+                    })
+                }));
+                repos.extend(audit.repos.iter().map(|notice| json!({
+                    "section": audit.name, "repo": notice.repo, "status": notice.status, "message": notice.message
+                })));
+            }
             println!(
                 "{:#}",
                 json!({
                     "format": "engramma.check", "version": 1, "ok": false, "exit_status": 1,
-                    "problems": results.len(), "results": results, "repos": [],
+                    "problems": problem_count, "results": results, "repos": repos,
                 })
             );
         } else {
@@ -117,6 +157,27 @@ pub(crate) fn run(
                 eprintln!(" {}", style.title(section));
                 for problem in problems {
                     eprintln!("   {} {problem}", style.error("✗"));
+                }
+            }
+            for audit in audits {
+                eprintln!(
+                    " {}  {}",
+                    style.title(&audit.name),
+                    style.dim(&config::short(&audit.directory))
+                );
+                for notice in audit
+                    .items
+                    .into_iter()
+                    .filter(|notice| notice.status != "fine")
+                {
+                    if notice.status == "problem" {
+                        eprintln!("   {} {}", style.error("✗"), notice.message);
+                    } else {
+                        let label = notice
+                            .repo
+                            .map_or_else(String::new, |repo| format!("{repo}: "));
+                        println!("   {} {label}{}", style.warning(), notice.message);
+                    }
                 }
             }
         }

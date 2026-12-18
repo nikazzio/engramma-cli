@@ -22,7 +22,9 @@ impl Repository {
         checkout_present(&workspace.join(self.folder.trim_start_matches('/')))
     }
 }
-pub(crate) fn workspace_paths() -> Result<BTreeMap<String, PathBuf>> {
+pub(crate) type WorkspacePaths = BTreeMap<String, PathBuf>;
+
+pub(crate) fn workspace_paths() -> Result<WorkspacePaths> {
     let mut paths = BTreeMap::new();
     for line in storage::read_optional(&root().join("paths"))?.lines() {
         let mut words = line.split_whitespace();
@@ -62,7 +64,7 @@ impl Workspace {
         dir: &Path,
         name: &str,
         config: &Config,
-        paths: &BTreeMap<String, PathBuf>,
+        paths: &WorkspacePaths,
     ) -> Result<Self> {
         let directory = Self::directory(dir, name, config, paths)?;
         let repos = Self::repositories(dir)?;
@@ -73,7 +75,7 @@ impl Workspace {
         dir: &Path,
         name: &str,
         config: &Config,
-        paths: &BTreeMap<String, PathBuf>,
+        paths: &WorkspacePaths,
     ) -> Result<PathBuf> {
         Ok(if let Some(path) = paths.get(name) {
             path.clone()
