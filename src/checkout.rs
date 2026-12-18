@@ -1,0 +1,96 @@
+use crate::{Result, git::Repository};
+use std::{
+    env,
+    ffi::OsStr,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
+
+pub(crate) enum Problem {
+    LinkedDestination,
+    InvalidCheckout,
+    MissingOrigin,
+    DifferentOrigin(String),
+}
+
+fn text(output: &[u8]) -> String {
+    String::from_utf8_lossy(output)
+        .trim_end_matches('\n')
+        .to_owned()
+}
+
+fn local_remote(url: &str, base: &Path) -> Result<Option<PathBuf>> {
+    let url = if let Some(path) = url.strip_prefix("file://").filter(|p| p.starts_with('/')) {
+        if path.contains('%') {
+            return Ok(None);
+        }
+        path
+    } else {
+        if url.contains(':') {
+            return Ok(None);
+        }
+        url
+    };
+    let plain = base.join(url);
+    let mut suffix = plain.clone().into_os_string();
+    suffix.push(".git");
+    let suffix = PathBuf::from(suffix);
+    for candidate in [
+        plain.join(".git"),
+        plain.clone(),
+        suffix.join(".git"),
+        suffix,
+    ] {
+        let output = Repository::new(base)
+            .command(&["rev-parse", "--resolve-git-dir"])
+            .arg(candidate)
+            .output()?;
+        if output.status.success() {
+            let bytes = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+            return Ok(base.join(OsStr::from_bytes(bytes)).canonicalize().ok());
+        }
+    }
+    Ok(plain.canonicalize().ok())
+}
+
+pub(crate) fn validate(repo: &Path, expected: &str) -> Result<Option<Problem>> {
+    if repo.join(".git").symlink_metadata().is_err_and(|e| {
+        matches!(
+            e.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        )
+    }) {
+        return Ok(repo.is_symlink().then_some(Problem::LinkedDestination));
+    }
+    let git = Repository::new(repo);
+    let top = git.root()?;
+    if top.is_none() || top != repo.canonicalize().ok() {
+        return Ok(Some(Problem::InvalidCheckout));
+    }
+    let Some(origin) = git.probe(&["remote", "get-url", "origin"])? else {
+        return Ok(Some(Problem::MissingOrigin));
+    };
+    let origin = text(&origin);
+    // A bare relative archive entry is a clone path, including if its
+    // spelling happens to name a remote in the existing checkout.
+    let resolved = if !expected.contains(':')
+        && !expected.starts_with('/')
+        && git
+            .probe(&["config", "--get", &format!("remote.{expected}.url")])?
+            .is_some()
+    {
+        expected.to_owned()
+    } else {
+        git.probe(&["ls-remote", "--get-url", "--", expected])?
+            .map_or_else(String::new, |url| text(&url))
+    };
+    if origin == resolved && (origin.contains(':') || origin.starts_with('/')) {
+        return Ok(None);
+    }
+    if let Some(origin) = local_remote(&origin, repo)?
+        && local_remote(&resolved, &env::current_dir()?)?.as_ref() == Some(&origin)
+    {
+        return Ok(None);
+    }
+    Ok(Some(Problem::DifferentOrigin(origin)))
+}

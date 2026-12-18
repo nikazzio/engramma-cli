@@ -4,6 +4,8 @@ mod agents;
 mod archive;
 mod archive_config;
 mod archive_push;
+mod check;
+mod checkout;
 mod config;
 mod destination;
 mod git;
@@ -18,6 +20,7 @@ mod note;
 mod picker;
 mod profile;
 mod program;
+mod project_destinations;
 mod review;
 mod save;
 mod secret_scan;
@@ -220,6 +223,13 @@ impl<'a> Options<'a> {
         let style = style::Style::new(&config, self.plain, self.color);
         match command {
             "config" => config.command(args, &style),
+            "check" | "" => check::run(
+                &archive::select(self.directory)?,
+                args,
+                &config,
+                &style,
+                self.json,
+            ),
             "save" => save::run(self.directory, args, &config, &style, self.plain),
             "status" => {
                 use std::io::{self, IsTerminal};
