@@ -87,6 +87,13 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
         assert local["isError"] and "Nothing sent" in local["content"][0]["text"], local
     assert "Local follow-up." in subprocess.check_output(["git", "-C", archive, "show", "HEAD:workspaces/demo/repo-notes/alpha.md"], text=True)
     assert "Local follow-up." not in subprocess.check_output(read_remote, text=True)
+    # A linked directory inside the archive cannot expose files outside the allowlist.
+    (archive / "global/claude").mkdir(parents=True, exist_ok=True)
+    (archive / "global/claude/settings.json").write_text('{"token": "hidden"}')
+    (Path(notes) / "docs").mkdir(exist_ok=True)
+    (Path(notes) / "docs/leak").symlink_to(archive / "global/claude")
+    leaked = send("tools/call", {"name": "read_context", "arguments": {"path": "workspaces/demo/docs/leak/settings.json"}})["result"]
+    assert leaked["isError"] and "hidden" not in leaked["content"][0]["text"], leaked
     process.stdin.close()
 PY
 }

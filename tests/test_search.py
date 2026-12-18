@@ -81,6 +81,22 @@ class SearchTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     SEARCH.read_context_file(self.archive, bad)
 
+    def test_links_inside_the_archive_cannot_expose_excluded_files(self):
+        settings = self.archive / "global/claude/settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text('{"release": "hidden"}', encoding="utf-8")
+        leak = self.archive / "workspaces/leak"
+        leak.mkdir()
+        (leak / "AGENTS.md").symlink_to(settings)
+        (leak / "docs").symlink_to(settings.parent)
+
+        report = SEARCH.search_archive(self.archive, "hidden")
+        self.assertEqual(report["matches"], [])
+        for path in ("workspaces/leak/AGENTS.md", "workspaces/leak/docs/settings.json"):
+            with self.subTest(path=path):
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    SEARCH.read_context_file(self.archive, path)
+
     def test_read_truncates_large_files(self):
         big = self.archive / "workspaces/lib/docs/big.md"
         big.write_text("x" * 1000, encoding="utf-8")

@@ -15,10 +15,14 @@ DEFAULT_READ_BYTES = 16384
 
 
 def _safe_resolved(root, path):
+    """The real file behind path, only if it is itself an allowed context file:
+    a link inside the archive cannot expose settings or other excluded files."""
     try:
         resolved = path.resolve(strict=True)
-        resolved.relative_to(root)
+        relative = resolved.relative_to(root).as_posix()
     except (OSError, ValueError):
+        return None
+    if not is_allowed_context_path(relative):
         return None
     return resolved if resolved.is_file() else None
 
@@ -154,7 +158,8 @@ def read_context_file(archive_dir, relative_path, max_bytes=DEFAULT_READ_BYTES):
         raise FileNotFoundError(f"Context file not found: {rel_posix}")
 
     cap = max(256, min(int(max_bytes), MAX_READ_BYTES))
-    raw = resolved.read_bytes()
+    with resolved.open("rb") as handle:
+        raw = handle.read(max(cap + 1, 4096))
     if b"\x00" in raw[:4096]:
         raise ValueError("Binary files cannot be read")
     truncated = len(raw) > cap

@@ -95,12 +95,20 @@ def _read_context(path_arg):
         return {"isError": True, "content": [{"type": "text", "text": "Symlinks cannot be read through read_context."}]}
     try:
         resolved = target.resolve(strict=True)
-        resolved.relative_to(root)
+        relative = resolved.relative_to(root).as_posix()
     except (OSError, ValueError):
         return {"isError": True, "content": [{"type": "text", "text": f"Context file not found: {rel_posix}"}]}
+    # A linked directory can lead elsewhere in the archive: the real file must
+    # be an allowed context file too.
+    if not _is_allowed_context_path(relative):
+        return {"isError": True, "content": [{"type": "text", "text": "Path is not a readable context file."}]}
     if not resolved.is_file():
         return {"isError": True, "content": [{"type": "text", "text": f"Context file not found: {rel_posix}"}]}
-    raw = resolved.read_bytes()
+    try:
+        with resolved.open("rb") as handle:
+            raw = handle.read(max(MAX_READ_BYTES + 1, 4096))
+    except OSError as error:
+        return {"isError": True, "content": [{"type": "text", "text": f"Cannot read {rel_posix}: {error.strerror or error}"}]}
     if b"\x00" in raw[:4096]:
         return {"isError": True, "content": [{"type": "text", "text": "Binary files cannot be read."}]}
     text = raw[:MAX_READ_BYTES].decode("utf-8", errors="replace")
