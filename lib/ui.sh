@@ -351,6 +351,9 @@ render_live() {
 	trap 'width="$(terminal_width)"' WINCH
 	shopt -s nullglob
 	local width frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' frame=0 drawn=0 running line pending="" queue trail_fd
+	local filled bar_full="━━━━━━━━" bar_empty="────────"
+	if [[ "$ICON_SET" == ascii ]]; then frames='-|/-'; bar_full="########"; bar_empty="--------"; fi
+	local remote_file remote_since remote_name oldest waiting
 	local native_progress=false percentage last_percentage=-1
 	[[ -n "${WT_SESSION:-}" || "${TERM_PROGRAM:-}" == ghostty || "${TERM:-}" == xterm-ghostty ]] && native_progress=true
 	local trail=() text fitted out zone dir total noun done_files suffix elapsed separator separator_width=0
@@ -380,6 +383,10 @@ render_live() {
 			if [[ -f "$LIVE_DIR/progress" ]]; then
 				read -r dir total noun <"$LIVE_DIR/progress"
 				done_files=("$dir"/*.done)
+				if ((width >= 60)) && [[ "$total" =~ ^[1-9][0-9]*$ ]]; then
+					filled=$((8 * ${#done_files[@]} / total))
+					suffix+=" ${bar_full:0:filled}${bar_empty:filled}"
+				fi
 				suffix+=" · ${#done_files[@]}/$total $noun"
 				if $native_progress && [[ "$total" =~ ^[1-9][0-9]*$ ]]; then
 					percentage=$((100 * ${#done_files[@]} / total))
@@ -393,12 +400,28 @@ render_live() {
 			suffix+=" · $elapsed"
 			text=""
 			[[ -f "$LIVE_DIR/activity" ]] && IFS= read -r text <"$LIVE_DIR/activity"
+			oldest=0 waiting=""
+			for remote_file in "$LIVE_DIR"/remote-[0-9]*; do
+				[[ "$remote_file" != *.tmp ]] || continue
+				{ IFS=$'\t' read -r remote_since remote_name <"$remote_file"; } 2>/dev/null || continue
+				[[ "$remote_since" =~ ^[0-9]+$ ]] || continue
+				if ((oldest == 0 || remote_since < oldest)); then oldest=$remote_since waiting=$remote_name; fi
+			done
+			if [[ -n "$waiting" ]]; then
+				text="$waiting · waiting for remote"
+				suffix=" · $((EPOCHSECONDS - oldest))s${suffix% · *}"
+			fi
+			if [[ -f "$LIVE_DIR/courier" ]]; then
+				local steps=("(>v>)[=]" "(^v^)[=]" "(>v>)[=]")
+				text="${steps[frame / 3 % 3]}  Sending archive"
+				suffix=" · $elapsed"
+			fi
 			fit_line fitted "$text" $((width - 5 - ${#suffix}))
 			if ((separator_width != width)); then
 				brand_rule separator $((width - 1))
 				separator_width=$width
 			fi
-			zone+="$separator"$'\n'"  $CYAN${frames:frame++%10:1}$RESET $TEXT$fitted$RESET$DIM$suffix$RESET"
+			zone+="$separator"$'\n'"  $CYAN${frames:frame++%${#frames}:1}$RESET $TEXT$fitted$RESET$DIM$suffix$RESET"
 			drawn=2
 			for line in "${trail[@]}"; do
 				fit_line fitted "$line" $((width - 7))

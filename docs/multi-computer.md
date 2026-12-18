@@ -13,6 +13,12 @@ sequenceDiagram
     B->>B: Link workspace context
 ```
 
+## Before switching computers
+
+Run `eng diff studio` to review workspace files to save and archive commits to exchange. It uses the remote state recorded by Git on this computer. An empty preview means there is nothing pending against that reference.
+
+Run `eng status -v` for the archive and project table, or `eng status --browse` to inspect a project. Search by workspace or repository name, press Enter, and review the current branch, changed files, branch tracking and local commits. A confirmed archive push makes notes available on the remote. Run `eng sync studio` on the other computer to receive them.
+
 ## Save and retry
 
 | Data | Command |

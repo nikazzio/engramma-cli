@@ -22,7 +22,8 @@
 
 - `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
 - Archive commits check common credential formats. `eng update` verifies release packages.
-- `eng status` prints archive files to save and commits to push for a status line or prompt.
+- `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
+- The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.
 - Sync lists personal files in `.worktreeinclude`, so new worktrees created by Claude Code receive them.
 - The performance benchmark measures warm runs with two and twenty repositories.
 
@@ -45,7 +46,6 @@ Not planned yet. Each idea starts from a problem seen in daily use.
 
 ### Agents and integrations
 
-- **MCP server.** Let agents list workspaces and repositories, read sync status, and save a note through Engramma, on top of the JSON output.
 - **More agents.** Adapters for other coding agents that read the same instructions and skills.
 
 ### Memory

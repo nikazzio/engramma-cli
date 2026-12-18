@@ -68,7 +68,7 @@ _eng() {
 				init) words+=" -n --dry-run" ;;
 				check | global) words+=" -v --verbose --refresh --json" ;;
 				list) words+=" --json" ;;
-				status) words+=" --short" ;;
+				status) words+=" --browse --short -v --verbose" ;;
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then

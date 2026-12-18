@@ -19,7 +19,7 @@ teardown() {
 	"$SYNC" note demo alpha "Repository note"
 	run "$SYNC" diff demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *docs/notes.md* && "$output" == *repo-notes/alpha.md* ]]
+	[[ "$output" == *"Save     workspaces/demo/docs/notes.md"* && "$output" == *"Save     workspaces/demo/repo-notes/alpha.md"* ]]
 	"$SYNC" save demo
 	run "$SYNC" changes demo
 	[ "$status" -eq 0 ]
@@ -83,4 +83,16 @@ HOOK
 	echo change >>"$NOTES/docs/guide.md"
 	"$SYNC" save demo
 	git -C "$ENGRAMMA_DIR" log -1 --format=%B | grep -qx 'Reviewed locally'
+}
+
+@test "an empty diff explains the result and uses terminal colors" {
+	git clone --quiet --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin main
+	run_in_terminal 100 '' '"$SYNC" diff demo'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Preview only. Remote status is based on the last fetch."* ]]
+	[[ "$output" == *$'\e['*"Archive preview"*"No workspace files to save."*"No archive commits to send or receive"* ]]
+	run "$SYNC" diff demo
+	[[ "$output" != *$'\e'* ]]
 }

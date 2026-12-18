@@ -153,14 +153,14 @@ push_from_other_computer() {
 	"$SYNC" sync demo >/dev/null
 	run "$SYNC" status
 	[ "$status" -eq 0 ]
-	[[ "$output" == "engramma ✓ all saved and sent · 1 workspace · 2 repos on this computer"* ]]
+	[[ "$output" == "engramma  Archive  o all saved and sent · 1 workspace · 2 repos on this computer"* ]]
 
 	echo "new note" >>"$NOTES/repo-notes/alpha.md"
 	local before
 	before="$(snapshot)"
 	run "$SYNC" status
 	[ "$status" -eq 0 ]
-	[[ "$output" == "engramma ●1 to save · 1 workspace"* ]]
+	[[ "$output" == "engramma  Archive  ●1 to save · 1 workspace"* ]]
 	[[ "$output" == *"save: eng save demo"* ]]
 	[ "$(snapshot)" = "$before" ]
 
@@ -171,7 +171,7 @@ push_from_other_computer() {
 	git -C "$other" push --quiet
 	git -C "$ENGRAMMA_DIR" fetch --quiet
 	run "$SYNC" status
-	[[ "$output" == "engramma ✓ all saved and sent ↓1 to receive"*"received just now"* ]]
+	[[ "$output" == "engramma  Archive  o all saved and sent ↓1 to receive"*"last fetch just now"* ]]
 	[[ "$output" == *"receive: eng sync"* ]]
 
 	run "$SYNC" sync demo --short
@@ -188,6 +188,8 @@ push_from_other_computer() {
 }
 
 @test "the status line rejects arguments and reports a missing archive on stderr" {
+	run "$SYNC" status --short --verbose
+	[ "$status" -eq 2 ]
 	run "$SYNC" status demo
 	[ "$status" -eq 2 ]
 	run "$SYNC" status --json
@@ -638,4 +640,50 @@ complete_eng() {
 	local summary="${output##*────}"
 	[[ "$summary" =~ archive[[:space:]]+Local-only\ archive ]]
 	[[ ! "$summary" =~ demo[[:space:]]+Local-only\ archive ]]
+}
+
+@test "status separates local project edits from an archive without an upstream" {
+	"$SYNC" sync demo >/dev/null
+	echo edit >"$WORKSPACE/alpha/local-file"
+	git -C "$ENGRAMMA_DIR" branch --unset-upstream
+	run "$SYNC" status -v
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"no tracked remote branch"*"Project code"*"demo/alpha  1 uncommitted file"* ]]
+	[[ "$output" != *"all saved and sent"* ]]
+}
+
+@test "terminal handoff shows the archive and both local checkouts against cached references" {
+	"$SYNC" sync demo >/dev/null
+	echo edit >"$WORKSPACE/alpha/local-file"
+	run_in_terminal 100 '' 'NO_COLOR=1 "$SYNC" status'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"all saved and sent"* ]]
+	[[ "$output" != *"demo/alpha"* && "$output" != *"THIS COMPUTER"* ]]
+	run_in_terminal 100 '' 'NO_COLOR=1 "$SYNC" status --verbose'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"THIS COMPUTER"*"REMOTE"*"Notes and rules"*"demo/alpha"*"Local work"*"demo/beta"*"Aligned"* ]]
+}
+
+@test "browsing requires a terminal and a filtered project opens its details" {
+	run "$SYNC" status --browse
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"needs an interactive terminal"* ]]
+	"$SYNC" sync demo >/dev/null
+	run_in_terminal 100 'alpha\nq\n' 'timeout 10 "$SYNC" status --browse'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Local branches and their upstreams"*"Commits absent from known remote branches"* ]]
+}
+
+@test "courier shows confirmation only for a confirmed archive push" {
+	mkdir -p "$XDG_CONFIG_HOME/engramma"
+	printf 'courier = true\n' >"$XDG_CONFIG_HOME/engramma/config"
+	echo outgoing >>"$NOTES/repo-notes/alpha.md"
+	run_in_terminal 100 '' '"$SYNC" save demo'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Archive branch confirmed by remote."* ]]
+	git -C "$ENGRAMMA_DIR" remote set-url --push origin "$TEST_ROOT/missing.git"
+	echo pending >>"$NOTES/repo-notes/alpha.md"
+	run_in_terminal 100 '' '"$SYNC" save demo'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Delivery unconfirmed."* && "$output" != *"Archive branch confirmed by remote."* ]]
 }

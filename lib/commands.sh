@@ -298,16 +298,65 @@ append_note() {
 	say_done "Note added to $(tilde "$file"). Send it with eng save $WORKSPACE_NAME."
 }
 
+preview_files() {
+	local mode="$1" symbol="$2" action="$3" color="$4" records="$5"
+	local record code file mark label tint change
+	[[ -n "$records" ]] || return 0
+	while IFS= read -r record; do
+		mark="$symbol" label="$action" tint="$color"
+		if [[ "$mode" == local ]]; then
+			code="${record:0:2}" file="${record:3}"
+		else
+			code="${record%%$'\t'*}" file="${record#*$'\t'}"
+		fi
+		case "$code" in
+			UU|AA|DD|AU|UA|UD|DU) mark="!" label="Compare" tint="$YELLOW" change="unmerged" ;;
+			*R*) change="renamed" ;;
+			*C*) change="copied" ;;
+			*D*) change="deleted" ;;
+			*A*|"??") change="added" ;;
+			*T*) change="type changed" ;;
+			*) change="modified" ;;
+		esac
+		printf '  %s%s %-8s%s %s  %s(%s)%s\n' "$tint" "$mark" "$label" "$RESET" "$file" "$DIM" "$change" "$RESET"
+	done <<<"$records"
+}
+
 workspace_diff() {
-	local paths
+	local -a paths
+	local changes outgoing="" incoming="" upstream=false ahead=0 behind=0
+	local send="↑" receive="↓"
+	if [[ "$ICON_SET" == ascii ]]; then send="->"; receive="<-"; fi
 	mapfile -t paths < <(workspace_save_paths "$WORKSPACE_NAME")
-	echo 'Changes to save in this workspace'
-	engramma_git status --porcelain --untracked-files=all -- "${paths[@]}" || return 1
-	if ! has_engramma_remote; then echo 'No upstream reference configured.'; return 0; fi
-	echo 'Files in outgoing commits (the push includes the whole branch)'
-	engramma_git diff --name-status '@{upstream}...HEAD' || return 1
-	echo 'Files in incoming commits (last fetched reference)'
-	engramma_git diff --name-status 'HEAD...@{upstream}'
+	changes="$(engramma_git status --porcelain --untracked-files=all -- "${paths[@]}")" || return 1
+	if has_engramma_remote; then
+		upstream=true
+		ahead="$(engramma_git rev-list --count '@{upstream}..HEAD')" || return 1
+		behind="$(engramma_git rev-list --count 'HEAD..@{upstream}')" || return 1
+		outgoing="$(engramma_git diff --name-status '@{upstream}...HEAD')" || return 1
+		incoming="$(engramma_git diff --name-status 'HEAD...@{upstream}')" || return 1
+	fi
+	printf '\n  %s%s%s  %sArchive preview%s\n' "$REPO" "$WORKSPACE_NAME" "$RESET" "$TITLE" "$RESET"
+	printf '  %sPreview only. Remote status is based on the last fetch.%s\n\n' "$DIM" "$RESET"
+	if [[ -n "$changes" ]]; then
+		printf '  %sWorkspace changes%s · files to save on this computer\n' "$TITLE" "$RESET"
+		preview_files local "$ICON_DONE" Save "$YELLOW" "$changes"
+	else
+		printf '  %s%s%s  No workspace files to save.\n' "$GREEN" "$ICON_OK" "$RESET"
+	fi
+	if ! $upstream; then
+		printf '  %s!%s  No upstream configured. Sending and receiving cannot be checked.\n' "$YELLOW" "$RESET"
+		return 0
+	fi
+	if ((ahead == 0 && behind == 0)); then
+		printf '  %s%s%s  No archive commits to send or receive as of the last known remote state.\n' "$GREEN" "$ICON_OK" "$RESET"
+	else
+		printf '\n  %sArchive branch%s · includes all workspaces\n' "$TITLE" "$RESET"
+		printf '  %s%s to send%s · %s%s to receive%s\n' "$YELLOW" "$(plural "$ahead" commit)" "$RESET" "$CYAN" "$(plural "$behind" commit)" "$RESET"
+		preview_files history "$send" Send "$YELLOW" "$outgoing"
+		preview_files history "$receive" Receive "$CYAN" "$incoming"
+	fi
+	return 0
 }
 
 workspace_changes() (

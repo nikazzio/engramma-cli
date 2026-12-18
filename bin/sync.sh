@@ -138,10 +138,10 @@ Commands
   add <ws> <url> [branch]  adds a repo to the workspace; eng sync clones it
   log                      shows the log of the last run
   config                   the settings of this computer: value, origin and meaning
-  status [--short]         the archive at a glance: files to save, commits to send and
-                           to receive, workspaces and repos here, last contact with the
-                           remote; --short: one line for a status line or prompt, files
-                           to save (●) and commits to push (↑), empty when all is sent
+  status                   archive summary and suggested actions
+    -v, --verbose          compare each project with its last known remote state
+    --browse               select a project and inspect branches and local commits
+    --short                prompt counts for files to save and commits to push
   detach <ws|global|all>   replaces the links with independent copies;
                            after detach all the archive can be deleted
 
@@ -211,7 +211,7 @@ command_help() {
 		add) syntax='add <workspace> <Git url> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
 		log) syntax='log'; example='eng log' ;;
 		config) syntax='config'; example='eng config' ;;
-		status) syntax='status [--short]'; example='eng status --short' ;;
+		status) syntax='status [--short | --verbose | --browse]'; example='eng status --short' ;;
 		session-start) syntax='session-start'; example='eng session-start' ;;
 		*) fail_usage "Unknown command: $1" ;;
 	esac
@@ -245,6 +245,8 @@ REQUIRE_PUSH=false
 REQUESTED_UNINSTALL=false
 PRUNE=false
 STATUS_SHORT=false
+STATUS_VERBOSE=false
+STATUS_BROWSE=false
 AGENTS_LOADED=false
 REFRESH=false
 TOOLS_INSTALL=false
@@ -294,6 +296,7 @@ while [[ $# -gt 0 ]]; do
 		-v | --verbose)
 			case "$COMMAND" in
 				check | sync | setup | detach) VERBOSE=true ;;
+				status) STATUS_VERBOSE=true ;;
 				*) fail_usage "eng $COMMAND does not accept options: $1" ;;
 			esac
 			;;
@@ -341,6 +344,10 @@ while [[ $# -gt 0 ]]; do
 			;;
 		--uninstall) REQUESTED_UNINSTALL=true ;;
 		--prune) PRUNE=true ;;
+		--browse)
+			[[ "$COMMAND" == status ]] || fail_usage "--browse only works with status"
+			STATUS_BROWSE=true STATUS_VERBOSE=true
+			;;
 		--short)
 			[[ "$COMMAND" == status ]] || fail_usage "--short only works with status"
 			STATUS_SHORT=true
@@ -388,6 +395,8 @@ if [[ -n "$REQUESTED_PATH" ]]; then
 	[[ ! "$REQUESTED_PATH" =~ [[:space:]] ]] || fail_usage "The directory cannot contain spaces: '$REQUESTED_PATH'"
 fi
 
+if $STATUS_SHORT && $STATUS_VERBOSE; then fail_usage "--short and --verbose cannot be combined"; fi
+if $STATUS_BROWSE && { [[ ! -t 0 || ! -t 1 || "${TERM:-dumb}" == dumb ]] || $NON_INTERACTIVE || $PLAIN; }; then fail_usage "--browse needs an interactive terminal"; fi
 if $NON_INTERACTIVE; then export GIT_TERMINAL_PROMPT=0; fi
 NETWORK_CHECKS=false
 if [[ "$MODE" == run ]] || $REFRESH; then NETWORK_CHECKS=true; fi
@@ -601,44 +610,119 @@ list_workspaces() {
 	echo "   ${GREEN}●${RESET} ${DIM}cloned on this computer   ${RESET}${DIM}○ not cloned yet · auto = develop if it exists, otherwise main${RESET}"
 }
 
-# eng status: the archive at a glance, from local state only. Always one line,
-# plus the commands to run when something is left to save.
+# Stack the two sides when the terminal is too narrow for aligned columns.
+handoff_row() {
+	local name="$1" here="$2" there="$3" color="$4" connector="━━━━▶"
+	[[ "$ICON_SET" != ascii ]] || connector="---->"
+	if ((OUTPUT_WIDTH < 68 || ${#name} > 23 || ${#here} > 23)); then
+		printf '  %s%s%s\n    %s  %s  %s%s%s\n' "$TEXT" "$name" "$RESET" "$here" "$connector" "$color" "$there" "$RESET"
+	else
+		printf '  %-23s %-23s %s%s%s  %s%s%s\n' "$name" "$here" "$DIM" "$connector" "$RESET" "$color" "$there" "$RESET"
+	fi
+}
+
 status_summary() {
-	local changed ahead=0 behind=0 workspace_count=0 repo_count=0 name entry folder line received remote=false
+	local changed ahead=0 behind=0 workspace_count=0 repo_count=0 name entry folder line received
 	changed="$(engramma_changed_files)"
+	local upstream=false detail
+	local -a project_work=() rows=() labels=() directories=()
+	local here there color counts detail_start archive_remote
 	if has_engramma_remote; then
-		remote=true
+		upstream=true
 		ahead="$(engramma_count '@{upstream}..HEAD')"
 		behind="$(engramma_count 'HEAD..@{upstream}')"
 	fi
-	if ((changed == 0 && ahead == 0)) && $remote; then
-		line="${GREEN}✓${RESET} all saved and sent"
-	elif ((changed == 0)); then
-		line="${GREEN}✓${RESET} all saved"
+	if ((changed == 0 && ahead == 0)); then
+		if $upstream; then line="${GREEN}$ICON_OK${RESET} all saved and sent"; else line="local archive only"; fi
 	else
 		line=""
 		((changed)) && line+="${YELLOW}●$changed${RESET} to save"
 		((ahead)) && line+="${line:+ }${YELLOW}↑$ahead${RESET} to send"
 	fi
 	((behind)) && line+=" ${CYAN}↓$behind${RESET} to receive"
-	$remote || line+=" ${YELLOW}· no remote branch: nothing is sent${RESET}"
 	while read -r name; do
 		[[ -n "$name" ]] || continue
 		load_workspace "$name"
 		workspace_count=$((workspace_count + 1))
 		while IFS= read -r entry; do
 			read -r folder _ <<<"$entry"
-			[[ -n "$folder" && -d "$WORKSPACE_DIR/$folder/.git" ]] && repo_count=$((repo_count + 1))
+			case "$folder" in "" | . | .. | .git | _workspace | -* | */* | *[[:cntrl:]]*) continue ;; esac
+			[[ -e "$WORKSPACE_DIR/$folder/.git" && ! -L "$WORKSPACE_DIR/$folder" ]] || continue
+			repo_count=$((repo_count + 1))
+			$STATUS_VERBOSE || continue
+			detail_start=${#project_work[@]}
+			while IFS= read -r detail; do
+				project_work+=("$name/$folder  $detail")
+			done < <(repo_unsaved_work "$WORKSPACE_DIR/$folder")
+			here="Clean working copy" there="No tracked upstream" color="$YELLOW"
+			counts="$(git -C "$WORKSPACE_DIR/$folder" rev-list --left-right --count 'HEAD...@{upstream}' 2>/dev/null)" || counts=""
+			if [[ -n "$counts" ]]; then
+				local sent pending
+				read -r sent pending <<<"$counts"
+				there="Aligned" color="$GREEN"
+				if ((sent || pending)); then there="$sent to send / $pending to receive" color="$YELLOW"; fi
+			fi
+			if ((${#project_work[@]} > detail_start)); then here="Local work (see below)"; color="$YELLOW"; fi
+			if $STATUS_BROWSE; then labels+=("$name/$folder"); directories+=("$WORKSPACE_DIR/$folder"); fi
+			rows+=("$name/$folder" "$here" "$there" "$color")
 		done < <(repo_entries)
 	done < <(present_workspaces)
-	line+=" ${DIM}· $(plural "$workspace_count" workspace) · $(plural "$repo_count" repo) on this computer"
+	local inventory
+	inventory="$(plural "$workspace_count" workspace) · $(plural "$repo_count" repo) on this computer"
 	if received="$(archive_last_fetch)"; then
-		line+=" · received $received"
+		inventory+=" · last fetch $received"
 	fi
-	echo "$(brand engramma) $line${RESET}"
+	if $STATUS_VERBOSE; then
+		printf '\n  %s  %sEnd of session%s\n  %s%s · last known references%s\n\n' "$(brand engramma)" "$TITLE" "$RESET" "$DIM" "$inventory" "$RESET"
+		if ((OUTPUT_WIDTH >= 68)); then printf '  %-23s %-23s        %s\n' "PROJECT" "THIS COMPUTER" "REMOTE"; else echo "  THIS COMPUTER -> REMOTE"; fi
+		archive_remote="No tracked upstream" color="$YELLOW"
+		if $upstream; then
+			archive_remote="$ahead to send / $behind to receive"
+			if ((ahead == 0 && behind == 0)); then archive_remote="Aligned"; color="$GREEN"; fi
+		fi
+		handoff_row "Notes and rules" "$(plural "$changed" 'changed file')" "$archive_remote" "$color"
+		local index
+		for ((index=0; index<${#rows[@]}; index+=4)); do handoff_row "${rows[@]:index:4}"; done
+		echo
+		if ! $upstream; then
+			echo "  Your archive has no tracked remote branch."
+		elif ((changed || ahead)); then
+			printf '  Before switching computers: %s to save, %s to send.\n' "$(plural "$changed" file)" "$(plural "$ahead" commit)"
+		else
+			echo "  Your saved notes are on the last known remote branch."
+		fi
+		if ((${#project_work[@]})); then
+			echo "  The project work listed below is still local."
+		fi
+	else
+		echo "$(brand engramma)  Archive  $line · $inventory"
+	fi
+	$upstream || $STATUS_VERBOSE || echo "  No upstream configured for this archive."
+	if ((${#project_work[@]})); then
+		echo "  Project code · local work (last known Git references)"
+		printf '    %s\n' "${project_work[@]}"
+	fi
 	((changed)) && echo "  ${DIM}save:${RESET} $(engramma_save_commands)"
 	((ahead && !changed)) && echo "  ${DIM}send:${RESET} ${CMD}git -C $(shell_path "$ENGRAMMA_DIR") push${RESET}"
 	((behind)) && echo "  ${DIM}receive:${RESET} ${CMD}eng sync${RESET}"
+	if $STATUS_BROWSE; then
+		local choice directory commits
+		if ((${#labels[@]} == 0)); then echo "  No local projects to browse."; return 0; fi
+		while choice="$("$PYTHON" "$LIB_DIR/terminal_picker.py" single "Project details" "" "${labels[@]}")"; do
+			directory="${directories[choice]}"
+			printf '\n  %s%s%s\n' "$TITLE" "${labels[choice]}" "$RESET"
+			git -C "$directory" --no-pager status --short --branch
+			printf '  Local branches and their upstreams\n'
+			git -C "$directory" --no-pager branch -vv --no-color
+			printf '  Commits absent from known remote branches (latest 20)\n'
+			commits="$(git -C "$directory" --no-pager log --oneline -20 HEAD --branches --not --remotes)" || return 1
+			printf '    %s\n' "${commits:-None}"
+			local answer
+			printf '  Enter returns to projects; q exits. '
+			IFS= read -r answer || break
+			[[ "$answer" != q ]] || break
+		done
+	fi
 	return 0
 }
 

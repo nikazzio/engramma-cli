@@ -147,3 +147,27 @@ teardown() {
 	[[ "$output" == *"Integrations: boost,tool"* ]]
 	[ "$(cat "$XDG_CONFIG_HOME"/engramma/integration-profiles/*)" = boost,tool ]
 }
+
+@test "symbol selection previews real icons and cancelling leaves configuration untouched" {
+	run_in_terminal 100 '7\n3\nq\n' 'env -u ENGRAMMA_ICONS "$SYNC" setup --wizard'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Choose 1, 2 or 3."*"o Using ascii symbols."*"Setup cancelled."* ]]
+	[ ! -e "$XDG_CONFIG_HOME/engramma/config" ]
+}
+
+@test "applying guided setup remembers the symbol choice alongside existing settings" {
+	mkdir -p "$XDG_CONFIG_HOME/engramma"
+	printf 'threads = 2\n' >"$XDG_CONFIG_HOME/engramma/config"
+	run_in_terminal 100 '3\n\n\nnone\ny\n' 'env -u ENGRAMMA_ICONS "$SYNC" setup --wizard'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"o Using ascii symbols."* ]]
+	run "$SYNC" config
+	[[ "$output" == *"threads"*"2"* && "$output" == *"icons"*"ascii"* ]]
+}
+
+@test "keyboard agent selection filters and toggles an agent before preview" {
+	run_in_terminal 100 '\n\n\n?\nclaude \n\n' 'timeout 12 "$SYNC" setup --wizard --dry-run'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Agents: claude"* && "$output" == *"Claude memory: off"* ]]
+	[ ! -e "$ARCHIVE_CONFIG" ]
+}

@@ -8,21 +8,20 @@ Require ttyd
 Require ffmpeg
 
 Set Shell bash
-Set FontSize 15
+Set FontSize 18
 Set Width 1200
-Set Height 560
+Set Height 580
 Set Padding 28
 Set Theme "Catppuccin Mocha"
-Set TypingSpeed 45ms
+Set TypingSpeed 38ms
 
 Hide
-Type "source scripts/demo-env.sh && unset NO_COLOR CI && export TERM=xterm-256color COLORTERM=truecolor PROMPT_COMMAND= PS1='$ ' && clear"
+Type "source scripts/demo-env.sh && eng sync studio --plain >/dev/null && eng note studio 'Staging uses port 8080' >/dev/null && echo 'courier = true' >> $XDG_CONFIG_HOME/engramma/config && unset NO_COLOR CI && export TERM=xterm-256color COLORTERM=truecolor PROMPT_COMMAND= PS1='$ ' && clear"
 Enter
 Wait+Line@60s /\$\s*$/
 Show
 
-Type "eng sync studio --dry-run"
-Sleep 400ms
+Type "eng diff studio"
 Enter
 Wait+Line@30s /\$\s*$/
 Sleep 3s
@@ -31,32 +30,23 @@ Hide
 Type "clear"
 Enter
 Show
-Type "eng sync studio"
-Sleep 400ms
+Type "eng save studio"
+Enter
+Wait+Line@30s /\$\s*$/
+Sleep 3s
+
+Type "eng save studio"
+Enter
+Wait+Line@30s /\$\s*$/
+Sleep 3s
+
+Hide
+Type "clear"
+Enter
+Show
+Type "eng status -v"
 Enter
 Wait+Line@30s /\$\s*$/
 Sleep 3s
 Screenshot docs/assets/engramma-demo.png
 Sleep 1s
-
-Hide
-Type "clear"
-Enter
-Show
-Type "echo 'Staging runs on port 8080' >> ~/engramma-data/workspaces/studio/notes.md"
-Enter
-Type "eng save studio"
-Sleep 400ms
-Enter
-Wait+Line@30s /\$\s*$/
-Sleep 3s
-
-Hide
-Type "clear"
-Enter
-Show
-Type "eng save studio"
-Sleep 400ms
-Enter
-Wait+Line@30s /\$\s*$/
-Sleep 4s

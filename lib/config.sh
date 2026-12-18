@@ -7,24 +7,25 @@
 # which wins over the file. A missing or invalid value means the default.
 
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/config"
-CONFIG_KEYS=(threads parallel icons theme workspaces_root logs_keep)
+CONFIG_KEYS=(threads parallel icons theme courier workspaces_root logs_keep)
 # shellcheck disable=SC2088 # the default is shown as written; config_path expands it
 declare -A CONFIG_DEFAULTS=(
-	[threads]=3 [parallel]=true [icons]=auto [theme]=auto
+	[courier]=false [threads]=3 [parallel]=true [icons]=auto [theme]=auto
 	[workspaces_root]="~/workspace" [logs_keep]=20
 )
 declare -A CONFIG_PATTERNS=(
-	[threads]='^[1-9][0-9]*$' [parallel]='^(true|false)$'
+	[courier]='^(true|false)$' [threads]='^[1-9][0-9]*$' [parallel]='^(true|false)$'
 	[icons]='^(auto|nerd|unicode|ascii)$' [theme]='^(auto|mocha|basic)$'
 	[workspaces_root]='^~?/[^[:space:]#]*$' [logs_keep]='^[1-9][0-9]*$'
 )
 declare -A CONFIG_EXPECTED=(
-	[threads]="a number from 1" [parallel]="true or false"
+	[courier]="true or false" [threads]="a number from 1" [parallel]="true or false"
 	[icons]="auto, nerd, unicode or ascii" [theme]="auto, mocha or basic"
 	[workspaces_root]="an absolute path or one starting with ~/, without spaces"
 	[logs_keep]="a number from 1"
 )
 declare -A CONFIG_DESCRIPTIONS=(
+	[courier]="show the archive courier during interactive pushes"
 	[threads]="repos cloned or updated at the same time"
 	[parallel]="false updates one repo at a time"
 	[icons]="symbols of the results; auto: unicode in a terminal, ascii elsewhere"
