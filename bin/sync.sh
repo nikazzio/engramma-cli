@@ -237,14 +237,12 @@ command_help() {
 	fi
 }
 
+# A usage error, in the style of the other outcomes: the reason after the
+# failure icon, the help command under it.
 fail_usage() {
 	JSON_READY=false
-	echo "$1" >&2
-	if [[ -n "${EXPLICIT_COMMAND:-}" ]]; then
-		echo "Help: eng $EXPLICIT_COMMAND --help" >&2
-	else
-		echo "Help: eng --help" >&2
-	fi
+	echo " ${RED}✗${RESET} $1" >&2
+	echo "   ${DIM}Help:${RESET} ${CMD}eng ${EXPLICIT_COMMAND:+$EXPLICIT_COMMAND }--help${RESET}" >&2
 	exit 2
 }
 
