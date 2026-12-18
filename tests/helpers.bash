@@ -2,7 +2,7 @@
 
 PYTHON="$(command -v /usr/bin/python3 || command -v python3)"
 export PYTHON
-export SYNC="$BATS_TEST_DIRNAME/../bin/sync.sh"
+export SYNC="${ENG_TEST_BINARY:-$BATS_TEST_DIRNAME/../bin/sync.sh}"
 # Bats 1.2 provides a run directory but no per-file directory.
 TEST_TEMPLATE="${BATS_FILE_TMPDIR:-${BATS_RUN_TMPDIR:?}/${BATS_TEST_FILENAME##*/}}/template"
 
