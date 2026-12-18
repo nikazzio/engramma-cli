@@ -148,7 +148,8 @@ wizard_archive() {
 					continue
 				fi
 				local address="$wizard_answer" status=0
-				wizard_check_remote "$address" || status=$?
+				# The preview changes nothing: no key, no agent, no network.
+				[[ "$MODE" == dry ]] || wizard_check_remote "$address" || status=$?
 				case "$status" in 1) return 1 ;; 2) continue ;; esac
 				wizard_kind=remote
 				wizard_source="$address"
@@ -391,9 +392,12 @@ wizard_offer_workspace() {
 # The Git identity signs the commits of the archive: without it the first save
 # fails. The wizard only shows how to set it.
 wizard_check_identity() {
-	local name email
-	name="$(git config --get user.name 2>/dev/null)"
-	email="$(git config --get user.email 2>/dev/null)"
+	local name email context=/
+	# Read where the archive commits are made: in the archive when it is a Git
+	# repository, otherwise outside any repository, not where setup was started.
+	[[ -n "$wizard_destination" && -d "$wizard_destination/.git" ]] && context="$wizard_destination"
+	name="$(git -C "$context" config --get user.name 2>/dev/null)"
+	email="$(git -C "$context" config --get user.email 2>/dev/null)"
 	if [[ -n "$name" && -n "$email" ]]; then
 		printf '   Git identity: %s <%s>\n' "$name" "$email"
 		return 0
@@ -438,6 +442,7 @@ wizard_prepare_ssh() {
 	# 2: no agent to talk to. 1: an agent without keys.
 	if ((agent_status == 2)); then
 		eval "$(ssh-agent -s)" >/dev/null
+		WIZARD_AGENT_PID="${SSH_AGENT_PID:-}"
 	fi
 	echo "   The SSH agent holds no key: a key protected by a passphrase cannot be used without it."
 	wizard_read "Load your key now (ssh-add asks for its passphrase)? [Y/n, q cancel]" || return 1
@@ -447,14 +452,51 @@ wizard_prepare_ssh() {
 	return 0
 }
 
+# The pages where Git hosts publish the fingerprints of their SSH host keys.
+host_fingerprints_page() {
+	case "$1" in
+		github.com) echo "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints" ;;
+		gitlab.com) echo "https://docs.gitlab.com/user/gitlab_com/#ssh-host-keys-fingerprints" ;;
+		bitbucket.org) echo "https://support.atlassian.com/bitbucket-cloud/docs/configure-ssh-and-two-step-verification/" ;;
+		*) echo "the documentation of $1" ;;
+	esac
+}
+
+# A host never seen by SSH on this computer: its key fingerprints are shown to
+# compare with the ones the host publishes, and added to known_hosts only when
+# the user confirms. Without that, batch mode refuses the host.
+wizard_trust_host() {
+	local host="$1" port="$2" name="$1" scanned fingerprints
+	[[ -z "$port" ]] || name="[$host]:$port"
+	ssh-keygen -F "$name" >/dev/null 2>&1 && return 0
+	scanned="$(ssh-keyscan ${port:+-p "$port"} -T 10 "$host" 2>/dev/null)"
+	[[ -n "$scanned" ]] || return 0
+	fingerprints="$(ssh-keygen -lf - <<<"$scanned" 2>/dev/null | awk '{ print "      " $2 " (" $NF ")" }')"
+	echo "   SSH has never connected to $host from this computer. Its keys:"
+	echo "$fingerprints"
+	echo "   Compare them with $(host_fingerprints_page "$host")."
+	wizard_read "Do they match? Trust $host and add it to ~/.ssh/known_hosts? [y/N, q cancel]" || return 1
+	[[ "${wizard_answer,,}" == y || "${wizard_answer,,}" == yes ]] || return 0
+	[[ -d "$HOME/.ssh" ]] || mkdir -m 700 "$HOME/.ssh"
+	printf '%s\n' "$scanned" >>"$HOME/.ssh/known_hosts"
+	echo "   $host added to ~/.ssh/known_hosts."
+}
+
 # Whether the archive answers, with git ls-remote and no prompts. On failure:
 # the public keys to register and where, then check again, back or continue.
 # Returns 1 to cancel, 2 to go back.
 wizard_check_remote() {
-	local address="$1" host output key
+	local address="$1" host port="" output key
 	host="$(ssh_host_of_url "$address")"
+	# ssh://[user@]host[:port]/path is an SSH address too.
+	if [[ -z "$host" && "$address" =~ ^ssh://([^/@]+@)?([^/:]+)(:([0-9]+))?/ ]]; then
+		host="${BASH_REMATCH[1]}${BASH_REMATCH[2]}" port="${BASH_REMATCH[4]}"
+	fi
 	WIZARD_PUBLIC_KEYS=()
-	if [[ -n "$host" ]]; then wizard_prepare_ssh || return 1; fi
+	if [[ -n "$host" ]]; then
+		wizard_prepare_ssh || return 1
+		wizard_trust_host "${host#*@}" "$port" || return 1
+	fi
 	while :; do
 		echo "   Checking access to $address..."
 		if output="$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" GIT_TERMINAL_PROMPT=0 \
@@ -504,12 +546,14 @@ run_setup_wizard() (
 	printf '\n  %s  %sEngramma guided setup%s\n' "$(brand engramma)" "$TITLE" "$RESET"
 	printf '  %sEnter accepts the default. Type q to cancel.%s\n' "$DIM" "$RESET"
 	wizard_appearance || { echo "Setup cancelled."; return 0; }
-	wizard_check_identity
+	# An SSH agent started by the wizard holds keys only for this setup.
+	trap '[[ -z "${WIZARD_AGENT_PID:-}" ]] || kill "$WIZARD_AGENT_PID" 2>/dev/null' EXIT
+	trap 'exit 130' INT TERM
 	while :; do
 		case "$step" in
 			archive)
 				wizard_archive
-				case $? in 0) step=agents ;; 2) return 1 ;; *) break ;; esac
+				case $? in 0) wizard_check_identity; step=agents ;; 2) return 1 ;; *) break ;; esac
 				;;
 			agents)
 				wizard_choose_agents
