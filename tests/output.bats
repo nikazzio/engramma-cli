@@ -291,3 +291,14 @@ log_files() {
 	[[ "$output" == *"waiting for remote"* ]]
 	[[ "$output" =~ demo/(alpha|beta).*waiting\ for\ remote ]]
 }
+
+@test "the summary lists what changed and groups the messages by kind, each place on its own line" {
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"changed ("*")"*"demo/alpha"*"demo/beta"* ]]
+
+	echo change >"$WORKSPACE/alpha/new.txt"
+	run "$SYNC" check
+	[[ "$output" != *"changed ("* ]]
+	[[ "$output" == *"local changes and outdated repos ("*$'\n'"   demo/alpha"$'\n'"     1 uncommitted file"* ]]
+}
