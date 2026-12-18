@@ -230,3 +230,12 @@ teardown() {
 	run "$SYNC" check --refresh
 	((SECONDS - started < 5))
 }
+
+@test "default_agents refuses an agent named twice" {
+	run "$SYNC" config set default_agents claude,claude
+	[ "$status" -eq 2 ]
+	echo "default_agents = codex,codex" >"$CONFIG"
+	run "$SYNC" config
+	[[ "$output" == *"default_agents"*"archive"*"default"* ]]
+	[[ "$output" == *"default_agents = codex,codex is not valid"* ]]
+}

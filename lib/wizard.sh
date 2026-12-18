@@ -163,7 +163,9 @@ wizard_archive() {
 		esac
 		wizard_destination="$(realpath -m -- "$input")" || continue
 		check_saved_archive "$wizard_destination" || continue
-		wizard_agents=none
+		# A new or cloned archive proposes default_agents of eng config, memory off.
+		wizard_agents="$(config_value default_agents)"
+		[[ "$wizard_agents" != archive ]] || wizard_agents=none
 		wizard_memory=off
 		if [[ "$wizard_kind" == local ]]; then
 			"$wizard_program" --data-dir "$wizard_destination" --print-data-dir >/dev/null || continue

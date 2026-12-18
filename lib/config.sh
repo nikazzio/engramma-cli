@@ -63,16 +63,28 @@ config_file_value() {
 	sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*([^#[:space:]]*).*/\1/p" "$CONFIG_FILE" | tail -n 1
 }
 
+# Whether a value is valid for a key: its pattern, and for default_agents no
+# agent named twice.
+config_valid() {
+	[[ "$2" =~ ${CONFIG_PATTERNS[$1]} ]] || return 1
+	[[ "$1" == default_agents ]] || return 0
+	local agent seen=,
+	for agent in ${2//,/ }; do
+		[[ "$seen" != *",$agent,"* ]] || return 1
+		seen+="$agent,"
+	done
+}
+
 # Sets CONFIG_VALUE to the value in use for a key and CONFIG_SOURCE to where it
 # comes from: the variable, file or default.
 config_setting() {
 	local key="$1" variable="${CONFIG_ENV[$1]:-}" value
-	if [[ -n "$variable" && -n "${!variable:-}" && "${!variable}" =~ ${CONFIG_PATTERNS[$key]} ]]; then
+	if [[ -n "$variable" && -n "${!variable:-}" ]] && config_valid "$key" "${!variable}"; then
 		CONFIG_VALUE="${!variable}" CONFIG_SOURCE="$variable"
 		return
 	fi
 	value="$(config_file_value "$key")"
-	if [[ -n "$value" && "$value" =~ ${CONFIG_PATTERNS[$key]} ]]; then
+	if [[ -n "$value" ]] && config_valid "$key" "$value"; then
 		CONFIG_VALUE="$value" CONFIG_SOURCE=file
 		return
 	fi
@@ -103,11 +115,11 @@ config_problems() {
 	fi
 	for key in "${CONFIG_KEYS[@]}"; do
 		value="$(config_file_value "$key")"
-		if [[ -n "$value" && ! "$value" =~ ${CONFIG_PATTERNS[$key]} ]]; then
+		if [[ -n "$value" ]] && ! config_valid "$key" "$value"; then
 			echo "$key = $value is not valid (expected ${CONFIG_EXPECTED[$key]}): using ${CONFIG_DEFAULTS[$key]}"
 		fi
 		variable="${CONFIG_ENV[$key]:-}"
-		if [[ -n "$variable" && -n "${!variable:-}" && ! "${!variable}" =~ ${CONFIG_PATTERNS[$key]} ]]; then
+		if [[ -n "$variable" && -n "${!variable:-}" ]] && ! config_valid "$key" "${!variable}"; then
 			echo "$variable=${!variable} is not valid (expected ${CONFIG_EXPECTED[$key]})"
 		fi
 	done
@@ -215,7 +227,7 @@ config_command() {
 	case "$action" in
 		get) config_value "$key"; echo ;;
 		set)
-			[[ "$value" =~ ${CONFIG_PATTERNS[$key]} ]] ||
+			config_valid "$key" "$value" ||
 				fail_usage "Invalid value for $key: '$value' (expected ${CONFIG_EXPECTED[$key]})"
 			if ! { lock_config && config_file_set "$key" "$value"; }; then
 				say_fail "cannot write $(tilde "$CONFIG_FILE")"

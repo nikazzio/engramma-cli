@@ -180,3 +180,11 @@ teardown() {
 	python3 "$program/lib/terminal_picker.py" single Test "" one </dev/null >/dev/null 2>&1 || true
 	[ ! -e "$program/lib/__pycache__" ]
 }
+
+@test "a new archive in the wizard proposes default_agents of eng config" {
+	mkdir -p "$XDG_CONFIG_HOME/engramma"
+	echo "default_agents = codex" >"$XDG_CONFIG_HOME/engramma/config"
+	run_in_terminal 110 '\n\n\nn\n' '"$SYNC" setup --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Agents [codex"* && "$output" == *"Agents: codex"* ]]
+}
