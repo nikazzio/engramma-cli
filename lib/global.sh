@@ -512,15 +512,23 @@ offer_install() {
 	command -v "$program" >/dev/null && bash -n -c "$hint" 2>/dev/null || return 1
 	ask "${REF}$command${RESET} is missing: run ${CMD}$hint${RESET} now? [y/N]"
 	[[ "$ASK_ANSWER" == y || "$ASK_ANSWER" == yes ]] || return 1
-	activity "$BLOCK_TITLE › $program"
-	output="$(bash -c "$hint" 2>&1 </dev/tty)"
-	log_output "$output"
+	# The installer may ask for a password or a confirmation: the live zone stops
+	# and its output goes to the terminal as it comes, and to the log.
+	local resume=false
+	[[ -n "$LIVE_PID" ]] && resume=true && stop_activity
+	printf '        %s$ %s%s\n' "$DIM" "$hint" "$RESET" >/dev/tty
+	if [[ -n "$LOG_FD" ]]; then
+		bash -c "$hint" </dev/tty 2>&1 | tee >(cat >&"$LOG_FD") >/dev/tty
+	else
+		bash -c "$hint" </dev/tty >/dev/tty 2>&1
+	fi
+	$resume && start_activity
 	hash -r
 	if command -v "$command" >/dev/null; then
 		ok "${REF}$command${RESET} installed with ${CMD}$hint${RESET}"
 		return 0
 	fi
-	problem "${REF}$command${RESET} still not found after ${CMD}$hint${RESET} ${DIM}($(grep -v '^[[:space:]]*$' <<<"$output" | tail -n 1); a new terminal may be needed)${RESET}"
+	problem "${REF}$command${RESET} still not found after ${CMD}$hint${RESET} ${DIM}(see its output above; a new terminal may be needed)${RESET}"
 	return 0
 }
 
