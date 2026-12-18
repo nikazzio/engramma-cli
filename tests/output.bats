@@ -249,6 +249,10 @@ log_files() {
 }
 
 @test "the header shows the version, the agents, Claude memory sync and the session-start hook" {
+	mkdir -p "$HOME/.local/bin"
+	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
+	cp "$HOME/.local/bin/claude" "$HOME/.local/bin/codex"
+	chmod +x "$HOME/.local/bin/"{claude,codex}
 	"$SYNC" setup --agents claude --claude-memory off >/dev/null
 	run "$SYNC" check
 	[[ "$output" == *"v$(cat "$BATS_TEST_DIRNAME/../VERSION") · agents claude · Claude memory sync off · session-start hook off"* ]]
