@@ -37,16 +37,29 @@ if [[ -e "$PROGRAM_DIR" ]]; then
 fi
 
 # The highest version among the published releases, betas included, as eng update does.
-version="$(curl -fsSL "$RELEASES_API" | python3 -c '
-import json, re, sys
+version="$(python3 - "$RELEASES_API" <<'PY'
+import json, re, subprocess, sys
 pattern = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?")
 def key(version):
     major, minor, patch, beta = pattern.fullmatch(version).groups()
     return int(major), int(minor), int(patch), beta is None, int(beta or 0)
-versions = [r["tag_name"].removeprefix("v") for r in json.load(sys.stdin) if not r["draft"]]
-versions = [v for v in versions if pattern.fullmatch(v)]
+api = sys.argv[1]
+separator = "&" if "?" in api else "?"
+versions = []
+page = 1
+while True:
+    url = api if page == 1 else f"{api}{separator}page={page}"
+    releases = json.loads(subprocess.check_output(["curl", "-fsSL", "--max-time", "20", url]))
+    for release in releases:
+        version = release["tag_name"].removeprefix("v")
+        if not release["draft"] and pattern.fullmatch(version):
+            versions.append(version)
+    if len(releases) < 100:
+        break
+    page += 1
 print(max(versions, key=key) if versions else "")
-')" || fail "cannot read the list of releases"
+PY
+)" || fail "cannot read the list of releases"
 [[ -n "$version" ]] || fail "no published release found"
 
 parent="$(dirname "$PROGRAM_DIR")"

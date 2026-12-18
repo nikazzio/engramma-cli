@@ -115,7 +115,7 @@ remove_recorded_installation() {
 		if [[ "$current" == link:* ]]; then UNINSTALL_LINKS[$file]=1; fi
 		if [[ "$current" == "$expected" && "$current" != absent ]] && outside_project_checkout "$file"; then
 			if [[ "$MODE" == dry ]]; then
-				would "rimuoverei $(path "$file")"
+				would "would remove $(path "$file")"
 			else
 				removal=0
 				remove_unchanged_file "$file" "$expected" || removal=$?

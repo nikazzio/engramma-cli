@@ -172,6 +172,8 @@ attach_archive() {
 	[[ "$MODE" == dry ]] && setup_args+=(-n)
 	$VERBOSE && setup_args+=(-v)
 	$PLAIN && setup_args+=(--plain)
+	[[ -z "$COLOR_FLAG" ]] || setup_args+=(--color "$COLOR_FLAG")
+	[[ -z "$REQUESTED_SESSION_START" ]] || setup_args+=(--session-start "$REQUESTED_SESSION_START")
 	$NON_INTERACTIVE && setup_args+=(--non-interactive)
 	[[ -z "$REQUESTED_AGENTS" ]] || setup_args+=(--agents "$REQUESTED_AGENTS")
 	[[ -z "$REQUESTED_CLAUDE_MEMORY" ]] || setup_args+=(--claude-memory "$REQUESTED_CLAUDE_MEMORY")
