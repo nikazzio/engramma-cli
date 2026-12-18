@@ -385,6 +385,8 @@ repo_unsaved_work() {
 	while IFS='|' read -r branch upstream track; do
 		if [[ -z "$upstream" ]]; then
 			is_on_any_remote "$repo" "$branch" || echo "branch $branch is local only, never pushed according to the Git references of this computer"
+		elif [[ "$track" == gone ]]; then
+			is_on_any_remote "$repo" "$branch" || echo "branch $branch: upstream gone; commits only on this computer"
 		elif [[ "$track" == *ahead* ]]; then
 			echo "branch $branch: $(plural "$(sed -E 's/.*ahead ([0-9]+).*/\1/' <<<"$track")" commit) not pushed according to the Git references of this computer"
 		fi

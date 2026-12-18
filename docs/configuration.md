@@ -26,6 +26,7 @@ threads = 3                    # repos cloned or updated at the same time
 parallel = true                # false updates one repo at a time
 icons = auto                   # auto, nerd, unicode or ascii
 theme = auto                   # auto, mocha or basic
+courier = false                # optional animated archive delivery indicator
 workspaces_root = ~/workspace  # where workspace directories are created
 logs_keep = 20                 # run logs kept
 ```
@@ -35,6 +36,7 @@ logs_keep = 20                 # run logs kept
 | `threads` | `3` | a number from 1 | Repositories cloned or updated at the same time. `eng sync --jobs` overrides it for one run. |
 | `parallel` | `true` | `true`, `false` | `false` updates one repository at a time. |
 | `icons` | `auto` | `auto`, `nerd`, `unicode`, `ascii` | Result symbols. `auto` uses `unicode` in a terminal and `ascii` in pipes and logs. `nerd` needs a Nerd Font. |
+| `courier` | `false` | `true`, `false` | Animate a small courier during an interactive archive push. It reports delivery when Git confirms the branch. Plain output, pipes and non-animated terminals omit it. |
 | `theme` | `auto` | `auto`, `mocha`, `basic` | Colors. `auto` uses `mocha` on truecolor terminals and `basic` elsewhere. |
 | `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/`, without spaces | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
 | `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |
@@ -51,6 +53,7 @@ logs_keep = 20                 # run logs kept
    parallel         true           default        false updates one repo at a time
    icons            nerd           ENGRAMMA_ICONS symbols of the results; auto: unicode in a terminal, ascii elsewhere
    theme            auto           default        colors; auto: mocha on truecolor terminals, basic elsewhere
+   courier          false          default        show the archive courier during interactive pushes
    workspaces_root  ~/workspace    default        where the directories of the workspaces are created
    logs_keep        20             default        how many run logs are kept
 ```

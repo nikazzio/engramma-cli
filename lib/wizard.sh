@@ -13,10 +13,62 @@ automatic_setup_wizard() {
 	fi
 }
 
+wizard_stage() {
+	local stage="$1" caption="$2" hint="$3" rule width="$OUTPUT_WIDTH"
+	((width <= 70)) || width=70
+	if ! $PLAIN; then
+		if [[ "$ICON_SET" == ascii ]]; then printf -v rule '%*s' "$width" ''; rule="${rule// /-}"; else brand_rule rule "$width"; fi
+		printf '\n%s%s%s\n' "$DIM" "$rule" "$RESET"
+	fi
+	printf '\n  %s%s. %s%s\n  %s%s%s\n\n' "$TITLE" "$stage" "$caption" "$RESET" "$DIM" "$hint" "$RESET"
+}
+
+wizard_option() {
+	archive_options+=("$2")
+	printf '   %s[%s]%s  %s\n' "$CYAN" "$1" "$RESET" "$2"
+}
+
 wizard_read() {
-	printf '%s ' "$1"
+	printf '\n  %s>%s %s ' "$CYAN" "$RESET" "$1"
 	IFS= read -r -u "$wizard_tty" wizard_answer || return 1
 	[[ "$wizard_answer" != q ]]
+}
+
+wizard_appearance() {
+	$PLAIN && return 0
+	[[ -t 1 && -z "${ENGRAMMA_ICONS:-}" ]] || return 0
+	local current choice default=2 set number=0
+	current="$(config_value icons)"
+	if [[ "$current" != auto ]] && ! $REQUESTED_WIZARD; then return 0; fi
+	case "$current" in nerd) default=1 ;; ascii) default=3 ;; esac
+	printf '\n%sTerminal appearance%s\nChoose a row with three clear, aligned symbols.\n\n' "$TITLE" "$RESET"
+	for set in nerd unicode ascii; do
+		load_icons "$set"
+		number=$((number + 1))
+		printf '  [%d]  %s%s%s Done    %s%s%s Warning    %s%s%s Error\n' \
+			"$number" "$GREEN" "$ICON_OK" "$RESET" "$YELLOW" "$ICON_WARN" "$RESET" "$RED" "$ICON_ERR" "$RESET"
+	done
+	while wizard_read "Symbols [enter=$default, q cancel]"; do
+		choice="${wizard_answer:-$default}"
+		case "$choice" in
+			1) wizard_icons=nerd ;;
+			2) wizard_icons=unicode ;;
+			3) wizard_icons=ascii ;;
+			*) echo "Choose 1, 2 or 3."; continue ;;
+		esac
+		export ENGRAMMA_ICONS="$wizard_icons"
+		load_icons
+		printf '  %s Using %s symbols.\n' "$ICON_OK" "$wizard_icons"
+		return 0
+	done
+	return 1
+}
+
+wizard_save_appearance() {
+	[[ -n "$wizard_icons" ]] || return 0
+	[[ "$(config_file_value icons)" != "$wizard_icons" ]] || return 0
+	mkdir -p -- "${CONFIG_FILE%/*}" &&
+		printf '\nicons = %s\n' "$wizard_icons" >>"$CONFIG_FILE"
 }
 
 wizard_profile_defaults() {
@@ -31,22 +83,32 @@ wizard_profile_defaults() {
 }
 
 wizard_archive() {
-	local choice input
-	printf '\n%s\n' "1. Archive"
+	local choice input archive_options=()
+	wizard_stage 1 "Archive" "Where should this computer keep your private context?"
 	if $HAS_ARCHIVE; then
 		printf '   Selected archive: %s\n' "$(tilde "$ENGRAMMA_DIR")"
-		echo "   [1] Use this archive"
+		wizard_option 1 "Use this archive"
 		if [[ -e "$ARCHIVE_CONFIG_FILE" ]]; then
 			echo "   To link another one, detach the saved archive with eng detach all."
 		else
-			echo "   [2] Link a directory   [3] Clone a private repository   [4] Create an archive"
+			wizard_option 2 "Link an existing directory"
+			wizard_option 3 "Clone a private repository"
+			wizard_option 4 "Create an empty archive"
 		fi
 	else
 		[[ -z "$ARCHIVE_PATH" ]] || echo "   $ARCHIVE_ERROR"
-		echo "   [1] Create an archive   [2] Link a directory   [3] Clone a private repository"
+		wizard_option 1 "Create an empty archive"
+		wizard_option 2 "Link an existing directory"
+		wizard_option 3 "Clone a private repository"
 	fi
 
+	if ! $PLAIN; then echo "   Type ? to choose with the arrow keys."; fi
 	while wizard_read "Choice [1, q cancel]"; do
+		if [[ "$wizard_answer" == '?' ]] && ! $PLAIN; then
+			local index
+			index="$("$PYTHON" "$LIB_DIR/terminal_picker.py" single Archive "" "${archive_options[@]}")" || continue
+			wizard_answer=$((index + 1))
+		fi
 		choice="${wizard_answer:-1}"
 		if $HAS_ARCHIVE && [[ "$choice" == 1 ]]; then
 			wizard_kind=reuse
@@ -115,17 +177,35 @@ wizard_archive() {
 	return 1
 }
 
+wizard_multiselect() {
+	local caption="$1" current="$2" i picked
+	shift 2
+	local options=("$@") defaults=() values=() indices=()
+	for i in "${!options[@]}"; do
+		if [[ "$current" == all || ",$current," == *",${options[i]},"* ]]; then defaults+=("$i"); fi
+	done
+	local IFS=,
+	picked="$("$PYTHON" "$LIB_DIR/terminal_picker.py" multi "$caption" "${defaults[*]}" "${options[@]}")" || return 1
+	IFS=' ' read -ra indices <<<"$picked"
+	for i in "${indices[@]}"; do values+=("${options[i]}"); done
+	wizard_answer="${values[*]:-none}"
+}
+
 wizard_choose_agents() {
 	local agent state
-	printf '\n%s\n' "2. Agents"
+	wizard_stage 2 "Agents" "Select the agents that should receive your project context."
 	for agent in "${KNOWN_AGENTS[@]}"; do
 		state="not installed"
 		command -v "$agent" >/dev/null && state="installed"
 		printf '   %-8s %s\n' "$agent" "$state"
 	done
 	echo "   Write the names separated by commas, or none."
+	if ! $PLAIN; then echo "   Type ? for the keyboard menu (Space selects multiple agents)."; fi
 	while wizard_read "Agents [$wizard_agents, b back, q cancel]"; do
 		[[ "$wizard_answer" != b ]] || return 2
+		if [[ "$wizard_answer" == '?' ]] && ! $PLAIN; then
+			wizard_multiselect Agents "$wizard_agents" "${KNOWN_AGENTS[@]}" || continue
+		fi
 		wizard_answer="${wizard_answer//[[:space:]]/}"
 		wizard_answer="${wizard_answer:-$wizard_agents}"
 		if valid_agent_list "$wizard_answer"; then
@@ -141,7 +221,7 @@ wizard_choose_memory() {
 	local default=N
 	agent_in_list "$wizard_agents" claude || return 0
 	[[ "$wizard_memory" != on ]] || default=Y
-	printf '\n%s\n' "3. Claude memory"
+	wizard_stage 3 "Claude memory" "Choose whether project memories travel with your archive."
 	echo "   You can keep in the private archive the memories Claude writes for your projects."
 	while wizard_read "Sync the memory? [y/n, enter=$default, b back, q cancel]"; do
 		local answer="${wizard_answer:-$default}"
@@ -182,7 +262,7 @@ wizard_setup_command() {
 wizard_preview() {
 	local memory="off"
 	if agent_in_list "$wizard_agents" claude && [[ "$wizard_memory" == on ]]; then memory="on"; fi
-	printf '\n%s\n' "5. Preview: nothing has been changed yet"
+	wizard_stage 5 "Preview: nothing has been changed yet" "Review the destination and the choices below before applying."
 	printf '   Archive: %s\n   Agents: %s\n   Claude memory: %s\n' "$(tilde "$wizard_destination")" "$wizard_agents" "$memory"
 	[[ -z "$wizard_integrations" ]] || printf '   Integrations: %s\n' "$wizard_integrations"
 	case "$wizard_kind" in
@@ -209,11 +289,15 @@ wizard_choose_integrations() {
 	local profile
 	profile="$(integration_profile_path "$wizard_destination")" || return 1
 	if [[ -f "$profile" ]]; then default="$(head -n 1 "$profile")"; fi
-	printf '\n%s\n' "4. Integrations"
+	wizard_stage 4 "Integrations" "Select the integrations you use on this computer."
 	printf '   In the archive: %s\n' "${names[*]}"
 	echo "   Write the ones active on this computer separated by commas, all or none."
 	echo "   The others keep their hooks and files in the archive, for the other computers."
+	if ! $PLAIN; then echo "   Type ? to select integrations with Space."; fi
 	while wizard_read "Integrations [$default, b back, q cancel]"; do
+		if [[ "$wizard_answer" == '?' ]] && ! $PLAIN; then
+			wizard_multiselect Integrations "$default" "${names[@]}" || continue
+		fi
 		[[ "$wizard_answer" != b ]] || return 2
 		wizard_answer="${wizard_answer//[[:space:]]/}"
 		wizard_answer="${wizard_answer:-$default}"
@@ -244,10 +328,16 @@ wizard_offer_workspace() {
 		[[ " $RESERVED_NAMES " != *" $workspace "* ]] && is_workspace "$workspace" && list+=("$workspace")
 	done
 	((${#list[@]})) || return 0
-	printf '\n%s\n' "6. First workspace"
+	wizard_stage 6 "First workspace" "Pick a workspace to bring onto this computer."
 	printf '   Available: %s\n' "${list[*]}"
 	echo "   Sync can clone or update the repos and push notes and memory to the archive remote."
+	if ! $PLAIN; then echo "   Type ? to search workspaces with the keyboard."; fi
 	while wizard_read "Workspace to sync [enter to skip]"; do
+		if [[ "$wizard_answer" == '?' ]] && ! $PLAIN; then
+			local index
+			index="$("$PYTHON" "$LIB_DIR/terminal_picker.py" single Workspace "" "${list[@]}")" || continue
+			wizard_answer="${list[index]}"
+		fi
 		[[ -n "$wizard_answer" ]] || return 0
 		if [[ " ${list[*]} " == *" $wizard_answer "* ]] && is_workspace "$wizard_answer"; then
 			local -a invocation=("$wizard_program")
@@ -268,12 +358,14 @@ wizard_offer_workspace() {
 run_setup_wizard() (
 	local wizard_tty wizard_answer="" wizard_program="$PROGRAM_DIR/bin/sync.sh"
 	local wizard_kind="" wizard_source="" wizard_destination="" wizard_agents=none wizard_memory=off wizard_integrations=""
-	local step=archive result
+	local step=archive result wizard_icons=""
 	if ! { exec {wizard_tty}<>/dev/tty; } 2>/dev/null; then
 		say_fail "the guided setup needs an interactive terminal"
 		return 2
 	fi
-	echo "Engramma guided setup"
+	printf '\n  %s  %sEngramma guided setup%s\n' "$(brand engramma)" "$TITLE" "$RESET"
+	printf '  %sEnter accepts the default. Type q to cancel.%s\n' "$DIM" "$RESET"
+	wizard_appearance || { echo "Setup cancelled."; return 0; }
 	while :; do
 		case "$step" in
 			archive)
@@ -308,6 +400,7 @@ run_setup_wizard() (
 						y | yes)
 							if [[ "$wizard_kind" == new ]]; then "$wizard_program" init "$wizard_destination" || return; fi
 							wizard_setup_command apply || return
+							wizard_save_appearance || { say_fail "Could not save terminal appearance."; return 1; }
 							wizard_offer_workspace
 							return
 							;;

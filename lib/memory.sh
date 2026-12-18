@@ -372,6 +372,14 @@ memory_pending_send() {
 # ref (especially for save, which deliberately does not fetch).
 push_archive_with_memory_report() {
 	local output status ref flag mapping result from to confirmed=false
+	local courier=false own_display=false
+	if $LIVE && [[ "$(config_value courier)" == true ]]; then
+		courier=true
+		[[ -n "$LIVE_PID" ]] || own_display=true
+		start_activity
+		# shellcheck disable=SC2153 # start_activity sets LIVE_DIR in lib/ui.sh.
+		touch "$LIVE_DIR/courier"
+	fi
 	ref="$(engramma_git symbolic-ref -q HEAD)" || ref=""
 	output="$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" engramma_git push --porcelain 2>/dev/null)"
 	status=$?
@@ -396,6 +404,15 @@ push_archive_with_memory_report() {
 			memory_git_changes push pushed "" "$from" "$to" || true
 		fi
 	done <<<"$output"
+	if $courier; then
+		rm -f -- "$LIVE_DIR/courier"
+		if ((status == 0)) && $confirmed; then
+			put "  ${GREEN}(^v^)  Archive branch confirmed by remote.${RESET}"
+		else
+			put "  ${YELLOW}(.v.)[=]  Delivery unconfirmed. Keep the local copy.${RESET}"
+		fi
+		$own_display && stop_activity
+	fi
 	if ((status)); then
 		log_line "   Git · archive push failed (exit $status)"
 		if ! $confirmed; then memory_pending_send "push failed; commits kept locally"; fi

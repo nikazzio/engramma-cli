@@ -13,10 +13,17 @@ quiet_git() {
 	local label="$1" errors status line
 	shift
 	activity "$BLOCK_TITLE › ${REPO_NAME:-$BLOCK_TITLE} › $label"
+	local wait_file=""
+	if [[ -n "$LIVE_DIR" ]]; then
+		wait_file="$LIVE_DIR/remote-$BASHPID"
+		printf '%s\t%s\n' "$EPOCHSECONDS" "$BLOCK_TITLE/${REPO_NAME:-$BLOCK_TITLE}" >"$wait_file.tmp" &&
+			mv -- "$wait_file.tmp" "$wait_file"
+	fi
 	errors="$(mktemp)"
 	GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=15}" GIT_TERMINAL_PROMPT=0 \
 		"$@" 2>"$errors" </dev/null
 	status=$?
+	[[ -z "$wait_file" ]] || rm -f -- "$wait_file"
 	((status == 124)) && echo "timeout: stopped after the maximum time" >>"$errors"
 	while IFS= read -r line; do
 		log_line "     │ $line"

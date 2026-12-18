@@ -9,7 +9,7 @@
 
 load_icons() {
 	local set
-	set="$(config_value icons)"
+	set="${1:-$(config_value icons)}"
 	if [[ "$set" == auto ]]; then
 		if [[ -t 1 ]] && ! $PLAIN; then set=unicode; else set=ascii; fi
 	fi

@@ -11,7 +11,12 @@ Engramma keeps agent instructions, notes, and skills in a private Git archive. I
 
 [**Read the docs**](https://nikazzio.github.io/engramma-cli/) · [**Quickstart**](docs/getting-started.md)
 
-![Terminal demo showing an Engramma preview, project sync, a failed push and a successful retry](docs/assets/engramma-demo.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-demo.png">
+  <img src="docs/assets/engramma-demo.gif" alt="A project note is saved locally, then sent on retry. The final status compares notes and code with their remote branches.">
+</picture>
+
+[Watch with playback controls and chapter links](https://nikazzio.github.io/engramma-cli/#terminal-demo)
 
 ## Contents
 
@@ -36,8 +41,10 @@ Try it first with fake data and local remotes. Nothing outside a temporary direc
 ## Common commands
 
 ```bash
+eng diff studio           # Show each file to save, send or receive
+eng status --browse       # Search projects and inspect local commits
 eng sync studio --dry-run  # Preview using local state
-eng sync studio            # Sync the workspace and its repositories
+eng sync studio           # Sync the workspace and its repositories
 eng sync studio --repo app  # Sync just one repository
 eng check studio           # Verify local links and checkout status
 eng save studio            # Commit and push workspace changes, or retry an earlier push

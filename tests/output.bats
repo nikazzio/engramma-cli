@@ -282,3 +282,12 @@ log_files() {
 	done
 	[[ "$output" == *"repository-two,"*"already up to date"*$'\n'*"repository-three, repository-four"* ]]
 }
+
+@test "live sync names a repository waiting for the remote and shows its elapsed seconds" {
+	"$SYNC" sync demo >/dev/null
+	use_slow_fetch 2
+	run_in_terminal 110 '' '"$SYNC" sync demo'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"waiting for remote"* ]]
+	[[ "$output" =~ demo/(alpha|beta).*waiting\ for\ remote ]]
+}

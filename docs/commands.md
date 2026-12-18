@@ -18,7 +18,9 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
 | `eng config` | Show every setting of this computer with its value, origin and meaning. |
-| `eng status` | Show the archive at a glance: files to save, commits to send and to receive, workspaces and repos on this computer, and the last contact with the remote. Reads local state only. |
+| `eng status` | Summarize archive changes, workspace and repo counts, and the last fetch. Suggest commands when action is needed. |
+| `eng status -v`, `eng status --verbose` | Compare the archive and each local project with the last known remote state. List uncommitted changes, stashes and unsent branches. Reads local state only. |
+| `eng status --browse` | Open project details in a terminal. Type to filter projects, use arrows and Enter to inspect branches, local changes and the latest 20 commits absent from known remote branches. Home/End jump to the first/last match, Page Up/Down move a page, Ctrl-U clears the filter and Esc closes the picker. |
 | `eng status --short` | Print one line for a status line or prompt: archive files to save and commits to push, nothing when everything is sent. See [Status line](multi-computer.md#status-line). |
 
 Check reports uncommitted files, stashes, and work that appears local according to the available Git references.
@@ -81,7 +83,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
 | <code>--claude-memory on&#124;off</code> | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
 | `--integrations <list>` | Setup | Integrations of the archive active on this computer, comma-separated, `all` or `none`. |
-| `-v`, `--verbose` | Check, sync, setup, detach | Show full details and successful checks. |
+| `-v`, `--verbose` | Check, sync, setup, detach, status | Show full details and successful checks. |
 | `--repo <folder>` | Sync of one named workspace | Update only this registered repository. Use separately from `--path`. |
 | `--path <dir>` | Sync of one workspace | Set and remember its local directory. |
 | `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
@@ -151,7 +153,7 @@ The inventory tracks local acquisition and linking, receipt from the archive rem
 
 | Command | Result |
 |---|---|
-| `eng diff studio` | Lists local workspace files eligible for saving and the files changed by outgoing and incoming branch history. Uses the last fetched reference. A push or fast-forward covers the whole archive branch. |
+| `eng diff studio` | Labels each file to save, send or receive. Unmerged index entries are marked for comparison. Uses the last fetched reference. A push or fast-forward covers the whole archive branch. |
 | `eng resolve studio` | Reviews differing regular files found during workspace checks. In an interactive terminal, compare both sides, choose the archive or computer version, or press Enter to skip. The workstation backup keeps both snapshots and the displaced original file, including later writes from an open editor. The backup and the displaced file must share a filesystem. Run sync afterwards to restore links. |
 | `eng note studio "Text"` | Appends text to the workspace’s `docs/notes.md`. Add a repository name before the text for its personal repository note. Send it later with save. |
 | `eng changes studio` | Records the current commit on the first review. Later reviews list committed file changes in this workspace since the last review on this computer. |

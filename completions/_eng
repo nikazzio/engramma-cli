@@ -20,7 +20,7 @@ if (( CURRENT == offset )); then
 else
 	case $words[offset] in
 		save) option_list+=('--require-push:require confirmation from the remote') ;;
-		status) option_list+=('--short:one line for a status line') ;;
+		status) option_list+=('--browse:inspect project details' '-v:compare projects with remote' '--verbose:compare projects with remote' '--short:one line for a status line') ;;
 		init) option_list+=('-n:show without running' '--dry-run:show without running') ;;
 		sync|setup|detach) option_list+=('-n:show without running' '--dry-run:show without running') ;&
 		check) option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed') ;;
