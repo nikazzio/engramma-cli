@@ -162,6 +162,21 @@ teardown() {
 	[ "$status" -eq 1 ]
 }
 
+@test "interactive diffs and installation commands stay out of the log" {
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	echo '{"theme":"computer-private-value"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	echo 'demo-tool # echo installer-private-value && cp /bin/true ~/.local/bin/demo-tool' >"$GLOBAL/requires.txt"
+	echo 'other-tool # echo other-private-value' >>"$GLOBAL/requires.txt"
+	run_in_terminal 64 'y\nn\nd\ns\n' '"$SYNC" setup --plain'
+	[[ "$output" == *"installer-private-value"*"computer-private-value"* ]]
+	[ -x "$HOME/.local/bin/demo-tool" ]
+	run "$SYNC" log
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"demo-tool"*"installed"* ]]
+	[[ "$output" != *"private-value"* ]]
+	[[ "$output" != *"cp /bin/true"* ]]
+}
+
 @test "keeps the local file when copying it into engramma fails" {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"theme": "light"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"

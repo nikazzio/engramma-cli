@@ -120,6 +120,8 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. `FORCE_COLOR` or `CLICOLOR_FORCE` keeps colors in a pipe. The `color`, `density`, `width` and `progress` settings change the default output, see [Configuration](configuration.md). Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
 
+Interactive file comparisons, installer commands, and raw Git and installer output stay out of the log. The log records operation results and omits URLs. Review paths and names before sharing a log.
+
 ### JSON output
 
 `eng check --json` and `eng list --json` print one JSON document on stdout, for scripts, status lines, and agents. Usage errors and the readable list of problems from a standard check go to stderr. Without an archive, `eng list --json` leaves stdout empty, writes the reason to stderr, and exits with status 1. The `version` field changes only when a field is removed or changes meaning.

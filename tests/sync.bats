@@ -926,6 +926,29 @@ stable_output() {
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/trunk
 }
 
+@test "Git diagnostics and authenticated URLs are visible only during the run" {
+	mkdir -p "$TEST_ROOT/bin"
+	export REAL_GIT
+	REAL_GIT="$(command -v git)"
+	cat >"$TEST_ROOT/bin/git" <<'EOF'
+#!/bin/bash
+if [[ "$1" == clone ]]; then
+	echo 'private-git-diagnostic' >&2
+	exit 1
+fi
+exec "$REAL_GIT" "$@"
+EOF
+	chmod +x "$TEST_ROOT/bin/git"
+	echo "alpha https://user:private-url@example.invalid/demo.git" >"$NOTES/repos.txt"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"private-git-diagnostic"* ]]
+	run "$SYNC" log
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"git clone failed"* ]]
+	[[ "$output" != *"private-git-diagnostic"* && "$output" != *"private-url"* ]]
+}
+
 @test "names the slow repos and the failed ones in the summary" {
 	echo "broken $TEST_ROOT/remotes/manca.git" >>"$NOTES/repos.txt"
 

@@ -331,16 +331,18 @@ offer_codex_component() {
 	local kind="$1" name="$2" hint="$3" label="$4" message="$5" command note="" output
 	command="${hint%%##*}"
 	command="${command%"${command##*[![:space:]]}"}"
+	keep_off_log "$command"
 	if [[ "$hint" == *"##"* ]]; then
 		note="${hint#*##}"
 		note="${note#"${note%%[![:space:]]*}"}"
+		keep_off_log "$note"
 	fi
 	if [[ "$MODE" == run && -n "$command" ]] && $IS_INTERACTIVE; then
 		ask "$label is missing in Codex. Run: $command ? [y/N]"
 		if [[ "$ASK_ANSWER" == y || "$ASK_ANSWER" == yes ]]; then
 			activity "codex › $label"
 			output="$(timeout 600 bash -c "$command" 2>&1 </dev/null)"
-			log_output "$output"
+			show_tool_output "$output"
 			if codex_component_present "$kind" "$name"; then
 				ok "$label installed"
 				[[ -z "$note" ]] || info "$note"
@@ -401,12 +403,11 @@ codex_plugin_command() {
 	local message="$1" output
 	shift
 	if output="$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" timeout 180 codex "$@" 2>&1 </dev/null)"; then
-		log_output "$output"
+		show_tool_output "$output"
 		ok "$message"
 		return 0
 	fi
-	log_output "$output"
-	problem "$message failed ${DIM}($(grep -v '^WARNING' <<<"$output" | grep -v '^[[:space:]]*$' | tail -n 1))${RESET}"
+	tool_failure "$message failed" "$output"
 	return 1
 }
 

@@ -7,10 +7,9 @@ CLONE_TIMEOUT_SECONDS=600
 SLOW_REPO_SECONDS="${ENGRAMMA_SLOW_REPO_SECONDS:-30}"
 
 # Runs git without ever asking for a password (a prompt hidden behind the live
-# zone would wait forever). Its stderr goes to the log, the last lines also to
-# the lines of the repo when it fails.
+# zone would wait forever). Keep stderr out of the logged repository summary.
 quiet_git() {
-	local label="$1" errors status line
+	local label="$1" errors status
 	shift
 	activity "$BLOCK_TITLE › ${REPO_NAME:-$BLOCK_TITLE} › $label"
 	local wait_file=""
@@ -25,13 +24,9 @@ quiet_git() {
 	status=$?
 	[[ -z "$wait_file" ]] || rm -f -- "$wait_file"
 	((status == 124)) && echo "timeout: stopped after the maximum time" >>"$errors"
-	while IFS= read -r line; do
-		log_line "     │ $line"
-	done <"$errors"
 	if ((status)); then
-		while IFS= read -r line; do
-			say "  ${DIM}│ $line${RESET}"
-		done < <(grep -v '^[[:space:]]*$' "$errors" | tail -n 3)
+		log_line "     $label failed (exit $status)"
+		grep -v '^[[:space:]]*$' "$errors" | tail -n 3 >"$JOB_ID.errors"
 	fi
 	rm -f "$errors"
 	return "$status"
@@ -462,6 +457,12 @@ collect_repo_job() {
 		sleep 0.05
 	done
 	[[ -f "$id.log" && -n "$LOG_FD" ]] && cat "$id.log" >&"$LOG_FD"
+	if [[ -f "$id.errors" ]]; then
+		local diagnostic
+		while IFS= read -r diagnostic; do
+			screen_line "  ${DIM}$name │ $diagnostic${RESET}"
+		done <"$id.errors"
+	fi
 	if [[ ! -f "$id.result" ]]; then
 		repo_problem err "job stopped before the end"
 		FAILED_REPOS+=("$WORKSPACE_NAME/$name")
