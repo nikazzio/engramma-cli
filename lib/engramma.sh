@@ -97,11 +97,11 @@ report_project_sync() {
 	block_end
 
 	if [[ "$(readlink -f -- "$ENGRAMMA_SHORT_LINK")" != "$PROGRAM_DIR/bin/sync.sh" ]]; then
-		put " Set up this computer with $(shell_path "$PROGRAM_DIR/bin/sync.sh") setup."
+		put "   ${DIM}set up this computer:${RESET} ${CMD}$(shell_path "$PROGRAM_DIR/bin/sync.sh") setup${RESET}"
 	elif $ENGRAMMA_GLOBAL_RECEIVED; then
-		put " Global updates received. To apply them: eng sync global."
+		put "   ${DIM}global updates received, to apply them:${RESET} ${CMD}eng sync global${RESET}"
 	else
-		put " To update the configuration of this computer: eng sync global."
+		put "   ${DIM}update the configuration of this computer:${RESET} ${CMD}eng sync global${RESET}"
 	fi
 }
 

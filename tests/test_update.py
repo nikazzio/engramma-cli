@@ -53,6 +53,18 @@ class Updates(unittest.TestCase):
         backups = list(self.root.parent.glob("engramma-*/program/VERSION"))
         self.assertEqual([f.read_text() for f in backups], [self.current])
 
+    def test_release_notes_drop_links_and_repeats(self):
+        section = (
+            "[0.1.0-beta.2](https://example.com/compare) (2026-12-18)\n\n### Features\n\n"
+            "* add menus ([#41](https://example.com/41)) ([1f323ea](https://example.com/c))\n"
+            "* fix stale list ([b273c82](https://example.com/c)), closes [#27](https://example.com/27)\n"
+            "* add menus ([#41](https://example.com/41)) ([abcdef0](https://example.com/c))\n"
+        )
+        self.assertEqual(update.release_notes(section, 80), [
+            "", "  0.1.0-beta.2 · 2026-12-18", "    Features",
+            "      • add menus (#41)", "      • fix stale list (closes #27)",
+        ])
+
     def test_modified_installation_survives(self):
         (self.root / "CHANGELOG.md").write_text("local edit")
         with self.assertRaisesRegex(ValueError, "local changes"):
