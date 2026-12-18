@@ -642,9 +642,10 @@ branches_by_repo() {
 # lists those commits.
 report_unpushed_branches() {
 	[[ -n "$1" ]] || return 0
-	local name branch
+	local name branch quoted
 	while read -r name branch; do
 		[[ -n "$name" ]] || continue
-		info "${TEXT}$name${RESET} left ${REF}$branch${RESET}: commits not on the remote ${DIM}·${RESET} ${CMD}git -C $(tilde "$WORKSPACE_DIR/$name") log --oneline $branch --not --remotes${RESET} ${DIM}lists the commits of $branch that are on no remote branch${RESET}"
+		printf -v quoted '%q' "$branch"
+		info "${TEXT}$name${RESET} left ${REF}$branch${RESET}: commits not on the remote ${DIM}·${RESET} ${CMD}git -C $(shell_path "$WORKSPACE_DIR/$name") log --oneline $quoted --not --remotes=origin${RESET} ${DIM}lists the commits of $branch that are on no branch of origin${RESET}"
 	done <<<"$1"
 }

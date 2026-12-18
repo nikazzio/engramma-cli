@@ -963,8 +963,8 @@ stable_output() {
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha left feat/locale: commits not on the remote · git -C ~/workspace/demo/alpha log --oneline feat/locale --not --remotes lists the commits of feat/locale that are on no remote branch"* ]]
-	[ "$(git -C "$WORKSPACE/alpha" log --oneline feat/locale --not --remotes | wc -l)" -eq 1 ]
+	[[ "$output" == *"alpha left feat/locale: commits not on the remote · git -C ~/workspace/demo/alpha log --oneline feat/locale --not --remotes=origin lists the commits of feat/locale that are on no branch of origin"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" log --oneline feat/locale --not --remotes=origin | wc -l)" -eq 1 ]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/feat/locale
 
 	run "$SYNC" sync demo --prune
@@ -1349,4 +1349,26 @@ stable_output() {
 	run "$SYNC" sync demo --repo
 	[ "$status" -eq 2 ]
 	[ ! -e "$WORKSPACE" ]
+}
+
+@test "the command for a kept branch is quoted and checks only origin" {
+	"$SYNC" sync demo >/dev/null
+	local branch='feat/$USER-work'
+	git -C "$WORKSPACE/alpha" switch --quiet -c "$branch"
+	git -C "$WORKSPACE/alpha" push --quiet -u origin "$branch"
+	git -C "$WORKSPACE/alpha" commit --quiet --allow-empty -m "work never pushed to origin"
+	git clone --quiet --bare "$(remote_path alpha)" "$TEST_ROOT/fork.git"
+	git -C "$WORKSPACE/alpha" remote add fork "$TEST_ROOT/fork.git"
+	git -C "$WORKSPACE/alpha" push --quiet fork "$branch"
+	git -C "$WORKSPACE/alpha" switch --quiet develop
+	git -C "$(remote_path alpha)" branch --quiet -D "$branch"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	local command="${output#*: commits not on the remote · }"
+	command="${command%% lists the commits*}"
+	[[ "$command" == 'git -C ~/workspace/demo/alpha log --oneline feat/\$USER-work --not --remotes=origin' ]]
+	run bash -c "cd / && ${command/#git -C ~/git -C $HOME}"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"work never pushed to origin"* ]]
 }
