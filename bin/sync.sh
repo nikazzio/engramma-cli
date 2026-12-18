@@ -138,8 +138,10 @@ Commands
   add <ws> <url> [branch]  adds a repo to the workspace; eng sync clones it
   log                      shows the log of the last run
   config                   the settings of this computer: value, origin and meaning
-  status                   one line for a status line or prompt: archive files to save
-                           (●) and commits to push (↑); empty when everything is sent
+  status [--short]         the archive at a glance: files to save, commits to send and
+                           to receive, workspaces and repos here, last contact with the
+                           remote; --short: one line for a status line or prompt, files
+                           to save (●) and commits to push (↑), empty when all is sent
   detach <ws|global|all>   replaces the links with independent copies;
                            after detach all the archive can be deleted
 
@@ -209,7 +211,7 @@ command_help() {
 		add) syntax='add <workspace> <Git url> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
 		log) syntax='log'; example='eng log' ;;
 		config) syntax='config'; example='eng config' ;;
-		status) syntax='status'; example='eng status' ;;
+		status) syntax='status [--short]'; example='eng status --short' ;;
 		session-start) syntax='session-start'; example='eng session-start' ;;
 		*) fail_usage "Unknown command: $1" ;;
 	esac
@@ -242,6 +244,7 @@ REQUESTED_JOBS=""
 REQUIRE_PUSH=false
 REQUESTED_UNINSTALL=false
 PRUNE=false
+STATUS_SHORT=false
 REFRESH=false
 TOOLS_INSTALL=false
 TOOLS_GLOBAL=false
@@ -337,6 +340,10 @@ while [[ $# -gt 0 ]]; do
 			;;
 		--uninstall) REQUESTED_UNINSTALL=true ;;
 		--prune) PRUNE=true ;;
+		--short)
+			[[ "$COMMAND" == status ]] || fail_usage "--short only works with status"
+			STATUS_SHORT=true
+			;;
 		-*)
 			case "$COMMAND" in
 				save | new | add | init | log | config | integrations | agents | session-start | status)
@@ -445,7 +452,7 @@ if ! $HAS_ARCHIVE; then
 	fi
 	run_without_archive
 fi
-if [[ "$COMMAND" == status ]]; then status_line; exit 0; fi
+if [[ "$COMMAND" == status ]] && $STATUS_SHORT; then status_line; exit 0; fi
 
 case "$COMMAND" in
 	note | changes | resolve | save | new | add | session-start) lock_archive || exit 1 ;;
@@ -590,6 +597,59 @@ list_workspaces() {
 	echo "   ${GREEN}●${RESET} ${DIM}cloned on this computer   ${RESET}${DIM}○ not cloned yet · auto = develop if it exists, otherwise main${RESET}"
 }
 
+# eng status: the archive at a glance, from local state only. Always one line,
+# plus the commands to run when something is left to save.
+status_summary() {
+	local changed ahead=0 behind=0 workspace_count=0 repo_count=0 name entry folder line received
+	changed="$(engramma_changed_files)"
+	if has_engramma_remote; then
+		ahead="$(engramma_count '@{upstream}..HEAD')"
+		behind="$(engramma_count 'HEAD..@{upstream}')"
+	fi
+	if ((changed == 0 && ahead == 0)); then
+		line="${GREEN}✓${RESET} all saved and sent"
+	else
+		line=""
+		((changed)) && line+="${YELLOW}●$changed${RESET} to save"
+		((ahead)) && line+="${line:+ }${YELLOW}↑$ahead${RESET} to send"
+	fi
+	((behind)) && line+=" ${CYAN}↓$behind${RESET} to receive"
+	while read -r name; do
+		[[ -n "$name" ]] || continue
+		load_workspace "$name"
+		workspace_count=$((workspace_count + 1))
+		while IFS= read -r entry; do
+			read -r folder _ <<<"$entry"
+			[[ -n "$folder" && -d "$WORKSPACE_DIR/$folder/.git" ]] && repo_count=$((repo_count + 1))
+		done < <(repo_entries)
+	done < <(present_workspaces)
+	line+=" ${DIM}· $(plural "$workspace_count" workspace) · $(plural "$repo_count" repo) on this computer"
+	if received="$(archive_last_fetch)"; then
+		line+=" · received $received"
+	fi
+	echo "$(brand engramma) $line${RESET}"
+	((changed)) && echo "  ${DIM}save:${RESET} $(engramma_save_commands)"
+	((ahead && !changed)) && echo "  ${DIM}send:${RESET} ${CMD}git -C $(tilde "$ENGRAMMA_DIR") push${RESET}"
+	((behind)) && echo "  ${DIM}receive:${RESET} ${CMD}eng sync${RESET}"
+	return 0
+}
+
+# How long ago the archive last fetched from its remote, from FETCH_HEAD.
+archive_last_fetch() {
+	local fetched seconds
+	fetched="$(stat -c %Y "$(engramma_git rev-parse --path-format=absolute --git-path FETCH_HEAD 2>/dev/null)" 2>/dev/null)" || return 1
+	seconds=$(($(date +%s) - fetched))
+	if ((seconds < 60)); then
+		echo "just now"
+	elif ((seconds < 3600)); then
+		echo "$(plural $((seconds / 60)) minute) ago"
+	elif ((seconds < 86400)); then
+		echo "$(plural $((seconds / 3600)) hour) ago"
+	else
+		echo "$(plural $((seconds / 86400)) day) ago"
+	fi
+}
+
 # The workspaces already set up on this computer: their folder exists.
 present_workspaces() {
 	local notes_dir
@@ -680,6 +740,11 @@ finish() {
 	((PROBLEM_COUNT)) && exit 1
 	exit 0
 }
+
+if [[ "$COMMAND" == status ]]; then
+	status_summary
+	exit 0
+fi
 
 if [[ "$COMMAND" == list ]]; then
 	list_workspaces "${WORKSPACES[@]}"

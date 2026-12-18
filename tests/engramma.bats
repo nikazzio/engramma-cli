@@ -113,7 +113,7 @@ push_from_other_computer() {
 	mkdir -p "$NOTES/docs/topic"
 	echo "a" >"$NOTES/docs/topic/a.md"
 	echo "b" >"$NOTES/docs/topic/b.md"
-	run "$SYNC" status
+	run "$SYNC" status --short
 	[ "$status" -eq 0 ]
 	[ "$output" = "engramma ●2" ]
 
@@ -127,13 +127,13 @@ push_from_other_computer() {
 }
 
 @test "the status line counts archive files to save and commits to push" {
-	run "$SYNC" status
+	run "$SYNC" status --short
 	[ "$status" -eq 0 ]
 	[ -z "$output" ]
 
 	echo "new note" >>"$NOTES/repo-notes/alpha.md"
 	echo "draft" >"$ENGRAMMA_DIR/draft.md"
-	run "$SYNC" status
+	run "$SYNC" status --short
 	[ "$status" -eq 0 ]
 	[ "$output" = "engramma ●2" ]
 
@@ -141,12 +141,42 @@ push_from_other_computer() {
 	local index="$ENGRAMMA_DIR/.git/index" before
 	touch -d '2000-01-01' "$index"
 	before="$(stat -c %Y "$index")"
-	run "$SYNC" status
+	run "$SYNC" status --short
 	[ "$status" -eq 0 ]
 	[ "$output" = "engramma ●1 ↑1" ]
 	[ "$(stat -c %Y "$index")" = "$before" ]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain --untracked-files=no)" ]
 	[ ! -d "$XDG_STATE_HOME/engramma/logs" ] || [ -z "$(ls -A "$XDG_STATE_HOME/engramma/logs")" ]
+}
+
+@test "status always prints a summary of the archive, from local state only" {
+	"$SYNC" sync demo >/dev/null
+	run "$SYNC" status
+	[ "$status" -eq 0 ]
+	[[ "$output" == "engramma ✓ all saved and sent · 1 workspace · 2 repos on this computer"* ]]
+
+	echo "new note" >>"$NOTES/repo-notes/alpha.md"
+	local before
+	before="$(snapshot)"
+	run "$SYNC" status
+	[ "$status" -eq 0 ]
+	[[ "$output" == "engramma ●1 to save · 1 workspace"* ]]
+	[[ "$output" == *"save: eng save demo"* ]]
+	[ "$(snapshot)" = "$before" ]
+
+	git -C "$ENGRAMMA_DIR" checkout --quiet -- .
+	local other="$TEST_ROOT/other-computer"
+	git clone --quiet "$(git -C "$ENGRAMMA_DIR" remote get-url origin)" "$other"
+	git -C "$other" commit --quiet --allow-empty -m "from the other computer"
+	git -C "$other" push --quiet
+	git -C "$ENGRAMMA_DIR" fetch --quiet
+	run "$SYNC" status
+	[[ "$output" == "engramma ✓ all saved and sent ↓1 to receive"*"received just now"* ]]
+	[[ "$output" == *"receive: eng sync"* ]]
+
+	run "$SYNC" sync demo --short
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"--short only works with status"* ]]
 }
 
 @test "the status line rejects arguments and reports a missing archive on stderr" {
@@ -360,6 +390,7 @@ complete_eng() {
 	[ "$(complete_eng --data-dir "$ENGRAMMA_DIR" sync "")" = $'global\ndemo' ]
 	[[ "$(complete_eng "")" == *"check"* ]]
 	[ "$(complete_eng sync --pr)" = "--prune" ]
+	[ "$(complete_eng status --sh)" = "--short" ]
 	[ "$(complete_eng sync demo --re)" = "--repo" ]
 	[ "$(complete_eng sync demo --repo a)" = "alpha" ]
 	[ "$(complete_eng setup --pr)" = "" ]

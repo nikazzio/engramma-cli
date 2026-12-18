@@ -59,7 +59,7 @@ def command(name, args):
     if name == "list_workspaces":
         return ["list", "--json"]
     if name == "archive_status":
-        return ["status"]
+        return ["status", "--short"]
     ws = args["workspace"]
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", ws) or ws in ("global", "all"):
         raise ProtocolError(-32602, "Expected a named workspace")
