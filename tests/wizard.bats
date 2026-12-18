@@ -171,3 +171,12 @@ teardown() {
 	[[ "$output" == *"Agents: claude"* && "$output" == *"Claude memory: off"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 }
+
+@test "the keyboard picker leaves no Python bytecode in the program directory" {
+	local program="$TEST_ROOT/program"
+	mkdir -p "$program"
+	cp -r "$BATS_TEST_DIRNAME/../lib" "$program/"
+	rm -rf "$program/lib/__pycache__"
+	python3 "$program/lib/terminal_picker.py" single Test "" one </dev/null >/dev/null 2>&1 || true
+	[ ! -e "$program/lib/__pycache__" ]
+}

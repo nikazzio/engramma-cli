@@ -4,7 +4,9 @@ import curses
 import os
 import sys
 
-from terminal_text import fit
+# The program directory is compared file by file on update: no __pycache__ there.
+sys.dont_write_bytecode = True
+from terminal_text import fit  # noqa: E402
 
 
 def select(screen, title, mode, defaults, labels):
