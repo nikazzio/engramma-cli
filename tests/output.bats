@@ -123,7 +123,7 @@ log_files() {
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
 	[ "$(grep -o 'WORKSPACE' <<<"$output" | wc -l)" -eq 1 ]
-	[ "$(grep -o 'Set up this computer' <<<"$output" | wc -l)" -eq 1 ]
+	[ "$(grep -o 'set up this computer' <<<"$output" | wc -l)" -eq 1 ]
 	[[ "$output" == *"archive"*"demo"*"alpha"*"all in place"* ]]
 }
 

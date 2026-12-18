@@ -243,9 +243,15 @@ command_help() {
 # failure icon, the help command under it.
 fail_usage() {
 	JSON_READY=false
-	echo " ${RED}✗${RESET} $1" >&2
-	echo "   ${DIM}Help:${RESET} ${CMD}eng ${EXPLICIT_COMMAND:+$EXPLICIT_COMMAND }--help${RESET}" >&2
+	echo " ${RED}$ICON_ERR${RESET} $1" >&2
+	echo "   ${DIM}help:${RESET} ${CMD}eng ${EXPLICIT_COMMAND:+$EXPLICIT_COMMAND }--help${RESET}" >&2
 	exit 2
+}
+
+# The same message wherever a workspace name is unknown; $2 = global when the
+# command also accepts global.
+unknown_workspace() {
+	fail_usage "Unknown workspace: '$1' (available: $(available_workspaces)${2:+, or global})"
 }
 
 COMMAND=check
@@ -501,7 +507,15 @@ case "$COMMAND" in
 		;;
 esac
 
-if [[ "$COMMAND" == update ]]; then python3 "$LIB_DIR/update.py" "$PROGRAM_DIR" "${ENGRAMMA_DIR:-}"; exit $?; fi
+if [[ "$COMMAND" == update ]]; then
+	output_width
+	ENGRAMMA_BRAND="$(brand engramma)" ENGRAMMA_STYLE_TITLE="$TITLE" ENGRAMMA_STYLE_MUTED="$DIM" \
+		ENGRAMMA_STYLE_OK="$GREEN" ENGRAMMA_STYLE_DONE="$DONE" ENGRAMMA_STYLE_ERROR="$RED" ENGRAMMA_STYLE_RESET="$RESET" \
+		ENGRAMMA_ICON_OK="$ICON_OK" ENGRAMMA_ICON_DONE="$ICON_DONE" ENGRAMMA_ICON_ERR="$ICON_ERR" ENGRAMMA_ICON_ARROW="$ICON_ARROW" \
+		ENGRAMMA_WIDTH="$OUTPUT_WIDTH" \
+		python3 "$LIB_DIR/update.py" "$PROGRAM_DIR" "${ENGRAMMA_DIR:-}"
+	exit $?
+fi
 if [[ "$COMMAND" == log ]]; then show_last_log; exit $?; fi
 if [[ "$COMMAND" == config ]]; then config_command "${WORKSPACES[@]}"; exit $?; fi
 if ! $HAS_ARCHIVE; then
@@ -545,7 +559,7 @@ if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then resolve_agent_requ
 
 case "$COMMAND" in
 	note | diff | changes | resolve)
-		is_workspace "${WORKSPACES[0]}" || fail_usage "Unknown workspace: ${WORKSPACES[0]}"
+		is_workspace "${WORKSPACES[0]}" || unknown_workspace "${WORKSPACES[0]}"
 		WORKSPACE_NAME="${WORKSPACES[0]}" WORKSPACE_NOTES_DIR="$ENGRAMMA_DIR/workspaces/${WORKSPACES[0]}"
 		case "$COMMAND" in
 			note) append_note "${WORKSPACES[@]:1}"; exit $? ;;
@@ -555,7 +569,7 @@ case "$COMMAND" in
 		;;
 	agents) agents_command; exit $? ;;
 	save | new | add)
-		echo "Archive: $(tilde "$ENGRAMMA_DIR")"
+		command_title "$COMMAND ${WORKSPACES[0]:-}" "$(tilde "$ENGRAMMA_DIR")"
 		case "$COMMAND" in
 			save)
 				start_log
@@ -597,7 +611,7 @@ if [[ "$COMMAND" == detach && "${WORKSPACES[0]}" == all ]]; then
 fi
 
 for name in "${WORKSPACES[@]}"; do
-	is_workspace "$name" || fail_usage "Unknown workspace: '$name' (available: $(available_workspaces))"
+	is_workspace "$name" || unknown_workspace "$name"
 done
 REPO_JOBS="${REQUESTED_JOBS:-$(configured_repo_jobs)}"
 
@@ -670,16 +684,16 @@ list_workspaces() {
 			shown="${url#*@}" shown="${shown#*://}" shown="${shown/://}" shown="${shown%.git}"
 			repo_dir="$WORKSPACE_DIR/$folder"
 			if checkout_present "$repo_dir"; then
-				mark="${GREEN}●${RESET}"
+				mark="${GREEN}$ICON_ON${RESET}"
 			else
-				mark="${DIM}○${RESET}"
+				mark="${DIM}$ICON_OFF${RESET}"
 			fi
 			printf '   %s %s%-*s%s  %s%-8s%s %s%s%s\n' "$mark" "$TEXT" "$width" "$folder" "$RESET" \
 				"$REF" "${branch:-auto}" "$RESET" "$DIM" "$shown" "$RESET"
 		done
 	done
 	echo ""
-	echo "   ${GREEN}●${RESET} ${DIM}cloned on this computer   ${RESET}${DIM}○ not cloned yet · auto = develop if it exists, otherwise main${RESET}"
+	echo "   ${GREEN}$ICON_ON${RESET} ${DIM}cloned on this computer   ${RESET}${DIM}$ICON_OFF not cloned yet · auto = develop if it exists, otherwise main${RESET}"
 }
 
 # Stack the two sides when the terminal is too narrow for aligned columns.
@@ -708,10 +722,10 @@ status_summary() {
 		if $upstream; then line="${GREEN}$ICON_OK${RESET} all saved and sent"; else line="local archive only"; fi
 	else
 		line=""
-		((changed)) && line+="${YELLOW}●$changed${RESET} to save"
-		((ahead)) && line+="${line:+ }${YELLOW}↑$ahead${RESET} to send"
+		((changed)) && line+="${YELLOW}$ICON_ON$changed${RESET} to save"
+		((ahead)) && line+="${line:+ }${YELLOW}$ICON_UP$ahead${RESET} to send"
 	fi
-	((behind)) && line+=" ${CYAN}↓$behind${RESET} to receive"
+	((behind)) && line+=" ${CYAN}$ICON_DOWN$behind${RESET} to receive"
 	while read -r name; do
 		[[ -n "$name" ]] || continue
 		load_workspace "$name"
@@ -767,7 +781,7 @@ status_summary() {
 			echo "  The project work listed below is still local."
 		fi
 	else
-		echo "$(brand engramma)  Archive  $line · $inventory"
+		echo "$(brand engramma)  ${TITLE}Archive${RESET}  $line · $inventory"
 	fi
 	$upstream || $STATUS_VERBOSE || echo "  No upstream configured for this archive."
 	if ((${#project_work[@]})); then
@@ -907,7 +921,7 @@ report_absent_workspaces() {
 	BLOCK_EXPANDED=true
 	local name
 	for name in "${absent[@]}"; do
-		info "${BOLD}$name${RESET}  ${DIM}→ eng sync $name${RESET}"
+		info "${BOLD}$name${RESET}  ${DIM}$ICON_ARROW eng sync $name${RESET}"
 	done
 	block_end
 }

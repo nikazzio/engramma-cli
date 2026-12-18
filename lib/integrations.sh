@@ -184,9 +184,9 @@ sys.exit(0 if enabled else 1)
 
 integration_mark() {
 	case "$1" in
-		ok) printf '%s' "${GREEN}●${RESET}" ;;
-		missing) printf '%s' "${RED}○${RESET}" ;;
-		*) printf '%s' "${DIM}–${RESET}" ;;
+		ok) printf '%s' "${GREEN}$ICON_ON${RESET}" ;;
+		missing) printf '%s' "${RED}$ICON_OFF${RESET}" ;;
+		*) printf '%s' "${DIM}$ICON_SKIP${RESET}" ;;
 	esac
 }
 
@@ -238,6 +238,6 @@ integrations_command() {
 		echo " ${DIM}available, not active: ${joined// /, }${RESET}"
 	fi
 	echo ""
-	echo "   ${GREEN}●${RESET} ${DIM}ok   ${RESET}${RED}○${RESET} ${DIM}missing   – not applicable or agent not installed${RESET}"
+	echo "   ${GREEN}$ICON_ON${RESET} ${DIM}ok   ${RESET}${RED}$ICON_OFF${RESET} ${DIM}missing   $ICON_SKIP not applicable or agent not installed${RESET}"
 	((incomplete == 0))
 }

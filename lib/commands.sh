@@ -4,8 +4,8 @@
 # Small commands that act on engramma itself and print a few lines, without the
 # header and the blocks of sync and check: save, new, add, log.
 
-say_done() { echo " ${GREEN}✓${RESET} $*"; }
-say_fail() { echo " ${RED}✗${RESET} $*" >&2; }
+say_done() { echo " ${GREEN}$ICON_OK${RESET} $*"; }
+say_fail() { echo " ${RED}$ICON_ERR${RESET} $*" >&2; }
 
 workspace_save_paths() {
 	printf 'workspaces/%s\n' "$1"
@@ -44,7 +44,7 @@ save_engramma() {
 		[[ -d "$ENGRAMMA_DIR/skills" ]] && paths+=(skills)
 		message="${message:-chore(global): update global configuration}"
 	else
-		is_workspace "$area" || fail_usage "Unknown workspace: '$area' (available: $(available_workspaces), or global)"
+		is_workspace "$area" || unknown_workspace "$area" global
 		mapfile -t paths < <(workspace_save_paths "$area")
 		message="${message:-docs($area): update notes and memory}"
 	fi
@@ -208,7 +208,7 @@ add_repo() (
 	(( $# <= 3 )) || fail_usage "Usage: eng add <workspace> <git url> [main branch]"
 	[[ -n "$name" && -n "$url" ]] || fail_usage "Usage: eng add <workspace> <git url> [main branch]"
 	[[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || fail_usage "Invalid workspace name: '$name'"
-	is_workspace "$name" || fail_usage "Unknown workspace: '$name' (available: $(available_workspaces))"
+	is_workspace "$name" || unknown_workspace "$name"
 	folder="${url%.git}" folder="${folder##*[/:]}"
 	[[ -n "$folder" && "$folder" != . && "$folder" != .. && "$folder" != .git && "$folder" != _workspace && "$folder" != -* && ! "$url" =~ [[:space:]#] ]] || fail_usage "Invalid URL or repo directory name"
 	[[ -z "$branch" || ( ! "$branch" =~ [[:space:]#] && "$branch" != -* ) ]] || fail_usage "Invalid branch name"
@@ -305,7 +305,8 @@ append_note() {
 		say_fail "Cannot append note to $(tilde "$file"). Check for local edits or write errors."
 		return 1
 	fi
-	say_done "Note added to $(tilde "$file"). Send it with eng save $WORKSPACE_NAME."
+	say_done "Note added to $(path "$file")"
+	echo "   ${DIM}send:${RESET} ${CMD}eng save $WORKSPACE_NAME${RESET}"
 }
 
 preview_files() {
@@ -382,7 +383,7 @@ workspace_changes() (
 		[[ "$previous" =~ ^[a-f0-9]{40,64}$ ]] || return 1
 		engramma_git diff --name-status "$previous" "$head" -- "workspaces/$WORKSPACE_NAME" || return 1
 	else
-		echo "Tracking committed changes in $WORKSPACE_NAME from this review."
+		say_done "Tracking committed changes in $WORKSPACE_NAME from this review"
 	fi
 	staging="$(mktemp -- "$dir/.review-XXXXXXXX")" || return 1
 	trap 'rm -f -- "$staging"' EXIT

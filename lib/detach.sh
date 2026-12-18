@@ -17,7 +17,7 @@ detach_link() {
 	fi
 
 	if [[ "$MODE" == dry ]]; then
-		would "${REF}$label${RESET}: symlink → copy of $(path "$target")"
+		would "${REF}$label${RESET}: symlink $ICON_ARROW copy of $(path "$target")"
 		return
 	fi
 
@@ -50,7 +50,7 @@ detach_link() {
 		return
 	fi
 	rm -rf -- "$staging"
-	ok "${REF}$label${RESET}: symlink → independent copy"
+	ok "${REF}$label${RESET}: symlink $ICON_ARROW independent copy"
 }
 
 detach_repo_link() {
@@ -71,7 +71,7 @@ detach_repo_note() {
 	fi
 
 	if [[ "$MODE" == dry ]]; then
-		would "${FILE}$REPO_NOTE_FILE${RESET}: @import → note text"
+		would "${FILE}$REPO_NOTE_FILE${RESET}: @import $ICON_ARROW note text"
 		return
 	fi
 
@@ -84,7 +84,7 @@ detach_repo_note() {
 		return
 	fi
 	rmdir -- "$staging"
-	ok "${FILE}$REPO_NOTE_FILE${RESET}: @import → note text"
+	ok "${FILE}$REPO_NOTE_FILE${RESET}: @import $ICON_ARROW note text"
 }
 
 detach_repo_files() {
