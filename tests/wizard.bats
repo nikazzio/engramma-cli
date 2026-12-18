@@ -137,3 +137,13 @@ teardown() {
 	[[ "$output" == *"Integrations: boost"*"selection saved for this computer: boost"* ]]
 	[ "$(cat "$XDG_CONFIG_HOME"/engramma/integration-profiles/*)" = boost ]
 }
+
+@test "the wizard accepts spaces between integration names" {
+	mkdir -p "$SOURCE/global"
+	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/global/integrations.txt"
+	run_in_terminal 110 "2\n$SOURCE\nnone\n boost , tool \ny\n" '"$SYNC" setup --wizard --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"Choose from boost tool, all or none."* ]]
+	[[ "$output" == *"Integrations: boost,tool"* ]]
+	[ "$(cat "$XDG_CONFIG_HOME"/engramma/integration-profiles/*)" = boost,tool ]
+}

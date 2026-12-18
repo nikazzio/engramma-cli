@@ -215,6 +215,7 @@ wizard_choose_integrations() {
 	echo "   The others keep their hooks and files in the archive, for the other computers."
 	while wizard_read "Integrations [$default, b back, q cancel]"; do
 		[[ "$wizard_answer" != b ]] || return 2
+		wizard_answer="${wizard_answer//[[:space:]]/}"
 		wizard_answer="${wizard_answer:-$default}"
 		valid=false
 		if valid_integration_selection "$wizard_answer"; then
