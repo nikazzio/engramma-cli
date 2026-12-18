@@ -1285,30 +1285,15 @@ header_details() {
 		text+=" · agents ${agents:-none}"
 		if agent_enabled claude; then
 			text+=" · Claude memory sync $CLAUDE_MEMORY"
+			text+=" · session start $(config_value session_start)"
 			if session_start_hook_installed; then
-				text+=" · session-start hook on"
+				text+=" (hook on)"
 			else
-				text+=" · session-start hook off"
+				text+=" (hook off)"
 			fi
 		fi
 	fi
 	echo "$text"
-}
-
-# Whether Claude's settings run "engramma session-start" or "eng session-start"
-# at the start of a session.
-session_start_hook_installed() {
-	[[ -n "$PYTHON" && -f "$CLAUDE_HOME/settings.json" ]] || return 1
-	"$PYTHON" -I -c '
-import json, re, sys
-try:
-    settings = json.load(open(sys.argv[1], encoding="utf-8"))
-    groups = settings.get("hooks", {}).get("SessionStart", [])
-    commands = [hook.get("command", "") for group in groups for hook in group.get("hooks", [])]
-except (OSError, ValueError, AttributeError, TypeError):
-    sys.exit(1)
-sys.exit(0 if any(re.search(r"\b(engramma|eng) session-start\b", c) for c in commands) else 1)
-' "$CLAUDE_HOME/settings.json" 2>/dev/null
 }
 
 engramma_revision() {

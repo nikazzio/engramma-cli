@@ -8,12 +8,12 @@
 # default.
 
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/config"
-CONFIG_KEYS=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents workspaces_root logs_keep)
+CONFIG_KEYS=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep)
 # shellcheck disable=SC2088 # the default is shown as written; config_path expands it
 declare -A CONFIG_DEFAULTS=(
 	[courier]=false [threads]=3 [parallel]=true [icons]=auto [theme]=auto
 	[color]=auto [density]=compact [width]=100 [progress]=live [prune]=ask
-	[fetch_timeout]=20 [default_agents]=archive
+	[fetch_timeout]=20 [default_agents]=archive [session_start]=manual
 	[workspaces_root]="~/workspace" [logs_keep]=20
 )
 declare -A CONFIG_PATTERNS=(
@@ -23,6 +23,7 @@ declare -A CONFIG_PATTERNS=(
 	[width]='^([4-9][0-9]|[1-9][0-9][0-9])$' [progress]='^(live|plain)$' [prune]='^(ask|never)$'
 	[fetch_timeout]='^[1-9][0-9]*$'
 	[default_agents]='^(archive|none|(claude|codex|copilot)(,(claude|codex|copilot))*)$'
+	[session_start]='^(manual|off|check|update)$'
 	[workspaces_root]='^~?/[^[:space:]#]*$' [logs_keep]='^[1-9][0-9]*$'
 )
 declare -A CONFIG_EXPECTED=(
@@ -32,6 +33,7 @@ declare -A CONFIG_EXPECTED=(
 	[width]="a number from 40 to 999" [progress]="live or plain" [prune]="ask or never"
 	[fetch_timeout]="seconds, from 1"
 	[default_agents]="archive, none, or claude, codex, copilot separated by commas"
+	[session_start]="manual, off, check or update"
 	[workspaces_root]="an absolute path or one starting with ~/, without spaces"
 	[logs_keep]="a number from 1"
 )
@@ -48,6 +50,7 @@ declare -A CONFIG_DESCRIPTIONS=(
 	[prune]="ask: sync asks to delete finished branches; never: it only lists them"
 	[fetch_timeout]="seconds to wait for the archive remote"
 	[default_agents]="agents of a computer without its own choice; archive: global/agents-defaults.txt"
+	[session_start]="Claude Code hook at session start; check: fetch and report, update: also apply; manual: engramma leaves it alone"
 	[workspaces_root]="where the directories of the workspaces are created"
 	[logs_keep]="how many run logs are kept"
 )
@@ -234,6 +237,7 @@ config_command() {
 				return 1
 			fi
 			say_done "$key = $value in $(tilde "$CONFIG_FILE")"
+			[[ "$key" != session_start ]] || apply_session_start_setting || return 1
 			;;
 		unset)
 			if ! { lock_config && config_file_set "$key" ""; }; then
@@ -241,6 +245,7 @@ config_command() {
 				return 1
 			fi
 			say_done "$key removed from $(tilde "$CONFIG_FILE"): default ${CONFIG_DEFAULTS[$key]}"
+			[[ "$key" != session_start ]] || apply_session_start_setting || return 1
 			;;
 	esac
 	if [[ "$action" != get && -n "${!variable:-}" ]]; then

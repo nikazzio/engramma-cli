@@ -104,6 +104,8 @@ source "$LIB_DIR/wizard.sh"
 source "$LIB_DIR/tools.sh"
 # shellcheck source=../lib/integrations.sh
 source "$LIB_DIR/integrations.sh"
+# shellcheck source=../lib/session_start.sh
+source "$LIB_DIR/session_start.sh"
 
 # Names a workspace cannot take: eng <name> would run the command instead.
 RESERVED_NAMES="check sync setup init list tools integrations agents save diff resolve note changes update new add log config status detach help session-start global all"
@@ -165,6 +167,7 @@ Options
   --wizard             with setup: open the guided configuration in the terminal
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync
+  --session-start <mode>  with setup: Claude Code hook, manual, off, check or update
   --integrations <list>   with setup: integrations of the archive active on this
                        computer (comma-separated), all or none
   --plain              static output without colours
@@ -207,7 +210,7 @@ command_help() {
 	case "$1" in
 		check) syntax='check [workspace ... | global] [--refresh] [-v] [--json]'; example='eng check demo --json' ;;
 		sync) syntax='sync [workspace ... | global] [-n] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]'; example='eng sync demo --dry-run' ;;
-		setup) syntax='setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [--integrations <list>] [-n] [-v] or setup --wizard [-n]'; example='eng setup --wizard' ;;
+		setup) syntax='setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [--session-start <mode>] [--integrations <list>] [-n] [-v] or setup --wizard [-n]'; example='eng setup --wizard' ;;
 		init) syntax='init [<directory>] [-n]'; example='eng init ~/engramma-data' ;;
 		detach) syntax='detach <workspace | global | all> [-n] [-v] [--uninstall with all]'; example='eng detach all --uninstall --dry-run' ;;
 		list) syntax='list [workspace ...] [--json]'; example='eng list --json' ;;
@@ -337,6 +340,12 @@ while [[ $# -gt 0 ]]; do
 			REQUESTED_INTEGRATIONS="$2"
 			shift
 			;;
+		--session-start)
+			[[ "$COMMAND" == setup ]] || fail_usage "--session-start only works with setup"
+			[[ -n "${2:-}" && " $SESSION_START_MODES " == *" $2 "* ]] || fail_usage "--session-start needs manual, off, check or update"
+			REQUESTED_SESSION_START="$2"
+			shift
+			;;
 		--claude-memory)
 			[[ "$COMMAND" == setup ]] || fail_usage "--claude-memory only works with setup"
 			[[ "${2:-}" =~ ^(on|off)$ ]] || fail_usage "--claude-memory needs on or off"
@@ -439,7 +448,7 @@ case "$COMMAND" in
 		((${#WORKSPACES[@]} <= 2)) || fail_usage "Usage: eng setup [<address or directory> [destination]]"
 		if $REQUESTED_WIZARD; then
 			$IS_INTERACTIVE || fail_usage "--wizard needs an interactive terminal"
-			[[ -z "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY$REQUESTED_INTEGRATIONS" && ${#WORKSPACES[@]} -eq 0 ]] ||
+			[[ -z "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY$REQUESTED_INTEGRATIONS$REQUESTED_SESSION_START" && ${#WORKSPACES[@]} -eq 0 ]] ||
 				fail_usage "With --wizard, choose the archive and agents during the guided setup"
 		fi
 		if $REQUESTED_WIZARD || automatic_setup_wizard; then run_setup_wizard; exit $?; fi
@@ -801,6 +810,10 @@ setup_workstation() {
 		check_selected_agent claude
 		check_claude_marketplaces
 		check_claude_plugins
+		report_session_start_hook
+	elif [[ -n "$REQUESTED_SESSION_START" ]]; then
+		block "claude code" "not selected"
+		problem "--session-start needs Claude Code among the agents of this computer"
 	fi
 	if ! $EXPLICIT_AGENTS || agent_enabled codex; then
 		block "codex" "$(tilde "$CODEX_HOME_DIR") · ~/.agents"
@@ -909,6 +922,7 @@ case "$COMMAND" in
 		detach_archive_memories
 		block "engramma" "command and archive choice"
 		if ((PROBLEM_COUNT == 0)) && ! has_other_saved_archive; then
+			detach_session_start_hook
 			detach_engramma_command
 			if ((PROBLEM_COUNT == 0)) && [[ "$COMMAND" == uninstall && "$MODE" == run ]]; then
 				forget_installation_receipts

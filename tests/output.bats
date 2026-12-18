@@ -255,12 +255,12 @@ log_files() {
 	chmod +x "$HOME/.local/bin/"{claude,codex}
 	"$SYNC" setup --agents claude --claude-memory off >/dev/null
 	run "$SYNC" check
-	[[ "$output" == *"v$(cat "$BATS_TEST_DIRNAME/../VERSION") · agents claude · Claude memory sync off · session-start hook off"* ]]
+	[[ "$output" == *"v$(cat "$BATS_TEST_DIRNAME/../VERSION") · agents claude · Claude memory sync off · session start manual (hook off)"* ]]
 
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	run "$SYNC" check
-	[[ "$output" == *"· session-start hook on"* ]]
+	[[ "$output" == *"· session start manual (hook on)"* ]]
 
 	"$SYNC" setup --agents codex >/dev/null
 	run "$SYNC" check

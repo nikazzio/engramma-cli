@@ -100,7 +100,7 @@ class ExcludedHooksTest(MergeFiles):
             "theme": "dark",
             "hooks": {
                 "SessionStart": [
-                    {"hooks": [self.hook("eng session-start")]},
+                    {"hooks": [self.hook("notify.sh")]},
                     {"matcher": "startup", "hooks": [self.hook("bash ~/.claude/hooks/other-agent-state.sh")]},
                 ],
                 "PreToolUse": [
@@ -114,7 +114,7 @@ class ExcludedHooksTest(MergeFiles):
         return {
             "theme": "dark",
             "hooks": {
-                "SessionStart": [{"hooks": [self.hook("eng session-start")]}],
+                "SessionStart": [{"hooks": [self.hook("notify.sh")]}],
                 "PreToolUse": [{"matcher": "*", "hooks": [self.hook("guard.sh")]}],
             },
         }
@@ -183,6 +183,61 @@ class ExcludedHooksTest(MergeFiles):
         paths = self.files(self.archive(), self.visible(), self.archive())
         self.merge(paths, "run")
         self.assertEqual(self.read(paths[0]), self.visible())
+
+
+class SessionStartHookTest(MergeFiles):
+    """The session-start hook belongs to each computer and never travels."""
+
+    HOOK = {"type": "command", "command": "[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start"}
+
+    def with_hook(self, settings, *, group=None):
+        settings = json.loads(json.dumps(settings))
+        settings.setdefault("hooks", {}).setdefault("SessionStart", []).append(group or {"hooks": [self.HOOK]})
+        return settings
+
+    def test_hook_added_on_the_computer_stays_out_of_engramma(self):
+        shared = {"theme": "dark"}
+        paths = self.files(shared, self.with_hook(shared), shared)
+        self.assertEqual(self.merge(paths, "run"), "")
+        self.assertEqual(self.read(paths[0]), shared)
+        self.assertEqual(self.read(paths[1]), self.with_hook(shared))
+        self.assertEqual(self.read(paths[2]), shared)
+
+    def test_hook_in_engramma_does_not_reach_a_new_computer(self):
+        archive = self.with_hook({"theme": "dark"})
+        paths = self.files(archive, {}, {})
+        paths[1].unlink()
+        paths[2].unlink()
+        self.merge(paths, "run")
+        self.assertEqual(self.read(paths[0]), archive)
+        self.assertEqual(self.read(paths[1]), {"theme": "dark"})
+
+    def test_hook_removed_on_the_computer_stays_in_engramma(self):
+        archive = self.with_hook({"theme": "dark"})
+        paths = self.files(archive, {"theme": "dark"}, archive)
+        self.assertEqual(self.merge(paths, "run"), "")
+        self.assertEqual(self.read(paths[0]), archive)
+        self.assertEqual(self.read(paths[1]), {"theme": "dark"})
+
+    def test_shared_changes_keep_the_hook_of_each_side(self):
+        guard = {"type": "command", "command": "guard.sh"}
+        archive = self.with_hook({"theme": "dark"})
+        computer = self.with_hook({"theme": "dark"}, group={"hooks": [guard, self.HOOK]})
+        base = {"theme": "dark", "hooks": {"SessionStart": [{"hooks": [guard]}]}}
+        paths = self.files(archive, computer, base)
+        self.merge(paths, "run")
+        engramma, merged = self.read(paths[0]), self.read(paths[1])
+        # guard.sh was removed in engramma: the computer loses it and keeps its own hook.
+        self.assertEqual(merged, self.with_hook({"theme": "dark"}))
+        self.assertEqual(engramma, archive)
+
+    def test_no_empty_hooks_section_is_left_behind(self):
+        guard = {"hooks": [{"type": "command", "command": "guard.sh"}]}
+        base = {"theme": "dark", "hooks": {"Stop": [guard]}}
+        paths = self.files(base, {"theme": "dark"}, base)
+        self.merge(paths, "run")
+        self.assertEqual(self.read(paths[0]), {"theme": "dark"})
+        self.assertEqual(self.read(paths[1]), {"theme": "dark"})
 
 
 if __name__ == "__main__":
