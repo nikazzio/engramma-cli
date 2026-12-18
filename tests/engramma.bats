@@ -109,6 +109,23 @@ push_from_other_computer() {
 	grep -q "from the other computer" "$NOTES/docs/guide.md"
 }
 
+@test "the status line and check count every file of a new folder" {
+	mkdir -p "$NOTES/docs/topic"
+	echo "a" >"$NOTES/docs/topic/a.md"
+	echo "b" >"$NOTES/docs/topic/b.md"
+	run "$SYNC" status
+	[ "$status" -eq 0 ]
+	[ "$output" = "engramma ●2" ]
+
+	"$SYNC" sync demo >/dev/null
+	mkdir -p "$WORKSPACE/alpha/new"
+	echo "a" >"$WORKSPACE/alpha/new/a.txt"
+	echo "b" >"$WORKSPACE/alpha/new/b.txt"
+	echo "c" >"$WORKSPACE/alpha/new/c.txt"
+	run "$SYNC" check
+	[[ "$output" == *"alpha"*"3 uncommitted files"* ]]
+}
+
 @test "the status line counts archive files to save and commits to push" {
 	run "$SYNC" status
 	[ "$status" -eq 0 ]
