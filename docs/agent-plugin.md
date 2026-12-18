@@ -30,6 +30,8 @@ Both clients use the same local MCP server. MCP is the interface through which a
 | “Is anything left to send?” | `archive_status` | Counts archive files to save and commits to push across all workspaces, locally. |
 | “Is this workspace healthy?” | `check_workspace` | Checks local links and checkouts. Engramma can write its usual check log. |
 | “What would move if I synced?” | `preview_changes` | Shows files to save and branch changes using the last fetched references. |
+| “Find notes mentioning release across workspaces.” | `search_context` | Searches instructions, notes, and memory across all workspaces locally. |
+| “Read that note from the other workspace.” | `read_context` | Reads a single workspace instructions, note, or memory file by its relative archive path. |
 | “Add a note to this repository.” | `add_note` | Appends locally. Repeating the request appends another note. |
 | “Send this workspace to my other computer.” | `save_workspace` | Commits pending workspace changes and pushes when an upstream is configured. A push also sends older pending commits on the archive branch. On the other computer, run sync to receive them. |
 

@@ -16,6 +16,13 @@ PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 WORKSPACE = {"type": "string", "description": "Workspace name from list_workspaces."}
 REPO = {"type": "string", "description": "Declared repository directory within that workspace."}
 TEXT = {"type": "string", "description": "Literal text to append to the personal note."}
+QUERY = {"type": "string", "description": "Case-insensitive search text."}
+SCOPE = {"type": "string", "enum": ["all", "instructions", "notes", "memory"],
+         "description": "Subset of context files to search (default: all)."}
+CONTEXT_PATH = {"type": "string", "description": "Relative archive path returned by search_context."}
+CONTEXT_SCOPES = ("all", "instructions", "notes", "memory")
+WORKSPACE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+MAX_READ_BYTES = 16384
 
 
 def tool(name, description, properties, required=(), *, writes=False, network=False):
@@ -35,6 +42,10 @@ TOOLS = {entry["name"]: entry for entry in (
          {"workspace": WORKSPACE}, ["workspace"]),
     tool("preview_changes", "List pending workspace files and incoming/outgoing archive changes using cached Git references.",
          {"workspace": WORKSPACE}, ["workspace"]),
+    tool("search_context", "Search instructions, notes and memory across workspaces in the local archive.",
+         {"query": QUERY, "workspace": WORKSPACE, "scope": SCOPE}, ["query"]),
+    tool("read_context", "Read a single workspace instructions, note or memory file by its relative archive path.",
+         {"path": CONTEXT_PATH}, ["path"]),
     tool("add_note", "Append a personal note locally. Creates no commit and does not push.",
          {"workspace": WORKSPACE, "repository": REPO, "text": TEXT}, ["workspace", "text"], writes=True),
     tool("save_workspace", "Commit pending workspace context and push the archive branch, including earlier commits. Use only on an explicit request to send or retry.",
@@ -46,6 +57,56 @@ class ProtocolError(ValueError):
     def __init__(self, code, message):
         super().__init__(message)
         self.code = code
+
+
+def _is_allowed_context_path(rel_posix):
+    if rel_posix in ("global/AGENTS.md", "global/claude/CLAUDE.md"):
+        return True
+    parts = Path(rel_posix).parts
+    if len(parts) < 3 or parts[0] != "workspaces":
+        return False
+    ws = parts[1]
+    if not WORKSPACE_RE.fullmatch(ws) or ws in ("global", "all"):
+        return False
+    rest = parts[2:]
+    if rest in (("AGENTS.md",), ("README.md",), (".claude", "CLAUDE.md")):
+        return True
+    return rest[0] in ("docs", "repo-notes", "memory") and len(rest) >= 2
+
+
+def _read_context(path_arg):
+    if path_arg.startswith("/") or any(p in ("", ".", "..") for p in Path(path_arg).parts):
+        raise ProtocolError(-32602, "Expected a safe relative archive path")
+    rel_posix = Path(*Path(path_arg).parts).as_posix()
+    if not _is_allowed_context_path(rel_posix):
+        raise ProtocolError(-32602, "Path is not a readable context file")
+    if ENG is None:
+        return {"isError": True, "content": [{"type": "text", "text": "eng is missing from PATH. Install the CLI and restart the plugin."}]}
+    try:
+        loc = subprocess.run([ENG, "--print-data-dir"], stdin=subprocess.DEVNULL,
+                             capture_output=True, encoding="utf-8", errors="replace")
+    except OSError as error:
+        return {"isError": True, "content": [{"type": "text", "text": f"Cannot start eng: {error}"}]}
+    if loc.returncode != 0 or not loc.stdout.strip():
+        return {"isError": True, "content": [{"type": "text", "text": loc.stderr.strip() or "Cannot locate Engramma archive."}]}
+    root = Path(loc.stdout.strip()).resolve()
+    target = root / rel_posix
+    if target.is_symlink():
+        return {"isError": True, "content": [{"type": "text", "text": "Symlinks cannot be read through read_context."}]}
+    try:
+        resolved = target.resolve(strict=True)
+        resolved.relative_to(root)
+    except (OSError, ValueError):
+        return {"isError": True, "content": [{"type": "text", "text": f"Context file not found: {rel_posix}"}]}
+    if not resolved.is_file():
+        return {"isError": True, "content": [{"type": "text", "text": f"Context file not found: {rel_posix}"}]}
+    raw = resolved.read_bytes()
+    if b"\x00" in raw[:4096]:
+        return {"isError": True, "content": [{"type": "text", "text": "Binary files cannot be read."}]}
+    text = raw[:MAX_READ_BYTES].decode("utf-8", errors="replace")
+    if len(raw) > MAX_READ_BYTES:
+        text += f"\n\n[truncated at {MAX_READ_BYTES} bytes]"
+    return {"isError": False, "content": [{"type": "text", "text": text}]}
 
 
 def command(name, args):
@@ -60,8 +121,20 @@ def command(name, args):
         return ["list", "--json"]
     if name == "archive_status":
         return ["status", "--short"]
+    if name == "search_context":
+        argv = ["search", "--json"]
+        if "workspace" in args:
+            ws = args["workspace"]
+            if not WORKSPACE_RE.fullmatch(ws) or ws in ("global", "all"):
+                raise ProtocolError(-32602, "Expected a named workspace")
+            argv += ["--workspace", ws]
+        if "scope" in args:
+            if args["scope"] not in CONTEXT_SCOPES:
+                raise ProtocolError(-32602, "Expected scope all, instructions, notes or memory")
+            argv += ["--scope", args["scope"]]
+        return argv + ["--", args["query"]]
     ws = args["workspace"]
-    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", ws) or ws in ("global", "all"):
+    if not WORKSPACE_RE.fullmatch(ws) or ws in ("global", "all"):
         raise ProtocolError(-32602, "Expected a named workspace")
     if name == "add_note":
         repo = args.get("repository")
@@ -77,7 +150,12 @@ def command(name, args):
 
 def call(params):
     name = params.get("name")
-    argv = command(name, params.get("arguments", {}))
+    args = params.get("arguments", {})
+    if name == "read_context":
+        if not isinstance(args, dict) or set(args.keys()) != {"path"} or not isinstance(args["path"], str) or not args["path"].strip() or "\0" in args["path"]:
+            raise ProtocolError(-32602, "Invalid tool arguments")
+        return _read_context(args["path"])
+    argv = command(name, args)
     try:
         if ENG is None:
             raise FileNotFoundError("eng is missing from PATH. Install the CLI and restart the plugin.")
