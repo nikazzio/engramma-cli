@@ -7,8 +7,10 @@ mod config;
 mod destination;
 mod help;
 mod init;
+mod integrations;
 mod log;
 mod note;
+mod profile;
 mod review;
 mod session;
 mod storage;
@@ -174,7 +176,16 @@ impl<'a> Options<'a> {
         }
         if matches!(
             command,
-            "list" | "config" | "status" | "log" | "changes" | "diff" | "agents" | "new" | "add"
+            "list"
+                | "config"
+                | "status"
+                | "log"
+                | "changes"
+                | "diff"
+                | "agents"
+                | "new"
+                | "add"
+                | "integrations"
         ) {
             for &arg in args {
                 match arg {
@@ -222,14 +233,18 @@ impl<'a> Options<'a> {
             }
             "log" if args.is_empty() => log::show(self.non_interactive, &style),
             "log" => Err(Error::usage(command, "eng log does not accept arguments")),
-            "agents" if args.is_empty() => {
+            "agents" | "integrations" if args.is_empty() => {
                 let dir = archive::select(self.directory)?;
-                let profile = config.agent_profile(&dir, &style)?;
-                agents::report(&dir, &profile)
+                let profile = profile::ComputerProfile::load(&dir, &config, &style)?;
+                if command == "agents" {
+                    agents::report(&dir, &profile.agents)
+                } else {
+                    integrations::report(&dir, &profile.agents, &profile.integrations, &style)
+                }
             }
-            "agents" => Err(Error::usage(
+            "agents" | "integrations" => Err(Error::usage(
                 command,
-                "eng agents does not accept arguments",
+                format!("eng {command} does not accept arguments"),
             )),
             "note" => {
                 let mut positionals = Vec::new();
@@ -256,6 +271,7 @@ impl<'a> Options<'a> {
                 };
                 let dir = archive::select(self.directory)?;
                 let _guard = archive::lock(&dir)?;
+                profile::ComputerProfile::load(&dir, &config, &style)?;
                 review::validate_workspace(&dir, command, name)?;
                 note::append(&dir, name, repo, text, &style)
             }
@@ -272,11 +288,12 @@ impl<'a> Options<'a> {
                 } else {
                     None
                 };
+                let profile = profile::ComputerProfile::load(&dir, &config, &style)?;
                 review::validate_workspace(&dir, command, workspace)?;
                 if command == "diff" {
-                    review::diff(&dir, workspace, &config, &style)
+                    review::diff(&dir, workspace, &profile.agents, &style)
                 } else {
-                    review::changes(&dir, workspace)
+                    review::changes(&dir, &profile.archive_key, workspace)
                 }
             }
             "list" => archive::list(

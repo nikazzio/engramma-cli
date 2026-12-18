@@ -3,7 +3,7 @@ use std::{env, fs, os::unix::fs::PermissionsExt, path::Path};
 
 const KNOWN: &[&str] = &["claude", "codex", "copilot"];
 
-fn installed(program: &str) -> bool {
+pub(crate) fn installed(program: &str) -> bool {
     let Some(path) = env::var_os("PATH") else {
         return false;
     };

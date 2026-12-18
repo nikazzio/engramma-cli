@@ -212,10 +212,13 @@ impl Config {
         )
     }
 
-    pub(crate) fn agent_profile(&self, archive: &Path, style: &Style) -> Result<AgentProfile> {
-        let profile = root()
-            .join("agent-profiles")
-            .join(storage::path_hash(archive)?);
+    pub(crate) fn agent_profile(
+        &self,
+        archive: &Path,
+        archive_key: &str,
+        style: &Style,
+    ) -> Result<AgentProfile> {
+        let profile = root().join("agent-profiles").join(archive_key);
         let defaults = archive.join("global/agents-defaults.txt");
         let selected = if profile.exists() {
             &profile

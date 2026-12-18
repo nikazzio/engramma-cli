@@ -1,7 +1,7 @@
 use crate::{
     Error, Result,
-    config::{self, Config},
-    storage::{Snapshot, path_hash},
+    config::{self, AgentProfile},
+    storage::Snapshot,
     style::Style,
 };
 use std::{
@@ -31,11 +31,11 @@ fn output(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(result.stdout)
 }
 
-pub(crate) fn changes(dir: &Path, workspace: &str) -> Result<()> {
+pub(crate) fn changes(dir: &Path, archive_key: &str, workspace: &str) -> Result<()> {
     let head = output(dir, &["rev-parse", "--verify", "HEAD"])?;
     let checkpoint = config::directory("XDG_STATE_HOME", ".local/state")
         .join("engramma/reviews")
-        .join(path_hash(dir)?)
+        .join(archive_key)
         .join(workspace);
     let original = Snapshot::read(&checkpoint)?;
     if let Some(text) = original.text()? {
@@ -127,7 +127,12 @@ fn show_files(lines: &[u8], preview: Preview, ascii: bool, style: &Style) {
     }
 }
 
-pub(crate) fn diff(dir: &Path, workspace: &str, config: &Config, style: &Style) -> Result<()> {
+pub(crate) fn diff(
+    dir: &Path,
+    workspace: &str,
+    agents: &AgentProfile,
+    style: &Style,
+) -> Result<()> {
     let workspace_path = format!("workspaces/{workspace}");
     let excluded_memory = format!(":(exclude,literal){workspace_path}/memory");
     let mut args = vec![
@@ -137,7 +142,7 @@ pub(crate) fn diff(dir: &Path, workspace: &str, config: &Config, style: &Style) 
         "--",
         &workspace_path,
     ];
-    if !config.agent_profile(dir, style)?.claude_memory {
+    if !agents.claude_memory {
         args.push(&excluded_memory);
     }
     let local = output(dir, &args)?;
