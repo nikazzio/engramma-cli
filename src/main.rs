@@ -11,6 +11,7 @@ mod init;
 mod integrations;
 mod log;
 mod note;
+mod picker;
 mod profile;
 mod review;
 mod session;

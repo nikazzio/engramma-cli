@@ -2,15 +2,16 @@ use crate::{
     Error, Result, archive,
     config::{self, Config},
     git::Repository,
+    picker,
     profile::ComputerProfile,
     style::{Style, shell_path},
 };
 use std::{
     ffi::OsStr,
     fs,
-    io::{self, IsTerminal},
+    io::{self, IsTerminal, Write},
     os::unix::ffi::OsStrExt,
-    path::Path,
+    path::{Path, PathBuf},
     time::SystemTime,
 };
 
@@ -18,6 +19,7 @@ pub(crate) enum Mode {
     Short,
     Summary,
     Verbose,
+    Browse,
 }
 
 pub(crate) fn mode(args: &[&str], interactive: bool) -> Result<Mode> {
@@ -61,13 +63,10 @@ pub(crate) fn mode(args: &[&str], interactive: bool) -> Result<Mode> {
             "eng status does not accept arguments",
         ));
     }
-    if browse {
-        return Err(Error::fail(
-            "Interactive browsing is not yet available in the Rust build.",
-        ));
-    }
     Ok(if short {
         Mode::Short
+    } else if browse {
+        Mode::Browse
     } else if verbose {
         Mode::Verbose
     } else {
@@ -253,12 +252,58 @@ impl Row {
     }
 }
 
+fn browse(labels: &[String], paths: &[PathBuf], style: &Style) -> Result<()> {
+    if labels.is_empty() {
+        println!("  No local projects to browse.");
+        return Ok(());
+    }
+    let mut answer = String::new();
+    while let Some(index) = picker::select("Project details", labels)? {
+        let (Some(label), Some(dir)) = (labels.get(index), paths.get(index)) else {
+            return Err(Error::fail("Invalid project selection"));
+        };
+        let git = Repository::new(dir);
+        println!("\n  {}", style.title(label));
+        io::stdout().write_all(&git.read(&["--no-pager", "status", "--short", "--branch"])?)?;
+        println!("  Local branches and their upstreams");
+        io::stdout().write_all(&git.read(&["--no-pager", "branch", "-vv", "--no-color"])?)?;
+        println!("  Commits absent from known remote branches (latest 20)");
+        let commits = git.read(&[
+            "--no-pager",
+            "log",
+            "--oneline",
+            "-20",
+            "HEAD",
+            "--branches",
+            "--not",
+            "--remotes",
+        ])?;
+        let commits = String::from_utf8_lossy(&commits);
+        println!(
+            "    {}",
+            if commits.is_empty() {
+                "None"
+            } else {
+                commits.trim_end_matches('\n')
+            }
+        );
+        print!("  Enter returns to projects; q exits. ");
+        io::stdout().flush()?;
+        answer.clear();
+        if io::stdin().read_line(&mut answer)? == 0 || answer.trim_end_matches('\n') == "q" {
+            break;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> Result<()> {
     if matches!(mode, Mode::Short) {
         return archive::status_short(dir);
     }
     ComputerProfile::load(dir, config, style)?;
-    let verbose = matches!(mode, Mode::Verbose);
+    let verbose = matches!(mode, Mode::Verbose | Mode::Browse);
+    let browse_mode = matches!(mode, Mode::Browse);
     let git = Repository::new(dir);
     let changed = git.changed_files()?;
     let upstream = git.has_upstream()?;
@@ -275,6 +320,8 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     let mut repo_count = 0;
     let mut rows = Vec::new();
     let mut project_work = Vec::new();
+    let mut project_labels = Vec::new();
+    let mut project_paths = Vec::new();
     for name in archive::workspaces(dir)? {
         let workspace =
             config::Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)?;
@@ -325,6 +372,10 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
                     .into_iter()
                     .map(|detail| format!("{label}  {detail}")),
             );
+            if browse_mode {
+                project_labels.push(label.clone());
+                project_paths.push(dir);
+            }
             rows.push(Row {
                 name: label,
                 local: local.into(),
@@ -438,6 +489,9 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     }
     if behind > 0 {
         println!("  {} {}", style.dim("receive:"), style.command("eng sync"));
+    }
+    if browse_mode {
+        browse(&project_labels, &project_paths, style)?;
     }
     Ok(())
 }
