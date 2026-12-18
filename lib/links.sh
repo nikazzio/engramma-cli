@@ -23,7 +23,7 @@ ensure_link() {
 
 	if [[ -L "$link" ]]; then
 		if [[ "$(readlink "$link")" == "$target" ]]; then
-			fine "${REF}$label${RESET} → symlink ok"
+			fine "${REF}$label${RESET} $ICON_ARROW symlink ok"
 		else
 			problem "${REF}$label${RESET}: symlink to $(path "$(readlink "$link")"), not to engramma: leaving it alone"
 		fi
@@ -42,7 +42,7 @@ ensure_link() {
 
 	if [[ -f "$link" && -f "$target" ]] && cmp -s "$link" "$target"; then
 		case "$MODE" in
-			dry) would "${REF}$label${RESET}: identical copy of engramma's file → would replace it with the symlink" ;;
+			dry) would "${REF}$label${RESET}: identical copy of engramma's file $ICON_ARROW would replace it with the symlink" ;;
 			check) problem "${REF}$label${RESET}: identical copy of engramma's file in place of the symlink ${DIM}(eng sync replaces it)${RESET}" ;;
 			*)
 				if replace_global_link "$target" "$link"; then
@@ -63,12 +63,12 @@ ensure_link() {
 	fi
 
 	case "$MODE" in
-		dry) would "${REF}$label${RESET} → symlink to $(path "$target")" ;;
+		dry) would "${REF}$label${RESET} $ICON_ARROW symlink to $(path "$target")" ;;
 		check) problem "${REF}$label${RESET}: symlink missing" ;;
 		*)
 			if { [[ -e "$target" ]] || mkdir -p -- "$target"; } &&
 				mkdir -p -- "${link%/*}" && ln -sT -- "$target" "$link"; then
-				ok "${REF}$label${RESET} → symlink created ${DIM}($(path "$target"))${RESET}"
+				ok "${REF}$label${RESET} $ICON_ARROW symlink created ${DIM}($(path "$target"))${RESET}"
 			else
 				problem "$label: cannot create the link $(path "$link")"
 			fi
@@ -212,11 +212,11 @@ ensure_excluded() {
 	fi
 
 	case "$MODE" in
-		dry) would "${FILE}$pattern${RESET} → .git/info/exclude" ;;
+		dry) would "${FILE}$pattern${RESET} $ICON_ARROW .git/info/exclude" ;;
 		check) problem "${FILE}$pattern${RESET} is not in .git/info/exclude" ;;
 		*)
 			if append_exclusion "$exclude_file" "$pattern"; then
-				ok "${FILE}$pattern${RESET} → .git/info/exclude"
+				ok "${FILE}$pattern${RESET} $ICON_ARROW .git/info/exclude"
 			else
 				problem "$pattern: cannot update the Git exclusions"
 				return 1
@@ -287,14 +287,14 @@ ensure_repo_note() {
 	fi
 	[[ -f "$file" ]] && current="$(cat -- "$file")"
 	if [[ -f "$file" && "$current" == "$expected" ]]; then
-		fine "${FILE}$REPO_NOTE_FILE${RESET} → @import ok"
+		fine "${FILE}$REPO_NOTE_FILE${RESET} $ICON_ARROW @import ok"
 	elif [[ -f "$file" ]] && ! is_repo_note_import "$current" "$note" && ! cmp -s -- "$file" "$note" \
 		&& [[ "$current" != "@AGENTS.md"$'\n\n'"$(cat -- "$note")" ]]; then
 		problem "${FILE}$REPO_NOTE_FILE${RESET} has its own content: not overwriting it ${DIM}(move it to repo-notes/$name.md)${RESET}"
 		return
 	else
 		case "$MODE" in
-			dry) would "${FILE}$REPO_NOTE_FILE${RESET} → @import of the personal note" ;;
+			dry) would "${FILE}$REPO_NOTE_FILE${RESET} $ICON_ARROW @import of the personal note" ;;
 			check)
 				if is_repo_note_import "$current" "$note"; then
 					problem "${FILE}$REPO_NOTE_FILE${RESET}: @import out of date ${DIM}(eng sync updates it)${RESET}"
@@ -307,7 +307,7 @@ ensure_repo_note() {
 			*)
 				ensure_excluded "$repo" "$REPO_NOTE_FILE" || return
 				if write_repo_note "$file" "$expected"; then
-					ok "${FILE}$REPO_NOTE_FILE${RESET} updated → @$(path "$note")"
+					ok "${FILE}$REPO_NOTE_FILE${RESET} updated $ICON_ARROW @$(path "$note")"
 				else
 					problem "${FILE}$REPO_NOTE_FILE${RESET}: note write failed"
 				fi
@@ -451,7 +451,7 @@ ensure_worktree_include() {
 	if ((${#WORKTREE_INCLUDE_ENTRIES[@]} == 0)); then
 		[[ -f "$file" ]] || return 0
 		case "$MODE" in
-			dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: no personal files → would remove it" ;;
+			dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: no personal files $ICON_ARROW would remove it" ;;
 			check) problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} lists files no longer linked ${DIM}(eng sync removes it)${RESET}" ;;
 			*)
 				if rm -f -- "$file"; then ok "${FILE}$WORKTREE_INCLUDE_FILE${RESET} removed: no personal files"; else problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: removal failed"; fi
@@ -466,11 +466,11 @@ ensure_worktree_include() {
 	}
 	ensure_excluded "$repo" "/$WORKTREE_INCLUDE_FILE" || return 0
 	if [[ -f "$file" && "$(cat -- "$file")" == "$expected" ]]; then
-		fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees"
+		fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET} $ICON_ARROW personal files for new worktrees"
 		return 0
 	fi
 	case "$MODE" in
-		dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees" ;;
+		dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET} $ICON_ARROW personal files for new worktrees" ;;
 		check)
 			if [[ -f "$file" ]]; then
 				problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} is out of date ${DIM}(eng sync rewrites it)${RESET}"
@@ -480,7 +480,7 @@ ensure_worktree_include() {
 			;;
 		*)
 			if write_repo_note "$file" "$expected"; then
-				ok "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees"
+				ok "${FILE}$WORKTREE_INCLUDE_FILE${RESET} $ICON_ARROW personal files for new worktrees"
 			else
 				problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: write failed"
 			fi
@@ -645,7 +645,7 @@ remove_orphan_skill_links() {
 		[[ "$target" == "$ENGRAMMA_DIR/skills/"* && ! -e "$target" ]] || continue
 		name="$(basename "$link")"
 		case "$MODE" in
-			dry) would "${REF}skill $name${RESET}$where: is no longer in engramma → would remove the symlink" ;;
+			dry) would "${REF}skill $name${RESET}$where: is no longer in engramma $ICON_ARROW would remove the symlink" ;;
 			check) problem "${REF}skill $name${RESET}$where: is no longer in engramma, symlink left behind ${DIM}(eng sync removes it)${RESET}" ;;
 			*)
 				rm "$link"

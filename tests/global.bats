@@ -757,7 +757,7 @@ json_value() {
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"enabledPlugins.a@m ← engramma, to apply"* ]]
-	[[ "$output" == *"enabledPlugins.b@m → engramma, to adopt"* ]]
+	[[ "$output" == *"enabledPlugins.b@m -> engramma, to adopt"* ]]
 
 	run "$SYNC" setup
 	[ "$status" -eq 0 ]
@@ -854,7 +854,7 @@ json_value() {
 	run "$SYNC" setup
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"settings merge failed"* ]]
-	[[ "$output" != *"local → engramma"* ]]
+	[[ "$output" != *"local -> engramma"* ]]
 	[ "$(cat "$GLOBAL/claude/settings.json")" = '{"theme": "dark"}' ]
 
 	run "$SYNC" session-start

@@ -187,7 +187,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[ "$(current_branch alpha)" = develop ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse develop)" ]
-	[[ "$output" == *"issue/finished → develop @ "*"· issue/finished merged into develop"* ]]
+	[[ "$output" == *"issue/finished -> develop @ "*"· issue/finished merged into develop"* ]]
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
@@ -626,7 +626,7 @@ EOF
 
 	run "$SYNC" check global
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"skill example → symlink ok"* ]]
+	[[ "$output" == *"skill example -> symlink ok"* ]]
 }
 
 @test "never overwrites a real skill folder with the same name" {
@@ -664,7 +664,7 @@ EOF
 	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 
 	run "$SYNC" sync global -n
-	[[ "$output" == *"skill example: is no longer in engramma → would remove the symlink"* ]]
+	[[ "$output" == *"skill example: is no longer in engramma -> would remove the symlink"* ]]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 
 	run "$SYNC" sync global
@@ -725,7 +725,7 @@ setup_full_workspace() {
 
 	run "$SYNC" detach all --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"symlink → copy"* ]]
+	[[ "$output" == *"symlink -> copy"* ]]
 	[ "$(snapshot)" = "$before" ]
 }
 
@@ -895,7 +895,7 @@ stable_output() {
 	git -C "$WORKSPACE/beta" reset --quiet --hard HEAD~1
 	second="$(stable_output sync demo --jobs 4)"
 	[ "$first" = "$second" ]
-	[[ "$first" == *"beta"*"main"*"→"* ]]
+	[[ "$first" == *"beta"*"main"*"->"* ]]
 	[[ "$first" == *"gamma"*"issue/open"*"still in progress"* ]]
 
 	git -C "$WORKSPACE/beta" reset --quiet --hard HEAD~1

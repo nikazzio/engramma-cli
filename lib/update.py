@@ -25,6 +25,7 @@ STYLE = {key: os.environ.get(f"ENGRAMMA_STYLE_{key.upper()}", "")
 ICONS = {kind: os.environ.get(f"ENGRAMMA_ICON_{kind.upper()}", default)
          for kind, default in (("ok", "o"), ("done", "+"), ("err", "x"))}
 BRAND = os.environ.get("ENGRAMMA_BRAND", "engramma")
+ARROW = os.environ.get("ENGRAMMA_ICON_ARROW", "->")
 
 
 def styled(kind, text):
@@ -168,7 +169,7 @@ def update(root):
         unpack(version, package)
         notes = (package / "CHANGELOG.md").read_text()
         width = int(os.environ.get("ENGRAMMA_WIDTH") or 80)
-        print(f"{BRAND}  {styled('title', 'update')}  {styled('muted', f'{current} → {version}')}")
+        print(f"{BRAND}  {styled('title', 'update')}  {styled('muted', f'{current} {ARROW} {version}')}")
         for section in re.split(r"(?m)^## ", notes)[1:]:
             if any(re.match(r"\[?" + re.escape(v) + r"(?:[\s\]])", section) for v in newer):
                 print("\n".join(release_notes(section, width)))

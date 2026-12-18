@@ -1123,7 +1123,7 @@ print_notes() {
 		[[ "$kind" == "$wanted" ]] || continue
 		printf -v pad '%*s' $((width - ${#where})) ''
 		put "   ${REPO}$where${RESET}$pad  ${TEXT}$message${RESET}"
-		[[ -n "$step" ]] && put "   $pad${where//?/ }  ${RULE}→${RESET} $step"
+		[[ -n "$step" ]] && put "   $pad${where//?/ }  ${RULE}$ICON_ARROW${RESET} $step"
 	done
 	put ""
 }

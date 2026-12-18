@@ -511,7 +511,8 @@ if [[ "$COMMAND" == update ]]; then
 	output_width
 	ENGRAMMA_BRAND="$(brand engramma)" ENGRAMMA_STYLE_TITLE="$TITLE" ENGRAMMA_STYLE_MUTED="$DIM" \
 		ENGRAMMA_STYLE_OK="$GREEN" ENGRAMMA_STYLE_DONE="$DONE" ENGRAMMA_STYLE_ERROR="$RED" ENGRAMMA_STYLE_RESET="$RESET" \
-		ENGRAMMA_ICON_OK="$ICON_OK" ENGRAMMA_ICON_DONE="$ICON_DONE" ENGRAMMA_ICON_ERR="$ICON_ERR" ENGRAMMA_WIDTH="$OUTPUT_WIDTH" \
+		ENGRAMMA_ICON_OK="$ICON_OK" ENGRAMMA_ICON_DONE="$ICON_DONE" ENGRAMMA_ICON_ERR="$ICON_ERR" ENGRAMMA_ICON_ARROW="$ICON_ARROW" \
+		ENGRAMMA_WIDTH="$OUTPUT_WIDTH" \
 		python3 "$LIB_DIR/update.py" "$PROGRAM_DIR" "${ENGRAMMA_DIR:-}"
 	exit $?
 fi
@@ -920,7 +921,7 @@ report_absent_workspaces() {
 	BLOCK_EXPANDED=true
 	local name
 	for name in "${absent[@]}"; do
-		info "${BOLD}$name${RESET}  ${DIM}→ eng sync $name${RESET}"
+		info "${BOLD}$name${RESET}  ${DIM}$ICON_ARROW eng sync $name${RESET}"
 	done
 	block_end
 }

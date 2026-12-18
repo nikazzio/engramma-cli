@@ -6,7 +6,8 @@
 # The "icons" setting (lib/config.sh) picks one. With auto: unicode in a
 # terminal, ascii in a pipe or a log, where a private glyph would be a stray
 # character. Every icon takes one column. ON and OFF mark what is present or
-# missing in a list; UP and DOWN count commits to send and to receive.
+# missing in a list; UP and DOWN count commits to send and to receive. ARROW
+# joins the two sides of a change inside a message (two columns in ascii).
 
 load_icons() {
 	local set
@@ -26,16 +27,17 @@ load_icons() {
 			ICON_SKIP=$'\xef\x81\xa8' # U+F068 minus
 			ICON_FIX=$'\xef\x81\x94'  # U+F054 chevron
 			ICON_ON="●" ICON_OFF="○" ICON_UP="↑" ICON_DOWN="↓"
+			ICON_ARROW=$'\xef\x81\xa1' # U+F061 arrow right
 			;;
 		unicode)
 			ICON_OK="✔" ICON_DONE="✚" ICON_INFO="•" ICON_DRY="◇"
 			ICON_WARN="▲" ICON_ERR="✖" ICON_SKIP="–" ICON_FIX="↳"
-			ICON_ON="●" ICON_OFF="○" ICON_UP="↑" ICON_DOWN="↓"
+			ICON_ON="●" ICON_OFF="○" ICON_UP="↑" ICON_DOWN="↓" ICON_ARROW="⟶"
 			;;
 		*)
 			ICON_OK="o" ICON_DONE="+" ICON_INFO="i" ICON_DRY="~"
 			ICON_WARN="!" ICON_ERR="x" ICON_SKIP="-" ICON_FIX=">"
-			ICON_ON="*" ICON_OFF="." ICON_UP="^" ICON_DOWN="v"
+			ICON_ON="*" ICON_OFF="." ICON_UP="^" ICON_DOWN="v" ICON_ARROW="->"
 			;;
 	esac
 }
