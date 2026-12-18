@@ -5,6 +5,14 @@ pub(crate) struct Style {
     enabled: bool,
     mocha: bool,
     warning: &'static str,
+    icons: Icons,
+}
+
+#[derive(Clone, Copy)]
+enum Icons {
+    Nerd,
+    Unicode,
+    Ascii,
 }
 
 impl Style {
@@ -47,16 +55,22 @@ impl Style {
                     )
                     || term.contains("direct")
                     || matches!(term.as_str(), "xterm-kitty" | "xterm-ghostty")));
-        let warning = match config.get("icons").as_str() {
-            "nerd" => "\u{f071}",
-            "unicode" => "▲",
-            "auto" if tty && !plain => "▲",
-            _ => "!",
+        let icons = match config.get("icons").as_str() {
+            "nerd" => Icons::Nerd,
+            "unicode" => Icons::Unicode,
+            "auto" if tty && !plain => Icons::Unicode,
+            _ => Icons::Ascii,
+        };
+        let warning = match icons {
+            Icons::Nerd => "\u{f071}",
+            Icons::Unicode => "▲",
+            Icons::Ascii => "!",
         };
         Self {
             enabled,
             mocha,
             warning,
+            icons,
         }
     }
 
@@ -93,6 +107,26 @@ impl Style {
     }
     pub(crate) fn warn(&self, text: &str) -> String {
         self.paint(text, "93", "249;226;175", false)
+    }
+    pub(crate) fn cyan(&self, text: &str) -> String {
+        self.paint(text, "96", "137;220;235", false)
+    }
+    pub(crate) fn ascii_icons(&self) -> bool {
+        matches!(self.icons, Icons::Ascii)
+    }
+    pub(crate) fn ok_icon(&self) -> &'static str {
+        match self.icons {
+            Icons::Nerd => "\u{f00c}",
+            Icons::Unicode => "✔",
+            Icons::Ascii => "o",
+        }
+    }
+    pub(crate) fn done_icon(&self) -> &'static str {
+        match self.icons {
+            Icons::Nerd => "\u{f067}",
+            Icons::Unicode => "✚",
+            Icons::Ascii => "+",
+        }
     }
     pub(crate) fn repo(&self, text: &str) -> String {
         self.paint(text, "95", "203;166;247", true)

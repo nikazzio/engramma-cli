@@ -199,6 +199,55 @@ pub(crate) struct Config {
 }
 
 impl Config {
+    pub(crate) fn claude_memory_on(&self, archive: &Path, style: &Style) -> Result<bool> {
+        let profile = root()
+            .join("agent-profiles")
+            .join(storage::path_hash(archive)?);
+        let defaults = archive.join("global/agents-defaults.txt");
+        let selected = if profile.exists() {
+            &profile
+        } else {
+            &defaults
+        };
+        let configured = self.get("default_agents");
+        if selected == &defaults && configured != "archive" {
+            let defaults = fs::read_to_string(selected).unwrap_or_default();
+            let mut lines = defaults.lines();
+            let mode = lines.next().and_then(|line| line.split_whitespace().nth(1));
+            let disabled = lines.next().is_none() && mode == Some("off");
+            return Ok(!disabled && configured.split(',').any(|agent| agent == "claude"));
+        }
+        if !selected.exists() {
+            return Ok(true);
+        }
+        let invalid = |message| {
+            Error::fail(format!(
+                " {} {message} in {}",
+                style.error("✗"),
+                selected.display()
+            ))
+        };
+        let text =
+            fs::read_to_string(selected).map_err(|_| invalid("cannot read the agent selection"))?;
+        let mut lines = text.lines();
+        let line = lines
+            .next()
+            .filter(|_| lines.next().is_none())
+            .ok_or_else(|| invalid("cannot read the agent selection"))?;
+        let mut words = line.split_whitespace();
+        let (Some(agents), Some(mode), None) = (words.next(), words.next(), words.next()) else {
+            return Err(invalid("invalid agent selection"));
+        };
+        let claude = agents.split(',').any(|agent| agent == "claude");
+        if !(agents == "none" || valid_agents(agents))
+            || !matches!(mode, "on" | "off")
+            || mode == "on" && !claude
+        {
+            return Err(invalid("invalid agent selection"));
+        }
+        Ok(mode == "on")
+    }
+
     pub(crate) fn load() -> Result<Self> {
         let text = storage::read_optional(&root().join("config"))?;
         let values = text

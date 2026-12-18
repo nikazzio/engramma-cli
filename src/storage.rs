@@ -1,11 +1,34 @@
 use std::{
     fs::{self, File, TryLockError},
     io::{self, Write},
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
+
+pub(crate) fn path_hash(path: &Path) -> io::Result<String> {
+    let mut hash = Command::new("sha256sum")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut stdin = hash
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("cannot hash path"))?;
+    stdin.write_all(path.as_os_str().as_bytes())?;
+    drop(stdin);
+    let result = hash.wait_with_output()?;
+    std::str::from_utf8(&result.stdout)
+        .ok()
+        .and_then(|line| line.split_whitespace().next())
+        .filter(|s| {
+            result.status.success() && s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::other(format!("cannot hash {}", path.display())))
+}
 
 pub(crate) fn read_optional(path: &Path) -> io::Result<String> {
     match fs::read_to_string(path) {
@@ -69,13 +92,16 @@ impl Snapshot {
     }
 
     pub(crate) fn text(&self) -> io::Result<Option<&str>> {
+        self.bytes()
+            .map(std::str::from_utf8)
+            .transpose()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
+    pub(crate) fn bytes(&self) -> Option<&[u8]> {
         self.original
             .as_ref()
-            .map(|o| {
-                std::str::from_utf8(&o.bytes)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-            })
-            .transpose()
+            .map(|original| original.bytes.as_slice())
     }
 
     pub(crate) fn publish(self, bytes: &[u8]) -> io::Result<()> {

@@ -5,6 +5,17 @@ use crate::{
     style::Style,
 };
 use serde_json::json;
+
+pub(crate) fn lock(dir: &Path) -> Result<fs::File> {
+    fs::File::open(dir)
+        .and_then(|file| storage::lock(file, 5))
+        .map_err(|_| {
+            Error::fail(format!(
+                "Archive busy or inaccessible: {}. Try again shortly.",
+                dir.display()
+            ))
+        })
+}
 use std::{
     fs,
     path::{Path, PathBuf},

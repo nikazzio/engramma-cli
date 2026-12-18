@@ -3,6 +3,9 @@
 mod archive;
 mod config;
 mod help;
+mod log;
+mod note;
+mod review;
 mod session;
 mod storage;
 mod style;
@@ -29,6 +32,17 @@ impl Error {
             code: 2,
         }
     }
+
+    fn invalid_status(status: std::process::ExitStatus) -> Self {
+        use std::os::unix::process::ExitStatusExt;
+        let code = status
+            .code()
+            .or_else(|| status.signal().map(|signal| 128 + signal));
+        Self {
+            message: String::new(),
+            code: code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1),
+        }
+    }
     fn usage(command: &str, message: impl Into<String>) -> Self {
         let prefix = if command.is_empty() {
             String::new()
@@ -50,6 +64,7 @@ struct Options<'a> {
     directory: Option<&'a str>,
     color: Option<&'a str>,
     plain: bool,
+    non_interactive: bool,
     json: bool,
     help: bool,
     words: Vec<&'a str>,
@@ -79,10 +94,11 @@ impl<'a> Options<'a> {
                     break;
                 }
                 "--plain" => options.plain = true,
-                "--non-interactive" => {}
+                "--non-interactive" => options.non_interactive = true,
                 "--json" => {
                     options.json = true;
                     options.plain = true;
+                    options.non_interactive = true;
                 }
                 "--color" => options.color = Some(args.next().ok_or_else(invalid_color)?),
                 "-h" | "--help" if options.words.first() != Some(&"help") => options.help = true,
@@ -151,7 +167,10 @@ impl<'a> Options<'a> {
                 "--json only works with check and list",
             ));
         }
-        if matches!(command, "list" | "config" | "status") {
+        if matches!(
+            command,
+            "list" | "config" | "status" | "log" | "changes" | "diff"
+        ) {
             for &arg in args {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
@@ -160,7 +179,7 @@ impl<'a> Options<'a> {
                         return Err(Error::usage(command, "--short only works with status"));
                     }
                     flag if flag.starts_with('-') => {
-                        let message = if command == "list" {
+                        let message = if matches!(command, "list" | "changes" | "diff") {
                             format!("Unknown option: {flag}")
                         } else {
                             format!("eng {command} does not accept options: {flag}")
@@ -178,6 +197,51 @@ impl<'a> Options<'a> {
         let style = style::Style::new(&config, self.plain, self.color);
         match command {
             "config" => config.command(args, &style),
+            "log" if args.is_empty() => log::show(self.non_interactive, &style),
+            "log" => Err(Error::usage(command, "eng log does not accept arguments")),
+            "note" => {
+                let mut positionals = Vec::new();
+                let mut literal = false;
+                for &arg in args {
+                    if !literal && arg == "--" {
+                        literal = true;
+                        continue;
+                    }
+                    if !literal && arg.starts_with('-') {
+                        return Err(Error::usage(command, format!("Unknown option: {arg}")));
+                    }
+                    positionals.push(arg);
+                }
+                let (name, repo, text) = match positionals.as_slice() {
+                    [name, text] => (*name, None, *text),
+                    [name, repo, text] => (*name, Some(*repo), *text),
+                    _ => {
+                        return Err(Error::usage(
+                            command,
+                            "Invalid number of arguments for eng note",
+                        ));
+                    }
+                };
+                let dir = archive::select(self.directory)?;
+                let _guard = archive::lock(&dir)?;
+                review::validate_workspace(&dir, command, name)?;
+                note::append(&dir, name, repo, text, &style)
+            }
+            "diff" | "changes" => {
+                let [workspace] = args else {
+                    return Err(Error::usage(
+                        command,
+                        format!("Invalid number of arguments for eng {command}"),
+                    ));
+                };
+                let dir = archive::select(self.directory)?;
+                review::validate_workspace(&dir, command, workspace)?;
+                if command == "diff" {
+                    review::diff(&dir, workspace, &config, &style)
+                } else {
+                    review::changes(&dir, workspace)
+                }
+            }
             "list" => archive::list(
                 &archive::select(self.directory)?,
                 args,

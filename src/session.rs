@@ -6,12 +6,7 @@ use crate::{
 };
 use regex::Regex;
 use serde_json::{Value, json};
-use std::{
-    fs::{self, OpenOptions},
-    io::Write,
-    os::unix::ffi::OsStrExt,
-    process::{Command, Stdio},
-};
+use std::fs::{self, OpenOptions};
 
 const COMMAND: &str = "[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start";
 
@@ -103,22 +98,7 @@ fn change(mode: &str) -> Result<bool> {
         return Ok(update(&mut settings, mode).unwrap_or(false));
     }
     // The local hook and the settings merge must share the destination lock.
-    let mut hash = Command::new("sha256sum")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    hash.stdin
-        .take()
-        .ok_or_else(|| Error::fail("cannot hash settings path"))?
-        .write_all(file.as_os_str().as_bytes())?;
-    let result = hash.wait_with_output()?;
-    let key = std::str::from_utf8(&result.stdout)
-        .ok()
-        .and_then(|v| v.split_whitespace().next())
-        .filter(|s| {
-            result.status.success() && s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())
-        })
-        .ok_or_else(|| Error::fail("cannot hash settings path"))?;
+    let key = storage::path_hash(&file)?;
     let state = directory("XDG_STATE_HOME", ".local/state")
         .join("engramma/merge")
         .join(key);
