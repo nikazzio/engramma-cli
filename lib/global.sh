@@ -501,6 +501,37 @@ check_global_commands() {
 	check_code_graph_servers
 }
 
+# In an interactive setup, offers to run the install hint of requires.txt for a
+# missing program, showing it first. Only a hint that starts with a program of
+# this computer and reads as a shell command is offered: the others describe
+# what to do by hand. The answer defaults to no.
+offer_install() {
+	local command="$1" hint="$2" program output
+	[[ "$MODE" == run && -n "$hint" ]] && $IS_INTERACTIVE || return 1
+	read -r program _ <<<"$hint"
+	command -v "$program" >/dev/null && bash -n -c "$hint" 2>/dev/null || return 1
+	ask "${REF}$command${RESET} is missing: run ${CMD}$hint${RESET} now? [y/N]"
+	[[ "$ASK_ANSWER" == y || "$ASK_ANSWER" == yes ]] || return 1
+	# The installer may ask for a password or a confirmation: the live zone stops
+	# and its output goes to the terminal as it comes, and to the log.
+	local resume=false
+	[[ -n "$LIVE_PID" ]] && resume=true && stop_activity
+	printf '        %s$ %s%s\n' "$DIM" "$hint" "$RESET" >/dev/tty
+	if [[ -n "$LOG_FD" ]]; then
+		bash -c "$hint" </dev/tty 2>&1 | tee >(cat >&"$LOG_FD") >/dev/tty
+	else
+		bash -c "$hint" </dev/tty >/dev/tty 2>&1
+	fi
+	$resume && start_activity
+	hash -r
+	if command -v "$command" >/dev/null; then
+		ok "${REF}$command${RESET} installed with ${CMD}$hint${RESET}"
+		return 0
+	fi
+	problem "${REF}$command${RESET} still not found after ${CMD}$hint${RESET} ${DIM}(see its output above; a new terminal may be needed)${RESET}"
+	return 0
+}
+
 report_global_command() {
 	local command="$1" optional="$2" hint="$3" how=""
 	[[ -n "$hint" ]] && how=" ${DIM}($hint)${RESET}"
@@ -510,7 +541,7 @@ report_global_command() {
 		report_global_copies "$command" "$hint"
 	elif [[ "$optional" == optional ]]; then
 		fine "${REF}$command${RESET} missing, optional$how"
-	else
+	elif ! offer_install "$command" "$hint"; then
 		problem "${REF}$command${RESET} not installed$how"
 		remember_missing_command "$command" "$hint"
 	fi

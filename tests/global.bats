@@ -1096,3 +1096,17 @@ EOF2
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["permissions"]')" = '{"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)", "Bash(pwd)"]}' ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$here\", \"/tmp/here\"]" ]
 }
+
+@test "interactive setup offers the install command of requires.txt for a missing program" {
+	mkdir -p "$ENGRAMMA_DIR/global" "$HOME/.local/bin"
+	printf 'demo-tool # cp /bin/true %s/.local/bin/demo-tool\nother-tool # download it from the vendor site (version 2)\n' "$HOME" >"$ENGRAMMA_DIR/global/requires.txt"
+	run "$SYNC" setup --non-interactive
+	[[ "$output" == *"demo-tool"*"not installed"* ]]
+	[ ! -e "$HOME/.local/bin/demo-tool" ]
+
+	run_in_terminal 110 'y\n' '"$SYNC" setup'
+	[[ "$output" == *"demo-tool"*"is missing: run"*"cp /bin/true"* ]]
+	[[ "$output" == *"demo-tool"*"installed with"* ]]
+	[[ "$output" != *"other-tool"*"is missing: run"* ]]
+	[ -x "$HOME/.local/bin/demo-tool" ]
+}

@@ -190,3 +190,75 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Agents [codex"* && "$output" == *"Agents: codex"* ]]
 }
+
+@test "the wizard shows the Git identity of the archive, or the commands that set it" {
+	run_in_terminal 110 '\n\nq\n' '"$SYNC" setup --plain'
+	[[ "$output" == *"Git identity: Test <test@example.com>"* ]]
+	printf '[init]\n\tdefaultBranch = main\n' >"$GIT_CONFIG_GLOBAL"
+	# A repository-local identity where setup starts is not the archive identity.
+	export TEST_ROOT
+	git init -q "$TEST_ROOT/project"
+	git -C "$TEST_ROOT/project" config user.name Project
+	git -C "$TEST_ROOT/project" config user.email project@example.com
+	run_in_terminal 110 '\n\nq\n' 'cd "$TEST_ROOT/project" && "$SYNC" setup --plain'
+	[[ "$output" == *"Git identity missing"*'git config --global user.name "Your Name"'*"git config --global user.email you@example.com"* ]]
+}
+
+@test "the wizard preview does not prepare SSH or reach the archive" {
+	run_in_terminal 110 "3\ngit@github.invalid:account/archive.git\nq\n" '"$SYNC" setup --wizard --dry-run --plain'
+	[[ "$output" != *"No SSH key"* && "$output" != *"Checking access"* ]]
+}
+
+@test "an ssh:// address with a port gets the same SSH preparation" {
+	export HOME="$TEST_ROOT/no-key-home"
+	mkdir -p "$HOME"
+	run_in_terminal 110 "3\nssh://git@github.invalid:2222/account/archive.git\nn\nq\n" 'SSH_AUTH_SOCK= "$SYNC" setup --wizard --plain'
+	[[ "$output" == *"No SSH key in ~/.ssh"* && "$output" == *"Cannot read the archive"* ]]
+}
+
+@test "the wizard checks that the archive answers before cloning it, and can go back" {
+	run_in_terminal 110 "3\nfile://$TEST_ROOT/missing.git\nb\nq\n" '"$SYNC" setup --wizard --plain'
+	[[ "$output" == *"Cannot read the archive"*"[r check again, b back, c continue anyway, q cancel]"* ]]
+	[ ! -e "$ARCHIVE_CONFIG" ]
+	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\nq\n" '"$SYNC" setup --wizard --plain'
+	[[ "$output" == *"The archive answers."* ]]
+}
+
+@test "before an SSH clone the wizard offers to create a key and shows where to register it" {
+	export HOME="$TEST_ROOT/no-key-home"
+	mkdir -p "$HOME"
+	run_in_terminal 110 "3\ngit@github.invalid:account/archive.git\nn\nq\n" 'SSH_AUTH_SOCK= "$SYNC" setup --wizard --plain'
+	[[ "$output" == *"No SSH key in ~/.ssh"*"Create one now with ssh-keygen -t ed25519?"* ]]
+	[[ "$output" == *"Cannot read the archive"* ]]
+	[ ! -e "$HOME/.ssh/id_ed25519" ]
+}
+
+@test "the wizard ends with the next steps" {
+	run_in_terminal 110 '\n\nclaude\n\n\ny\n' '"$SYNC" setup --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Next steps"*"eng check"*"eng tools install global"* ]]
+}
+
+@test "a host never seen by SSH is trusted only after its fingerprints are confirmed" {
+	export HOME="$TEST_ROOT/known-home"
+	mkdir -p "$HOME/.ssh" "$TEST_ROOT/fake"
+	ssh-keygen -q -t ed25519 -N "" -f "$HOME/.ssh/id_ed25519"
+	ssh-keygen -q -t ed25519 -N "" -f "$TEST_ROOT/hostkey"
+	printf '#!/bin/sh\necho "github.invalid $(cat "%s/hostkey.pub" | cut -d" " -f1-2)"\n' "$TEST_ROOT" >"$TEST_ROOT/fake/ssh-keyscan"
+	chmod +x "$TEST_ROOT/fake/ssh-keyscan"
+	export PATH="$TEST_ROOT/fake:$PATH"
+	local fingerprint
+	fingerprint="$(ssh-keygen -lf "$TEST_ROOT/hostkey.pub" | awk '{ print $2 }')"
+	# An agent that already holds the key: the wizard asks only about the host.
+	eval "$(ssh-agent -s)" >/dev/null
+	ssh-add -q "$HOME/.ssh/id_ed25519"
+
+	run_in_terminal 110 "3\ngit@github.invalid:account/archive.git\nn\nq\n" '"$SYNC" setup --wizard --plain'
+	[[ "$output" == *"SSH has never connected to github.invalid"*"$fingerprint"* ]]
+	[ ! -e "$HOME/.ssh/known_hosts" ]
+
+	run_in_terminal 110 "3\ngit@github.invalid:account/archive.git\ny\nq\n" '"$SYNC" setup --wizard --plain'
+	kill "$SSH_AGENT_PID"
+	[[ "$output" == *"github.invalid added to ~/.ssh/known_hosts"* ]]
+	ssh-keygen -F github.invalid -f "$HOME/.ssh/known_hosts" >/dev/null
+}
