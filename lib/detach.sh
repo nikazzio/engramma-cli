@@ -2,10 +2,14 @@
 # shellcheck disable=SC2153 # FILE, REF, CMD and the other colors come from lib/theme.sh
 
 detach_link() {
-	local link="$1" label="$2" expected="${3:-}" target staging
+	local link="$1" label="$2" expected="${3:-}" repo="${4:-}" target staging
 	[[ -L "$link" ]] && target="$(readlink -- "$link")" || return 0
 	[[ "$target" == "$ENGRAMMA_DIR/"* && ( -z "$expected" || "$target" == "$expected" ) ]] || return 0
 	if skip_uninstall_link "$link"; then return 0; fi
+	if [[ -n "$repo" ]] && ! repo_path_untracked "$repo" "${link#"$repo"/}"; then
+		problem "$label: cannot detach a team file, leaving the link untouched"
+		return
+	fi
 
 	if [[ ! -e "$target" ]]; then
 		problem "${REF}$label${RESET}: broken symlink to $(path "$target"), leaving it"
@@ -49,12 +53,20 @@ detach_link() {
 	ok "${REF}$label${RESET}: symlink → independent copy"
 }
 
+detach_repo_link() {
+	detach_link "$1/$2" "$3" "${4:-}" "$1"
+}
+
 detach_repo_note() {
 	local repo="$1" name="$2"
 	local note="$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
 	local file="$repo/$REPO_NOTE_FILE" staging
 
-	[[ -f "$file" && -f "$note" && "$(cat "$file")" == "@$note" ]] || return 0
+	[[ -f "$file" && ! -L "$file" && -f "$note" && "$(cat "$file")" == "@$note" ]] || return 0
+	if ! repo_path_untracked "$repo" "$REPO_NOTE_FILE"; then
+		problem "$REPO_NOTE_FILE: cannot detach a team file, leaving the note untouched"
+		return
+	fi
 
 	if [[ "$MODE" == dry ]]; then
 		would "${FILE}$REPO_NOTE_FILE${RESET}: @import → note text"
@@ -79,7 +91,7 @@ detach_repo_files() {
 
 	for source in "$files_dir"/* "$files_dir"/.[!.]*; do
 		[[ -e "$source" ]] || continue
-		detach_link "$repo/${source##*/}" "${source##*/}" "$source"
+		detach_repo_link "$repo" "${source##*/}" "${source##*/}" "$source"
 	done
 }
 
@@ -101,8 +113,8 @@ detach_workspace() {
 		[[ -e "$WORKSPACE_DIR/$name/.git" ]] || continue
 		repo_begin "$name"
 		detach_repo_note "$WORKSPACE_DIR/$name" "$name"
-		detach_link "$WORKSPACE_DIR/$name/$SHARED_REPO_NOTE_FILE" "personal note for agents"
-		detach_link "$WORKSPACE_DIR/$name/$SHARED_WORKSPACE_RULES_FILE" "workspace rules"
+		detach_repo_link "$WORKSPACE_DIR/$name" "$SHARED_REPO_NOTE_FILE" "personal note for agents"
+		detach_repo_link "$WORKSPACE_DIR/$name" "$SHARED_WORKSPACE_RULES_FILE" "workspace rules"
 		detach_repo_files "$WORKSPACE_DIR/$name" "$name"
 	done < <(repo_entries)
 }
@@ -169,17 +181,17 @@ detach_workspace_agent_files() {
 			case "$agent" in
 				claude)
 					detach_repo_note "$repo" "$name"
-					for filename in .claude CLAUDE.md CLAUDE.local.md; do detach_link "$repo/$filename" "$filename" "$WORKSPACE_NOTES_DIR/repo-files/$name/$filename"; done
+					for filename in .claude CLAUDE.md CLAUDE.local.md; do detach_repo_link "$repo" "$filename" "$filename" "$WORKSPACE_NOTES_DIR/repo-files/$name/$filename"; done
 					;;
-				codex) detach_link "$repo/.codex" "Codex configuration" "$WORKSPACE_NOTES_DIR/repo-files/$name/.codex" ;;
-				copilot) detach_link "$repo/.copilot" "Copilot configuration" "$WORKSPACE_NOTES_DIR/repo-files/$name/.copilot" ;;
+				codex) detach_repo_link "$repo" .codex "Codex configuration" "$WORKSPACE_NOTES_DIR/repo-files/$name/.codex" ;;
+				copilot) detach_repo_link "$repo" .copilot "Copilot configuration" "$WORKSPACE_NOTES_DIR/repo-files/$name/.copilot" ;;
 				shared)
 					project_skills "$repo" "$name" detach
-					for filename in .agents AGENTS.md AGENTS.override.md; do detach_link "$repo/$filename" "$filename" "$WORKSPACE_NOTES_DIR/repo-files/$name/$filename"; done
+					for filename in .agents AGENTS.md AGENTS.override.md; do detach_repo_link "$repo" "$filename" "$filename" "$WORKSPACE_NOTES_DIR/repo-files/$name/$filename"; done
 					;&
 				context)
-					detach_link "$repo/$SHARED_REPO_NOTE_FILE" "personal note for agents" "$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
-					detach_link "$repo/$SHARED_WORKSPACE_RULES_FILE" "workspace rules" "$WORKSPACE_NOTES_DIR/AGENTS.md"
+					detach_repo_link "$repo" "$SHARED_REPO_NOTE_FILE" "personal note for agents" "$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
+					detach_repo_link "$repo" "$SHARED_WORKSPACE_RULES_FILE" "workspace rules" "$WORKSPACE_NOTES_DIR/AGENTS.md"
 					;;
 			esac
 		done < <(repo_entries)

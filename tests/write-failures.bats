@@ -34,12 +34,48 @@ EOF
 }
 
 @test "failed detach of a repo note keeps its import and reports failure" {
-	mkdir -p "$WORKSPACE/alpha/.git"
+	git clone -q "$(remote_path alpha)" "$WORKSPACE/alpha"
 	echo "@$NOTES/repo-notes/alpha.md" >"$WORKSPACE/alpha/CLAUDE.local.md"
 	fail_publish "$WORKSPACE/alpha/CLAUDE.local.md"
 	run "$SYNC" detach demo
 	[ "$status" -eq 1 ]
+	[[ "$output" == *"note copy failed"* ]]
 	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
+}
+
+@test "detach preserves a tracked import and a staged personal symlink" {
+	local repo="$WORKSPACE/alpha"
+	mkdir -p "$NOTES/repo-files/alpha"
+	echo demo >"$NOTES/repo-files/alpha/local.txt"
+	"$SYNC" sync demo >/dev/null
+	git -C "$repo" add -f CLAUDE.local.md
+	git -C "$repo" commit -qm "track import"
+	git -C "$repo" rm -q --cached CLAUDE.local.md
+	git -C "$repo" add -f local.txt
+	run "$SYNC" detach demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cannot detach a team file"* ]]
+	[ "$(cat "$repo/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
+	[ "$(readlink "$repo/local.txt")" = "$NOTES/repo-files/alpha/local.txt" ]
+}
+
+@test "sync does not recreate team files or skill directories staged for deletion" {
+	local repo="$WORKSPACE/alpha"
+	git clone -q -b develop "$(remote_path alpha)" "$repo"
+	mkdir -p "$repo/.agents/skills/demo" "$NOTES/skills/alpha/demo" "$NOTES/repo-files/alpha"
+	echo team >"$repo/.agents/skills/demo/SKILL.md"
+	echo team >"$repo/.worktreeinclude"
+	echo team >"$repo/AGENTS.md"
+	echo personal >"$NOTES/skills/alpha/demo/SKILL.md"
+	echo personal >"$NOTES/repo-files/alpha/AGENTS.md"
+	git -C "$repo" add -f .agents .worktreeinclude AGENTS.md
+	git -C "$repo" commit -qm "track team files"
+	git -C "$repo" rm -qr .agents .worktreeinclude AGENTS.md
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ ! -e "$repo/AGENTS.md" ]
+	[ ! -e "$repo/.worktreeinclude" ]
+	[ ! -e "$repo/.agents/skills/demo" ]
 }
 
 @test "failed new workspace leaves no partial folder and can be retried" {

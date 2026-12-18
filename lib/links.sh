@@ -238,20 +238,25 @@ write_repo_note() (
 	fi
 )
 
+# Include HEAD so staging a deletion cannot turn a team path into a personal
+# one. A failed lookup never grants permission to replace a file.
+repo_path_untracked() {
+	local tracked
+	if ! tracked="$(git -C "$1" ls-files --with-tree=HEAD -- ":(literal)$2" 2>/dev/null)"; then
+		problem "$2: cannot verify the Git index and current commit, leaving the path untouched"
+		return 2
+	fi
+	[[ -z "$tracked" ]]
+}
+
 ensure_repo_note() {
 	local repo="$1" name="$2"
 	local note="$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
 	local file="$repo/$REPO_NOTE_FILE"
-	local expected="@$note" tracked committed=""
+	local expected="@$note"
 
 	[[ -f "$note" ]] || return 0
-	if git -C "$repo" rev-parse --verify -q HEAD >/dev/null; then
-		committed="$(git -C "$repo" ls-tree HEAD -- "$REPO_NOTE_FILE")" || {
-			problem "${FILE}$REPO_NOTE_FILE${RESET}: cannot read the current commit"
-			return
-		}
-	fi
-	if ! tracked="$(git -C "$repo" ls-files -- ":(literal)$REPO_NOTE_FILE")" || [[ -n "$tracked$committed" ]]; then
+	if ! repo_path_untracked "$repo" "$REPO_NOTE_FILE"; then
 		problem "${FILE}$REPO_NOTE_FILE${RESET}: team file or Git index unreadable, personal note skipped"
 		return
 	fi
@@ -306,10 +311,10 @@ project_skills() {
 			continue
 		fi
 		if [[ "$action" == detach ]]; then
-			detach_link "$link" "$skill" "$target"
+			detach_repo_link "$repo" "$rel" "$skill" "$target"
 			continue
 		fi
-		if [[ -n "$(git -C "$repo" ls-files -- "$rel")" || ( -e "$link" && ! -L "$link" ) ]]; then
+		if ! repo_path_untracked "$repo" "$rel" || [[ -e "$link" && ! -L "$link" ]]; then
 			problem "Skill already present in the project: $rel"
 			continue
 		fi
@@ -335,7 +340,7 @@ ensure_repo_files() {
 		file="$(basename "$source")"
 		repo_agent_file_enabled "$file" || continue
 		# A file the team versions stays theirs: a link would show up as a change.
-		if [[ -n "$(git -C "$repo" ls-files -- ":(literal)$file" 2>/dev/null)" ]]; then
+		if ! repo_path_untracked "$repo" "$file"; then
 			problem "${FILE}$file${RESET}: tracked in the repo, not linking it ${DIM}(repo-files/$name/$file)${RESET}"
 			continue
 		fi
@@ -371,7 +376,7 @@ worktree_include_entries() {
 	done
 	for entry in "${candidates[@]}"; do
 		if [[ "$MODE" == run && ! -e "$repo/$entry" && ! -L "$repo/$entry" ]]; then continue; fi
-		[[ -z "$(git -C "$repo" ls-files -- ":(literal)$entry" 2>/dev/null)" ]] || continue
+		repo_path_untracked "$repo" "$entry" || continue
 		# Git patterns read these characters as syntax: the name would never match.
 		if [[ "$entry" =~ $GIT_PATTERN_SYNTAX ]]; then
 			warn "${FILE}$entry${RESET}: not listed in $WORKTREE_INCLUDE_FILE, its name holds characters that Git patterns treat as syntax"
@@ -404,10 +409,11 @@ is_engramma_worktree_include() {
 # team versions, one with other content, or one edited by hand stays untouched.
 ensure_worktree_include() {
 	local repo="$1" name="$2" file="$1/$WORKTREE_INCLUDE_FILE" entries expected
-	if [[ -n "$(git -C "$repo" ls-files -- ":(literal)$WORKTREE_INCLUDE_FILE" 2>/dev/null)" ]]; then
-		fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: versioned by the team, left untouched"
+	repo_path_untracked "$repo" "$WORKTREE_INCLUDE_FILE" || {
+		local status=$?
+		if ((status == 1)); then fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: versioned by the team, left untouched"; fi
 		return 0
-	fi
+	}
 	if [[ -e "$file" || -L "$file" ]] && ! is_engramma_worktree_include "$file"; then
 		if [[ -f "$file" && ! -L "$file" && "$(head -n 1 -- "$file")" == "$WORKTREE_INCLUDE_HEADER "* ]]; then
 			problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} edited by hand, left untouched ${DIM}(delete it and run eng sync to list the personal files again)${RESET}"
@@ -586,7 +592,7 @@ link_shared_repo_context() {
 link_repo_context_file() {
 	local repo="$1" source="$2" file="$3" label="$4" destination="$1/$3"
 	[[ -f "$source" ]] || return 0
-	if [[ -n "$(git -C "$repo" ls-files -- "$file")" ]]; then
+	if ! repo_path_untracked "$repo" "$file"; then
 		problem "$file is already tracked in the repo, leaving the team's file untouched"
 		return
 	fi
@@ -708,9 +714,7 @@ review_conflict() {
 		"$(realpath -e -- "$computer")" == "$computer" ]] || return 1
 	# A repository can start tracking a personal file after a previous sync.
 	if git -C "${computer%/*}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-		local tracked
-		tracked="$(git -C "${computer%/*}" ls-files -- ":(literal)${computer##*/}")" || return 1
-		[[ -z "$tracked" ]] || return 1
+		repo_path_untracked "${computer%/*}" "${computer##*/}" || return 1
 	fi
 	$IS_INTERACTIVE || return 1
 	python3 "$LIB_DIR/resolve.py" "$archive" "$computer" "$BACKUP_DIR" </dev/tty >/dev/tty
