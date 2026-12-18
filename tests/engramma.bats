@@ -392,6 +392,22 @@ complete_eng() {
 		printf "%s\n" "${COMPREPLY[@]}"' _ "$BATS_TEST_DIRNAME/../completions/eng.bash" eng "$@"
 }
 
+@test "bash and zsh complete the config actions, keys and values of lib/config.sh" {
+	[ "$(complete_eng config un)" = "unset" ]
+	[ "$(complete_eng config set th | sort | tr '\n' ' ')" = "theme threads " ]
+	[ "$(complete_eng config set icons n)" = "nerd" ]
+	[ "$(complete_eng config get logs)" = "logs_keep" ]
+	# The completion lists must follow the settings: keys and fixed values.
+	local keys values
+	keys="$(bash -c 'source "$1/lib/config.sh"; echo "${CONFIG_KEYS[*]}"' _ "$BATS_TEST_DIRNAME/..")"
+	grep -qF "local keys=\"$keys\"" "$BATS_TEST_DIRNAME/../completions/eng.bash"
+	grep -qF "local -a keys=($keys)" "$BATS_TEST_DIRNAME/../completions/_eng"
+	for key in parallel courier icons theme; do
+		values="$(bash -c 'source "$1/lib/config.sh"; p="${CONFIG_PATTERNS[$2]}"; p="${p#^(}"; echo "${p%)$}" | tr "|" " "' _ "$BATS_TEST_DIRNAME/.." "$key")"
+		[ "$(complete_eng config set "$key" "" | tr '\n' ' ')" = "$values " ]
+	done
+}
+
 @test "bash completes commands, workspaces of engramma and options" {
 	[[ "$(complete_eng "")" == *"sync"*"setup"*"detach"* ]]
 	[[ "$(complete_eng "")" == *"demo"* ]]

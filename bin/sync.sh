@@ -138,6 +138,8 @@ Commands
   add <ws> <url> [branch]  adds a repo to the workspace; eng sync clones it
   log                      shows the log of the last run
   config                   the settings of this computer: value, origin and meaning
+  config get|set|unset     read, change or reset one setting (config set threads 6)
+  config path|edit         where the settings file is, or open it in \$VISUAL/\$EDITOR
   status                   archive summary and suggested actions
     -v, --verbose          compare each project with its last known remote state
     --browse               select a project and inspect branches and local commits
@@ -210,7 +212,7 @@ command_help() {
 		new) syntax='new <workspace> [<directory>]'; example='eng new demo clienti/demo' ;;
 		add) syntax='add <workspace> <Git url> [<branch>]'; example='eng add demo git@example.org:team/app.git' ;;
 		log) syntax='log'; example='eng log' ;;
-		config) syntax='config'; example='eng config' ;;
+		config) syntax='config [path | get <key> | set <key> <value> | unset <key> | edit]'; example='eng config set threads 6' ;;
 		status) syntax='status [--short | --verbose | --browse]'; example='eng status --short' ;;
 		session-start) syntax='session-start'; example='eng session-start' ;;
 		*) fail_usage "Unknown command: $1" ;;
@@ -428,7 +430,7 @@ case "$COMMAND" in
 			exit $?
 		fi
 		;;
-	update | log | config | integrations | agents | session-start | status)
+	update | log | integrations | agents | session-start | status)
 		((${#WORKSPACES[@]} == 0)) || fail_usage "eng $COMMAND does not accept arguments"
 		;;
 	save | new | add | note | diff | resolve | changes)
@@ -450,7 +452,7 @@ esac
 
 if [[ "$COMMAND" == update ]]; then python3 "$LIB_DIR/update.py" "$PROGRAM_DIR" "${ENGRAMMA_DIR:-}"; exit $?; fi
 if [[ "$COMMAND" == log ]]; then show_last_log; exit $?; fi
-if [[ "$COMMAND" == config ]]; then show_config; exit $?; fi
+if [[ "$COMMAND" == config ]]; then config_command "${WORKSPACES[@]}"; exit $?; fi
 if ! $HAS_ARCHIVE; then
 	if [[ "$COMMAND" == list ]] && $JSON_OUTPUT; then
 		echo "$ARCHIVE_ERROR" >&2
@@ -759,6 +761,13 @@ setup_workstation() {
 	report_engramma
 	ensure_engramma_command
 	report_config
+	if [[ "$MODE" == run && ! -e "$CONFIG_FILE" ]]; then
+		if ensure_config_file; then
+			ok "settings file with every key commented: $(path "$CONFIG_FILE") ${DIM}(eng config edit)${RESET}"
+		else
+			problem "cannot write the settings file $(path "$CONFIG_FILE")"
+		fi
+	fi
 	use_mise_tools
 	block "tools" "mise · global/requires.txt" "tool"
 	ensure_mise
