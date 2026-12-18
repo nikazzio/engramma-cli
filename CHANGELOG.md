@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.0-beta.7](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.6...v0.1.0-beta.7) (2026-12-18)
+
+
+### ✨ Features
+
+* add cross-workspace search and MCP context tools ([aa9a8f9](https://github.com/nikazzio/engramma-cli/commit/aa9a8f91a737cf48c8d07a8b5573c5d16d0fa8ca))
+* add cross-workspace search and MCP context tools ([353e46c](https://github.com/nikazzio/engramma-cli/commit/353e46c5d966ec856a3182dd353583d624aafaf6))
+* context health checks in eng check ([88575f9](https://github.com/nikazzio/engramma-cli/commit/88575f99dc40d594b67aedd3740fcddbaa3d90c3))
+* context health checks in eng check ([b9f69bc](https://github.com/nikazzio/engramma-cli/commit/b9f69bc0735c74ccae437858c39ac052a8fd7e55)), closes [#52](https://github.com/nikazzio/engramma-cli/issues/52)
+* expand pre-commit secret scanner coverage ([9a40a9b](https://github.com/nikazzio/engramma-cli/commit/9a40a9bcff41ba607121a6d02d65e4fa4c69571d))
+* expand pre-commit secret scanner coverage ([d827445](https://github.com/nikazzio/engramma-cli/commit/d827445f3f09fd4be09bd218a3882b921478d251))
+* one visual style for every command, with the logo for sync ([906d9b7](https://github.com/nikazzio/engramma-cli/commit/906d9b7dafc1162943f63adefc2846bd81d6f285))
+* one visual style for every command, with the logo for sync ([68f0b72](https://github.com/nikazzio/engramma-cli/commit/68f0b72bf6be011c7a1a2be9e8c234657f39add0))
+* the arrow in messages follows the icons setting ([ccb0a9a](https://github.com/nikazzio/engramma-cli/commit/ccb0a9ad055905ad8e9a132660b674a6fe35f34b))
+
+
+### 🐛 Bug Fixes
+
+* catch secrets ending in a hyphen, password-only URLs and literal dollar signs ([821cd48](https://github.com/nikazzio/engramma-cli/commit/821cd480aff524185482d1ef4284d9ee6d9f3358))
+* context budget counts imported files and tests cover agents without Claude ([68ca790](https://github.com/nikazzio/engramma-cli/commit/68ca790bc2d664231125c0eab9ab492a3d98cfed))
+* search and read_context check the real file against the allowlist and bound reads ([b027878](https://github.com/nikazzio/engramma-cli/commit/b0278785308d51aa4bed34f18c6e78008a73e37f))
+* show usage errors with the failure icon and the help command under it ([fd56925](https://github.com/nikazzio/engramma-cli/commit/fd56925fbc18918feea5b84c0dec81a4b5d056be))
+* show usage errors with the failure icon and the help command under it ([476e395](https://github.com/nikazzio/engramma-cli/commit/476e3959147fc3c1cc426d6ff0d2934a4d1bcca7))
+* the personal note imports a team AGENTS.md so Claude Code keeps reading it ([178a935](https://github.com/nikazzio/engramma-cli/commit/178a935bb81b0d9f55062b57cb2296fd4d10ac46))
+
 ## [0.1.0-beta.6](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.5...v0.1.0-beta.6) (2026-12-18)
 
 
