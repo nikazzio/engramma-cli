@@ -586,7 +586,7 @@ prune_stale_branches() {
 	((${#candidates[@]})) || return 0
 	if $PRUNE; then
 		chosen=("${candidates[@]}")
-	elif ! $IS_INTERACTIVE; then
+	elif ! $IS_INTERACTIVE || [[ "$(config_value prune)" == never ]]; then
 		if ((${#candidates[@]} == 1)); then
 			info "1 branch left: eng sync $WORKSPACE_NAME --prune deletes it"
 		else

@@ -8,20 +8,30 @@
 # default.
 
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/config"
-CONFIG_KEYS=(threads parallel icons theme courier workspaces_root logs_keep)
+CONFIG_KEYS=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents workspaces_root logs_keep)
 # shellcheck disable=SC2088 # the default is shown as written; config_path expands it
 declare -A CONFIG_DEFAULTS=(
 	[courier]=false [threads]=3 [parallel]=true [icons]=auto [theme]=auto
+	[color]=auto [density]=compact [width]=100 [progress]=live [prune]=ask
+	[fetch_timeout]=20 [default_agents]=archive
 	[workspaces_root]="~/workspace" [logs_keep]=20
 )
 declare -A CONFIG_PATTERNS=(
 	[courier]='^(true|false)$' [threads]='^[1-9][0-9]*$' [parallel]='^(true|false)$'
 	[icons]='^(auto|nerd|unicode|ascii)$' [theme]='^(auto|mocha|basic)$'
+	[color]='^(auto|always|never)$' [density]='^(compact|detailed)$'
+	[width]='^([4-9][0-9]|[1-9][0-9][0-9])$' [progress]='^(live|plain)$' [prune]='^(ask|never)$'
+	[fetch_timeout]='^[1-9][0-9]*$'
+	[default_agents]='^(archive|none|(claude|codex|copilot)(,(claude|codex|copilot))*)$'
 	[workspaces_root]='^~?/[^[:space:]#]*$' [logs_keep]='^[1-9][0-9]*$'
 )
 declare -A CONFIG_EXPECTED=(
 	[courier]="true or false" [threads]="a number from 1" [parallel]="true or false"
 	[icons]="auto, nerd, unicode or ascii" [theme]="auto, mocha or basic"
+	[color]="auto, always or never" [density]="compact or detailed"
+	[width]="a number from 40 to 999" [progress]="live or plain" [prune]="ask or never"
+	[fetch_timeout]="seconds, from 1"
+	[default_agents]="archive, none, or claude, codex, copilot separated by commas"
 	[workspaces_root]="an absolute path or one starting with ~/, without spaces"
 	[logs_keep]="a number from 1"
 )
@@ -31,6 +41,13 @@ declare -A CONFIG_DESCRIPTIONS=(
 	[parallel]="false updates one repo at a time"
 	[icons]="symbols of the results; auto: unicode in a terminal, ascii elsewhere"
 	[theme]="colors; auto: mocha on truecolor terminals, basic elsewhere"
+	[color]="colors; auto: only in a terminal; NO_COLOR, FORCE_COLOR and --color override it"
+	[density]="detailed shows every check, as -v does"
+	[width]="maximum width of the output lines"
+	[progress]="live: progress zone at the bottom of the terminal; plain: lines as they come"
+	[prune]="ask: sync asks to delete finished branches; never: it only lists them"
+	[fetch_timeout]="seconds to wait for the archive remote"
+	[default_agents]="agents of a computer without its own choice; archive: global/agents-defaults.txt"
 	[workspaces_root]="where the directories of the workspaces are created"
 	[logs_keep]="how many run logs are kept"
 )

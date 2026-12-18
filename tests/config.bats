@@ -155,3 +155,78 @@ teardown() {
 	[ "$(cat "$CONFIG")" = "threads = 2" ]
 	[ -z "$(find "$(dirname "$CONFIG")" -name 'config.*')" ]
 }
+
+@test "color follows --color, then the variables, then the setting" {
+	unset NO_COLOR
+	run "$SYNC" config
+	[[ "$output" != *$'\e['* ]]
+	run "$SYNC" --color always config
+	[[ "$output" == *$'\e['* ]]
+	run env NO_COLOR=1 "$SYNC" config --color=always
+	[[ "$output" == *$'\e['* ]]
+	run env FORCE_COLOR=1 "$SYNC" config
+	[[ "$output" == *$'\e['* ]]
+	run env FORCE_COLOR=1 NO_COLOR=1 "$SYNC" config --color never
+	[[ "$output" != *$'\e['* ]]
+	echo "color = always" >"$CONFIG"
+	run "$SYNC" config
+	[[ "$output" == *$'\e['* ]]
+	run env NO_COLOR=1 "$SYNC" config
+	[[ "$output" != *$'\e['* ]]
+	run "$SYNC" config --color sometimes
+	[ "$status" -eq 2 ]
+	run "$SYNC" config --color
+	[ "$status" -eq 2 ]
+}
+
+@test "density detailed shows every check as -v does, and width limits the lines" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo >/dev/null
+	local compact verbose
+	compact="$("$SYNC" check 2>&1 | wc -l)"
+	verbose="$("$SYNC" check -v 2>&1 | wc -l)"
+	((verbose > compact))
+	echo "density = detailed" >"$CONFIG"
+	[ "$("$SYNC" check 2>&1 | wc -l)" -eq "$verbose" ]
+	echo "width = 50" >"$CONFIG"
+	run "$SYNC" check
+	local line longest=0
+	while IFS= read -r line; do
+		[[ "$line" == *"──"* ]] && ((${#line} > longest)) && longest=${#line}
+	done <<<"$output"
+	((longest > 0 && longest <= 50))
+}
+
+@test "progress plain keeps the live zone off in a terminal" {
+	run_in_terminal 100 "" '"$SYNC" check'
+	[[ "$output" == *$'\e[?25l'* ]]
+	echo "progress = plain" >"$CONFIG"
+	run_in_terminal 100 "" '"$SYNC" check'
+	[[ "$output" != *$'\e[?25l'* ]]
+}
+
+@test "prune never lists the finished branches without asking, --prune still deletes them" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/finished
+	echo "prune = never" >"$CONFIG"
+	run_in_terminal 100 'y\n' '"$SYNC" sync demo'
+	[[ "$output" != *"Delete these local branches"* ]]
+	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
+	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
+	run "$SYNC" sync demo --prune
+	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
+}
+
+@test "fetch_timeout limits the wait for the archive remote" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add -A
+	git -C "$ENGRAMMA_DIR" commit -qm archive
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin main
+	echo "fetch_timeout = 1" >"$CONFIG"
+	use_slow_fetch 6
+	local started=$SECONDS
+	run "$SYNC" check --refresh
+	((SECONDS - started < 5))
+}

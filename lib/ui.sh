@@ -22,12 +22,30 @@ HAS_TTY=false
 IS_INTERACTIVE=false
 [[ -t 1 ]] && HAS_TTY=true
 if $HAS_TTY && ! $NON_INTERACTIVE; then IS_INTERACTIVE=true; fi
+# Colors: --color, then ENGRAMMA_COLOR, then FORCE_COLOR or CLICOLOR_FORCE, then
+# NO_COLOR, then color in eng config. --plain and --json mean never unless
+# --color says otherwise; auto means only in a terminal.
 # shellcheck disable=SC2153 # PLAIN is parsed before loading this module.
-if [[ -t 1 && "${TERM:-dumb}" != dumb && -z "${NO_COLOR:-}" ]] && ! $PLAIN; then
-	load_theme
-else
-	no_colors
-fi
+color_mode() {
+	if [[ -n "${COLOR_FLAG:-}" ]]; then
+		echo "$COLOR_FLAG"
+	elif $PLAIN; then
+		echo never
+	elif [[ "${ENGRAMMA_COLOR:-}" =~ ${CONFIG_PATTERNS[color]} ]]; then
+		echo "$ENGRAMMA_COLOR"
+	elif [[ -n "${FORCE_COLOR:-}" && "$FORCE_COLOR" != 0 ]] || [[ -n "${CLICOLOR_FORCE:-}" && "$CLICOLOR_FORCE" != 0 ]]; then
+		echo always
+	elif [[ -n "${NO_COLOR:-}" ]]; then
+		echo never
+	else
+		config_value color
+	fi
+}
+case "$(color_mode)" in
+	always) load_theme ;;
+	never) no_colors ;;
+	*) if [[ -t 1 && "${TERM:-dumb}" != dumb ]]; then load_theme; else no_colors; fi ;;
+esac
 # shellcheck source=icons.sh
 source "$(dirname "${BASH_SOURCE[0]}")/icons.sh"
 load_icons "$(config_value icons)"
@@ -54,7 +72,9 @@ output_width() {
 	local width=80
 	# One column free: a line as wide as the terminal wraps in some of them.
 	$HAS_TTY && width=$(($(terminal_width) - 1))
-	((width > 100)) && width=100
+	local maximum
+	maximum="$(config_value width)"
+	((width > maximum)) && width=$maximum
 	OUTPUT_WIDTH=$width
 }
 
@@ -68,7 +88,7 @@ LAST_NOTE=-1
 # fixed; EXPAND_BLOCKS (a workspace named on the command line) shows them whole.
 EXPAND_BLOCKS=false
 VERBOSE=false
-[[ -n "${ENGRAMMA_VERBOSE:-}" ]] && VERBOSE=true
+[[ -n "${ENGRAMMA_VERBOSE:-}" || "$(config_value density)" == detailed ]] && VERBOSE=true
 
 # Outcome levels, from the best to the worst.
 LEVEL_FINE=0 LEVEL_DONE=1 LEVEL_INFO=2 LEVEL_DRY=3 LEVEL_WARN=4 LEVEL_ERROR=5
@@ -107,7 +127,7 @@ tilde() {
 # put appends to a queue it prints from, so nothing can interleave. Elsewhere
 # (pipe, hook, CI, NO_COLOR) every line is printed as it comes, without codes.
 LIVE=false
-if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb && -z "${CI:-}" ]] && ! $PLAIN; then
+if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb && -z "${CI:-}" && "$(config_value progress)" == live ]] && ! $PLAIN; then
 	LIVE=true
 fi
 LIVE_DIR=""

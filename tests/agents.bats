@@ -197,3 +197,20 @@ teardown() {
 	[ ! -L "$WORKSPACE/alpha/.engramma-notes.md" ]
 	cmp "$NOTES/AGENTS.md" "$WORKSPACE/alpha/.engramma-workspace.md"
 }
+
+@test "default_agents replaces the agents of the archive defaults until this computer chooses" {
+	mkdir -p "$XDG_CONFIG_HOME/engramma"
+	printf 'claude,codex off\n' >"$GLOBAL/agents-defaults.txt"
+	echo "default_agents = copilot" >"$XDG_CONFIG_HOME/engramma/config"
+	run "$SYNC" agents
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"copilot  active"* && "$output" == *"claude   disabled"* ]]
+
+	echo "default_agents = claude" >"$XDG_CONFIG_HOME/engramma/config"
+	run "$SYNC" agents
+	[[ "$output" == *"claude   active"* && "$output" == *"sync disabled"* ]]
+
+	"$SYNC" setup --agents codex >/dev/null
+	run "$SYNC" agents
+	[[ "$output" == *"codex    active"* && "$output" == *"claude   disabled"* ]]
+}
