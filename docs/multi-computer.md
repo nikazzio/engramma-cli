@@ -53,26 +53,26 @@ The optional hook runs `eng session-start`. It fetches the archive, merges confi
 
 ## Status line
 
-`eng status` prints one line with the archive files to save (`●`) and the commits to push (`↑`), for example `engramma ●2 ↑1`. It covers the whole archive, all workspaces included. It prints nothing when everything is sent. It reads local state only, so it is fast enough to refresh every few seconds. When the line appears, run `eng save <workspace>`, or `eng save global` for changes outside workspaces.
+`eng status --short` prints one line with the archive files to save (`●`) and the commits to push (`↑`), for example `engramma ●2 ↑1`. It covers the whole archive, all workspaces included. It prints nothing when everything is sent. It reads local state only, so it is fast enough to refresh every few seconds. When the line appears, run `eng save <workspace>`, or `eng save global` for changes outside workspaces.
 
 Show it in Claude Code's status line, or as a custom command in a status line tool:
 
 ```json
 {
-  "statusLine": { "type": "command", "command": "eng status" }
+  "statusLine": { "type": "command", "command": "eng status --short" }
 }
 ```
 
 Or in a Bash prompt:
 
 ```bash
-PS1='$(eng status 2>/dev/null) '"$PS1"
+PS1='$(eng status --short 2>/dev/null) '"$PS1"
 ```
 
 Or once, when a terminal opens, as the last line of `~/.zshrc` or `~/.bashrc`:
 
 ```bash
-eng status 2>/dev/null
+eng status --short 2>/dev/null
 ```
 
 ## Merged settings

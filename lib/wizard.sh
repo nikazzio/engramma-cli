@@ -126,12 +126,13 @@ wizard_choose_agents() {
 	echo "   Write the names separated by commas, or none."
 	while wizard_read "Agents [$wizard_agents, b back, q cancel]"; do
 		[[ "$wizard_answer" != b ]] || return 2
+		wizard_answer="${wizard_answer//[[:space:]]/}"
 		wizard_answer="${wizard_answer:-$wizard_agents}"
 		if valid_agent_list "$wizard_answer"; then
 			wizard_agents="$wizard_answer"
 			return 0
 		fi
-		echo "   Choose from claude, codex, copilot and none."
+		echo "   '$wizard_answer' is not valid: write claude, codex or copilot once each, separated by commas, or none."
 	done
 	return 1
 }
@@ -214,6 +215,7 @@ wizard_choose_integrations() {
 	echo "   The others keep their hooks and files in the archive, for the other computers."
 	while wizard_read "Integrations [$default, b back, q cancel]"; do
 		[[ "$wizard_answer" != b ]] || return 2
+		wizard_answer="${wizard_answer//[[:space:]]/}"
 		wizard_answer="${wizard_answer:-$default}"
 		valid=false
 		if valid_integration_selection "$wizard_answer"; then

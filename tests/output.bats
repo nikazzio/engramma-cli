@@ -69,7 +69,9 @@ log_files() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"left "*"feat/local"*": commits not on the remote"* ]]
 	git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/feat/local
-	[[ "$output" == *"issue/one"*"issue/two"*"Delete the 2 listed local branches whose commits are on the remote (2 repos)?"* ]]
+	[[ "$output" == *"issue/one"*"merged into main"* ]]
+	[[ "$output" == *"feat/local"*"removed from the remote"*"commits not on the remote"* ]]
+	[[ "$output" == *"Delete these local branches, their commits are on the remote: alpha: issue/one · beta: issue/two?"* ]]
 	[[ "$output" == *"alpha: delete the local branches issue/one? [y/N]"*"beta: delete the local branches issue/two? [y/N]"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
 	! git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/issue/two
@@ -244,4 +246,39 @@ log_files() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"done with warnings"* ]]
 	[[ "$output" != *"all in place"* ]]
+}
+
+@test "the header shows the version, the agents, Claude memory sync and the session-start hook" {
+	mkdir -p "$HOME/.local/bin"
+	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
+	cp "$HOME/.local/bin/claude" "$HOME/.local/bin/codex"
+	chmod +x "$HOME/.local/bin/"{claude,codex}
+	"$SYNC" setup --agents claude --claude-memory off >/dev/null
+	run "$SYNC" check
+	[[ "$output" == *"v$(cat "$BATS_TEST_DIRNAME/../VERSION") · agents claude · Claude memory sync off · session-start hook off"* ]]
+
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	echo '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" check
+	[[ "$output" == *"· session-start hook on"* ]]
+
+	"$SYNC" setup --agents codex >/dev/null
+	run "$SYNC" check
+	[[ "$output" == *"· agents codex"* && "$output" != *"Claude memory sync"* ]]
+}
+
+@test "a group of repos with the same outcome names every repo" {
+	local name
+	for name in repository-one repository-two repository-three repository-four; do
+		make_remote "$name" main
+		echo "$name $(remote_path "$name")" >>"$NOTES/repos.txt"
+	done
+	"$SYNC" sync demo >/dev/null
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[[ "$output" != *" +"[0-9]* ]]
+	for name in alpha beta repository-one repository-two repository-three repository-four; do
+		[[ "$output" == *"$name"* ]]
+	done
+	[[ "$output" == *"repository-two,"*"already up to date"*$'\n'*"repository-three, repository-four"* ]]
 }

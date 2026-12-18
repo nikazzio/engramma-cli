@@ -166,7 +166,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[ "$(current_branch alpha)" = develop ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse develop)" ]
-	[[ "$output" == *"issue/finished"* ]]
+	[[ "$output" == *"issue/finished → develop @ "*"· issue/finished merged into develop"* ]]
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
@@ -886,6 +886,23 @@ stable_output() {
 	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
+@test "each finished branch says whether it was merged or removed from the remote" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/merged
+	git -C "$WORKSPACE/alpha" switch --quiet -c feat/removed
+	git -C "$WORKSPACE/alpha" commit --quiet --allow-empty -m "work kept elsewhere"
+	git -C "$WORKSPACE/alpha" push --quiet -u origin feat/removed
+	git -C "$WORKSPACE/alpha" push --quiet origin feat/removed:feat/kept
+	git -C "$WORKSPACE/alpha" switch --quiet develop
+	git -C "$(remote_path alpha)" branch --quiet -D feat/removed
+
+	run "$SYNC" sync demo -v
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"issue/merged"*"· merged into develop"* ]]
+	[[ "$output" == *"feat/removed"*"· removed from the remote"* ]]
+	[[ "$output" != *"feat/removed"*"commits not on the remote"* ]]
+}
+
 @test "--prune never deletes master or the default branch of the remote" {
 	"$SYNC" sync demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch master
@@ -946,7 +963,8 @@ stable_output() {
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha left feat/locale: commits not on the remote"* ]]
+	[[ "$output" == *"alpha left feat/locale: commits not on the remote · git -C ~/workspace/demo/alpha log --oneline feat/locale --not --remotes=origin lists the commits of feat/locale that are on no branch of origin"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" log --oneline feat/locale --not --remotes=origin | wc -l)" -eq 1 ]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/feat/locale
 
 	run "$SYNC" sync demo --prune
@@ -1331,4 +1349,26 @@ stable_output() {
 	run "$SYNC" sync demo --repo
 	[ "$status" -eq 2 ]
 	[ ! -e "$WORKSPACE" ]
+}
+
+@test "the command for a kept branch is quoted and checks only origin" {
+	"$SYNC" sync demo >/dev/null
+	local branch='feat/$USER-work'
+	git -C "$WORKSPACE/alpha" switch --quiet -c "$branch"
+	git -C "$WORKSPACE/alpha" push --quiet -u origin "$branch"
+	git -C "$WORKSPACE/alpha" commit --quiet --allow-empty -m "work never pushed to origin"
+	git clone --quiet --bare "$(remote_path alpha)" "$TEST_ROOT/fork.git"
+	git -C "$WORKSPACE/alpha" remote add fork "$TEST_ROOT/fork.git"
+	git -C "$WORKSPACE/alpha" push --quiet fork "$branch"
+	git -C "$WORKSPACE/alpha" switch --quiet develop
+	git -C "$(remote_path alpha)" branch --quiet -D "$branch"
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	local command="${output#*: commits not on the remote · }"
+	command="${command%% lists the commits*}"
+	[[ "$command" == 'git -C ~/workspace/demo/alpha log --oneline feat/\$USER-work --not --remotes=origin' ]]
+	run bash -c "cd / && ${command/#git -C ~/git -C $HOME}"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"work never pushed to origin"* ]]
 }

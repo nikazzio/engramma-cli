@@ -734,18 +734,27 @@ repo_end() {
 	REPO_NAME=""
 }
 
-# "a, b, c +4": the names of a group, cut to fit one line.
-name_list() {
-	local names=("$@") text="" width=0 shown=0 name
-	for name in "${names[@]}"; do
-		if ((width + ${#name} > 46 && shown > 0)); then
-			echo "$text${RESET} ${DIM}+$((${#names[@]} - shown))${RESET}"
-			return
+# "a, b, c": every name of a group, one line of at most 46 characters each.
+# A line that continues on the next one ends with a comma.
+name_lines() {
+	local text="" width=0 name
+	for name in "$@"; do
+		if ((width && width + 2 + ${#name} > 46)); then
+			echo "$text${RESET}${DIM},${RESET}"
+			text="" width=0
 		fi
-		((shown)) && text+="${RESET}${DIM}, ${RESET}${TEXT}" && width=$((width + 2))
+		((width)) && text+="${RESET}${DIM}, ${RESET}${TEXT}" && width=$((width + 2))
 		text+="$name"
 		width=$((width + ${#name}))
-		shown=$((shown + 1))
+	done
+	echo "$text"
+}
+
+# Every name of a group on one line.
+name_list() {
+	local text="" name
+	for name in "$@"; do
+		text+="${text:+${RESET}${DIM}, ${RESET}${TEXT}}$name"
 	done
 	echo "$text"
 }
@@ -753,14 +762,16 @@ name_list() {
 # Renders the repos as a tree, one branch per group of repos with the same outcome.
 render_repos() {
 	local count=${#REPO_BODIES[@]} index status message rest names branch rail detail
-	local listed plain column=0
+	local listed plain column=0 lines=() line
 	((count)) || return 0
-	# The messages start in one column, after the longest list of names.
+	# The messages start in one column, after the longest line of names.
 	for index in "${!REPO_NAMES[@]}"; do
 		read -ra names <<<"${REPO_NAMES[index]}"
-		listed="$(name_list "${names[@]}")"
-		strip_colors plain "$listed"
-		((${#plain} > column)) && column=${#plain}
+		mapfile -t lines < <(name_lines "${names[@]}")
+		for line in "${lines[@]}"; do
+			strip_colors plain "$line"
+			((${#plain} > column)) && column=${#plain}
+		done
 	done
 	BLOCK_LINES+=("${DIM}repo${RESET}")
 	for index in "${!REPO_BODIES[@]}"; do
@@ -771,10 +782,14 @@ render_repos() {
 		else
 			branch="├─" rail="${RULE}│${RESET}  "
 		fi
-		listed="$(name_list "${names[@]}")"
+		mapfile -t lines < <(name_lines "${names[@]}")
+		listed="${lines[0]}"
 		strip_colors plain "$listed"
 		printf -v plain '%*s' $((column - ${#plain})) ''
 		BLOCK_LINES+=("${RULE}$branch${RESET} ${TEXT}$listed${RESET}$plain  ${DIM}$message${RESET}$BADGE_MARK${BADGES[$status]}")
+		for line in "${lines[@]:1}"; do
+			BLOCK_LINES+=("$rail${TEXT}$line${RESET}")
+		done
 		[[ -n "$rest" ]] || continue
 		while IFS= read -r -d $'\x1e' detail; do
 			BLOCK_LINES+=("$rail  $detail")
@@ -1183,6 +1198,7 @@ print_header() {
 		[[ -n "$ENGRAMMA_DIR" ]] && where="$(tilde "$ENGRAMMA_DIR")"
 		put ""
 		put " $(brand ◆) $(brand engramma)  ${TITLE}$1${RESET}${mode_label:+  ${RULE}·${RESET} $mode_label}  ${RULE}·${RESET} ${DIM}$(hostname -s 2>/dev/null) · $where${RESET}"
+		put "   ${DIM}$(header_details)${RESET}"
 		start_activity
 		return
 	fi
@@ -1195,8 +1211,47 @@ print_header() {
 	else
 		put "    ${DIM}archive: ${RESET}${RED}not available${RESET}"
 	fi
+	put "    ${DIM}$(header_details)${RESET}"
 	$VERBOSE || put "    ${DIM}one line per section, summary at the end; eng <workspace> or -v for details${RESET}"
 	start_activity
+}
+
+# The version and, once the agent selection is loaded, the agents of this
+# computer, Claude memory sync and the session-start hook.
+header_details() {
+	local text agent agents=""
+	text="v$(cat "$PROGRAM_DIR/VERSION" 2>/dev/null || echo unknown)"
+	if $AGENTS_LOADED; then
+		for agent in "${KNOWN_AGENTS[@]}"; do
+			agent_enabled "$agent" && agents+="${agents:+, }$agent"
+		done
+		text+=" · agents ${agents:-none}"
+		if agent_enabled claude; then
+			text+=" · Claude memory sync $CLAUDE_MEMORY"
+			if session_start_hook_installed; then
+				text+=" · session-start hook on"
+			else
+				text+=" · session-start hook off"
+			fi
+		fi
+	fi
+	echo "$text"
+}
+
+# Whether Claude's settings run "engramma session-start" or "eng session-start"
+# at the start of a session.
+session_start_hook_installed() {
+	[[ -n "$PYTHON" && -f "$CLAUDE_HOME/settings.json" ]] || return 1
+	"$PYTHON" -I -c '
+import json, re, sys
+try:
+    settings = json.load(open(sys.argv[1], encoding="utf-8"))
+    groups = settings.get("hooks", {}).get("SessionStart", [])
+    commands = [hook.get("command", "") for group in groups for hook in group.get("hooks", [])]
+except (OSError, ValueError, AttributeError, TypeError):
+    sys.exit(1)
+sys.exit(0 if any(re.search(r"\b(engramma|eng) session-start\b", c) for c in commands) else 1)
+' "$CLAUDE_HOME/settings.json" 2>/dev/null
 }
 
 engramma_revision() {

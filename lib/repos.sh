@@ -64,6 +64,15 @@ is_main_branch() {
 	[[ "$branch" == "${remote_head#origin/}" ]]
 }
 
+# Why a finished branch is finished, for the messages.
+finished_reason() {
+	if is_merged_into "$1" "$2" "$3"; then
+		echo "merged into $3"
+	else
+		echo "removed from the remote"
+	fi
+}
+
 stale_branches_of() {
 	local repo="$1" default_branch="$2" branch
 	while read -r branch; do
@@ -89,9 +98,9 @@ list_stale_branches() {
 	[[ -n "$stale" ]] || return 0
 	info "local branches merged into $default_branch or removed from the remote:"
 	while read -r branch; do
-		where=pushed note=""
+		where=pushed note=" ${DIM}· $(finished_reason "$repo" "$branch" "$default_branch")${RESET}"
 		if ! is_branch_pushed "$repo" "$branch"; then
-			where=local note=" ${YELLOW}· commits not on the remote${RESET}"
+			where=local note+=" ${YELLOW}· commits not on the remote${RESET}"
 		fi
 		JOB_STALE+="$branch $where"$'\n'
 		say "    ${MAGENTA}•${RESET} ${REF}$branch${RESET} ${DIM}$(git -C "$repo" log -1 --format='%ad %s' --date=short "refs/heads/$branch")${RESET}$note"
@@ -250,6 +259,10 @@ align_repo() {
 	fi
 
 	activity "$BLOCK_TITLE › $REPO_NAME › git merge --ff-only"
+	local reason=""
+	if [[ -n "$current_branch" && "$current_branch" != "$default_branch" ]]; then
+		reason=" ${DIM}· $current_branch $(finished_reason "$repo" "$current_branch" "$default_branch")${RESET}"
+	fi
 	if [[ "$current_branch" != "$default_branch" ]] &&
 		! git -C "$repo" checkout --quiet "$default_branch" 2>/dev/null; then
 		repo_problem err "git checkout $default_branch failed"
@@ -267,7 +280,7 @@ align_repo() {
 	elif [[ "$current_branch" == "$default_branch" ]]; then
 		repo_status ok "$default_branch ${DIM}$before → $(short_head "$repo")${RESET}"
 	else
-		repo_status ok "${current_branch:-detached HEAD} → $default_branch @ $(short_head "$repo")"
+		repo_status ok "${current_branch:-detached HEAD} → $default_branch @ $(short_head "$repo")$reason"
 	fi
 }
 
@@ -574,7 +587,7 @@ prune_stale_branches() {
 		fi
 		return 0
 	else
-		ask "Delete the ${#candidates[@]} listed local branches whose commits are on the remote (${#repos[@]} repos)? [y] yes · [n] no · [c] choose per repo"
+		ask "Delete these local branches, their commits are on the remote: $(branches_by_repo "${candidates[@]}")? [y] yes · [n] no · [c] choose per repo"
 		case "${ASK_ANSWER,,}" in
 			y | yes) chosen=("${candidates[@]}") ;;
 			c)
@@ -608,16 +621,31 @@ prune_stale_branches() {
 	done
 }
 
-# One line per repo for branches whose commits are not on the remote.
+# "<repo> <branch>" entries as "alpha: one, two · beta: three", in their order.
+branches_by_repo() {
+	local entry name names=() text="" branches
+	for entry in "$@"; do
+		name="${entry%% *}"
+		[[ " ${names[*]} " == *" $name "* ]] || names+=("$name")
+	done
+	for name in "${names[@]}"; do
+		branches=""
+		for entry in "$@"; do
+			[[ "${entry%% *}" == "$name" ]] && branches+="${branches:+, }${entry#* }"
+		done
+		text+="${text:+ · }$name: $branches"
+	done
+	printf '%s' "$text"
+}
+
+# One line per branch whose commits are not on the remote, with the command that
+# lists those commits.
 report_unpushed_branches() {
 	[[ -n "$1" ]] || return 0
-	local name branch names=() branches
-	while read -r name _; do
-		[[ -n "$name" && " ${names[*]} " != *" $name "* ]] && names+=("$name")
+	local name branch quoted
+	while read -r name branch; do
+		[[ -n "$name" ]] || continue
+		printf -v quoted '%q' "$branch"
+		info "${TEXT}$name${RESET} left ${REF}$branch${RESET}: commits not on the remote ${DIM}·${RESET} ${CMD}git -C $(shell_path "$WORKSPACE_DIR/$name") log --oneline $quoted --not --remotes=origin${RESET} ${DIM}lists the commits of $branch that are on no branch of origin${RESET}"
 	done <<<"$1"
-	for name in "${names[@]}"; do
-		branches="$(awk -v name="$name" '$1 == name { printf "%s ", $2 }' <<<"$1")"
-		branches="${branches% }"
-		info "${TEXT}$name${RESET} left ${REF}$branches${RESET}: commits not on the remote"
-	done
 }

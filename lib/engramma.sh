@@ -37,7 +37,7 @@ engramma_count() {
 
 engramma_changed_files() {
 	if is_engramma_repo; then
-		engramma_git status --porcelain | wc -l
+		engramma_git status --porcelain --untracked-files=all | wc -l
 	else
 		echo 0
 	fi
@@ -369,7 +369,7 @@ engramma_save_commands() {
 # Work that would be lost by switching computer now, one line per item.
 repo_unsaved_work() {
 	local repo="$1" changed branch upstream track stashes detached
-	changed="$(git -C "$repo" status --porcelain 2>/dev/null | wc -l)"
+	changed="$(git -C "$repo" status --porcelain --untracked-files=all 2>/dev/null | wc -l)"
 	((changed == 1)) && echo "1 uncommitted file"
 	((changed > 1)) && echo "$changed uncommitted files"
 	if stashes="$(git -C "$repo" stash list --format=%gd 2>/dev/null)" && [[ -n "$stashes" ]]; then

@@ -18,7 +18,8 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
 | `eng config` | Show every setting of this computer with its value, origin and meaning. |
-| `eng status` | Print one line for a status line or prompt: archive files to save and commits to push. See [Status line](multi-computer.md#status-line). |
+| `eng status` | Show the archive at a glance: files to save, commits to send and to receive, workspaces and repos on this computer, and the last contact with the remote. Reads local state only. |
+| `eng status --short` | Print one line for a status line or prompt: archive files to save and commits to push, nothing when everything is sent. See [Status line](multi-computer.md#status-line). |
 
 Check reports uncommitted files, stashes, and work that appears local according to the available Git references.
 
