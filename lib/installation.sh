@@ -46,9 +46,31 @@ publish_staged_file() {
 	fi
 	[[ "$before" == file:* && -w "$file" ]] || return 1
 	chmod -- "${before##*:}" "$staging" || return 1
-	current="$(installation_fingerprint "$file")" || return 1
-	[[ "$current" == "$before" ]] || return 1
-	mv -T -- "$staging" "$file"
+	[[ "$(installation_fingerprint "$file")" == "$before" ]] || return 1
+	# An editor can save between the check and the replacement: the original is
+	# first renamed aside (an open editor keeps its inode), verified there, and the
+	# new copy is linked in only where no file has appeared meanwhile, as
+	# lib/resolve.py does. A version saved in between is kept, never overwritten.
+	local aside displaced
+	aside="$(mktemp -d -- "${file%/*}/.engramma-displaced-XXXXXXXX")" || return 1
+	displaced="$aside/original"
+	mv -T -- "$file" "$displaced" || { rmdir -- "$aside"; return 1; }
+	if [[ "$(installation_fingerprint "$displaced")" != "$before" ]]; then
+		if mv -Tn -- "$displaced" "$file" && [[ ! -e "$displaced" ]]; then
+			rmdir -- "$aside"
+		else
+			printf 'the previous version of %s is kept in %s\n' "$file" "$displaced" >&2
+		fi
+		return 1
+	fi
+	if ! ln -- "$staging" "$file" 2>/dev/null; then
+		# A file appeared at the destination: it stays, the original is kept aside.
+		[[ -e "$file" ]] && printf 'the previous version of %s is kept in %s\n' "$file" "$displaced" >&2
+		[[ -e "$file" ]] || { mv -Tn -- "$displaced" "$file" && rmdir -- "$aside"; }
+		return 1
+	fi
+	rm -f -- "$staging" "$displaced"
+	rmdir -- "$aside"
 }
 
 # Never publish partial output from a failed writer.
