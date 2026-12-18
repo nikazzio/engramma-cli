@@ -278,6 +278,11 @@ show_last_log() {
 	fi
 }
 
+note_content() {
+	if [[ -e "$1" ]]; then cat -- "$1" || return 1; fi
+	printf '\n%s\n' "$2"
+}
+
 append_note() {
 	local text="${!#}" directory=docs filename=notes.md folder url found=false
 	[[ "$text" =~ [^[:space:]] ]] || fail_usage "A note needs text"
@@ -294,7 +299,12 @@ append_note() {
 	[[ "$(realpath -m -- "$file")" == "$file" && ( ! -e "$file" || -f "$file" ) ]] || {
 		say_fail "Unsafe note destination: $file"; return 1
 	}
-	mkdir -p -- "${file%/*}" && printf '\n%s\n' "$text" >>"$file" || return 1
+	local before
+	if ! before="$(installation_fingerprint "$file")" ||
+		! write_file_atomically "$file" "$before" note_content "$file" "$text"; then
+		say_fail "Cannot append note to $(tilde "$file"). Check for local edits or write errors."
+		return 1
+	fi
 	say_done "Note added to $(tilde "$file"). Send it with eng save $WORKSPACE_NAME."
 }
 

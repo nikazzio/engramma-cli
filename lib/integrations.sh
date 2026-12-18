@@ -95,13 +95,11 @@ load_integration_profile() {
 }
 
 save_integration_profile() (
-	local profile staging
+	local profile before
 	profile="$(integration_profile_path "$ENGRAMMA_DIR")" || return 1
 	lock_config || return 1
-	mkdir -p -- "${profile%/*}" || return 1
-	staging="$(mktemp -- "$profile.XXXXXXXX")" || return 1
-	trap 'rm -f -- "$staging"' EXIT
-	printf '%s\n' "$1" >"$staging" && mv -T -- "$staging" "$profile"
+	before="$(installation_fingerprint "$profile")" || return 1
+	write_file_atomically "$profile" "$before" printf '%s\n' "$1"
 )
 
 # eng setup --integrations: every name must be in the archive. Files of the

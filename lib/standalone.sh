@@ -70,12 +70,11 @@ check_saved_archive() {
 
 # Recheck the choice while holding the workstation configuration lock.
 remember_archive() (
-	local staging
+	local before
 	lock_config || return 1
+	before="$(installation_fingerprint "$ARCHIVE_CONFIG_FILE")" || return 1
 	check_saved_archive "$1" || return 1
-	staging="$(mktemp -- "$ARCHIVE_CONFIG_FILE.XXXXXXXX")" || return 1
-	trap 'rm -f -- "$staging"' EXIT
-	printf '%s\n' "$1" >"$staging" && mv -T -- "$staging" "$ARCHIVE_CONFIG_FILE"
+	write_file_atomically "$ARCHIVE_CONFIG_FILE" "$before" printf '%s\n' "$1"
 )
 
 has_other_saved_archive() {

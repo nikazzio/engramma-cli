@@ -107,15 +107,16 @@ remember_workspace_path() {
 }
 
 save_workspace_path() (
-	local staging
+	local staging before
 	lock_config || return 1
+	before="$(installation_fingerprint "$PATHS_FILE")" || return 1
 	staging="$(mktemp -- "$PATHS_FILE.XXXXXXXX")" || return 1
 	trap 'rm -f -- "$staging"' EXIT
 	if [[ -e "$PATHS_FILE" ]]; then
 		awk -v name="$WORKSPACE_NAME" '$1 != name' "$PATHS_FILE" >"$staging" || return 1
 	fi
 	printf '%s %s\n' "$WORKSPACE_NAME" "$WORKSPACE_DIR" >>"$staging" &&
-		mv -T -- "$staging" "$PATHS_FILE"
+		publish_staged_file "$staging" "$PATHS_FILE" "$before"
 )
 
 claude_project_key() {

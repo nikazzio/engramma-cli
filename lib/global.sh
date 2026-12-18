@@ -96,7 +96,7 @@ sys.exit(0 if isinstance(folders, list) and sys.argv[2] in folders else 1)
 		*)
 			local before
 			before="$(installation_fingerprint "$settings")" || before=""
-			if add_claude_archive_access "$settings" "$archive"; then
+			if add_claude_archive_access "$settings" "$archive" "$before"; then
 				# The settings stay a file engramma installed: uninstall still recognises them.
 				track_installed_file "$settings" "$before"
 				ok "archive folder added to Claude Code permissions.additionalDirectories ${DIM}(this computer only)${RESET}"
@@ -123,7 +123,7 @@ permissions["additionalDirectories"] = folders + [archive]
 with open(staging, "w", encoding="utf-8") as handle:
     json.dump(settings, handle, indent=2, ensure_ascii=False)
     handle.write("\n")
-' "$settings" "$archive" "$staging" && chmod --reference="$settings" -- "$staging" && mv -T -- "$staging" "$settings"
+' "$settings" "$archive" "$staging" && publish_staged_file "$staging" "$settings" "$3"
 )
 
 # A file of an integration off on this computer is not linked. A link made before
@@ -848,7 +848,10 @@ print(source.get("url") or source.get("repo") or source.get("path") or "")
 	if output="$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10" timeout 300 claude plugin marketplace add "$source" 2>&1 </dev/null)"; then
 		show_tool_output "$output"
 		ok "marketplace ${REF}$name${RESET} registered in Claude Code"
-		restore_claude_marketplace_entry "$name" "$entry"
+		if ! restore_claude_marketplace_entry "$name" "$entry"; then
+			problem "cannot restore the settings for marketplace $name"
+			return 1
+		fi
 	else
 		tool_failure "claude plugin marketplace add $name failed" "$output"
 		ssh_agent_has_keys || next_step 15 "load the key into the SSH agent: open a terminal (keychain asks for the passphrase), then run again"
@@ -856,7 +859,12 @@ print(source.get("url") or source.get("repo") or source.get("path") or "")
 	fi
 }
 
-restore_claude_marketplace_entry() {
+restore_claude_marketplace_entry() (
+	local settings before staging
+	settings="$(realpath -e -- "$CLAUDE_HOME/settings.json")" || return 1
+	before="$(installation_fingerprint "$settings")" || return 1
+	staging="$(mktemp -- "$settings.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
 	"$PYTHON" -c '
 import json, sys
 settings_path, name, declared = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
@@ -864,11 +872,12 @@ settings = json.load(open(settings_path, encoding="utf-8"))
 if settings.get("extraKnownMarketplaces", {}).get(name) == declared:
     sys.exit(0)
 settings.setdefault("extraKnownMarketplaces", {})[name] = declared
-with open(settings_path, "w", encoding="utf-8") as output:
-    json.dump(settings, output, ensure_ascii=False, indent=2)
-    output.write("\n")
-' "$CLAUDE_HOME/settings.json" "$1" "$2"
-}
+print(json.dumps(settings, ensure_ascii=False, indent=2))
+' "$settings" "$1" "$2" >"$staging" || return 1
+	[[ -s "$staging" ]] || return 0
+	[[ "$(realpath -e -- "$CLAUDE_HOME/settings.json")" == "$settings" ]] &&
+		publish_staged_file "$staging" "$settings" "$before"
+)
 
 # Claude Code runs the hooks of its settings at every event: a script that does not
 # exist makes each of them fail.

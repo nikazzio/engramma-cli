@@ -36,6 +36,31 @@ installation_fingerprint() {
 	fi
 }
 
+# The caller captures the fingerprint before reading or validating the file.
+# Recheck it under the operation's lock before publishing the completed copy.
+publish_staged_file() {
+	local staging="$1" file="$2" before="$3" current
+	if [[ "$before" == absent ]]; then
+		mv -Tn -- "$staging" "$file" && [[ ! -e "$staging" ]]
+		return
+	fi
+	[[ "$before" == file:* && -w "$file" ]] || return 1
+	chmod -- "${before##*:}" "$staging" || return 1
+	current="$(installation_fingerprint "$file")" || return 1
+	[[ "$current" == "$before" ]] || return 1
+	mv -T -- "$staging" "$file"
+}
+
+# Never publish partial output from a failed writer.
+write_file_atomically() (
+	local file="$1" before="$2" staging
+	shift 2
+	mkdir -p -- "${file%/*}" || return 1
+	staging="$(mktemp -- "$file.engramma-XXXXXXXX")" || return 1
+	trap 'rm -f -- "$staging"' EXIT
+	"$@" >"$staging" && publish_staged_file "$staging" "$file" "$before"
+)
+
 outside_project_checkout() {
 	local file="$1"
 	[[ "$file" != "$ENGRAMMA_DIR/"* && "$file" != "$PROGRAM_DIR/"* ]] &&

@@ -78,6 +78,39 @@ EOF
 	[ ! -e "$repo/.agents/skills/demo" ]
 }
 
+@test "config and notes retain permissions and preserve the original on publication failure" {
+	local config="$XDG_CONFIG_HOME/engramma/config" notes="$NOTES/docs/notes.md"
+	mkdir -p "${config%/*}"
+	echo 'threads = 3' >"$config"
+	echo 'first' >"$notes"
+	chmod 640 "$config" "$notes"
+	"$SYNC" config set threads 5
+	"$SYNC" note demo second
+	[ "$(stat -c %a "$config")" = 640 ]
+	[ "$(stat -c %a "$notes")" = 640 ]
+	[ "$(cat "$notes")" = $'first\n\nsecond' ]
+	fail_publish "$notes"
+	run "$SYNC" note demo third
+	[ "$status" -eq 1 ]
+	[ "$(cat "$notes")" = $'first\n\nsecond' ]
+	[ -z "$(find "$NOTES/docs" -name 'notes.md.engramma-*')" ]
+}
+
+@test "a concurrent editor wins when adding a note" {
+	export NOTE="$NOTES/docs/notes.md"
+	echo 'first' >"$NOTE"
+	mkdir -p "$TEST_ROOT/bin"
+	cat >"$TEST_ROOT/bin/cat" <<'EOF'
+#!/usr/bin/env bash
+/bin/cat "$@" || exit 1
+if [[ "${!#}" == "$NOTE" ]]; then echo 'editor' >"$NOTE"; fi
+EOF
+	chmod +x "$TEST_ROOT/bin/cat"
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" note demo second
+	[ "$status" -eq 1 ]
+	[ "$(cat "$NOTE")" = editor ]
+}
+
 @test "failed new workspace leaves no partial folder and can be retried" {
 	fail_publish "$ENGRAMMA_DIR/workspaces/fresh"
 	run "$SYNC" new fresh clients/fresh

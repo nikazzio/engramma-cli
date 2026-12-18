@@ -84,13 +84,10 @@ load_agent_profile() {
 }
 
 save_agent_profile() (
-	local staging
+	local before
 	lock_config || return 1
-	mkdir -p -- "${AGENT_PROFILE%/*}" || return 1
-	staging="$(mktemp -- "$AGENT_PROFILE.XXXXXXXX")" || return 1
-	trap 'rm -f -- "$staging"' EXIT
-	printf '%s %s\n' "$1" "$2" >"$staging" &&
-		mv -T -- "$staging" "$AGENT_PROFILE"
+	before="$(installation_fingerprint "$AGENT_PROFILE")" || return 1
+	write_file_atomically "$AGENT_PROFILE" "$before" printf '%s %s\n' "$1" "$2"
 )
 
 resolve_agent_request() {

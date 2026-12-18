@@ -433,6 +433,7 @@ EOF2
 	echo 'codex' >"$GLOBAL/requires.txt"
 	mkdir -p "$HOME/.codex"
 	printf "model = 'example'\n\n[tui]\ntheme = 'dark'\n" >"$HOME/.codex/config.toml"
+	chmod 640 "$HOME/.codex/config.toml"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -443,6 +444,7 @@ EOF2
 	[ "$status" -eq 0 ]
 	[ "$(sed -n 3p "$HOME/.codex/config.toml")" = 'project_doc_fallback_filenames = ["CLAUDE.md"]' ]
 	[ "$(sed -n 5p "$HOME/.codex/config.toml")" = '[tui]' ]
+	[ "$(stat -c %a "$HOME/.codex/config.toml")" = 640 ]
 	grep -qx 'shell_snapshot = false' "$HOME/.codex/config.toml"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
@@ -472,7 +474,10 @@ EOF2
 	[ "$status" -eq 0 ]
 	[ ! -e "$TEST_ROOT/added" ]
 
+	chmod 640 "$GLOBAL/claude/settings.json"
 	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync global
+	[ -L "$HOME/.claude/settings.json" ]
+	[ "$(stat -c %a "$GLOBAL/claude/settings.json")" = 640 ]
 	[[ "$output" == *"marketplace team registered in Claude Code"* ]]
 	[[ "$output" == *"plugin@team installed"* ]]
 	"$PYTHON" -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["extraKnownMarketplaces"]["team"].get("autoUpdate") is True else 1)' "$HOME/.claude/settings.json"
@@ -564,11 +569,13 @@ EOF2
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	printf '<!-- Scritto da engramma da ~/archive/CLAUDE.md: non modificare qui. -->\n\n# Old rules\n' >"$HOME/.codex/AGENTS.md"
+	chmod 640 "$HOME/.codex/AGENTS.md"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"written by hand"* ]]
 	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
+	[ "$(stat -c %a "$HOME/.codex/AGENTS.md")" = 640 ]
 	! grep -q 'Old rules' "$HOME/.codex/AGENTS.md"
 }
 
