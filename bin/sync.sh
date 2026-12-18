@@ -604,20 +604,24 @@ list_workspaces() {
 # eng status: the archive at a glance, from local state only. Always one line,
 # plus the commands to run when something is left to save.
 status_summary() {
-	local changed ahead=0 behind=0 workspace_count=0 repo_count=0 name entry folder line received
+	local changed ahead=0 behind=0 workspace_count=0 repo_count=0 name entry folder line received remote=false
 	changed="$(engramma_changed_files)"
 	if has_engramma_remote; then
+		remote=true
 		ahead="$(engramma_count '@{upstream}..HEAD')"
 		behind="$(engramma_count 'HEAD..@{upstream}')"
 	fi
-	if ((changed == 0 && ahead == 0)); then
+	if ((changed == 0 && ahead == 0)) && $remote; then
 		line="${GREEN}✓${RESET} all saved and sent"
+	elif ((changed == 0)); then
+		line="${GREEN}✓${RESET} all saved"
 	else
 		line=""
 		((changed)) && line+="${YELLOW}●$changed${RESET} to save"
 		((ahead)) && line+="${line:+ }${YELLOW}↑$ahead${RESET} to send"
 	fi
 	((behind)) && line+=" ${CYAN}↓$behind${RESET} to receive"
+	$remote || line+=" ${YELLOW}· no remote branch: nothing is sent${RESET}"
 	while read -r name; do
 		[[ -n "$name" ]] || continue
 		load_workspace "$name"
@@ -633,7 +637,7 @@ status_summary() {
 	fi
 	echo "$(brand engramma) $line${RESET}"
 	((changed)) && echo "  ${DIM}save:${RESET} $(engramma_save_commands)"
-	((ahead && !changed)) && echo "  ${DIM}send:${RESET} ${CMD}git -C $(tilde "$ENGRAMMA_DIR") push${RESET}"
+	((ahead && !changed)) && echo "  ${DIM}send:${RESET} ${CMD}git -C $(shell_path "$ENGRAMMA_DIR") push${RESET}"
 	((behind)) && echo "  ${DIM}receive:${RESET} ${CMD}eng sync${RESET}"
 	return 0
 }

@@ -179,6 +179,14 @@ push_from_other_computer() {
 	[[ "$output" == *"--short only works with status"* ]]
 }
 
+@test "status does not call an archive without a remote branch sent" {
+	git -C "$ENGRAMMA_DIR" branch --quiet --unset-upstream
+	run "$SYNC" status
+	[ "$status" -eq 0 ]
+	[[ "$output" == "engramma ✓ all saved · no remote branch: nothing is sent"* ]]
+	[[ "$output" != *"all saved and sent"* ]]
+}
+
 @test "the status line rejects arguments and reports a missing archive on stderr" {
 	run "$SYNC" status demo
 	[ "$status" -eq 2 ]
