@@ -34,6 +34,10 @@ class SecretScannerTests(unittest.TestCase):
             b"redis://" + b"default:" + b"k9m2p5q8w1z4@cache.example.test:6379/0",
             b"eyJhbGciOiJIUzI1NiJ9." + b"eyJzdWIiOiJ1c2VyLTEyMyJ9." + b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
             b"Authorization: Bearer " + b"t0k3nValueWithMoreThan20Chars",
+            b'gcp="' + b"AIza" + b"0123456789abcdefABCDEF_-0123456789" + b'-"',
+            b'token="' + b"glpat-" + b"Ab12_" * 3 + b"Ab12-" + b'"',
+            b"redis://" + b":" + b"k9m2p5q8w1z4@cache.example.test:6379/0",
+            b"postgresql://" + b"app:" + b"pa$$w0rd123@db.example.test/app",
         ]
         for sample in samples:
             with self.subTest(sample=sample[:24]):
@@ -49,6 +53,8 @@ class SecretScannerTests(unittest.TestCase):
             b"postgres://appuser:changeme@localhost:5432/app",
             b"postgres://appuser:${DB_PASSWORD}@db.example.test:5432/app",
             b"mysql://appuser:<password>@db.example.test:3306/app",
+            b"postgres://appuser:$DB_PASSWORD@db.example.test:5432/app",
+            b"redis://:${REDIS_PASSWORD}@cache.example.test:6379/0",
             b"Authorization: Bearer <your-token-here>",
             b"Authorization: Bearer ${API_TOKEN}",
             b"Authorization: Bearer short",
