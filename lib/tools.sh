@@ -69,10 +69,10 @@ tools_area() {
 			[[ -n "$name" ]] || continue
 			shown=true
 			if ((installed)); then
-				printf '   %s %s%-20s%s %s\n' "${GREEN}●${RESET}" "$TEXT" "$name" "$RESET" "${DIM}$version${RESET}"
+				printf '   %s %s%-20s%s %s\n' "${GREEN}$ICON_ON${RESET}" "$TEXT" "$name" "$RESET" "${DIM}$version${RESET}"
 				TOOLS_INSTALLED=$((TOOLS_INSTALLED + 1))
 			else
-				printf '   %s %s%-20s%s %s\n' "${RED}○${RESET}" "$TEXT" "$name" "$RESET" "${DIM}$version · to install${RESET}"
+				printf '   %s %s%-20s%s %s\n' "${RED}$ICON_OFF${RESET}" "$TEXT" "$name" "$RESET" "${DIM}$version · to install${RESET}"
 				TOOLS_MISSING=$((TOOLS_MISSING + 1))
 				TOOLS_TO_INSTALL+=("$folder"$'\t'"$name@$version")
 			fi
@@ -87,12 +87,12 @@ tools_area() {
 		read -r _ optional _ <<<"$(read_list_file "$requires" | awk -v c="$command" '$1 == c' | sed 's/#.*//' | head -n 1)"
 		[[ "$title" == global ]] && hint="$(read_list_file "$requires" | awk -v c="$command" '$1 == c' | head -n 1 | sed -nE 's/^[^#]*#[[:space:]]*//p')"
 		if command -v "$command" >/dev/null; then
-			printf '   %s %s%-20s%s %s\n' "${GREEN}●${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt${RESET}"
+			printf '   %s %s%-20s%s %s\n' "${GREEN}$ICON_ON${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt${RESET}"
 			TOOLS_INSTALLED=$((TOOLS_INSTALLED + 1))
 		elif [[ "$optional" == optional ]]; then
-			printf '   %s %s%-20s%s %s\n' "${DIM}○${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt · optional${RESET}"
+			printf '   %s %s%-20s%s %s\n' "${DIM}$ICON_OFF${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt · optional${RESET}"
 		else
-			printf '   %s %s%-20s%s %s\n' "${RED}○${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt · to install${RESET}"
+			printf '   %s %s%-20s%s %s\n' "${RED}$ICON_OFF${RESET}" "$TEXT" "$command" "$RESET" "${DIM}requires.txt · to install${RESET}"
 			TOOLS_MISSING=$((TOOLS_MISSING + 1))
 			TOOLS_HINTS+=("${hint:-install $command by hand}"$'\t'"$command")
 		fi

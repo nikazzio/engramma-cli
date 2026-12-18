@@ -62,13 +62,13 @@ teardown() {
 @test "first workspace sync previews and links project context without setting up the workstation" {
 	run "$SYNC" sync demo --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"git clone"* && "$output" == *"Set up this computer with "* ]]
+	[[ "$output" == *"git clone"* && "$output" == *"set up this computer: "* ]]
 	[ ! -e "$WORKSPACE" ]
 	[ ! -e "$HOME/.local/bin/eng" ]
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Set up this computer with "* ]]
+	[[ "$output" == *"set up this computer: "* ]]
 	[ -L "$WORKSPACE/docs" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$HOME/.local/bin/eng" ]
@@ -99,13 +99,13 @@ teardown() {
 
 	run "$SYNC" sync
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Global updates received. To apply them: eng sync global."* ]]
+	[[ "$output" == *"global updates received, to apply them: eng sync global"* ]]
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"light"' ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
 
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"To update the configuration of this computer: eng sync global."* ]]
+	[[ "$output" == *"update the configuration of this computer: eng sync global"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
 
 	run "$SYNC" sync global

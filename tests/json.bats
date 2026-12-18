@@ -62,7 +62,7 @@ json() {
 	git -C "$TEST_ROOT/main" worktree add -q --detach "$WORKSPACE/alpha"
 	echo "gitdir: missing" >"$WORKSPACE/beta/.git"
 	run "$SYNC" list demo --plain
-	[[ "$output" == *"● alpha"*"○ beta"* ]]
+	[[ "$output" == *"* alpha"*". beta"* ]]
 	run_json list demo --json
 	[ "$(json '[r["cloned"] for r in d["workspaces"][0]["repos"]]')" = '[True, False]' ]
 }

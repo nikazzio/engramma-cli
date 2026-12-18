@@ -1033,7 +1033,7 @@ EOF
 	"$SYNC" sync demo >/dev/null
 	run "$SYNC" list demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"● alpha"* ]]
+	[[ "$output" == *"* alpha"* ]]
 	[[ "$output" != *"not on this computer"* ]]
 }
 

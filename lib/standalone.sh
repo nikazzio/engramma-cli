@@ -125,7 +125,7 @@ init_archive() {
 	is_free_folder "$destination" || { say_fail "$(path "$destination") exists and is not empty: leaving it alone"; return 1; }
 	check_saved_archive "$destination" || return 1
 	if [[ "$MODE" == dry ]]; then
-		echo " ${CYAN}◇${RESET} would create the archive in $(path "$destination") and save the path in $(path "$ARCHIVE_CONFIG_FILE")"
+		echo " ${CYAN}$ICON_DRY${RESET} would create the archive in $(path "$destination") and save the path in $(path "$ARCHIVE_CONFIG_FILE")"
 		return 0
 	fi
 	parent="$(dirname "$destination")"
@@ -190,7 +190,7 @@ attach_archive() {
 		is_free_folder "$directory" || { say_fail "$(path "$directory") exists and is not empty: leaving it alone"; return 1; }
 		check_saved_archive "$directory" || return 1
 		if [[ "$MODE" == dry ]]; then
-			echo " ${CYAN}◇${RESET} would clone $source into $(path "$directory") and save the path in $(path "$ARCHIVE_CONFIG_FILE")"
+			echo " ${CYAN}$ICON_DRY${RESET} would clone $source into $(path "$directory") and save the path in $(path "$ARCHIVE_CONFIG_FILE")"
 			[[ -z "$REQUESTED_AGENTS" ]] || echo "   requested agents: $REQUESTED_AGENTS"
 			[[ -z "$REQUESTED_CLAUDE_MEMORY" ]] || echo "   requested Claude memory: $REQUESTED_CLAUDE_MEMORY"
 			return 0
@@ -221,7 +221,7 @@ attach_archive() {
 	fi
 
 	if [[ "$MODE" == dry ]]; then
-		echo " ${CYAN}◇${RESET} would save $(path "$directory") in $(path "$ARCHIVE_CONFIG_FILE")"
+		echo " ${CYAN}$ICON_DRY${RESET} would save $(path "$directory") in $(path "$ARCHIVE_CONFIG_FILE")"
 	else
 		if ! remember_archive "$directory"; then
 			say_fail "archive available in $(path "$directory"), path not saved. To link it: $(shell_path "$PROGRAM_DIR/bin/sync.sh") setup $(shell_path "$directory")"

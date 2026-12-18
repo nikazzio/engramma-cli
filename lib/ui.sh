@@ -1275,6 +1275,12 @@ print_logo() {
 	put "   ${DIM}personal context for agents, versioned and projected onto every machine${RESET}"
 }
 
+# The first line of a command that is not a full run, as eng status prints it:
+# the brand word, the command in the title color and details in grey.
+command_title() {
+	echo "$(brand engramma)  ${TITLE}${1% }${RESET}${2:+  ${DIM}$2${RESET}}"
+}
+
 print_header() {
 	local mode_label
 	case "$MODE" in
@@ -1288,13 +1294,13 @@ print_header() {
 			;;
 		*) mode_label="" ;;
 	esac
-	# Standard: the logo only when setting up, a line of title otherwise.
-	if ! $VERBOSE && [[ "$1" != setup* ]]; then
+	# Standard: the logo for setup and sync, a line of title otherwise.
+	if ! $VERBOSE && [[ "$1" != setup* && "$1" != sync* ]]; then
 		local where="no archive"
 		[[ -n "$ENGRAMMA_DIR" ]] && where="$(tilde "$ENGRAMMA_DIR")"
 		put ""
-		put " $(brand ◆) $(brand engramma)  ${TITLE}$1${RESET}${mode_label:+  ${RULE}·${RESET} $mode_label}  ${RULE}·${RESET} ${DIM}$(hostname -s 2>/dev/null) · $where${RESET}"
-		put "   ${DIM}$(header_details)${RESET}"
+		put "$(brand engramma)  ${TITLE}$1${RESET}${mode_label:+  ${RULE}·${RESET} $mode_label}  ${RULE}·${RESET} ${DIM}$(hostname -s 2>/dev/null) · $where${RESET}"
+		put "  ${DIM}$(header_details)${RESET}"
 		start_activity
 		return
 	fi

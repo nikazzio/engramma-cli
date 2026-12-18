@@ -742,7 +742,9 @@ review_conflict() {
 		repo_path_untracked "${computer%/*}" "${computer##*/}" || return 1
 	fi
 	$IS_INTERACTIVE || return 1
-	python3 "$LIB_DIR/resolve.py" "$archive" "$computer" "$BACKUP_DIR" </dev/tty >/dev/tty
+	ENGRAMMA_STYLE_ADDED="$GREEN" ENGRAMMA_STYLE_REMOVED="$RED" ENGRAMMA_STYLE_MUTED="$DIM" ENGRAMMA_STYLE_COMMAND="$CMD" \
+		ENGRAMMA_STYLE_ERROR="$RED" ENGRAMMA_STYLE_RESET="$RESET" ENGRAMMA_ICON_ERR="$ICON_ERR" \
+		python3 "$LIB_DIR/resolve.py" "$archive" "$computer" "$BACKUP_DIR" </dev/tty >/dev/tty
 	status=$?
 	((status == 0)) || return 1
 	ok "Copies agree: $(path "$computer")"
