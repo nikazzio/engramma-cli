@@ -9,6 +9,10 @@ use std::{
 use tempfile::NamedTempFile;
 
 pub(crate) fn path_hash(path: &Path) -> io::Result<String> {
+    hash(path.as_os_str().as_bytes())
+}
+
+pub(crate) fn hash(bytes: &[u8]) -> io::Result<String> {
     let mut hash = Command::new("sha256sum")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -17,7 +21,7 @@ pub(crate) fn path_hash(path: &Path) -> io::Result<String> {
         .stdin
         .take()
         .ok_or_else(|| io::Error::other("cannot hash path"))?;
-    stdin.write_all(path.as_os_str().as_bytes())?;
+    stdin.write_all(bytes)?;
     drop(stdin);
     let result = hash.wait_with_output()?;
     std::str::from_utf8(&result.stdout)
@@ -27,7 +31,7 @@ pub(crate) fn path_hash(path: &Path) -> io::Result<String> {
             result.status.success() && s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())
         })
         .map(str::to_owned)
-        .ok_or_else(|| io::Error::other(format!("cannot hash {}", path.display())))
+        .ok_or_else(|| io::Error::other("cannot hash input"))
 }
 
 pub(crate) fn read_optional(path: &Path) -> io::Result<String> {
@@ -65,10 +69,28 @@ struct Original {
 pub(crate) struct Snapshot {
     path: PathBuf,
     original: Option<Original>,
+    expected_link: Option<PathBuf>,
+}
+
+pub(crate) struct Prepared {
+    snapshot: Snapshot,
+    temporary: NamedTempFile,
 }
 
 impl Snapshot {
     pub(crate) fn read(path: &Path) -> io::Result<Self> {
+        Self::capture(path, None)
+    }
+
+    pub(crate) fn read_link_to(path: &Path, target: &Path) -> io::Result<Self> {
+        let expected = target.canonicalize()?;
+        if !path.is_symlink() || path.canonicalize()? != expected {
+            return Err(io::Error::other("the link has changed"));
+        }
+        Self::capture(path, Some(expected))
+    }
+
+    fn capture(path: &Path, expected_link: Option<PathBuf>) -> io::Result<Self> {
         let original = match fs::symlink_metadata(path) {
             Ok(m) if m.is_file() => Some(Original {
                 bytes: fs::read(path)?,
@@ -76,6 +98,20 @@ impl Snapshot {
                 inode: m.ino(),
                 device: m.dev(),
             }),
+            Ok(m) if m.is_symlink() && expected_link.is_some() => {
+                let expected = expected_link
+                    .as_deref()
+                    .ok_or_else(|| io::Error::other("the link has changed"))?;
+                if path.canonicalize()? != expected {
+                    return Err(io::Error::other("the link has changed"));
+                }
+                Some(Original {
+                    bytes: fs::read(expected)?,
+                    mode: fs::metadata(expected)?.mode(),
+                    inode: m.ino(),
+                    device: m.dev(),
+                })
+            }
             Ok(_) => {
                 return Err(io::Error::other(format!(
                     "{} is not a regular file",
@@ -88,6 +124,7 @@ impl Snapshot {
         Ok(Self {
             path: path.to_owned(),
             original,
+            expected_link,
         })
     }
 
@@ -105,6 +142,18 @@ impl Snapshot {
     }
 
     pub(crate) fn publish(self, bytes: &[u8]) -> io::Result<()> {
+        self.prepare(bytes)?.publish()
+    }
+
+    pub(crate) fn prepare(self, bytes: &[u8]) -> io::Result<Prepared> {
+        self.stage(bytes, false)
+    }
+
+    pub(crate) fn prepare_merge(self, bytes: &[u8]) -> io::Result<Prepared> {
+        self.stage(bytes, true)
+    }
+
+    fn stage(self, bytes: &[u8], allow_read_only: bool) -> io::Result<Prepared> {
         use std::os::unix::fs::PermissionsExt;
         let dir = self
             .path
@@ -114,17 +163,34 @@ impl Snapshot {
         let mut temp = NamedTempFile::new_in(dir)?;
         temp.write_all(bytes)?;
         if let Some(old) = &self.original {
-            if old.mode & 0o222 == 0 {
+            if old.mode & 0o222 == 0 && !allow_read_only {
                 return Err(io::Error::from(io::ErrorKind::PermissionDenied));
             }
             temp.as_file()
                 .set_permissions(fs::Permissions::from_mode(old.mode & 0o777))?;
-            if self != Self::read(&self.path)? {
+        }
+        Ok(Prepared {
+            snapshot: self,
+            temporary: temp,
+        })
+    }
+}
+
+impl Prepared {
+    pub(crate) fn publish(self) -> io::Result<()> {
+        if self.snapshot.original.is_some() {
+            if self.snapshot
+                != Snapshot::capture(&self.snapshot.path, self.snapshot.expected_link.clone())?
+            {
                 return Err(io::Error::other("file changed during update"));
             }
-            temp.persist(&self.path).map_err(|e| e.error)?;
+            self.temporary
+                .persist(&self.snapshot.path)
+                .map_err(|e| e.error)?;
         } else {
-            temp.persist_noclobber(&self.path).map_err(|e| e.error)?;
+            self.temporary
+                .persist_noclobber(&self.snapshot.path)
+                .map_err(|e| e.error)?;
         }
         Ok(())
     }

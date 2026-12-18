@@ -98,10 +98,10 @@ fn change(mode: &str) -> Result<bool> {
         return Ok(update(&mut settings, mode).unwrap_or(false));
     }
     // The local hook and the settings merge must share the destination lock.
-    let key = storage::path_hash(&file)?;
-    let state = directory("XDG_STATE_HOME", ".local/state")
-        .join("engramma/merge")
-        .join(key);
+    let state = crate::json_merge::destination_state(
+        &file,
+        &directory("XDG_STATE_HOME", ".local/state").join("engramma"),
+    )?;
     fs::create_dir_all(&state)?;
     let _guard = storage::lock(
         OpenOptions::new()

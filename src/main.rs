@@ -9,10 +9,12 @@ mod checkout;
 mod config;
 mod destination;
 mod git;
+mod global_settings;
 mod help;
 mod hooks;
 mod init;
 mod integrations;
+mod json_merge;
 mod log;
 mod memory_report;
 mod mise;
@@ -21,10 +23,12 @@ mod picker;
 mod profile;
 mod program;
 mod project_destinations;
+mod removed_links;
 mod review;
 mod save;
 mod secret_scan;
 mod session;
+mod session_start;
 mod status;
 mod storage;
 mod style;
@@ -200,6 +204,7 @@ impl<'a> Options<'a> {
                 | "add"
                 | "integrations"
                 | "tools"
+                | "session-start"
         ) {
             for &arg in args {
                 match arg {
@@ -223,6 +228,13 @@ impl<'a> Options<'a> {
         let style = style::Style::new(&config, self.plain, self.color);
         match command {
             "config" => config.command(args, &style),
+            "session-start" if args.is_empty() => {
+                session_start::run(&archive::select(self.directory)?, &config, &style)
+            }
+            "session-start" => Err(Error::usage(
+                command,
+                "eng session-start does not accept arguments",
+            )),
             "check" | "" => check::run(
                 &archive::select(self.directory)?,
                 args,

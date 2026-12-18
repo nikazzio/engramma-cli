@@ -1,6 +1,8 @@
 use crate::{
     Error, Result, archive,
     config::{self, Config},
+    global_settings,
+    json_merge::{Kind, Mode},
     profile::ComputerProfile,
     project_destinations,
     style::Style,
@@ -15,6 +17,7 @@ pub(crate) fn run(
     style: &Style,
     json_output: bool,
 ) -> Result<()> {
+    let check_computer = args.iter().all(|arg| arg.starts_with('-')) || args.contains(&"global");
     let mut names = Vec::new();
     for &arg in args {
         match arg {
@@ -58,43 +61,66 @@ pub(crate) fn run(
             }
         }
     }
+    let mut groups = Vec::new();
     if !names.is_empty() && names != ["global"] {
         let problems = project_destinations::validate(dir, &names, config, &profile.agents)?;
         if !problems.is_empty() {
-            if json_output {
-                let results = problems
-                    .iter()
-                    .map(|message| {
-                        json!({
-                            "section": "destinations",
-                            "detail": null,
-                            "repo": null,
-                            "status": "problem",
-                            "message": message,
-                            "suggestion": null
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                println!(
-                    "{:#}",
-                    json!({
-                        "format": "engramma.check",
-                        "version": 1,
-                        "ok": false,
-                        "exit_status": 1,
-                        "problems": problems.len(),
-                        "results": results,
-                        "repos": [],
-                    })
-                );
-            } else {
-                eprintln!(" {}", style.title("destinations"));
+            groups.push(("destinations", problems));
+        }
+    }
+    if check_computer && groups.is_empty() {
+        let mut problems = Vec::new();
+        for outcome in global_settings::reconcile(dir, &profile, Mode::Dry, false)? {
+            let source = outcome.source;
+            match outcome.events {
+                Err(error) => problems.push(format!(
+                    "{source}: settings merge failed ({}). Try again with eng setup",
+                    error.message
+                )),
+                Ok(events) => {
+                    for event in events {
+                        let message = match event.kind {
+                            Kind::Applied => {
+                                format!("{source} {} ← engramma, to apply", event.path)
+                            }
+                            Kind::Adopted => {
+                                format!("{source} {} → engramma, to adopt", event.path)
+                            }
+                            Kind::Conflict => {
+                                format!("{source} {}: changed on both sides", event.path)
+                            }
+                            Kind::Invalid | Kind::Blocked => format!("{source}: {}", event.detail),
+                        };
+                        problems.push(message);
+                    }
+                }
+            }
+        }
+        if !problems.is_empty() {
+            groups.push(("configuration", problems));
+        }
+    }
+    if !groups.is_empty() {
+        if json_output {
+            let results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
+                json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
+            })).collect::<Vec<_>>();
+            println!(
+                "{:#}",
+                json!({
+                    "format": "engramma.check", "version": 1, "ok": false, "exit_status": 1,
+                    "problems": results.len(), "results": results, "repos": [],
+                })
+            );
+        } else {
+            for (section, problems) in groups {
+                eprintln!(" {}", style.title(section));
                 for problem in problems {
                     eprintln!("   {} {problem}", style.error("✗"));
                 }
             }
-            return Err(Error::fail(""));
         }
+        return Err(Error::fail(""));
     }
     Err(Error::fail(
         "The remaining checks are not yet available in the Rust build.",

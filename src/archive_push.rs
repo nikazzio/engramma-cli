@@ -23,7 +23,7 @@ fn socket_has_keys(socket: &OsStr) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-fn agent_socket() -> Option<OsString> {
+pub(crate) fn agent_socket() -> Option<OsString> {
     if let Some(socket) = env::var_os("SSH_AUTH_SOCK").filter(|p| !p.is_empty())
         && socket_has_keys(&socket)
     {
