@@ -43,14 +43,24 @@ fi
 PLAIN=false
 NON_INTERACTIVE=false
 JSON_OUTPUT=false
+COLOR_FLAG=""
+previous=""
 for argument in "$@"; do
 	[[ "$argument" != -- ]] || break
+	[[ "$previous" != --color ]] || COLOR_FLAG="$argument"
 	case "$argument" in
 		--plain) PLAIN=true ;;
 		--non-interactive) NON_INTERACTIVE=true ;;
 		--json) JSON_OUTPUT=true PLAIN=true NON_INTERACTIVE=true ;;
+		--color=*) COLOR_FLAG="${argument#--color=}" ;;
 	esac
+	previous="$argument"
 done
+unset previous
+if [[ -n "$COLOR_FLAG" && ! "$COLOR_FLAG" =~ ^(auto|always|never)$ ]] || [[ " $* " == *" --color " && -z "$COLOR_FLAG" ]]; then
+	echo "--color needs auto, always or never" >&2
+	exit 2
+fi
 # With --json only the JSON document reaches stdout, through descriptor 3.
 if $JSON_OUTPUT; then exec 3>&1 1>/dev/null; fi
 
@@ -158,6 +168,7 @@ Options
   --integrations <list>   with setup: integrations of the archive active on this
                        computer (comma-separated), all or none
   --plain              static output without colours
+  --color <when>       auto, always or never (default: color in eng config)
   --require-push       with save: report success only after Git confirms the push
   --json               with check and list: print the result as JSON (format version 1)
   --non-interactive    avoid interactive questions
@@ -257,7 +268,13 @@ WORKSPACES=()
 BACKUP_STAMP="$(date +%Y-%m-%d-%H%M%S)"
 BACKUP_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/engramma/backup"
 
-while [[ "${1:-}" == --plain || "${1:-}" == --non-interactive || "${1:-}" == --json ]]; do shift; done
+while :; do
+	case "${1:-}" in
+		--plain | --non-interactive | --json | --color=*) shift ;;
+		--color) shift 2 ;;
+		*) break ;;
+	esac
+done
 # Help stays readable with --json.
 if $JSON_OUTPUT && [[ " $* " == *" help "* || " $* " == *" -h "* || " $* " == *" --help "* ]]; then exec 1>&3; fi
 case "${1:-}" in
@@ -293,7 +310,8 @@ while [[ $# -gt 0 ]]; do
 			WORKSPACES+=("$@")
 			break
 			;;
-		--plain | --non-interactive | --json) ;;
+		--plain | --non-interactive | --json | --color=*) ;;
+		--color) shift ;;
 		-n | --dry-run) MODE=dry ;;
 		-v | --verbose)
 			case "$COMMAND" in

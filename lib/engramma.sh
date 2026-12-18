@@ -1,7 +1,9 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2153 # FILE, REF, CMD and the other colors come from lib/theme.sh
 
-ENGRAMMA_FETCH_TIMEOUT_SECONDS=20
+# The archive fetch waits fetch_timeout seconds (eng config), 8 at most at the
+# start of a Claude session.
+ENGRAMMA_FETCH_TIMEOUT_SECONDS="$(config_value fetch_timeout)"
 ENGRAMMA_COMMAND_LINK="$HOME/.local/bin/engramma"
 ENGRAMMA_SHORT_LINK="$HOME/.local/bin/eng"
 # Completion of the names in the shell: "<file in completions/> <link>". bash-completion
@@ -259,7 +261,7 @@ detach_engramma_command() {
 # when engramma is up to date, saved, and its merged settings already agree.
 session_start_report() {
 	MODE=run
-	ENGRAMMA_FETCH_TIMEOUT_SECONDS=8
+	((ENGRAMMA_FETCH_TIMEOUT_SECONDS <= 8)) || ENGRAMMA_FETCH_TIMEOUT_SECONDS=8
 	load_ssh_agent
 	if has_engramma_remote && fetch_engramma; then
 		local behind

@@ -50,9 +50,13 @@ _eng() {
 			return 0
 			;;
 		-j | --jobs) return 0 ;;
+		--color)
+			mapfile -t COMPREPLY < <(compgen -W 'auto always never' -- "$current")
+			return 0
+			;;
 	esac
 	if [[ "$current" == -* ]]; then
-		words="--version --plain --non-interactive -h --help"
+		words="--version --plain --color --non-interactive -h --help"
 		if ((COMP_CWORD == offset)); then
 			words+=" -v --verbose --refresh --json"
 			((offset == 1)) && words+=" --data-dir"
@@ -85,7 +89,7 @@ _eng() {
 		return 0
 	elif [[ "${COMP_WORDS[offset]}" == config ]]; then
 		# The settings of lib/config.sh, and the values of the keys with a fixed set.
-		local keys="threads parallel icons theme courier workspaces_root logs_keep"
+		local keys="threads parallel icons theme color density width progress courier prune fetch_timeout default_agents workspaces_root logs_keep"
 		case "$((COMP_CWORD - offset)):${COMP_WORDS[offset + 1]}" in
 			1:*) words="path get set unset edit" ;;
 			2:get | 2:set | 2:unset) words="$keys" ;;
@@ -94,6 +98,10 @@ _eng() {
 					parallel | courier) words="true false" ;;
 					icons) words="auto nerd unicode ascii" ;;
 					theme) words="auto mocha basic" ;;
+					color) words="auto always never" ;;
+					density) words="compact detailed" ;;
+					progress) words="live plain" ;;
+					prune) words="ask never" ;;
 					*) return 0 ;;
 				esac
 				;;

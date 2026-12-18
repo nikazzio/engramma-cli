@@ -54,6 +54,19 @@ load_agent_profile() {
 	source="$AGENT_PROFILE"
 	if [[ ! -e "$source" ]]; then
 		source="$GLOBAL_DIR/agents-defaults.txt"
+		# default_agents in eng config replaces the agents of the archive defaults.
+		local configured
+		configured="$(config_value default_agents)"
+		if [[ "$configured" != archive ]]; then
+			ACTIVE_AGENTS="$configured"
+			if [[ -e "$source" ]] && mapfile -t entries <"$source" && ((${#entries[@]} == 1)); then
+				read -r _ CLAUDE_MEMORY _ <<<"${entries[0]}"
+			fi
+			[[ "$CLAUDE_MEMORY" =~ ^(on|off)$ ]] || CLAUDE_MEMORY=on
+			agent_in_list "$ACTIVE_AGENTS" claude || CLAUDE_MEMORY=off
+			EXPLICIT_AGENTS=true
+			return 0
+		fi
 		[[ -e "$source" ]] || return 0
 	fi
 	if ! mapfile -t entries <"$source" || ((${#entries[@]} != 1)); then

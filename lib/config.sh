@@ -8,20 +8,30 @@
 # default.
 
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/engramma/config"
-CONFIG_KEYS=(threads parallel icons theme courier workspaces_root logs_keep)
+CONFIG_KEYS=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents workspaces_root logs_keep)
 # shellcheck disable=SC2088 # the default is shown as written; config_path expands it
 declare -A CONFIG_DEFAULTS=(
 	[courier]=false [threads]=3 [parallel]=true [icons]=auto [theme]=auto
+	[color]=auto [density]=compact [width]=100 [progress]=live [prune]=ask
+	[fetch_timeout]=20 [default_agents]=archive
 	[workspaces_root]="~/workspace" [logs_keep]=20
 )
 declare -A CONFIG_PATTERNS=(
 	[courier]='^(true|false)$' [threads]='^[1-9][0-9]*$' [parallel]='^(true|false)$'
 	[icons]='^(auto|nerd|unicode|ascii)$' [theme]='^(auto|mocha|basic)$'
+	[color]='^(auto|always|never)$' [density]='^(compact|detailed)$'
+	[width]='^([4-9][0-9]|[1-9][0-9][0-9])$' [progress]='^(live|plain)$' [prune]='^(ask|never)$'
+	[fetch_timeout]='^[1-9][0-9]*$'
+	[default_agents]='^(archive|none|(claude|codex|copilot)(,(claude|codex|copilot))*)$'
 	[workspaces_root]='^~?/[^[:space:]#]*$' [logs_keep]='^[1-9][0-9]*$'
 )
 declare -A CONFIG_EXPECTED=(
 	[courier]="true or false" [threads]="a number from 1" [parallel]="true or false"
 	[icons]="auto, nerd, unicode or ascii" [theme]="auto, mocha or basic"
+	[color]="auto, always or never" [density]="compact or detailed"
+	[width]="a number from 40 to 999" [progress]="live or plain" [prune]="ask or never"
+	[fetch_timeout]="seconds, from 1"
+	[default_agents]="archive, none, or claude, codex, copilot separated by commas"
 	[workspaces_root]="an absolute path or one starting with ~/, without spaces"
 	[logs_keep]="a number from 1"
 )
@@ -31,6 +41,13 @@ declare -A CONFIG_DESCRIPTIONS=(
 	[parallel]="false updates one repo at a time"
 	[icons]="symbols of the results; auto: unicode in a terminal, ascii elsewhere"
 	[theme]="colors; auto: mocha on truecolor terminals, basic elsewhere"
+	[color]="colors; auto: only in a terminal; NO_COLOR, FORCE_COLOR and --color override it"
+	[density]="detailed shows every check, as -v does"
+	[width]="maximum width of the output lines"
+	[progress]="live: progress zone at the bottom of the terminal; plain: lines as they come"
+	[prune]="ask: sync asks to delete finished branches; never: it only lists them"
+	[fetch_timeout]="seconds to wait for the archive remote"
+	[default_agents]="agents of a computer without its own choice; archive: global/agents-defaults.txt"
 	[workspaces_root]="where the directories of the workspaces are created"
 	[logs_keep]="how many run logs are kept"
 )
@@ -46,16 +63,28 @@ config_file_value() {
 	sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*([^#[:space:]]*).*/\1/p" "$CONFIG_FILE" | tail -n 1
 }
 
+# Whether a value is valid for a key: its pattern, and for default_agents no
+# agent named twice.
+config_valid() {
+	[[ "$2" =~ ${CONFIG_PATTERNS[$1]} ]] || return 1
+	[[ "$1" == default_agents ]] || return 0
+	local agent seen=,
+	for agent in ${2//,/ }; do
+		[[ "$seen" != *",$agent,"* ]] || return 1
+		seen+="$agent,"
+	done
+}
+
 # Sets CONFIG_VALUE to the value in use for a key and CONFIG_SOURCE to where it
 # comes from: the variable, file or default.
 config_setting() {
 	local key="$1" variable="${CONFIG_ENV[$1]:-}" value
-	if [[ -n "$variable" && -n "${!variable:-}" && "${!variable}" =~ ${CONFIG_PATTERNS[$key]} ]]; then
+	if [[ -n "$variable" && -n "${!variable:-}" ]] && config_valid "$key" "${!variable}"; then
 		CONFIG_VALUE="${!variable}" CONFIG_SOURCE="$variable"
 		return
 	fi
 	value="$(config_file_value "$key")"
-	if [[ -n "$value" && "$value" =~ ${CONFIG_PATTERNS[$key]} ]]; then
+	if [[ -n "$value" ]] && config_valid "$key" "$value"; then
 		CONFIG_VALUE="$value" CONFIG_SOURCE=file
 		return
 	fi
@@ -86,11 +115,11 @@ config_problems() {
 	fi
 	for key in "${CONFIG_KEYS[@]}"; do
 		value="$(config_file_value "$key")"
-		if [[ -n "$value" && ! "$value" =~ ${CONFIG_PATTERNS[$key]} ]]; then
+		if [[ -n "$value" ]] && ! config_valid "$key" "$value"; then
 			echo "$key = $value is not valid (expected ${CONFIG_EXPECTED[$key]}): using ${CONFIG_DEFAULTS[$key]}"
 		fi
 		variable="${CONFIG_ENV[$key]:-}"
-		if [[ -n "$variable" && -n "${!variable:-}" && ! "${!variable}" =~ ${CONFIG_PATTERNS[$key]} ]]; then
+		if [[ -n "$variable" && -n "${!variable:-}" ]] && ! config_valid "$key" "${!variable}"; then
 			echo "$variable=${!variable} is not valid (expected ${CONFIG_EXPECTED[$key]})"
 		fi
 	done
@@ -198,7 +227,7 @@ config_command() {
 	case "$action" in
 		get) config_value "$key"; echo ;;
 		set)
-			[[ "$value" =~ ${CONFIG_PATTERNS[$key]} ]] ||
+			config_valid "$key" "$value" ||
 				fail_usage "Invalid value for $key: '$value' (expected ${CONFIG_EXPECTED[$key]})"
 			if ! { lock_config && config_file_set "$key" "$value"; }; then
 				say_fail "cannot write $(tilde "$CONFIG_FILE")"
