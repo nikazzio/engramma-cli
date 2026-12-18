@@ -886,6 +886,23 @@ stable_output() {
 	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
+@test "each finished branch says whether it was merged or removed from the remote" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/merged
+	git -C "$WORKSPACE/alpha" switch --quiet -c feat/removed
+	git -C "$WORKSPACE/alpha" commit --quiet --allow-empty -m "work kept elsewhere"
+	git -C "$WORKSPACE/alpha" push --quiet -u origin feat/removed
+	git -C "$WORKSPACE/alpha" push --quiet origin feat/removed:feat/kept
+	git -C "$WORKSPACE/alpha" switch --quiet develop
+	git -C "$(remote_path alpha)" branch --quiet -D feat/removed
+
+	run "$SYNC" sync demo -v
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"issue/merged"*"· merged into develop"* ]]
+	[[ "$output" == *"feat/removed"*"· removed from the remote"* ]]
+	[[ "$output" != *"feat/removed"*"commits not on the remote"* ]]
+}
+
 @test "--prune never deletes master or the default branch of the remote" {
 	"$SYNC" sync demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch master

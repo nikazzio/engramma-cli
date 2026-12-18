@@ -69,7 +69,9 @@ log_files() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"left "*"feat/local"*": commits not on the remote"* ]]
 	git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/feat/local
-	[[ "$output" == *"issue/one"*"issue/two"*"Delete the 2 listed local branches whose commits are on the remote (2 repos)?"* ]]
+	[[ "$output" == *"issue/one"*"merged into main"* ]]
+	[[ "$output" == *"feat/local"*"removed from the remote"*"commits not on the remote"* ]]
+	[[ "$output" == *"Delete these local branches, their commits are on the remote: alpha: issue/one · beta: issue/two?"* ]]
 	[[ "$output" == *"alpha: delete the local branches issue/one? [y/N]"*"beta: delete the local branches issue/two? [y/N]"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
 	! git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/issue/two

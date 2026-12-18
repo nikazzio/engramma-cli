@@ -89,9 +89,11 @@ list_stale_branches() {
 	[[ -n "$stale" ]] || return 0
 	info "local branches merged into $default_branch or removed from the remote:"
 	while read -r branch; do
-		where=pushed note=""
-		if ! is_branch_pushed "$repo" "$branch"; then
-			where=local note=" ${YELLOW}· commits not on the remote${RESET}"
+		where=pushed note=" ${DIM}· removed from the remote${RESET}"
+		if is_merged_into "$repo" "$branch" "$default_branch"; then
+			note=" ${DIM}· merged into $default_branch${RESET}"
+		elif ! is_branch_pushed "$repo" "$branch"; then
+			where=local note=" ${DIM}· removed from the remote${RESET} ${YELLOW}· commits not on the remote${RESET}"
 		fi
 		JOB_STALE+="$branch $where"$'\n'
 		say "    ${MAGENTA}•${RESET} ${REF}$branch${RESET} ${DIM}$(git -C "$repo" log -1 --format='%ad %s' --date=short "refs/heads/$branch")${RESET}$note"
@@ -574,7 +576,7 @@ prune_stale_branches() {
 		fi
 		return 0
 	else
-		ask "Delete the ${#candidates[@]} listed local branches whose commits are on the remote (${#repos[@]} repos)? [y] yes · [n] no · [c] choose per repo"
+		ask "Delete these local branches, their commits are on the remote: $(branches_by_repo "${candidates[@]}")? [y] yes · [n] no · [c] choose per repo"
 		case "${ASK_ANSWER,,}" in
 			y | yes) chosen=("${candidates[@]}") ;;
 			c)
@@ -606,6 +608,23 @@ prune_stale_branches() {
 			warn "${TEXT}$name${RESET} git branch -D $branch failed ${DIM}(checked out in another worktree?)${RESET}"
 		fi
 	done
+}
+
+# "<repo> <branch>" entries as "alpha: one, two · beta: three", in their order.
+branches_by_repo() {
+	local entry name names=() text="" branches
+	for entry in "$@"; do
+		name="${entry%% *}"
+		[[ " ${names[*]} " == *" $name "* ]] || names+=("$name")
+	done
+	for name in "${names[@]}"; do
+		branches=""
+		for entry in "$@"; do
+			[[ "${entry%% *}" == "$name" ]] && branches+="${branches:+, }${entry#* }"
+		done
+		text+="${text:+ · }$name: $branches"
+	done
+	printf '%s' "$text"
 }
 
 # One line per repo for branches whose commits are not on the remote.
