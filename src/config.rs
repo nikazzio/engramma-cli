@@ -198,8 +198,13 @@ pub(crate) struct Config {
     values: BTreeMap<String, String>,
 }
 
+pub(crate) struct AgentProfile {
+    pub(crate) selected: Option<String>,
+    pub(crate) claude_memory: bool,
+}
+
 impl Config {
-    pub(crate) fn claude_memory_on(&self, archive: &Path, style: &Style) -> Result<bool> {
+    pub(crate) fn agent_profile(&self, archive: &Path, style: &Style) -> Result<AgentProfile> {
         let profile = root()
             .join("agent-profiles")
             .join(storage::path_hash(archive)?);
@@ -215,10 +220,17 @@ impl Config {
             let mut lines = defaults.lines();
             let mode = lines.next().and_then(|line| line.split_whitespace().nth(1));
             let disabled = lines.next().is_none() && mode == Some("off");
-            return Ok(!disabled && configured.split(',').any(|agent| agent == "claude"));
+            let claude_memory = !disabled && configured.split(',').any(|agent| agent == "claude");
+            return Ok(AgentProfile {
+                selected: Some(configured),
+                claude_memory,
+            });
         }
         if !selected.exists() {
-            return Ok(true);
+            return Ok(AgentProfile {
+                selected: None,
+                claude_memory: true,
+            });
         }
         let invalid = |message| {
             Error::fail(format!(
@@ -245,7 +257,10 @@ impl Config {
         {
             return Err(invalid("invalid agent selection"));
         }
-        Ok(mode == "on")
+        Ok(AgentProfile {
+            selected: Some(agents.to_owned()),
+            claude_memory: mode == "on",
+        })
     }
 
     pub(crate) fn load() -> Result<Self> {

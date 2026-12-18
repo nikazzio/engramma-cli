@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod agents;
 mod archive;
 mod config;
 mod help;
@@ -169,7 +170,7 @@ impl<'a> Options<'a> {
         }
         if matches!(
             command,
-            "list" | "config" | "status" | "log" | "changes" | "diff"
+            "list" | "config" | "status" | "log" | "changes" | "diff" | "agents"
         ) {
             for &arg in args {
                 match arg {
@@ -199,6 +200,15 @@ impl<'a> Options<'a> {
             "config" => config.command(args, &style),
             "log" if args.is_empty() => log::show(self.non_interactive, &style),
             "log" => Err(Error::usage(command, "eng log does not accept arguments")),
+            "agents" if args.is_empty() => {
+                let dir = archive::select(self.directory)?;
+                let profile = config.agent_profile(&dir, &style)?;
+                agents::report(&dir, &profile)
+            }
+            "agents" => Err(Error::usage(
+                command,
+                "eng agents does not accept arguments",
+            )),
             "note" => {
                 let mut positionals = Vec::new();
                 let mut literal = false;

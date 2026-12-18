@@ -144,7 +144,7 @@ pub(crate) fn diff(dir: &Path, workspace: &str, config: &Config, style: &Style) 
         "--",
         &workspace_path,
     ];
-    if !config.claude_memory_on(dir, style)? {
+    if !config.agent_profile(dir, style)?.claude_memory {
         args.push(&excluded_memory);
     }
     let local = output(dir, &args)?;
