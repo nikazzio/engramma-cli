@@ -190,3 +190,34 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Agents [codex"* && "$output" == *"Agents: codex"* ]]
 }
+
+@test "the wizard shows the Git identity, or the commands that set it" {
+	run_in_terminal 110 'q\n' '"$SYNC" setup --plain'
+	[[ "$output" == *"Git identity: Test <test@example.com>"* ]]
+	printf '[init]\n\tdefaultBranch = main\n' >"$GIT_CONFIG_GLOBAL"
+	run_in_terminal 110 'q\n' '"$SYNC" setup --plain'
+	[[ "$output" == *"Git identity missing"*'git config --global user.name "Your Name"'*"git config --global user.email you@example.com"* ]]
+}
+
+@test "the wizard checks that the archive answers before cloning it, and can go back" {
+	run_in_terminal 110 "3\nfile://$TEST_ROOT/missing.git\nb\nq\n" '"$SYNC" setup --wizard --plain'
+	[[ "$output" == *"Cannot read the archive"*"[r check again, b back, c continue anyway, q cancel]"* ]]
+	[ ! -e "$ARCHIVE_CONFIG" ]
+	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\nq\n" '"$SYNC" setup --wizard --plain'
+	[[ "$output" == *"The archive answers."* ]]
+}
+
+@test "before an SSH clone the wizard offers to create a key and shows where to register it" {
+	export HOME="$TEST_ROOT/no-key-home"
+	mkdir -p "$HOME"
+	run_in_terminal 110 "3\ngit@github.invalid:account/archive.git\nn\nq\n" 'SSH_AUTH_SOCK= "$SYNC" setup --wizard --plain'
+	[[ "$output" == *"No SSH key in ~/.ssh"*"Create one now with ssh-keygen -t ed25519?"* ]]
+	[[ "$output" == *"Cannot read the archive"* ]]
+	[ ! -e "$HOME/.ssh/id_ed25519" ]
+}
+
+@test "the wizard ends with the next steps" {
+	run_in_terminal 110 '\n\nclaude\n\ny\n' '"$SYNC" setup --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Next steps"*"eng check"*"eng tools install global"* ]]
+}
