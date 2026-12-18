@@ -397,7 +397,9 @@ def merge_settings(engramma_path, computer_path, base_path, mode, options, legac
         ]) else 1
     if computer is MISSING:
         computer, base = engramma, engramma
-    elif computer == {}:
+    elif without_local_settings(without_hidden_hooks(computer, hidden)) == {}:
+        # Nothing shared left here (a reset file, perhaps with only the hook of
+        # this computer): the archive restores it instead of losing its settings.
         base = MISSING
 
     merge = Merge(parse_choices(options), mode == "dry" and "--show-values" in options)

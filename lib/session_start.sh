@@ -17,7 +17,7 @@ REQUESTED_SESSION_START=""
 
 # session_hook <status|install|remove> <settings file> [command]
 session_hook() {
-	"$PYTHON" -I "$LIB_DIR/session_hook.py" "$@"
+	ENGRAMMA_MERGE_STATE="$ENGRAMMA_STATE_DIR" "$PYTHON" -I "$LIB_DIR/session_hook.py" "$@"
 }
 
 # absent, installed, different, missing or invalid: see lib/session_hook.py.

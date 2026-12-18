@@ -233,3 +233,12 @@ push_from_other_computer() {
 json_value() {
 	"$PYTHON" -c 'import json, sys; data = json.load(open(sys.argv[1])); print(json.dumps(eval("data" + sys.argv[2])))' "$1" "$2"
 }
+
+@test "a hook of engramma under another event is not taken for the session-start hook" {
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	local command='[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start'
+	printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "%s"}]}]}}\n' "$command" >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" config set session_start check
+	[ "$status" -eq 0 ]
+	python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); assert "SessionStart" in s["hooks"] and "Stop" not in s["hooks"]' "$ENGRAMMA_CLAUDE_HOME/settings.json"
+}

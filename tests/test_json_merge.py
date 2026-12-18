@@ -231,6 +231,14 @@ class SessionStartHookTest(MergeFiles):
         self.assertEqual(merged, self.with_hook({"theme": "dark"}))
         self.assertEqual(engramma, archive)
 
+    def test_a_reset_file_with_only_the_hook_is_restored_from_engramma(self):
+        shared = {"theme": "dark", "model": "opus"}
+        paths = self.files(shared, self.with_hook({}), shared)
+        self.merge(paths, "run")
+        # Nothing shared was left on the computer: the archive fills it back.
+        self.assertEqual(self.read(paths[0]), shared)
+        self.assertEqual(self.read(paths[1]), self.with_hook(shared))
+
     def test_no_empty_hooks_section_is_left_behind(self):
         guard = {"hooks": [{"type": "command", "command": "guard.sh"}]}
         base = {"theme": "dark", "hooks": {"Stop": [guard]}}
@@ -242,3 +250,16 @@ class SessionStartHookTest(MergeFiles):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SessionHookLock(unittest.TestCase):
+    def test_the_hook_change_takes_the_lock_of_the_settings_merge(self):
+        hook = runpy.run_path(str(MERGE.parent / "session_hook.py"))
+        merge = runpy.run_path(str(MERGE))
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            settings, archive = root / "settings.json", root / "archive"
+            base = merge["settings_base"](archive, root / "source.json", settings, root / "state")
+            with patch.dict(os.environ, {"ENGRAMMA_MERGE_STATE": str(root / "state")}):
+                with hook["merge_lock"](str(settings)):
+                    self.assertTrue((base.parent / "lock").exists())
