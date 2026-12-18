@@ -234,7 +234,7 @@ teardown() {
 }
 
 @test "the wizard ends with the next steps" {
-	run_in_terminal 110 '\n\nclaude\n\ny\n' '"$SYNC" setup --plain'
+	run_in_terminal 110 '\n\nclaude\n\n\ny\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Next steps"*"eng check"*"eng tools install global"* ]]
 }
