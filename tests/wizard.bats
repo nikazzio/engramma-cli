@@ -53,6 +53,14 @@ teardown() {
 	[ ! -L "$HOME/.local/bin/eng" ]
 }
 
+@test "the wizard accepts spaces between agent names and explains a rejected answer" {
+	run_in_terminal 110 '\n\nclaude, cursor\n claude , codex \nn\nn\n' '"$SYNC" setup --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"'claude,cursor' is not valid: write claude, codex or copilot once each"* ]]
+	[[ "$output" == *"Agents: claude,codex"* ]]
+	[ ! -e "$ARCHIVE_CONFIG" ]
+}
+
 @test "wizard preview on an existing local archive writes neither settings nor logs" {
 	run_in_terminal 110 "2\n$SOURCE\nnone\nn\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
