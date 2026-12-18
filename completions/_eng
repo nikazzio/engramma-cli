@@ -71,7 +71,21 @@ elif [[ $words[offset] == (save|sync|check) ]]; then
 	compadd global $workspaces
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/
-elif [[ $words[offset] == (new|log|config|status|integrations|agents|help) ]] || { [[ $words[offset] == add ]] && (( CURRENT > offset + 1 )); }; then
+elif [[ $words[offset] == config ]]; then
+	# The settings of lib/config.sh, and the values of the keys with a fixed set.
+	local -a keys=(threads parallel icons theme courier workspaces_root logs_keep)
+	case "$(( CURRENT - offset )):$words[offset+1]" in
+		1:*) compadd path get set unset edit ;;
+		2:get | 2:set | 2:unset) compadd $keys ;;
+		3:set)
+			case $words[offset+2] in
+				parallel | courier) compadd true false ;;
+				icons) compadd auto nerd unicode ascii ;;
+				theme) compadd auto mocha basic ;;
+			esac
+			;;
+	esac
+elif [[ $words[offset] == (new|log|status|integrations|agents|help) ]] || { [[ $words[offset] == add ]] && (( CURRENT > offset + 1 )); }; then
 	return 0
 else
 	compadd $workspaces

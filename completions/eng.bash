@@ -83,7 +83,23 @@ _eng() {
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(init|setup)$ ]]; then
 		mapfile -t COMPREPLY < <(compgen -d -- "$current")
 		return 0
-	elif [[ "${COMP_WORDS[offset]}" =~ ^(new|log|config|status|integrations|agents|help)$ ]] || { [[ "${COMP_WORDS[offset]}" == add ]] && ((COMP_CWORD > offset + 1)); }; then
+	elif [[ "${COMP_WORDS[offset]}" == config ]]; then
+		# The settings of lib/config.sh, and the values of the keys with a fixed set.
+		local keys="threads parallel icons theme courier workspaces_root logs_keep"
+		case "$((COMP_CWORD - offset)):${COMP_WORDS[offset + 1]}" in
+			1:*) words="path get set unset edit" ;;
+			2:get | 2:set | 2:unset) words="$keys" ;;
+			3:set)
+				case "${COMP_WORDS[offset + 2]}" in
+					parallel | courier) words="true false" ;;
+					icons) words="auto nerd unicode ascii" ;;
+					theme) words="auto mocha basic" ;;
+					*) return 0 ;;
+				esac
+				;;
+			*) return 0 ;;
+		esac
+	elif [[ "${COMP_WORDS[offset]}" =~ ^(new|log|status|integrations|agents|help)$ ]] || { [[ "${COMP_WORDS[offset]}" == add ]] && ((COMP_CWORD > offset + 1)); }; then
 		return 0
 	else
 		words="$workspaces"
