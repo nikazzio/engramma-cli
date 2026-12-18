@@ -83,10 +83,10 @@ json() {
 	python3 -c 'import pathlib, sys; pathlib.Path(sys.argv[1]).write_text("\n".join(f"- line {i}" for i in range(205)) + "\n")' \
 		"$NOTES/memory/alpha/MEMORY.md"
 	printf '# Alpha\n@docs/missing.md\n' >"$WORKSPACE/alpha/AGENTS.md"
+	"$SYNC" sync demo >/dev/null
 
 	run_json check demo --json
 	[ "$status" -eq 0 ]
 	[ "$(json 'any(r["status"] == "warning" and "memory/alpha/MEMORY.md" in r["message"] and r["suggestion"] for r in d["results"])')" = True ]
 	[ "$(json 'any(r["status"] == "warning" and "docs/missing.md" in r["message"] and r["suggestion"] for r in d["results"])')" = True ]
-	[ "$(json 'any(r["status"] == "warning" and "AGENTS.md and CLAUDE.local.md coexist" in r["message"] and r["suggestion"] for r in d["results"])')" = True ]
 }

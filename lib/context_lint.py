@@ -60,6 +60,40 @@ def _file_size_dedup(paths: list[Path], seen: set[Path]) -> int:
     return total
 
 
+def _with_imports(paths: list[Path], agent: str) -> list[Path]:
+    """Add the files that @path lines import, as the agent loads them too.
+
+    Claude Code follows relative, ~/ and absolute imports up to four hops;
+    Copilot CLI only relative ones. Codex does not resolve imports.
+    """
+    if agent == "codex":
+        return list(paths)
+    result: list[Path] = []
+    queue = [(path, 0) for path in paths]
+    while queue:
+        path, depth = queue.pop(0)
+        result.append(path)
+        if depth >= 4:
+            continue
+        raw = _safe_read_bytes(path)
+        if raw is None:
+            continue
+        for _, line in _iter_non_code_lines(raw.decode("utf-8", errors="replace")):
+            match = AT_IMPORT_RE.match(line.strip())
+            if not match or not _looks_like_import_path(match.group(1)):
+                continue
+            target = match.group(1)
+            if target.startswith("~/") or os.path.isabs(target):
+                if agent != "claude":
+                    continue
+                imported = Path(os.path.expanduser(target))
+            else:
+                imported = path.parent / target
+            if imported.is_file():
+                queue.append((imported, depth + 1))
+    return result
+
+
 def _iter_non_code_lines(text: str):
     in_fence = False
     fence_marker = ""
@@ -230,11 +264,11 @@ def check_instruction_budgets(
             continue
         base_seen: set[Path] = set()
         global_bytes = _file_size_dedup(
-            _global_instruction_paths(global_dir, agent, codex_home=codex_home),
+            _with_imports(_global_instruction_paths(global_dir, agent, codex_home=codex_home), agent),
             base_seen,
         )
         workspace_bytes = _file_size_dedup(
-            _workspace_instruction_paths(workspace_notes_dir, workspace_dir),
+            _with_imports(_workspace_instruction_paths(workspace_notes_dir, workspace_dir), agent),
             base_seen,
         )
         hint = (
@@ -256,7 +290,7 @@ def check_instruction_budgets(
             continue
         for repo_name, repo_dir in repos:
             repo_seen = set(base_seen)
-            repo_bytes = _file_size_dedup(_repo_instruction_paths(repo_dir, agent), repo_seen)
+            repo_bytes = _file_size_dedup(_with_imports(_repo_instruction_paths(repo_dir, agent), agent), repo_seen)
             total = global_bytes + workspace_bytes + repo_bytes
             if total > limit:
                 findings.append({

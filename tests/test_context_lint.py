@@ -30,6 +30,18 @@ class ContextLintTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_instruction_budget_counts_imported_notes_for_claude_only(self):
+        note = self.ws_notes / "repo-notes" / "api.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("n" * 2000, encoding="utf-8")
+        (self.repo_api / "AGENTS.md").write_text("# Team\n", encoding="utf-8")
+        (self.repo_api / "CLAUDE.local.md").write_text(f"@AGENTS.md\n@{note}\n", encoding="utf-8")
+        findings = LINT.check_instruction_budgets(
+            self.global_dir, self.ws_notes, self.ws_dir, [("api", self.repo_api)],
+            ["claude", "codex"], {"claude": 1500, "codex": 1500},
+        )
+        self.assertEqual([f["message"].split()[1] for f in findings], ["claude"])
+
     def test_flags_memory_md_over_200_lines_or_25kb(self):
         (self.ws_notes / "memory" / "_workspace" / "MEMORY.md").write_text(
             "\n".join(f"- entry {i}" for i in range(205)) + "\n",
