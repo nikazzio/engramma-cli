@@ -331,6 +331,7 @@ pub(crate) fn inspect(
 ) -> Result<Audit> {
     let mut audit = Audit {
         mode,
+        review: false,
         name: "configuration".into(),
         directory: archive.to_owned(),
         items: Vec::new(),

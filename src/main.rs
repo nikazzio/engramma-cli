@@ -33,6 +33,7 @@ mod removed_links;
 mod repo_state;
 mod repository_context;
 mod repository_sync;
+mod resolve;
 mod review;
 mod save;
 mod secret_scan;
@@ -249,6 +250,13 @@ impl<'a> Options<'a> {
             )),
             "check" | "" => check::run(self.directory, args, &config, &style, self.json),
             "sync" => project_sync::run(self.directory, args, &config, &style),
+            "resolve" => resolve::run(
+                self.directory,
+                args,
+                &config,
+                &style,
+                !self.non_interactive && !self.plain,
+            ),
             "setup" => workstation::run(self.directory, args, &config, &style),
             "save" => save::run(self.directory, args, &config, &style, self.plain),
             "status" => {

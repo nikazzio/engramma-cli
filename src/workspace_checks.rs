@@ -30,6 +30,7 @@ pub(crate) enum Mode {
 
 pub(crate) struct Audit {
     pub(crate) mode: Mode,
+    pub(crate) review: bool,
     pub(crate) name: String,
     pub(crate) directory: PathBuf,
     pub(crate) items: Vec<Notice>,
@@ -70,7 +71,35 @@ impl Audit {
         adopt: bool,
     ) {
         match links::inspect(archive, target, link) {
-            Ok(state) => {
+            Ok(mut state) => {
+                if self.review && target.starts_with(archive.join("workspaces").join(&self.name)) {
+                    match &mut state {
+                        links::State::Divergent if crate::resolve::conflict(target, link) => {
+                            self.notice(
+                                repo,
+                                "done",
+                                format!("Copies agree: {}", config::short(link)),
+                            );
+                            return;
+                        }
+                        links::State::Directory { different, .. } => {
+                            different.retain(|file| {
+                                let local = link.join(file);
+                                if crate::resolve::conflict(&target.join(file), &local) {
+                                    self.notice(
+                                        repo,
+                                        "done",
+                                        format!("Copies agree: {}", config::short(&local)),
+                                    );
+                                    false
+                                } else {
+                                    true
+                                }
+                            });
+                        }
+                        _ => {}
+                    }
+                }
                 let replaceable = match &state {
                     links::State::Missing | links::State::IdenticalFile => true,
                     links::State::Directory {
@@ -215,6 +244,7 @@ pub(crate) struct Inspector<'a> {
     pub(crate) agents: &'a AgentProfile,
     pub(crate) probes: &'a SshProbes,
     pub(crate) mode: Mode,
+    pub(crate) review: bool,
 }
 
 impl Inspector<'_> {
@@ -226,6 +256,7 @@ impl Inspector<'_> {
             agents,
             probes,
             mode,
+            review,
         } = *self;
         let notes = archive.join("workspaces").join(name);
         let mut workspace = Workspace::read(&notes, name, config, paths)?;
@@ -234,6 +265,7 @@ impl Inspector<'_> {
         }
         let mut audit = Audit {
             mode,
+            review,
             name: name.into(),
             directory: workspace.directory.clone(),
             items: Vec::new(),

@@ -291,6 +291,7 @@ fn sync(
         agents: &profile.agents,
         probes: &probes,
         mode,
+        review: false,
     };
     let mut failures = false;
     for job in &jobs {

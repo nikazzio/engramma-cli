@@ -1,0 +1,214 @@
+use crate::{
+    Error, Result, archive,
+    config::{self, Config},
+    git::Repository,
+    log::RunLog,
+    profile::ComputerProfile,
+    project_destinations, project_sync, repository_context,
+    storage::Snapshot,
+    style::Style,
+    workspace_checks::{Inspector, Mode},
+    workspace_environment::SshProbes,
+};
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use std::{
+    fs,
+    io::{self, BufRead, IsTerminal, Write},
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::Command,
+};
+
+pub(crate) fn run(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+    interactive: bool,
+) -> Result<()> {
+    let [name] = words else {
+        return Err(Error::usage("resolve", "Usage: eng resolve <workspace>"));
+    };
+    let archive = archive::select(explicit)?;
+    if !archive::valid_workspace(name) || !archive.join("workspaces").join(name).is_dir() {
+        return Err(Error::usage(
+            "resolve",
+            format!("Unknown workspace: {name}"),
+        ));
+    }
+    let _guard = archive::lock(&archive)?;
+    let paths = config::workspace_paths()?;
+    let profile = ComputerProfile::load(&archive, config, style)?;
+    let problems =
+        project_destinations::validate(&archive, &[*name], config, &paths, &profile.agents)?;
+    if !problems.is_empty() {
+        return Err(Error::fail(problems.join("\n")));
+    }
+    let mut log = RunLog::start(config);
+    log.line(&format!("Engramma · resolve {name}"));
+    let inspector = Inspector {
+        archive: &archive,
+        config,
+        paths: &paths,
+        agents: &profile.agents,
+        probes: &SshProbes::default(),
+        mode: Mode::Check,
+        review: interactive && io::stdin().is_terminal() && io::stdout().is_terminal(),
+    };
+    let audit = inspector.workspace(name, None)?;
+    if project_sync::report(&audit, style, &mut log, true) {
+        Err(Error::fail(""))
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn conflict(archive: &Path, local: &Path) -> bool {
+    if !archive.is_file()
+        || !local.is_file()
+        || archive.canonicalize().as_deref().ok() != Some(archive)
+        || local.canonicalize().as_deref().ok() != Some(local)
+    {
+        return false;
+    }
+    let result = (|| {
+        if team_file(local)? {
+            return Ok(false);
+        }
+        review(archive, local)
+    })();
+    match result {
+        Ok(changed) => changed,
+        Err(error) => {
+            eprintln!("Resolution stopped: {}", error.message);
+            false
+        }
+    }
+}
+
+fn team_file(file: &Path) -> Result<bool> {
+    let parent = file
+        .parent()
+        .ok_or_else(|| Error::fail("missing destination parent"))?;
+    let Some(root) = Repository::new(parent).root()? else {
+        return Ok(false);
+    };
+    let relative = file.strip_prefix(&root).ok().and_then(Path::to_str);
+    let Some(relative) = relative else {
+        return Ok(true);
+    };
+    Ok(repository_context::untracked(&Repository::new(&root), relative)? != Some(true))
+}
+
+fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path) -> Result<()> {
+    let result = Command::new("diff")
+        .args(["-u", "--text", "--label"])
+        .arg(archive)
+        .arg("--label")
+        .arg(local)
+        .arg("--")
+        .arg(archive)
+        .arg(local)
+        .output()?;
+    if !matches!(result.status.code(), Some(0 | 1)) {
+        return Err(Error::fail("cannot compare the files"));
+    }
+    let escaped = result
+        .stdout
+        .utf8_chunks()
+        .flat_map(|chunk| {
+            let mut output = String::new();
+            for ch in chunk.valid().chars() {
+                if ch.is_control() && !matches!(ch, '\t' | '\n') {
+                    use std::fmt::Write as _;
+                    let number = u32::from(ch);
+                    if number <= 255 {
+                        let _ = write!(output, "\\x{number:02x}");
+                    } else {
+                        let _ = write!(output, "\\u{number:04x}");
+                    }
+                } else {
+                    output.push(ch);
+                }
+            }
+            for &byte in chunk.invalid() {
+                use std::fmt::Write as _;
+                let _ = write!(output, "\\x{byte:02x}");
+            }
+            output.into_bytes()
+        })
+        .collect::<Vec<_>>();
+    tty.write_all(&escaped)?;
+    Ok(())
+}
+
+fn review(archive: &Path, local: &Path) -> Result<bool> {
+    let physical = [archive, local];
+    let originals = [Snapshot::read(archive)?, Snapshot::read(local)?];
+    let bytes = originals
+        .each_ref()
+        .map(|snapshot| snapshot.bytes().unwrap_or_default());
+    let mut tty = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")?;
+    show_diff(&mut tty, archive, local)?;
+    write!(tty, "Keep [a]rchive, [c]omputer or [Enter] skip? ")?;
+    tty.flush()?;
+    let mut answer = String::new();
+    if io::BufReader::new(&tty).read_line(&mut answer)? == 0 {
+        return Ok(false);
+    }
+    let chosen = match answer.trim().to_ascii_lowercase().as_str() {
+        "a" => 0,
+        "c" => 1,
+        _ => return Ok(false),
+    };
+    let root = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/backup");
+    fs::create_dir_all(&root)?;
+    let folder = tempfile::Builder::new()
+        .prefix("resolved-")
+        .tempdir_in(&root)?;
+    for (name, value) in ["archive", "computer"].into_iter().zip(bytes) {
+        let mut file = fs::File::create_new(folder.path().join(name))?;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(value)?;
+    }
+    let backup = folder.keep();
+    writeln!(tty, "Original copies saved in {}", backup.display())?;
+
+    for (path, original) in physical.into_iter().zip(&originals) {
+        if &Snapshot::read(path)? != original {
+            return Err(Error::fail(
+                "Files changed during review. Run resolve again.",
+            ));
+        }
+    }
+    if team_file(local)? {
+        return Err(Error::fail("The project now tracks this file"));
+    }
+
+    let target = physical[1 - chosen];
+    let parent = target
+        .parent()
+        .ok_or_else(|| Error::fail("missing destination parent"))?;
+    let previous = backup.join("displaced");
+    let mut replacement = tempfile::Builder::new()
+        .prefix(".engramma-resolve-")
+        .tempfile_in(parent)?;
+    replacement.write_all(bytes[chosen])?;
+    replacement
+        .as_file()
+        .set_permissions(fs::metadata(target)?.permissions())?;
+    renameat_with(CWD, target, CWD, &previous, RenameFlags::NOREPLACE).map_err(io::Error::from)?;
+    let agrees = Snapshot::read(&previous)
+        .is_ok_and(|displaced| displaced.same_file(&originals[1 - chosen]));
+    if !agrees || fs::hard_link(replacement.path(), target).is_err() {
+        let _ = renameat_with(CWD, &previous, CWD, target, RenameFlags::NOREPLACE);
+        return Err(Error::fail(format!(
+            "The destination changed; review it again. Copies preserved in {}",
+            config::short(&backup)
+        )));
+    }
+    Ok(true)
+}

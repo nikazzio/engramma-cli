@@ -128,6 +128,10 @@ impl Snapshot {
         })
     }
 
+    pub(crate) fn same_file(&self, other: &Self) -> bool {
+        self.original.is_some() && self.original == other.original
+    }
+
     pub(crate) fn text(&self) -> io::Result<Option<&str>> {
         self.bytes()
             .map(std::str::from_utf8)

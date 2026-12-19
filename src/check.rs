@@ -134,6 +134,7 @@ pub(crate) fn run(
             agents: &profile.agents,
             probes: &probes,
             mode: workspace_checks::Mode::Check,
+            review: false,
         };
         for name in names {
             audits.push(inspector.workspace(name, None)?);
@@ -252,6 +253,7 @@ fn archive_state(dir: &Path, config: &Config, refresh: bool, unsaved: bool) -> R
     let git = Repository::new(dir);
     let mut audit = Audit {
         mode: workspace_checks::Mode::Check,
+        review: false,
         name: "engramma".into(),
         directory: dir.to_owned(),
         items: Vec::new(),
