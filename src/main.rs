@@ -30,6 +30,7 @@ mod program;
 mod project_destinations;
 mod project_sync;
 mod removed_links;
+mod release_package;
 mod repo_state;
 mod repository_context;
 mod repository_sync;
@@ -43,6 +44,8 @@ mod status;
 mod storage;
 mod style;
 mod tools;
+mod update;
+mod update_clone;
 mod workspace_checks;
 mod workspace_edit;
 mod workspace_environment;
@@ -257,6 +260,7 @@ impl<'a> Options<'a> {
                 &style,
                 !self.non_interactive && !self.plain,
             ),
+            "update" => update::run(self.directory, args),
             "setup" => workstation::run(self.directory, args, &config, &style),
             "save" => save::run(self.directory, args, &config, &style, self.plain),
             "status" => {
