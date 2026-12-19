@@ -74,7 +74,7 @@ jobs:
           binary="$PWD/dist/$archive/bin/eng"
           test "$("$binary" --version)" = "Engramma $version"
           readelf -l "$binary" > dist/program-headers
-          ! grep -q INTERP dist/program-headers
+          if grep -q INTERP dist/program-headers; then exit 1; fi
           ENG_TEST_BINARY="$binary" make test
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

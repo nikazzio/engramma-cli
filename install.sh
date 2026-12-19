@@ -77,14 +77,14 @@ package="$stem.tar.gz"
 printf 'Downloading Engramma %s...\n' "$version"
 curl -fsSL -o "$staging/$package" "$DOWNLOADS/v$version/$package" || fail "cannot download $package"
 curl -fsSL -o "$staging/SHA256SUMS" "$DOWNLOADS/v$version/SHA256SUMS" || fail "cannot download the checksums of $version"
-awk -v name="$package" 'length($1) == 64 && $1 ~ /^[a-f0-9]+$/ && $0 == $1 "  " name {print; count++} END {exit(count != 1)}' \
-	"$staging/SHA256SUMS" >"$staging/checksum" &&
-	(cd "$staging" && sha256sum --check --status checksum) ||
+if ! awk -v name="$package" 'length($1) == 64 && $1 ~ /^[a-f0-9]+$/ && $0 == $1 "  " name {print; count++} END {exit(count != 1)}' \
+	"$staging/SHA256SUMS" >"$staging/checksum" ||
+	! (cd "$staging" && sha256sum --check --status checksum); then
 	fail "the checksum of $package does not match: nothing installed"
+fi
 
 mkdir "$staging/unpacked"
-python3 - "$staging/$package" "$staging/unpacked/$stem" "$stem" <<'PYTHON' ||
-	fail "unexpected content in $package: nothing installed"
+if ! python3 - "$staging/$package" "$staging/unpacked/$stem" "$stem" <<'PYTHON'
 import os
 from pathlib import Path, PurePosixPath
 import shutil
@@ -104,6 +104,9 @@ with tarfile.open(archive, "r:gz") as payload:
             shutil.copyfileobj(source, target)
         os.chmod(file, 0o755 if member.mode & 0o111 else 0o644)
 PYTHON
+then
+	fail "unexpected content in $package: nothing installed"
+fi
 [[ "$(cat "$staging/unpacked/$stem/VERSION")" == "$version" ]] || fail "unexpected version in $package: nothing installed"
 [[ -x "$staging/unpacked/$stem/bin/eng" ]] || fail "executable missing from $package: nothing installed"
 mv -Tn -- "$staging/unpacked/$stem" "$PROGRAM_DIR"
