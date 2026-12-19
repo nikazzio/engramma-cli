@@ -90,13 +90,13 @@ fn inspect(
             if tool.installed {
                 inventory.installed += 1;
                 if show {
-                    row(style, style.ok("●"), &tool.name, &tool.version);
+                    row(style, style.ok(style.present()), &tool.name, &tool.version);
                 }
             } else {
                 if show {
                     row(
                         style,
-                        style.error("○"),
+                        style.error(style.absent()),
                         &tool.name,
                         &format!("{} · to install", tool.version),
                     );
@@ -130,16 +130,26 @@ fn inspect(
             if mise.has_program(name) {
                 inventory.installed += 1;
                 if show {
-                    row(style, style.ok("●"), name, "requires.txt");
+                    row(style, style.ok(style.present()), name, "requires.txt");
                 }
             } else if optional {
                 if show {
-                    row(style, style.dim("○"), name, "requires.txt · optional");
+                    row(
+                        style,
+                        style.dim(style.absent()),
+                        name,
+                        "requires.txt · optional",
+                    );
                 }
             } else {
                 inventory.missing += 1;
                 if show {
-                    row(style, style.error("○"), name, "requires.txt · to install");
+                    row(
+                        style,
+                        style.error(style.absent()),
+                        name,
+                        "requires.txt · to install",
+                    );
                 }
                 let hint = if area.name == "global" && !hint.is_empty() {
                     hint.to_owned()
@@ -214,6 +224,11 @@ pub(crate) fn run(dir: &Path, args: &[&str], config: &Config, style: &Style) -> 
     let names = if install { &args[1..] } else { args };
     let profile = ComputerProfile::load(dir, config, style)?;
     let areas = areas(dir, names, config)?;
+    crate::report::command_title(
+        if install { "tools install" } else { "tools" },
+        &config::short(dir),
+        style,
+    );
     let Some(mise) = Mise::load() else {
         eprintln!(
             " {} mise not installed: it is needed for the programs and versions of each workspace",

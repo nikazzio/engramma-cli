@@ -37,6 +37,7 @@ pub(crate) fn shell_quote(value: &str) -> String {
     result
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Style {
     enabled: bool,
     pub(crate) plain: bool,
@@ -92,7 +93,13 @@ impl Style {
                     )
                     || term.contains("direct")
                     || matches!(term.as_str(), "xterm-kitty" | "xterm-ghostty")));
-        let icons = match config.get("icons").as_str() {
+        let icons = match if plain {
+            "ascii".into()
+        } else {
+            config.get("icons")
+        }
+        .as_str()
+        {
             "nerd" => Icons::Nerd,
             "unicode" => Icons::Unicode,
             "auto" if tty && !plain => Icons::Unicode,
@@ -168,8 +175,11 @@ impl Style {
         }
     }
     pub(crate) fn brand(&self) -> String {
+        self.brand_text("engramma")
+    }
+    pub(crate) fn brand_text(&self, text: &str) -> String {
         if !self.enabled {
-            return "engramma".to_owned();
+            return text.to_owned();
         }
         let colors = if self.mocha {
             [
@@ -188,7 +198,9 @@ impl Style {
             ]
         };
         let mut brand = String::new();
-        for (letter, color) in "engramma".chars().zip(colors) {
+        let width = text.chars().count();
+        for (index, letter) in text.chars().enumerate() {
+            let color = colors[index * colors.len() / width];
             brand.push_str(&format!(
                 "\x1b[1m\x1b[{}{}m{letter}",
                 if self.mocha { "38;2;" } else { "" },
@@ -200,6 +212,35 @@ impl Style {
     }
     pub(crate) fn ascii_icons(&self) -> bool {
         matches!(self.icons, Icons::Ascii)
+    }
+    pub(crate) fn arrow(&self) -> &'static str {
+        match self.icons {
+            Icons::Nerd => "\u{f061}",
+            Icons::Unicode => "⟶",
+            Icons::Ascii => "->",
+        }
+    }
+    pub(crate) fn message(&self, text: &str) -> String {
+        text.replace('→', self.arrow())
+    }
+    pub(crate) fn present(&self) -> &'static str {
+        if self.ascii_icons() { "*" } else { "●" }
+    }
+    pub(crate) fn absent(&self) -> &'static str {
+        if self.ascii_icons() { "." } else { "○" }
+    }
+    pub(crate) fn ahead(&self) -> &'static str {
+        if self.ascii_icons() { "^" } else { "↑" }
+    }
+    pub(crate) fn behind(&self) -> &'static str {
+        if self.ascii_icons() { "v" } else { "↓" }
+    }
+    pub(crate) fn preview(&self) -> &'static str {
+        match self.icons {
+            Icons::Nerd => "\u{f06e}",
+            Icons::Unicode => "◇",
+            Icons::Ascii => "~",
+        }
     }
     pub(crate) fn ok_icon(&self) -> &'static str {
         match self.icons {

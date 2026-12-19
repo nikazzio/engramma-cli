@@ -125,7 +125,7 @@ pub(crate) fn run(
     let dir = archive::select(explicit)?;
     let _locked = archive::lock(&dir)?;
     let profile = ComputerProfile::load(&dir, config, style)?;
-    println!("Archive: {}", config::short(&dir));
+    crate::report::command_title(&format!("save {}", args.area), &config::short(&dir), style);
     let mut log = RunLog::start(config);
     log.line(&format!("Engramma · save {}", args.area.escape_debug()));
     let mut memory = MemoryReport::default();

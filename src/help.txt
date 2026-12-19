@@ -25,6 +25,7 @@ Commands
   save <ws | global>       saves and pushes the changes of a workspace or of global right
                            away, in a dedicated commit, without downloading or touching repos
   list [ws]                the workspaces of the archive, with directory and repos
+  search <query>          searches workspace instructions, notes and memory
   tools [ws | global]      the mise and requires.txt tools: installed and missing
   tools install [ws|global]  mise installs the missing tools, at the requested version
   agents                   shows the selected agents and the memory state

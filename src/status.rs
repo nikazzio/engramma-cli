@@ -382,17 +382,27 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             });
         }
         if changed > 0 {
-            line.push(format!("{} to save", style.warn(&format!("●{changed}"))));
+            line.push(format!(
+                "{} to save",
+                style.warn(&format!("{}{changed}", style.present()))
+            ));
         }
         if ahead > 0 {
-            line.push(format!("{} to send", style.warn(&format!("↑{ahead}"))));
+            line.push(format!(
+                "{} to send",
+                style.warn(&format!("{}{ahead}", style.ahead()))
+            ));
         }
         if behind > 0 {
-            line.push(format!("{} to receive", style.cyan(&format!("↓{behind}"))));
+            line.push(format!(
+                "{} to receive",
+                style.cyan(&format!("{}{behind}", style.behind()))
+            ));
         }
         println!(
-            "{}  Archive  {} · {inventory}",
+            "{}  {}  {} · {inventory}",
             style.brand(),
+            style.title("Archive"),
             line.join(" ")
         );
         if !upstream {

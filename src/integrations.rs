@@ -65,8 +65,8 @@ impl Part {
 
     fn marker(self, style: &Style) -> String {
         match self {
-            Self::Ok => style.ok("●"),
-            Self::Missing => style.error("○"),
+            Self::Ok => style.ok(style.present()),
+            Self::Missing => style.error(style.absent()),
             Self::Unavailable => style.dim("–"),
         }
     }
@@ -174,11 +174,7 @@ pub(crate) fn report(
             Some((name, hint.trim_start()))
         })
         .collect();
-    println!(
-        "\n {}  {}",
-        style.repo("agent integrations"),
-        style.dim(&config::short(&file))
-    );
+    crate::report::command_title("agent integrations", &config::short(&file), style);
     if entries.is_empty() {
         println!("   {}", style.dim("no active integrations"));
     } else {
@@ -236,9 +232,9 @@ pub(crate) fn report(
     }
     println!(
         "\n   {} {}{} {}",
-        style.ok("●"),
+        style.ok(style.present()),
         style.dim("ok   "),
-        style.error("○"),
+        style.error(style.absent()),
         style.dim("missing   – not applicable or agent not installed")
     );
     if incomplete {

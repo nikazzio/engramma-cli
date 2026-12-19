@@ -5,7 +5,7 @@ use crate::{
     style::Style,
     workspace_checks::{Audit, Notice},
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::Path};
 use unicode_width::UnicodeWidthStr;
 
 pub(crate) fn verbose(config: &Config, requested: bool) -> bool {
@@ -14,30 +14,95 @@ pub(crate) fn verbose(config: &Config, requested: bool) -> bool {
         || config.get("density") == "detailed"
 }
 
+pub(crate) fn command_title(command: &str, detail: &str, style: &Style) {
+    print!("{}  {}", style.brand(), style.title(command));
+    if detail.is_empty() {
+        println!();
+    } else {
+        println!("  {}", style.dim(detail));
+    }
+}
+
 pub(crate) fn header(
     command: &str,
     detail: &str,
+    archive: Option<&Path>,
     profile: Option<&ComputerProfile>,
     config: &Config,
     style: &Style,
     requested: bool,
 ) {
-    if command == "setup" || verbose(config, requested) {
-        println!(" {}", style.title("┏━╸┏┓╻┏━╸┏━┓┏━┓┏┳┓┏┳┓┏━┓"));
-        println!(" {}", style.title("┣╸ ┃┗┫┃╺┓┣┳┛┣━┫┃┃┃┃┃┃┣━┫"));
-        println!(" {}", style.title("┗━╸╹ ╹┗━┛╹┗╸╹ ╹╹ ╹╹ ╹╹ ╹"));
-    }
-    let option = if detail.is_empty() {
+    let verbose = verbose(config, requested);
+    let logo = verbose || command.starts_with("setup") || command.starts_with("sync");
+    let host = std::process::Command::new("hostname")
+        .arg("-s")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map_or_else(String::new, |output| {
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        });
+    let location = archive.map_or_else(|| "no archive".into(), config::short);
+    let mode = if detail.is_empty() {
         String::new()
     } else {
-        format!(" · {detail}")
+        format!("  · {detail}")
     };
+    println!();
+    if logo {
+        for row in [
+            "┏━╸┏┓╻┏━╸┏━┓┏━┓┏┳┓┏┳┓┏━┓",
+            "┣╸ ┃┗┫┃╺┓┣┳┛┣━┫┃┃┃┃┃┃┣━┫",
+            "┗━╸╹ ╹┗━┛╹┗╸╹ ╹╹ ╹╹ ╹╹ ╹",
+        ] {
+            println!("   {}", style.brand_text(row));
+        }
+        println!(
+            "   {}",
+            style.dim("personal context for agents, versioned and projected onto every machine")
+        );
+        let revision = archive
+            .and_then(|path| {
+                crate::git::Repository::new(path)
+                    .probe(&["log", "-1", "--format=%h · %cs"])
+                    .ok()
+                    .flatten()
+            })
+            .map_or_else(
+                || "no Git revision".into(),
+                |text| String::from_utf8_lossy(&text).trim().to_owned(),
+            );
+        println!(
+            " {}  {}{}  · {}",
+            style.brand_text("◆"),
+            style.title(command),
+            style.dim(&mode),
+            style.dim(&format!("{host} · {revision}"))
+        );
+        println!("    {}", style.dim(&format!("archive: {location}")));
+    } else {
+        println!(
+            "{}  {}{}  · {}",
+            style.brand(),
+            style.title(command),
+            style.dim(&mode),
+            style.dim(&format!("{host} · {location}"))
+        );
+    }
     let version = include_str!("../VERSION").trim();
     let mut metadata = format!("v{version}");
     if let Some(profile) = profile {
-        let agents = profile.agents.selected.as_deref().unwrap_or("claude");
-        metadata.push_str(&format!(" · agents {agents}"));
-        if agents.split(',').any(|agent| agent == "claude") {
+        let agents = ["claude", "codex", "copilot"]
+            .into_iter()
+            .filter(|name| crate::project_destinations::agent(&profile.agents, name))
+            .collect::<Vec<_>>();
+        let names = if agents.is_empty() {
+            "none".into()
+        } else {
+            agents.join(", ")
+        };
+        metadata.push_str(&format!(" · agents {names}"));
+        if agents.contains(&"claude") {
             let memory = if profile.agents.claude_memory {
                 "on"
             } else {
@@ -54,8 +119,18 @@ pub(crate) fn header(
             ));
         }
     }
-    let title = format!(" Engramma · {command}{option} · {metadata}");
-    println!("{}", style.title(&title));
+    println!(
+        "{}{}",
+        if logo { "    " } else { "  " },
+        style.dim(&metadata)
+    );
+    if logo && !verbose {
+        println!(
+            "    {}",
+            style
+                .dim("one line per section, summary at the end; eng <workspace> or -v for details")
+        );
+    }
 }
 
 pub(crate) fn width(config: &Config) -> usize {
@@ -131,7 +206,7 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
             eprintln!(
                 "   {} {repo}{}",
                 style.error(style.error_icon()),
-                item.message
+                style.message(&item.message)
             );
             if let Some(suggestion) = &item.suggestion {
                 eprintln!("     > {suggestion}");
@@ -139,11 +214,11 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
         } else if item.status != "fine" || verbose {
             let mark = match item.status {
                 "warning" => style.warning(),
-                "planned" => style.cyan("◇"),
-                "done" => style.ok("✓"),
+                "planned" => style.cyan(style.preview()),
+                "done" => style.ok(style.done_icon()),
                 _ => style.dim("·"),
             };
-            println!("   {mark} {repo}{}", item.message);
+            println!("   {mark} {repo}{}", style.message(&item.message));
             if let Some(suggestion) = &item.suggestion {
                 println!("     > {suggestion}");
             }
@@ -237,7 +312,7 @@ pub(crate) fn summary_at(
             write(&format!("   {place}"));
             for item in items {
                 if status != "problem" || !verbose {
-                    write(&format!("     {}", item.message));
+                    write(&format!("     {}", style.message(&item.message)));
                 }
                 if let Some(suggestion) = &item.suggestion {
                     write(&format!("     > {suggestion}"));

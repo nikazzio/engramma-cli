@@ -392,7 +392,7 @@ pub(crate) fn unavailable(
     let program = path.parent().unwrap_or(Path::new("/"));
     let mut audit = Audit {
         mode,
-        review: false,
+        review: None,
         name: "program".into(),
         directory: program.to_owned(),
         items: Vec::new(),
@@ -440,6 +440,7 @@ fn execute(
                     "setup",
                     if args.dry { "local preview" } else { "" },
                     None,
+                    None,
                     config,
                     style,
                     args.verbose,
@@ -486,6 +487,7 @@ fn execute(
     crate::report::header(
         "setup",
         if args.dry { "local preview" } else { "" },
+        Some(&archive),
         Some(&profile),
         config,
         style,
@@ -550,7 +552,7 @@ pub(crate) fn inspect(
 ) -> Result<Audit> {
     let mut audit = Audit {
         mode,
-        review: false,
+        review: None,
         name: "configuration".into(),
         directory: archive.to_owned(),
         items: Vec::new(),

@@ -206,43 +206,100 @@ impl Snapshot {
 
 impl Prepared {
     pub(crate) fn publish_using_mv(self) -> io::Result<()> {
-        let seen = Snapshot::capture(&self.snapshot.path, self.snapshot.expected_link.clone())?;
-        if self.snapshot != seen {
-            return Err(io::Error::other("file changed during update"));
-        }
-        let mut command = Command::new("mv");
-        command.arg("-T");
-        if self.snapshot.original.is_none() {
-            command.arg("-n");
-        }
-        let status = command
-            .arg("--")
-            .arg(self.temporary.path())
-            .arg(&self.snapshot.path)
-            .status()?;
-        if !status.success() || self.temporary.path().exists() {
-            return Err(io::Error::other("cannot publish prepared file"));
-        }
-        Ok(())
+        self.publish()
     }
 
     pub(crate) fn publish(self) -> io::Result<()> {
-        if self.snapshot.original.is_some() {
-            if self.snapshot
-                != Snapshot::capture(&self.snapshot.path, self.snapshot.expected_link.clone())?
+        let path = &self.snapshot.path;
+        if self.snapshot != Snapshot::capture(path, self.snapshot.expected_link.clone())? {
+            return Err(io::Error::other("file changed during update"));
+        }
+        let Some(original) = &self.snapshot.original else {
+            if run_file_command("mv", &["-Tn", "--"], self.temporary.path(), path)?
+                && !self.temporary.path().exists()
             {
-                return Err(io::Error::other("file changed during update"));
+                return Ok(());
             }
-            self.temporary
-                .persist(&self.snapshot.path)
-                .map_err(|e| e.error)?;
-        } else {
-            self.temporary
-                .persist_noclobber(&self.snapshot.path)
-                .map_err(|e| e.error)?;
+            return Err(io::Error::other("cannot publish prepared file"));
+        };
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("missing parent directory"))?;
+        let aside = tempfile::Builder::new()
+            .prefix(".engramma-displaced-")
+            .tempdir_in(parent)?;
+        let displaced = aside.path().join("original");
+        if !run_file_command("mv", &["-T", "--"], path, &displaced)? {
+            if displaced.symlink_metadata().is_ok() {
+                preserve_displaced(aside, path, &displaced);
+            }
+            return Err(io::Error::other("cannot move the previous file aside"));
+        }
+
+        // Check the inode after the rename, including a save made just before it.
+        // Resolve a displaced relative symlink from its original directory.
+        let same_original = || -> io::Result<bool> {
+            let metadata = displaced.symlink_metadata()?;
+            if metadata.ino() != original.inode || metadata.dev() != original.device {
+                return Ok(false);
+            }
+            let real = if let Some(expected) = &self.snapshot.expected_link {
+                let target = parent.join(fs::read_link(&displaced)?).canonicalize()?;
+                if &target != expected {
+                    return Ok(false);
+                }
+                target
+            } else {
+                if !metadata.is_file() {
+                    return Ok(false);
+                }
+                displaced.clone()
+            };
+            Ok(real.metadata()?.mode() == original.mode && fs::read(real)? == original.bytes)
+        };
+        let published = same_original().unwrap_or(false)
+            && run_file_command("ln", &["-T", "--"], self.temporary.path(), path).unwrap_or(false);
+        if !published {
+            preserve_displaced(aside, path, &displaced);
+            return Err(io::Error::other(
+                "file changed during update or cannot publish prepared file",
+            ));
+        }
+        if !same_original().unwrap_or(false) {
+            keep_displaced(aside, path, &displaced);
+            return Err(io::Error::other(
+                "the displaced file changed while publishing",
+            ));
         }
         Ok(())
     }
+}
+
+fn run_file_command(program: &str, flags: &[&str], from: &Path, to: &Path) -> io::Result<bool> {
+    Ok(Command::new(program)
+        .args(flags)
+        .arg(from)
+        .arg(to)
+        .stderr(Stdio::null())
+        .status()?
+        .success())
+}
+
+fn preserve_displaced(aside: tempfile::TempDir, path: &Path, displaced: &Path) {
+    if !run_file_command("mv", &["-Tn", "--"], displaced, path).unwrap_or(false)
+        || displaced.symlink_metadata().is_ok()
+    {
+        keep_displaced(aside, path, displaced);
+    }
+}
+
+fn keep_displaced(aside: tempfile::TempDir, path: &Path, displaced: &Path) {
+    let _ = aside.keep();
+    eprintln!(
+        "the previous version of {} is kept in {}",
+        path.display(),
+        displaced.display()
+    );
 }
 
 pub(crate) fn create_if_missing(path: &Path, bytes: &[u8]) -> io::Result<()> {

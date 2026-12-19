@@ -2,11 +2,12 @@ use crate::{
     Error, Result, archive, config,
     release_package::{self, digest, installed_version},
     storage,
+    style::Style,
 };
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -81,17 +82,28 @@ fn releases() -> Result<BTreeMap<Version, String>> {
     Ok(versions)
 }
 
-pub(crate) fn run(explicit: Option<&str>, words: &[&str]) -> Result<()> {
+pub(crate) fn run(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &config::Config,
+    style: &Style,
+) -> Result<()> {
     if !words.is_empty() {
         return Err(Error::usage(
             "update",
             "eng update does not accept arguments",
         ));
     }
-    run_update(explicit).map_err(|error| Error::fail(format!("Update stopped: {}", error.message)))
+    run_update(explicit, config, style).map_err(|error| {
+        Error::fail(format!(
+            " {} Update stopped: {}",
+            style.error(style.error_icon()),
+            error.message
+        ))
+    })
 }
 
-fn run_update(explicit: Option<&str>) -> Result<()> {
+fn run_update(explicit: Option<&str>, config: &config::Config, style: &Style) -> Result<()> {
     let binary = std::env::current_exe()?.canonicalize()?;
     let root = binary
         .ancestors()
@@ -111,7 +123,7 @@ fn run_update(explicit: Option<&str>) -> Result<()> {
     let _guard = storage::lock(File::open(parent)?, 0)
         .map_err(|_| Error::fail("Another update is running"))?;
     let clone = root.join(".git").symlink_metadata().is_ok();
-    if clone && crate::update_clone::resume(root, &binary)? {
+    if clone && crate::update_clone::resume(root, &binary, style)? {
         return Ok(());
     }
     let current = installed_version(root)?;
@@ -122,7 +134,8 @@ fn run_update(explicit: Option<&str>) -> Result<()> {
         .filter_map(|(candidate, text)| (candidate > version).then_some(text))
         .collect::<Vec<_>>();
     let Some(next) = newer.last() else {
-        println!("Already up to date ({current}).");
+        crate::report::command_title("update", &current, style);
+        println!(" {} Engramma is up to date", style.ok(style.ok_icon()));
         return Ok(());
     };
     let temporary = tempfile::Builder::new()
@@ -132,6 +145,11 @@ fn run_update(explicit: Option<&str>) -> Result<()> {
     fs::create_dir(&package)?;
     release_package::unpack(next, true, &package)?;
     let notes = fs::read_to_string(package.join("CHANGELOG.md"))?;
+    crate::report::command_title(
+        "update",
+        &format!("{current} {} {next}", style.arrow()),
+        style,
+    );
     let headings =
         regex::Regex::new(r"(?m)^## ").map_err(|error| Error::fail(error.to_string()))?;
     for section in headings.split(&notes).skip(1) {
@@ -142,14 +160,14 @@ fn run_update(explicit: Option<&str>) -> Result<()> {
                 .and_then(|rest| rest.chars().next())
                 .is_some_and(|c| c == ']' || c.is_whitespace())
         }) {
-            println!("{}", section.trim());
+            show_release_notes(section, crate::report::width(config), style);
         }
     }
 
     let original = temporary.path().join("original");
     fs::create_dir(&original)?;
     release_package::unpack(&current, true, &original)?;
-    if clone {
+    let backup = if clone {
         crate::update_clone::apply(
             root,
             &binary,
@@ -158,14 +176,94 @@ fn run_update(explicit: Option<&str>) -> Result<()> {
             &package.join("bin/eng"),
             temporary.path(),
         )?;
+        None
     } else {
-        replace_package(root, &current, &package, &original)?;
+        Some(replace_package(root, &current, &package, &original)?)
+    };
+    println!(
+        " {} Updated Engramma to {next}",
+        style.ok(style.done_icon())
+    );
+    if let Some(backup) = backup {
+        println!(
+            "   {}",
+            style.dim(&format!(
+                "Previous installation kept in {}",
+                config::short(&backup)
+            ))
+        );
     }
-    println!("Updated Engramma to {next}.");
     Ok(())
 }
 
-fn replace_package(root: &Path, current: &str, package: &Path, original: &Path) -> Result<()> {
+fn show_release_notes(section: &str, width: usize, style: &Style) {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    use unicode_width::UnicodeWidthStr;
+
+    static HEADING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\[?([^\]\s]+)\]?(?:\([^)]*\))?\s*(?:\(([^)]*)\))?")
+            .expect("constant heading pattern")
+    });
+    static COMMIT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\s*\(\[[0-9a-f]{7,40}\]\([^)]*\)\)").expect("constant commit pattern")
+    });
+    static LINK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\([^)]*\)").expect("constant link pattern"));
+    let mut lines = section.trim().lines();
+    let Some(heading) = lines.next() else { return };
+    let title = HEADING.captures(heading).map_or_else(
+        || heading.to_owned(),
+        |parts| {
+            parts.get(2).map_or_else(
+                || parts[1].to_owned(),
+                |date| format!("{} · {}", &parts[1], date.as_str()),
+            )
+        },
+    );
+    println!("\n  {}", style.title(&title));
+    let mut seen = BTreeSet::new();
+    for row in lines.filter(|line| !line.trim().is_empty()) {
+        if let Some(group) = row.strip_prefix("### ") {
+            println!("    {}", style.title(group.trim()));
+            seen.clear();
+            continue;
+        }
+        let item = row.strip_prefix("* ");
+        let without_commit = COMMIT.replace_all(item.unwrap_or(row), "");
+        let text = LINK.replace_all(&without_commit, "$1");
+        let text = text.trim();
+        let text = text.split_once(", closes ").map_or_else(
+            || text.to_owned(),
+            |(before, issues)| format!("{before} (closes {issues})"),
+        );
+        if item.is_some() && !seen.insert(text.clone()) {
+            continue;
+        }
+        let mut line = if item.is_some() {
+            "      • ".to_owned()
+        } else {
+            "    ".to_owned()
+        };
+        let empty_width = line.width();
+        let continuation = " ".repeat(empty_width);
+        for word in text.split_whitespace() {
+            if line.width() > empty_width && line.width() + word.width() + 1 > width.max(40) {
+                println!("{line}");
+                line.clone_from(&continuation);
+            }
+            if line.width() > empty_width {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        if line.width() > empty_width {
+            println!("{line}");
+        }
+    }
+}
+
+fn replace_package(root: &Path, current: &str, package: &Path, original: &Path) -> Result<PathBuf> {
     if inventory(root)? != inventory(original)? {
         return Err(Error::fail("The installed package has local changes"));
     }
@@ -190,8 +288,7 @@ fn replace_package(root: &Path, current: &str, package: &Path, original: &Path) 
         RenameFlags::EXCHANGE,
     )
     .map_err(|error| Error::fail(format!("Cannot switch installation directories ({error})")))?;
-    println!("Previous installation kept in {}", previous.display());
-    Ok(())
+    Ok(previous)
 }
 
 fn inventory(root: &Path) -> Result<BTreeMap<PathBuf, (String, u32)>> {
@@ -314,7 +411,7 @@ mod tests {
         }
 
         fn apply(&self) -> Result<()> {
-            replace_package(&self.installed, CURRENT, &self.next, &self.original)
+            replace_package(&self.installed, CURRENT, &self.next, &self.original).map(|_| ())
         }
     }
 

@@ -12,7 +12,10 @@ use std::{
 
 pub(crate) fn validate_workspace(dir: &Path, command: &str, name: &str) -> Result<()> {
     if !crate::archive::valid_workspace(name) || !dir.join("workspaces").join(name).is_dir() {
-        return Err(Error::usage(command, format!("Unknown workspace: {name}")));
+        return Err(Error::usage(
+            command,
+            crate::archive::unknown_workspace(dir, name, false)?,
+        ));
     }
     Ok(())
 }

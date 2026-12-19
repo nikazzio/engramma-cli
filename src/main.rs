@@ -9,6 +9,7 @@ mod archive_sync;
 mod check;
 mod checkout;
 mod config;
+mod context_health;
 mod destination;
 mod detach;
 mod git;
@@ -44,6 +45,7 @@ mod repository_sync;
 mod resolve;
 mod review;
 mod save;
+mod search;
 mod secret_scan;
 mod session;
 mod session_start;
@@ -68,6 +70,7 @@ use std::{env, io, process::ExitCode};
 
 type Result<T> = std::result::Result<T, Error>;
 
+#[cfg_attr(test, derive(Debug))]
 struct Error {
     message: String,
     code: u8,
@@ -221,10 +224,10 @@ impl<'a> Options<'a> {
         if command.is_empty() && args.contains(&"--global") {
             return Err(Error::usage("", "Unknown option: --global"));
         }
-        if self.json && !matches!(command, "" | "check" | "list") {
+        if self.json && !matches!(command, "" | "check" | "list" | "search") {
             return Err(Error::usage(
                 command,
-                "--json only works with check and list",
+                "--json only works with check, list and search",
             ));
         }
         if matches!(
@@ -282,7 +285,7 @@ impl<'a> Options<'a> {
                 !self.non_interactive && !self.plain,
             ),
             "detach" => detach::run(self.directory, args, &config, &style),
-            "update" => update::run(self.directory, args),
+            "update" => update::run(self.directory, args, &config, &style),
             "setup" => workstation::run(
                 self.directory,
                 args,
@@ -314,7 +317,11 @@ impl<'a> Options<'a> {
                 }
                 let dir = archive::select(self.directory)?;
                 let _guard = archive::lock(&dir)?;
-                println!("Archive: {}", config::short(&dir));
+                report::command_title(
+                    &format!("{command} {}", args[0]),
+                    &config::short(&dir),
+                    &style,
+                );
                 if command == "new" {
                     workspace_edit::create(&dir, args, &config, &style)
                 } else {
@@ -327,7 +334,7 @@ impl<'a> Options<'a> {
                 let dir = archive::select(self.directory)?;
                 let profile = profile::ComputerProfile::load(&dir, &config, &style)?;
                 if command == "agents" {
-                    agents::report(&dir, &profile.agents)
+                    agents::report(&dir, &profile.agents, &style)
                 } else {
                     integrations::report(&dir, &profile.agents, &profile.integrations, &style)
                 }
@@ -363,6 +370,7 @@ impl<'a> Options<'a> {
                 let _guard = archive::lock(&dir)?;
                 profile::ComputerProfile::load(&dir, &config, &style)?;
                 review::validate_workspace(&dir, command, name)?;
+                report::command_title(&format!("note {name}"), &config::short(&dir), &style);
                 note::append(&dir, name, repo, text, &style)
             }
             "diff" | "changes" => {
@@ -380,12 +388,18 @@ impl<'a> Options<'a> {
                 };
                 let profile = profile::ComputerProfile::load(&dir, &config, &style)?;
                 review::validate_workspace(&dir, command, workspace)?;
+                report::command_title(
+                    &format!("{command} {workspace}"),
+                    &config::short(&dir),
+                    &style,
+                );
                 if command == "diff" {
                     review::diff(&dir, workspace, &profile.agents, &style)
                 } else {
                     review::changes(&dir, &profile.archive_key, workspace)
                 }
             }
+            "search" => search::run(self.directory, args, self.json),
             "list" => archive::list(
                 &archive::select(self.directory)?,
                 args,
@@ -423,7 +437,34 @@ fn main() -> ExitCode {
     match hooks::invoked_hook().unwrap_or_else(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            if !error.message.is_empty() {
+            if error.code == 2 && !error.message.is_empty() {
+                let args = env::args_os()
+                    .skip(1)
+                    .map_while(|arg| arg.into_string().ok())
+                    .take_while(|word| word != "--")
+                    .collect::<Vec<_>>();
+                let parsed = Options::parse(&args).ok();
+                let plain = parsed.as_ref().map_or_else(
+                    || args.iter().any(|arg| arg == "--plain"),
+                    |opts| opts.plain,
+                );
+                let color = parsed.as_ref().and_then(|opts| opts.color);
+                if let Ok(config) = config::Config::load() {
+                    let style = style::Style::new(&config, plain, color);
+                    if let Some((reason, command)) = error.message.rsplit_once("\nHelp: ") {
+                        eprintln!(
+                            " {} {reason}\n   {} {}",
+                            style.error(style.error_icon()),
+                            style.dim("help:"),
+                            style.command(command)
+                        );
+                    } else {
+                        eprintln!(" {} {}", style.error(style.error_icon()), error.message);
+                    }
+                } else {
+                    eprintln!("{}", error.message);
+                }
+            } else if !error.message.is_empty() {
                 eprintln!("{}", error.message);
             }
             ExitCode::from(error.code)

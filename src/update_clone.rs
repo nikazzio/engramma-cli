@@ -155,7 +155,7 @@ fn compare_source(
     Ok(())
 }
 
-pub(crate) fn resume(root: &Path, binary: &Path) -> Result<bool> {
+pub(crate) fn resume(root: &Path, binary: &Path, style: &crate::style::Style) -> Result<bool> {
     let path = journal(root)?;
     if path
         .symlink_metadata()
@@ -164,7 +164,11 @@ pub(crate) fn resume(root: &Path, binary: &Path) -> Result<bool> {
         return Ok(false);
     }
     let version = finish(root, binary, &path)?;
-    println!("Updated Engramma to {version}.");
+    crate::report::command_title("update", &version, style);
+    println!(
+        " {} Updated Engramma to {version}",
+        style.ok(style.done_icon())
+    );
     Ok(true)
 }
 

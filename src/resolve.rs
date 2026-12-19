@@ -33,7 +33,7 @@ pub(crate) fn run(
     if !archive::valid_workspace(name) || !archive.join("workspaces").join(name).is_dir() {
         return Err(Error::usage(
             "resolve",
-            format!("Unknown workspace: {name}"),
+            archive::unknown_workspace(&archive, name, false)?,
         ));
     }
     let _guard = archive::lock(&archive)?;
@@ -44,6 +44,7 @@ pub(crate) fn run(
     if !problems.is_empty() {
         return Err(Error::fail(problems.join("\n")));
     }
+    crate::report::command_title(&format!("resolve {name}"), &config::short(&archive), style);
     let mut log = RunLog::start(config);
     log.line(&format!("Engramma · resolve {name}"));
     let inspector = Inspector {
@@ -53,7 +54,8 @@ pub(crate) fn run(
         agents: &profile.agents,
         probes: &SshProbes::default(),
         mode: Mode::Check,
-        review: interactive && io::stdin().is_terminal() && io::stdout().is_terminal(),
+        review: (interactive && io::stdin().is_terminal() && io::stdout().is_terminal())
+            .then_some(*style),
     };
     let audit = inspector.workspace(name, None)?;
     if crate::report::audit(&audit, style, &mut log, true) {
@@ -63,7 +65,7 @@ pub(crate) fn run(
     }
 }
 
-pub(crate) fn conflict(archive: &Path, local: &Path) -> bool {
+pub(crate) fn conflict(archive: &Path, local: &Path, style: &Style) -> bool {
     if !archive.is_file()
         || !local.is_file()
         || archive.canonicalize().as_deref().ok() != Some(archive)
@@ -75,12 +77,16 @@ pub(crate) fn conflict(archive: &Path, local: &Path) -> bool {
         if team_file(local)? {
             return Ok(false);
         }
-        review(archive, local)
+        review(archive, local, style)
     })();
     match result {
         Ok(changed) => changed,
         Err(error) => {
-            eprintln!("Resolution stopped: {}", error.message);
+            eprintln!(
+                " {} Resolution stopped: {}",
+                style.error(style.error_icon()),
+                error.message
+            );
             false
         }
     }
@@ -100,7 +106,7 @@ fn team_file(file: &Path) -> Result<bool> {
     Ok(repository_context::untracked(&Repository::new(&root), relative)? != Some(true))
 }
 
-fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path) -> Result<()> {
+fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path, style: &Style) -> Result<()> {
     let result = Command::new("diff")
         .args(["-u", "--text", "--label"])
         .arg(archive)
@@ -116,7 +122,7 @@ fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path) -> Result<()> {
     let escaped = result
         .stdout
         .utf8_chunks()
-        .flat_map(|chunk| {
+        .map(|chunk| {
             let mut output = String::new();
             for ch in chunk.valid().chars() {
                 if ch.is_control() && !matches!(ch, '\t' | '\n') {
@@ -135,14 +141,28 @@ fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path) -> Result<()> {
                 use std::fmt::Write as _;
                 let _ = write!(output, "\\x{byte:02x}");
             }
-            output.into_bytes()
+            output
         })
-        .collect::<Vec<_>>();
-    tty.write_all(&escaped)?;
+        .collect::<String>();
+    for line in escaped.lines() {
+        let styled = if ["+++", "---", "@@"]
+            .iter()
+            .any(|prefix| line.starts_with(prefix))
+        {
+            style.dim(line)
+        } else if line.starts_with('+') {
+            style.ok(line)
+        } else if line.starts_with('-') {
+            style.error(line)
+        } else {
+            line.to_owned()
+        };
+        writeln!(tty, "{styled}")?;
+    }
     Ok(())
 }
 
-fn review(archive: &Path, local: &Path) -> Result<bool> {
+fn review(archive: &Path, local: &Path, style: &Style) -> Result<bool> {
     let physical = [archive, local];
     let originals = [Snapshot::read(archive)?, Snapshot::read(local)?];
     let bytes = originals
@@ -152,8 +172,12 @@ fn review(archive: &Path, local: &Path) -> Result<bool> {
         .read(true)
         .write(true)
         .open("/dev/tty")?;
-    show_diff(&mut tty, archive, local)?;
-    write!(tty, "Keep [a]rchive, [c]omputer or [Enter] skip? ")?;
+    show_diff(&mut tty, archive, local, style)?;
+    write!(
+        tty,
+        "{} ",
+        style.command("Keep [a]rchive, [c]omputer or [Enter] skip?")
+    )?;
     tty.flush()?;
     let mut answer = String::new();
     if io::BufReader::new(&tty).read_line(&mut answer)? == 0 {
@@ -175,7 +199,11 @@ fn review(archive: &Path, local: &Path) -> Result<bool> {
         file.write_all(value)?;
     }
     let backup = folder.keep();
-    writeln!(tty, "Original copies saved in {}", backup.display())?;
+    writeln!(
+        tty,
+        "   {}",
+        style.dim(&format!("Original copies saved in {}", backup.display()))
+    )?;
 
     for (path, original) in physical.into_iter().zip(&originals) {
         if &Snapshot::read(path)? != original {

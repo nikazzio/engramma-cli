@@ -20,14 +20,56 @@ const WORKTREE_HEADER: &str =
     "# Engramma: personal files copied into new worktrees. eng sync rewrites this file. sha256";
 
 pub(crate) fn untracked(git: &Repository<'_>, file: &str) -> Result<Option<bool>> {
-    Ok(git
-        .probe(&[
-            "ls-files",
-            "--with-tree=HEAD",
-            "--",
-            &format!(":(literal){file}"),
-        ])?
-        .map(|output| output.is_empty()))
+    let path = format!(":(literal){file}");
+    let tree = if git
+        .probe(&["rev-parse", "--verify", "--quiet", "HEAD"])?
+        .is_some()
+    {
+        &["ls-files", "--with-tree=HEAD", "--", &path][..]
+    } else {
+        let Some(reference) = git.probe(&["symbolic-ref", "--quiet", "HEAD"])? else {
+            return Ok(None);
+        };
+        let Some(reference) = std::str::from_utf8(&reference).ok().map(str::trim_end) else {
+            return Ok(None);
+        };
+        // exists reports 2 only for a missing ref, and 1 for an unreadable ref.
+        let status = git
+            .command(&["show-ref", "--exists", reference])
+            .output()?
+            .status;
+        if status.code() == Some(129) {
+            let Some(path) = git.probe(&[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                reference,
+            ])?
+            else {
+                return Ok(None);
+            };
+            let path = Path::new(std::ffi::OsStr::from_bytes(
+                path.strip_suffix(b"\n").unwrap_or(&path),
+            ));
+            if !path.is_absolute()
+                || !path
+                    .symlink_metadata()
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                || git
+                    .command(&["show-ref", "--verify", "--quiet", reference])
+                    .output()?
+                    .status
+                    .code()
+                    != Some(1)
+            {
+                return Ok(None);
+            }
+        } else if status.code() != Some(2) {
+            return Ok(None);
+        }
+        &["ls-files", "--", &path][..]
+    };
+    Ok(git.probe(tree)?.map(|output| output.is_empty()))
 }
 
 fn exclusions(git: &Repository<'_>) -> Result<Option<PathBuf>> {
@@ -98,6 +140,28 @@ fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Pa
     }
 }
 
+const TEAM_IMPORT: &[u8] = b"@AGENTS.md\n";
+
+pub(crate) fn managed_note_import(contents: &[u8], note: &Path) -> Option<bool> {
+    let contents = trim_newlines(contents);
+    let without_team = contents.strip_prefix(TEAM_IMPORT);
+    let import = without_team.unwrap_or(contents);
+    (import.strip_prefix(b"@") == Some(note.as_os_str().as_bytes()))
+        .then_some(without_team.is_some())
+}
+
+pub(crate) fn detached_note(note: &Path, keep_team_import: bool) -> std::io::Result<Vec<u8>> {
+    let text = fs::read(note)?;
+    if keep_team_import {
+        let mut copy = TEAM_IMPORT.to_vec();
+        copy.push(b'\n');
+        copy.extend_from_slice(&text);
+        Ok(copy)
+    } else {
+        Ok(text)
+    }
+}
+
 fn repo_note(
     audit: &mut Audit,
     git: &Repository<'_>,
@@ -123,26 +187,44 @@ fn repo_note(
         );
         return Ok(());
     };
-    let mut expected = vec![b'@'];
+    let keep_team_import =
+        link.with_file_name("AGENTS.md").is_file() && !link.with_file_name("CLAUDE.md").exists();
+    let mut expected = if keep_team_import {
+        TEAM_IMPORT.to_vec()
+    } else {
+        Vec::new()
+    };
+    expected.push(b'@');
     expected.extend_from_slice(note.as_os_str().as_bytes());
+    let mut old_import = None;
     if let Some(contents) = original.bytes() {
         if trim_newlines(contents) == expected {
             audit.notice(Some(name), "fine", "CLAUDE.local.md → @import ok");
             excluded(audit, name, FILE, exclusions);
             return Ok(());
         }
-        if fs::read(note).as_deref().ok() != Some(contents) {
+        old_import = managed_note_import(contents, note);
+        if old_import.is_none()
+            && [false, true].into_iter().all(|had_team_import| {
+                detached_note(note, had_team_import)
+                    .as_deref()
+                    .ok()
+                    .map(trim_newlines)
+                    != Some(trim_newlines(contents))
+            })
+        {
             audit.notice(Some(name), "problem", format!("CLAUDE.local.md has its own content: not overwriting it (move it to repo-notes/{name}.md)"));
             return Ok(());
         }
     }
     match audit.mode {
         Mode::Check if original.bytes().is_some() => {
-            audit.notice(
-                Some(name),
-                "problem",
-                "CLAUDE.local.md: copy of the note in place of the @import (eng sync replaces it)",
-            );
+            let message = if old_import.is_some() {
+                "CLAUDE.local.md: @import out of date (eng sync updates it)"
+            } else {
+                "CLAUDE.local.md: copy of the note in place of the @import (eng sync replaces it)"
+            };
+            audit.notice(Some(name), "problem", message);
             excluded(audit, name, FILE, exclusions);
         }
         Mode::Check => audit.notice(
@@ -513,4 +595,33 @@ pub(crate) fn inspect(
         suggestion: None,
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uses_only_the_index_before_the_first_commit_and_rejects_broken_head() {
+        let checkout = tempfile::tempdir().unwrap();
+        let git = Repository::new(checkout.path());
+        assert!(
+            git.command(&["init", "-q", "--initial-branch=main"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let path = "CLAUDE.local.md";
+        assert_eq!(untracked(&git, path).unwrap(), Some(true));
+        fs::write(checkout.path().join(path), "Team instructions").unwrap();
+        assert!(
+            git.command(&["add", "--", path])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(untracked(&git, path).unwrap(), Some(false));
+        fs::write(checkout.path().join(".git/refs/heads/main"), "broken\n").unwrap();
+        assert_eq!(untracked(&git, path).unwrap(), None);
+    }
 }

@@ -242,10 +242,6 @@ pub(crate) fn run(
     let mut log = RunLog::start(config);
     let mut memory = MemoryReport::default();
     memory.verbose(crate::report::verbose(config, args.verbose));
-    println!(
-        " Engramma · sync{}",
-        if args.dry { " · local preview" } else { "" }
-    );
     log.line("Engramma · sync");
     let outcome = sync(
         &archive,
@@ -281,25 +277,43 @@ fn sync(
     let git = Repository::new(archive);
     let previous = git.probe(&["rev-parse", "HEAD"])?;
     let fetched = !args.dry && archive_sync::receive(archive, config, log, memory)?;
-    if let Some(previous) = &previous
+    let global_received = if let Some(previous) = &previous
         && let Ok(previous) = std::str::from_utf8(previous)
-        && git
-            .probe(&[
-                "diff",
-                "--quiet",
-                previous.trim_end(),
-                "HEAD",
-                "--",
-                "global",
-                "skills",
-                "skills-ignore.txt",
-            ])?
-            .is_none()
     {
-        println!(" Global updates received. To apply them: eng sync global.");
-    }
+        git.probe(&[
+            "diff",
+            "--quiet",
+            previous.trim_end(),
+            "HEAD",
+            "--",
+            "global",
+            "skills",
+            "skills-ignore.txt",
+        ])?
+        .is_none()
+    } else {
+        false
+    };
     crate::removed_links::report(archive, !args.dry, false)?;
     let profile = ComputerProfile::load(archive, config, style)?;
+    let title = if args.names.is_empty() {
+        "sync".to_owned()
+    } else {
+        format!("sync {}", args.names.join(" "))
+    };
+    crate::report::header(
+        &title,
+        if args.dry {
+            "--dry-run local preview"
+        } else {
+            ""
+        },
+        Some(archive),
+        Some(&profile),
+        config,
+        style,
+        args.verbose,
+    );
     let jobs = select(archive, args, config, paths)?;
     let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
     let problems = project_destinations::validate_selected(
@@ -337,11 +351,21 @@ fn sync(
     let installed = config::home().join(".local/bin/eng");
     if installed.canonicalize().as_deref().ok() != Some(&executable) {
         println!(
-            " Set up this computer with {} setup.",
-            crate::style::shell_path(&executable)
+            "   {} {}",
+            style.dim("set up this computer:"),
+            style.command(&format!("{} setup", crate::style::shell_path(&executable)))
         );
     } else {
-        println!(" To update the configuration of this computer: eng sync global.");
+        let hint = if global_received {
+            "global updates received, to apply them:"
+        } else {
+            "update the configuration of this computer:"
+        };
+        println!(
+            "   {} {}",
+            style.dim(hint),
+            style.command("eng sync global")
+        );
     }
     if !jobs.is_empty() {
         println!(" WORKSPACE");
@@ -353,7 +377,7 @@ fn sync(
         agents: &profile.agents,
         probes: &probes,
         mode,
-        review: false,
+        review: None,
     };
     let mut failures = false;
     let mut summaries = Vec::new();

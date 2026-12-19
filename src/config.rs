@@ -108,12 +108,18 @@ const SETTINGS: &[Setting] = &[
         expected: "a number from 1",
         description: "how many run logs are kept",
     },
+    Setting {
+        key: "context_budget_bytes",
+        default: "32768",
+        expected: "bytes, from 1",
+        description: "warning threshold in bytes for combined agent instruction files",
+    },
 ];
 
 impl Setting {
     fn accepts(&self, value: &str) -> bool {
         match self.key {
-            "threads" | "logs_keep" | "fetch_timeout" => positive(value),
+            "threads" | "logs_keep" | "fetch_timeout" | "context_budget_bytes" => positive(value),
             "width" => {
                 positive(value) && value.parse::<u16>().is_ok_and(|v| (40..=999).contains(&v))
             }

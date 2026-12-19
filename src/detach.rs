@@ -128,9 +128,11 @@ impl Detacher<'_> {
         let Some(contents) = copy.bytes() else {
             return Ok(());
         };
-        let mut expected = vec![b'@'];
-        expected.extend_from_slice(note.as_os_str().as_bytes());
-        if repository_context::trim_newlines(contents) != expected || !note.is_file() {
+        let Some(keep_team_import) = repository_context::managed_note_import(contents, &note)
+        else {
+            return Ok(());
+        };
+        if !note.is_file() {
             return Ok(());
         }
         if repository_context::untracked(&Repository::new(repo), "CLAUDE.local.md")? != Some(true) {
@@ -142,7 +144,7 @@ impl Detacher<'_> {
         } else if self.audit.mode == Mode::Dry {
             self.audit
                 .notice(None, "planned", "CLAUDE.local.md: @import → note text");
-        } else if fs::read(&note)
+        } else if repository_context::detached_note(&note, keep_team_import)
             .ok()
             .is_some_and(|bytes| copy.publish_with_mv(&bytes).is_ok())
         {
@@ -428,7 +430,7 @@ pub(crate) fn run(
         archive: &archive,
         audit: Audit {
             mode,
-            review: false,
+            review: None,
             name: format!("detach {name}"),
             directory: archive.clone(),
             items: Vec::new(),
@@ -457,7 +459,10 @@ pub(crate) fn run(
                 if !archive::valid_workspace(&name)
                     || !archive.join("workspaces").join(&name).is_dir()
                 {
-                    return Err(Error::usage("detach", format!("Unknown workspace: {name}")));
+                    return Err(Error::usage(
+                        "detach",
+                        crate::archive::unknown_workspace(&archive, &name, true)?,
+                    ));
                 }
                 let notes = archive.join("workspaces").join(&name);
                 let workspace = Workspace::read(&notes, &name, config, &paths)?;
@@ -689,7 +694,7 @@ pub(crate) fn release_integration(
         archive,
         audit: Audit {
             mode: audit.mode,
-            review: false,
+            review: None,
             name: String::new(),
             directory: archive.to_owned(),
             items: Vec::new(),
@@ -748,7 +753,7 @@ pub(crate) fn profile_transition(
         archive,
         audit: Audit {
             mode,
-            review: false,
+            review: None,
             name: "agent selection".into(),
             directory: archive.to_owned(),
             items: Vec::new(),

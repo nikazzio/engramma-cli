@@ -20,6 +20,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("list [workspace ...] [--json]", "eng list --json"),
     (
+        "search <query> [--workspace <ws>] [--scope all|instructions|notes|memory] [--limit <n>] [--json]",
+        "eng search \"release checklist\" --scope notes",
+    ),
+    (
         "tools [install] [workspace ... | global]",
         "eng tools install global",
     ),

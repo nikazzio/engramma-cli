@@ -94,6 +94,19 @@ pub(crate) fn status_short(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn unknown_workspace(dir: &Path, name: &str, global: bool) -> Result<String> {
+    let names = workspaces(dir)?;
+    let names = if names.is_empty() {
+        "none".into()
+    } else {
+        names.join(" ")
+    };
+    let global = if global { ", or global" } else { "" };
+    Ok(format!(
+        "Unknown workspace: '{name}' (available: {names}{global})"
+    ))
+}
+
 pub(crate) fn list(
     dir: &Path,
     requested: &[&str],
@@ -168,9 +181,9 @@ pub(crate) fn list(
             .unwrap_or_default();
         for r in ws.repos {
             let mark = if r.checkout_present(&ws.directory) {
-                style.ok("●")
+                style.ok(style.present())
             } else {
-                style.dim("○")
+                style.dim(style.absent())
             };
             let url = r
                 .url
@@ -196,9 +209,12 @@ pub(crate) fn list(
     } else {
         println!(
             "\n   {} {}{}",
-            style.ok("●"),
+            style.ok(style.present()),
             style.dim("cloned on this computer   "),
-            style.dim("○ not cloned yet · auto = develop if it exists, otherwise main")
+            style.dim(&format!(
+                "{} not cloned yet · auto = develop if it exists, otherwise main",
+                style.absent()
+            ))
         );
     }
     Ok(())

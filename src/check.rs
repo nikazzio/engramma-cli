@@ -55,6 +55,7 @@ pub(crate) fn run(
                 "check",
                 "local check",
                 None,
+                None,
                 config,
                 style,
                 args.contains(&"-v"),
@@ -160,7 +161,7 @@ pub(crate) fn run(
             agents: &profile.agents,
             probes: &probes,
             mode: workspace_checks::Mode::Check,
-            review: false,
+            review: None,
         };
         for &name in &names {
             audits.push(inspector.workspace(name, None)?);
@@ -215,11 +216,11 @@ pub(crate) fn run(
             results.extend(audit.items.iter().filter(|notice| notice.safe_message.as_deref() != Some("")).map(|notice| {
                 json!({
                     "section": audit.name, "detail": detail, "repo": notice.repo,
-                    "status": notice.status, "message": notice.message, "suggestion": notice.suggestion
+                    "status": notice.status, "message": style.message(&notice.message), "suggestion": notice.suggestion
                 })
             }));
             repos.extend(audit.repos.iter().map(|notice| json!({
-                "section": audit.name, "repo": notice.repo, "status": notice.status, "message": notice.message
+                "section": audit.name, "repo": notice.repo, "status": notice.status, "message": style.message(&notice.message)
             })));
         }
         if pending {
@@ -242,7 +243,12 @@ pub(crate) fn run(
         );
         crate::report::header(
             "check",
-            if refresh { "refresh" } else { "local check" },
+            if refresh {
+                "check with remote refresh"
+            } else {
+                "local check"
+            },
+            Some(dir),
             Some(&profile),
             config,
             style,
@@ -255,7 +261,7 @@ pub(crate) fn run(
         for (section, problems) in groups {
             let mut item = Audit {
                 mode: workspace_checks::Mode::Check,
-                review: false,
+                review: None,
                 name: section.into(),
                 directory: dir.to_owned(),
                 items: Vec::new(),
@@ -331,7 +337,7 @@ pub(crate) fn run(
                     if notice.status == "info"
                         || (notice.status == "fine" && notice.message.contains("missing, optional"))
                     {
-                        println!("   {}", notice.message);
+                        println!("   {}", style.message(&notice.message));
                     }
                 }
             }
@@ -344,7 +350,7 @@ pub(crate) fn run(
                         .repo
                         .as_ref()
                         .map_or_else(String::new, |repo| format!("{repo}: "));
-                    let text = format!("     {label}{}", notice.message);
+                    let text = format!("     {label}{}", style.message(&notice.message));
                     println!("{}", crate::report::badge(&text, notice.status, width));
                 }
             }
@@ -357,7 +363,7 @@ pub(crate) fn run(
             if !missing.is_empty() {
                 println!(" not yet on this computer");
                 for name in missing {
-                    println!("   {name}  → eng sync {name}");
+                    println!("   {name}  {} eng sync {name}", style.arrow());
                 }
             }
         }
@@ -378,7 +384,7 @@ pub(crate) fn archive_state(
     let git = Repository::new(dir);
     let mut audit = Audit {
         mode: workspace_checks::Mode::Check,
-        review: false,
+        review: None,
         name: "engramma".into(),
         directory: dir.to_owned(),
         items: Vec::new(),

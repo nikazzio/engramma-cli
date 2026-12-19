@@ -202,7 +202,7 @@ impl CodexLimit {
     }
 }
 
-fn storage_limit(path: &Path) -> Option<u64> {
+pub(crate) fn storage_limit(path: &Path) -> Option<u64> {
     let text = crate::storage::read_optional(path).ok()?;
     for line in text
         .lines()

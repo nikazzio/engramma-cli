@@ -183,6 +183,10 @@ teardown() {
 			source "$3" | grep -q -- --prune && exit 1
 			PREFIX="" CURRENT=4 words=("$service" tools install "")
 			source "$3" | grep -qx install && exit 1
+			PREFIX=-- CURRENT=3 words=("$service" search --)
+			source "$3" | grep -q -- --scope || exit 1
+			PREFIX="" CURRENT=4 words=("$service" search --scope "")
+			source "$3" | grep -qx memory || exit 1
 			exit 0
 		' _ "$name" "$SYNC" "$BATS_TEST_DIRNAME/../completions/_eng"
 		[ "$status" -eq 0 ]

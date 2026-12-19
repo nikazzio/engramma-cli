@@ -31,7 +31,7 @@ pub(crate) enum Mode {
 
 pub(crate) struct Audit {
     pub(crate) mode: Mode,
-    pub(crate) review: bool,
+    pub(crate) review: Option<crate::style::Style>,
     pub(crate) name: String,
     pub(crate) directory: PathBuf,
     pub(crate) items: Vec<Notice>,
@@ -92,9 +92,13 @@ impl Audit {
     ) {
         match links::inspect(archive, target, link) {
             Ok(mut state) => {
-                if self.review && target.starts_with(archive.join("workspaces").join(&self.name)) {
+                if let Some(style) = self.review
+                    && target.starts_with(archive.join("workspaces").join(&self.name))
+                {
                     match &mut state {
-                        links::State::Divergent if crate::resolve::conflict(target, link) => {
+                        links::State::Divergent
+                            if crate::resolve::conflict(target, link, &style) =>
+                        {
                             self.notice(
                                 repo,
                                 "done",
@@ -105,7 +109,7 @@ impl Audit {
                         links::State::Directory { different, .. } => {
                             different.retain(|file| {
                                 let local = link.join(file);
-                                if crate::resolve::conflict(&target.join(file), &local) {
+                                if crate::resolve::conflict(&target.join(file), &local, &style) {
                                     self.notice(
                                         repo,
                                         "done",
@@ -284,7 +288,7 @@ pub(crate) struct Inspector<'a> {
     pub(crate) agents: &'a AgentProfile,
     pub(crate) probes: &'a SshProbes,
     pub(crate) mode: Mode,
-    pub(crate) review: bool,
+    pub(crate) review: Option<crate::style::Style>,
 }
 
 impl Inspector<'_> {
@@ -393,7 +397,7 @@ impl Inspector<'_> {
                 "workspace AGENTS.md",
             );
         }
-        for repo in workspace.repos {
+        for repo in &workspace.repos {
             let checkout = workspace.directory.join(&repo.folder);
             repository_context::inspect(
                 &mut audit,
@@ -410,6 +414,15 @@ impl Inspector<'_> {
                 codex.report(&mut audit, Some(&repo.folder), &checkout.join(file), file);
             }
         }
+        crate::context_health::report(
+            &mut audit,
+            archive,
+            &notes,
+            &workspace.repos,
+            agents,
+            config,
+            selected_repo,
+        );
         Ok(audit)
     }
 }
