@@ -103,6 +103,13 @@ impl<'a> Arguments<'a> {
                 "Usage: eng setup [directory or Git address] [destination]",
             ));
         }
+        if options.memory == Some("on")
+            && options
+                .agents
+                .is_some_and(|agents| !agents.split(',').any(|agent| agent == "claude"))
+        {
+            return Err(Error::usage("setup", "To sync memory, also select Claude"));
+        }
         Ok(options)
     }
 }
@@ -260,15 +267,13 @@ fn save_preferences(
     let agents = planned.selected.as_deref().unwrap_or("claude");
     let claude = agents.split(',').any(|agent| agent == "claude");
     let memory = if planned.claude_memory { "on" } else { "off" };
-    if !claude && (args.memory == Some("on") || args.session.is_some()) {
-        let option = if args.session.is_some() {
-            "--session-start"
-        } else {
-            "--claude-memory"
-        };
-        return Err(Error::fail(format!(
-            "{option} needs Claude Code among the agents of this computer"
-        )));
+    if !claude && args.memory == Some("on") {
+        return Err(Error::usage("setup", "To sync memory, also select Claude"));
+    }
+    if !claude && args.session.is_some() {
+        return Err(Error::fail(
+            "--session-start needs Claude Code among the agents of this computer",
+        ));
     }
     if let Some(request) = args.integrations {
         let entries = storage::read_optional(&archive.join("global/integrations.txt"))?;
