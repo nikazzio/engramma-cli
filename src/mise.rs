@@ -65,6 +65,14 @@ impl Mise {
         command
     }
 
+    pub(crate) fn executable(&self) -> &Path {
+        &self.executable
+    }
+
+    pub(crate) fn path(&self) -> Option<&OsStr> {
+        self.path.as_deref()
+    }
+
     pub(crate) fn has_program(&self, name: &str) -> bool {
         program::find(name, self.path.as_deref()).is_some()
     }

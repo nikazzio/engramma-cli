@@ -56,6 +56,10 @@ pub(crate) fn receive(
             if pending == 1 { "" } else { "s" },
             String::from_utf8_lossy(&upstream).trim_end()
         );
+        println!(
+            " fast-forward of {pending} commit{} from upstream",
+            if pending == 1 { "" } else { "s" }
+        );
     } else {
         memory.between(
             log,
@@ -87,6 +91,12 @@ pub(crate) fn send(
     }
     let mut paths = Vec::new();
     for name in names {
+        if !profile.agents.claude_memory && memory.excluded_worktree(log, archive, name, selected) {
+            println!(
+                " Claude memory excluded from the save of {name}{}",
+                selected.map_or_else(String::new, |repo| format!("/{repo}"))
+            );
+        }
         let base = format!("workspaces/{name}");
         if let Some(repo) = selected {
             for path in [

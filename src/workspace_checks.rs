@@ -2,7 +2,7 @@ use crate::{
     Result,
     config::{self, AgentProfile, Config, Workspace, WorkspacePaths},
     link_install, links, portability, program,
-    project_destinations::{agent, enabled_file, memory_link},
+    project_destinations::{agent, enabled_file},
     repository_context, storage,
     workspace_edit::RESERVED_REPO_FOLDERS,
     workspace_environment::{self, SshProbes},
@@ -36,6 +36,7 @@ pub(crate) struct Audit {
     pub(crate) directory: PathBuf,
     pub(crate) items: Vec<Notice>,
     pub(crate) repos: Vec<Notice>,
+    pub(crate) memory: Vec<crate::memory_inventory::Observation>,
 }
 
 impl Audit {
@@ -289,6 +290,7 @@ impl Inspector<'_> {
             directory: workspace.directory.clone(),
             items: Vec::new(),
             repos: Vec::new(),
+            memory: Vec::new(),
         };
         environment(&mut audit, &notes)?;
         workspace_environment::node(&mut audit, &workspace.repos)?;
@@ -328,30 +330,33 @@ impl Inspector<'_> {
                 audit.notice(None, "problem", "stale CLAUDE.md in the workspace directory: Claude would load the rules twice (delete it by hand)");
             }
         }
-        if agents.claude_memory {
-            let claude = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
-            let choice = storage::read_optional(&notes.join("workspace-memory.txt"))?;
-            let scopes =
-                std::iter::once(("_workspace", workspace.directory.clone()))
-                    .filter(|_| selected_repo.is_none() && manifest(&choice).next() != Some("off"))
-                    .chain(workspace.repos.iter().map(|repo| {
-                        (repo.folder.as_str(), workspace.directory.join(&repo.folder))
-                    }));
-            for (scope, root) in scopes {
-                let target = notes.join("memory").join(scope);
-                let link = memory_link(&claude, &root);
-                let label = if scope == "_workspace" {
-                    "workspace memory".into()
-                } else {
-                    format!("memory of {scope}")
-                };
-                if target.is_dir()
-                    || link.is_symlink()
-                    || fs::read_dir(&link).is_ok_and(|mut dir| dir.next().is_some())
-                {
-                    audit.link(archive, &target, &link, None, &label, true);
-                }
+        let memory = notes.join("memory");
+        let choice = storage::read_optional(&notes.join("workspace-memory.txt"))?;
+        if selected_repo.is_none() {
+            if manifest(&choice).next() != Some("off") {
+                crate::memory_inventory::scope(
+                    &mut audit,
+                    archive,
+                    &memory.join("_workspace"),
+                    &workspace.directory,
+                    "_workspace",
+                    agents.claude_memory,
+                );
             }
+            let registered = std::iter::once("_workspace")
+                .chain(workspace.repos.iter().map(|repo| repo.folder.as_str()))
+                .collect();
+            crate::memory_inventory::unregistered(&mut audit, &memory, &registered);
+        }
+        for repo in &workspace.repos {
+            crate::memory_inventory::scope(
+                &mut audit,
+                archive,
+                &memory.join(&repo.folder),
+                &workspace.directory.join(&repo.folder),
+                &repo.folder,
+                agents.claude_memory,
+            );
         }
         let mut codex = portability::CodexLimit::load(agents);
         if selected_repo.is_none() {

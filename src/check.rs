@@ -51,10 +51,30 @@ pub(crate) fn run(
                 );
                 return Err(Error::fail(""));
             }
-            return Err(error);
+            crate::report::header(
+                "check",
+                "local check",
+                None,
+                config,
+                style,
+                args.contains(&"-v"),
+            );
+            let mut audit = crate::workstation::unavailable(
+                &error.message,
+                config,
+                style,
+                false,
+                workspace_checks::Mode::Check,
+            )?;
+            crate::report::audit(&audit, style, &mut log, args.contains(&"-v"));
+            audit.notice(None, "problem", error.message);
+            crate::report::summary(&[audit], style, &mut log, false, args.contains(&"-v"), true);
+            return Err(Error::fail(""));
         }
     };
     let dir = directory.as_path();
+    let progress = crate::project_progress::Progress::start(config, style, json_output);
+    progress.line("check", "archive", 0, 1);
     let profile = ComputerProfile::load(dir, config, style)?;
     let available = archive::workspaces(dir)?;
     if names.contains(&"global") && names.len() != 1 {
@@ -109,12 +129,18 @@ pub(crate) fn run(
     if destinations_ok && (check_computer || refresh) {
         audits.push(archive_state(dir, config, refresh, check_computer)?);
         if check_computer {
-            audits.push(crate::workstation::inspect(
+            let mut audit = crate::workstation::inspect(
                 dir,
                 config,
                 &profile,
                 workspace_checks::Mode::Check,
-            )?);
+                false,
+            )?;
+            if crate::project_destinations::agent(&profile.agents, "claude") {
+                crate::session::inspect(&mut audit, dir, &config.get("session_start"))?;
+            }
+            crate::removed_links::check(dir, &mut audit)?;
+            audits.push(audit);
         }
     }
     if destinations_ok && names != ["global"] {
@@ -178,6 +204,7 @@ pub(crate) fn run(
         log.line(incomplete);
     }
     let failed = problem_count > 0 || pending;
+    progress.clear();
     if json_output {
         let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
             json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
@@ -221,7 +248,7 @@ pub(crate) fn run(
             style,
             verbose,
         );
-        let width = config.get("width").parse::<usize>().unwrap_or(80);
+        let width = crate::report::width(config);
         if check_computer {
             println!(" THIS COMPUTER");
         }
@@ -233,6 +260,7 @@ pub(crate) fn run(
                 directory: dir.to_owned(),
                 items: Vec::new(),
                 repos: Vec::new(),
+                memory: Vec::new(),
             };
             for problem in problems {
                 item.notice(None, "problem", problem);
@@ -268,11 +296,36 @@ pub(crate) fn run(
             } else {
                 String::new()
             };
-            println!(
-                " {}  {}{outcome}",
-                style.title(&audit.name),
-                style.dim(&config::short(&audit.directory))
-            );
+            let header =
+                if !verbose && problems == 0 && warnings == 0 && available.contains(&audit.name) {
+                    let checks = audit
+                        .items
+                        .iter()
+                        .filter(|item| item.status == "fine")
+                        .count();
+                    format!(
+                        " {} {} {checks} checks ok  {}",
+                        style.ok_icon(),
+                        audit.name,
+                        config::short(&audit.directory)
+                    )
+                } else {
+                    format!(
+                        " {}  {}{outcome}",
+                        audit.name,
+                        config::short(&audit.directory)
+                    )
+                };
+            println!("{}", style.title(&crate::report::fit(&header, width)));
+            if !verbose && check_computer {
+                for notice in &audit.items {
+                    if notice.status == "info"
+                        || (notice.status == "fine" && notice.message.contains("missing, optional"))
+                    {
+                        println!("   {}", notice.message);
+                    }
+                }
+            }
             if verbose || !check_computer {
                 for notice in &audit.items {
                     if notice.status == "problem" && !verbose {
@@ -302,12 +355,17 @@ pub(crate) fn run(
         if pending {
             eprintln!("{incomplete}");
         }
-        crate::report::summary(&audits, style, &mut log, false, verbose, failed);
+        crate::report::summary_at(&audits, style, &mut log, false, verbose, failed, width);
     }
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }
 
-fn archive_state(dir: &Path, config: &Config, refresh: bool, unsaved: bool) -> Result<Audit> {
+pub(crate) fn archive_state(
+    dir: &Path,
+    config: &Config,
+    refresh: bool,
+    unsaved: bool,
+) -> Result<Audit> {
     let git = Repository::new(dir);
     let mut audit = Audit {
         mode: workspace_checks::Mode::Check,
@@ -316,7 +374,11 @@ fn archive_state(dir: &Path, config: &Config, refresh: bool, unsaved: bool) -> R
         directory: dir.to_owned(),
         items: Vec::new(),
         repos: Vec::new(),
+        memory: Vec::new(),
     };
+    if let Some(revision) = git.probe(&["log", "-1", "--format=%h · %cs"])? {
+        audit.notice(None, "info", String::from_utf8_lossy(&revision).trim_end());
+    }
     workspace_checks::report_lock(&mut audit, None, dir);
     let upstream = git.has_upstream()?;
     if !upstream {
@@ -364,6 +426,21 @@ fn archive_state(dir: &Path, config: &Config, refresh: bool, unsaved: bool) -> R
                     plural(changed, "uncommitted file")
                 ),
             );
+            let names = archive::workspaces(dir)?;
+            for name in names {
+                if git
+                    .probe(&[
+                        "status",
+                        "--porcelain",
+                        "--",
+                        &format!(":(literal)workspaces/{name}"),
+                    ])?
+                    .is_some_and(|changed| !changed.is_empty())
+                {
+                    audit.suggest(format!("eng save {name}"));
+                    break;
+                }
+            }
         }
         if upstream {
             let ahead = git.commit_count("@{upstream}..HEAD")?;
@@ -373,6 +450,10 @@ fn archive_state(dir: &Path, config: &Config, refresh: bool, unsaved: bool) -> R
                     "local",
                     format!("{} not pushed to the remote", plural(ahead, "commit")),
                 );
+                audit.suggest(format!(
+                    "push engramma: git -C {} push",
+                    crate::style::shell_path(dir)
+                ));
             }
         }
     }

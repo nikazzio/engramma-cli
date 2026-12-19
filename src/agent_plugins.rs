@@ -245,7 +245,12 @@ fn codex_state<'a>(wanted: impl Iterator<Item = &'a str>) -> Option<(Names, Name
     Some((markets, plugins))
 }
 
-pub(crate) fn codex(audit: &mut Audit, manifest_file: &Path, home: &Path) -> Result<()> {
+pub(crate) fn codex(
+    audit: &mut Audit,
+    manifest_file: &Path,
+    home: &Path,
+    interactive: bool,
+) -> Result<()> {
     let text = storage::read_optional(manifest_file)?;
     let entries = text
         .lines()
@@ -336,33 +341,81 @@ pub(crate) fn codex(audit: &mut Audit, manifest_file: &Path, home: &Path) -> Res
                     }
                 }
             }
-        } else if kind == "skill" {
-            if home.join("skills").join(name).is_dir()
-                || config::home().join(".agents/skills").join(name).is_dir()
-            {
-                audit.notice(None, "fine", format!("skill {name}"));
+        } else if matches!(kind, "skill" | "path") {
+            let present = || {
+                if kind == "skill" {
+                    home.join("skills").join(name).is_dir()
+                        || config::home().join(".agents/skills").join(name).is_dir()
+                } else {
+                    let path = name
+                        .strip_prefix("~/")
+                        .map_or_else(|| PathBuf::from(name), |name| config::home().join(name));
+                    path.exists()
+                }
+            };
+            let label = if kind == "skill" {
+                format!("skill {name}")
             } else {
-                audit.notice(None, "problem", format!("skill {name} missing in Codex"));
-                if !hint.is_empty() {
-                    audit.suggest(hint);
+                name.into()
+            };
+            if present() {
+                audit.notice(None, "fine", label);
+                continue;
+            }
+            let (command, note) = hint
+                .split_once("##")
+                .map_or((hint, ""), |(command, note)| (command.trim(), note.trim()));
+            let missing = if kind == "skill" {
+                format!("{label} missing in Codex")
+            } else {
+                format!("{label} not found: cannot confirm the Codex component is installed")
+            };
+            if audit.mode == Mode::Apply
+                && interactive
+                && !command.is_empty()
+                && matches!(
+                    crate::terminal_prompt::read(&format!(
+                        "{label} is missing in Codex. Run: {command} ? [y/N]"
+                    ))?
+                    .as_str(),
+                    "y" | "yes"
+                )
+            {
+                let output = process_install(command)?;
+                if !output.is_empty() {
+                    audit.private(None, "info", output, None);
+                }
+                if present() {
+                    audit.notice(None, "done", format!("{label} installed"));
+                    if !note.is_empty() {
+                        audit.private(None, "info", note.into(), None);
+                    }
+                    continue;
                 }
             }
-        } else if kind == "path" {
-            let path = name
-                .strip_prefix("~/")
-                .map_or_else(|| PathBuf::from(name), |name| config::home().join(name));
-            if path.exists() {
-                audit.notice(None, "fine", name);
-            } else {
-                audit.notice(
-                    None,
-                    "problem",
-                    format!("{name} not found: cannot confirm the Codex component is installed"),
-                );
+            audit.notice(None, "problem", missing);
+            if !command.is_empty() {
+                audit.suggest(if note.is_empty() {
+                    command.into()
+                } else {
+                    format!("{command} · {note}")
+                });
             }
         } else {
             audit.notice(None, "problem", format!("global/codex/plugins.txt: invalid line \"{kind} {name}\" (types: plugin, skill, path)"));
         }
     }
     Ok(())
+}
+
+fn process_install(command: &str) -> Result<String> {
+    let output = std::process::Command::new("timeout")
+        .args(["600", "bash", "-c", command])
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    Ok(
+        String::from_utf8_lossy(&[output.stdout, output.stderr].concat())
+            .trim_end()
+            .to_owned(),
+    )
 }

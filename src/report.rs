@@ -54,11 +54,51 @@ pub(crate) fn header(
             ));
         }
     }
-    println!(
-        " {} · {command}{option} · {}",
-        style.title("Engramma"),
-        style.dim(&metadata)
-    );
+    let title = format!(" Engramma · {command}{option} · {metadata}");
+    if config.get("width").parse::<usize>().is_ok() {
+        println!("{}", style.title(&fit(&title, width(config))));
+    } else {
+        println!(
+            " {} · {command}{option} · {}",
+            style.title("Engramma"),
+            style.dim(&metadata)
+        );
+    }
+}
+
+pub(crate) fn width(config: &Config) -> usize {
+    let choice = config.get("width");
+    if let Ok(number) = choice.parse::<usize>() {
+        return number;
+    }
+    use std::io::{self, IsTerminal};
+    if io::stdout().is_terminal() {
+        rustix::termios::tcgetwinsize(io::stdout())
+            .ok()
+            .map(|size| usize::from(size.ws_col))
+            .filter(|&width| width > 0)
+            .unwrap_or(80)
+    } else {
+        80
+    }
+}
+
+pub(crate) fn fit(line: &str, width: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    if line.width() <= width {
+        return line.to_owned();
+    }
+    let mut used = 0;
+    let mut result = String::new();
+    for letter in line.chars() {
+        used += letter.width().unwrap_or(0);
+        if used >= width {
+            break;
+        }
+        result.push(letter);
+    }
+    result.push('…');
+    result
 }
 
 pub(crate) fn badge(message: &str, status: &str, width: usize) -> String {
@@ -67,8 +107,9 @@ pub(crate) fn badge(message: &str, status: &str, width: usize) -> String {
         "done" => "[ DONE ]",
         "planned" => "[  DRY ]",
         "warning" | "local" | "problem" => "[ WARN ]",
-        _ => return message.to_owned(),
+        _ => return fit(message, width),
     };
+    let message = fit(message, width.saturating_sub(label.len() + 2));
     let spacing = width.saturating_sub(message.width() + label.len()).max(2);
     format!("{message}{:spacing$}{label}", "")
 }
@@ -108,6 +149,9 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
                 _ => style.dim("·"),
             };
             println!("   {mark} {repo}{}", item.message);
+            if let Some(suggestion) = &item.suggestion {
+                println!("     > {suggestion}");
+            }
         }
     }
     failures
@@ -121,8 +165,20 @@ pub(crate) fn summary(
     verbose: bool,
     failed: bool,
 ) {
+    summary_at(audits, style, log, dry, verbose, failed, 80);
+}
+
+pub(crate) fn summary_at(
+    audits: &[Audit],
+    style: &Style,
+    log: &mut RunLog,
+    dry: bool,
+    verbose: bool,
+    failed: bool,
+    width: usize,
+) {
     use std::io::{self, IsTerminal};
-    println!(" {}", "─".repeat(79));
+    println!(" {}", "─".repeat(width.saturating_sub(1)));
     let problems = count(audits, "problem");
     for (status, label) in [
         ("done", "changed"),
@@ -137,12 +193,17 @@ pub(crate) fn summary(
         let terminal_error = status == "problem" && !io::stdout().is_terminal();
         let write = |line: &str| {
             if terminal_error {
-                eprintln!("{line}");
+                eprintln!("{}", fit(line, width));
             } else {
-                println!("{line}");
+                println!("{}", fit(line, width));
             }
         };
-        write(&format!(" {} ({count})", style.title(label)));
+        let icon = if status == "problem" {
+            format!("{} ", style.error(style.error_icon()))
+        } else {
+            String::new()
+        };
+        write(&format!(" {icon}{} ({count})", style.title(label)));
         let mut places: BTreeMap<String, Vec<&Notice>> = BTreeMap::new();
         for audit in audits {
             for item in audit.items.iter().filter(|item| item.status == status) {
@@ -158,9 +219,9 @@ pub(crate) fn summary(
             for item in items {
                 if status != "problem" || !verbose {
                     write(&format!("     {}", item.message));
-                    if let Some(suggestion) = &item.suggestion {
-                        write(&format!("     > {suggestion}"));
-                    }
+                }
+                if let Some(suggestion) = &item.suggestion {
+                    write(&format!("     > {suggestion}"));
                 }
             }
         }
@@ -180,7 +241,10 @@ pub(crate) fn summary(
     };
     println!(" {}", style.title(&outcome));
     if failed && let Some(path) = log.path() {
-        println!("   log: {}", config::short(path));
+        println!(
+            "{}",
+            fit(&format!("   log: {}", config::short(path)), width)
+        );
     }
     log.line(&outcome);
 }

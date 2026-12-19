@@ -5,7 +5,6 @@ use crate::{
     storage::Snapshot,
     style::Style,
 };
-use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{fs, path::Path};
 
 pub(crate) const RESERVED_REPO_FOLDERS: &[&str] = &[".claude", "docs", "AGENTS.md", "mise.toml"];
@@ -84,8 +83,16 @@ pub(crate) fn create(archive: &Path, args: &[&str], config: &Config, style: &Sty
     );
     fs::write(staging.path().join("README.md"), description)
         .map_err(|_| failure(style, "writing the workspace description failed"))?;
-    renameat_with(CWD, staging.path(), CWD, &dir, RenameFlags::NOREPLACE)
-        .map_err(|_| failure(style, format!("creating workspace {name} failed")))?;
+    let published = std::process::Command::new("mv")
+        .args(["-Tn", "--"])
+        .arg(staging.path())
+        .arg(&dir)
+        .status()
+        .is_ok_and(|status| status.success())
+        && !staging.path().exists();
+    if !published {
+        return Err(failure(style, format!("creating workspace {name} failed")));
+    }
     println!(
         " {} workspace {} created in {}",
         style.ok("✓"),
@@ -201,7 +208,7 @@ pub(crate) fn add(archive: &Path, args: &[&str], style: &Style) -> Result<()> {
     }
     contents.push(b'\n');
     snapshot
-        .publish(&contents)
+        .publish_with_mv(&contents)
         .map_err(|_| failure(style, "writing the repo list failed"))?;
     println!(
         " {} {} added to {}",

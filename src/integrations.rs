@@ -15,6 +15,10 @@ const KNOWN: &[&str] = &["boost", "caveman", "code-review-graph", "repomix"];
 pub(crate) struct Selection(String);
 
 impl Selection {
+    pub(crate) fn requested(value: &str) -> Self {
+        Self(value.to_owned())
+    }
+
     pub(crate) fn load(archive_key: &str, style: &Style) -> Result<Self> {
         let file = config::root()
             .join("integration-profiles")

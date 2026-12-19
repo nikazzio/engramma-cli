@@ -1,4 +1,4 @@
-use crate::{config, git::Repository, links, project_destinations, repository_context, storage};
+use crate::{config, links, project_destinations, storage};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
     fs, io,
@@ -20,21 +20,10 @@ pub(crate) fn apply(
     if crate::destination::resolve(parent)?.starts_with(archive) {
         return Err(io::Error::other("destination inside the archive"));
     }
-    let existing_parent = parent.ancestors().find(|ancestor| ancestor.is_dir());
-    if let Some(existing_parent) = existing_parent
-        && let Some(root) = Repository::new(existing_parent)
-            .root()
-            .map_err(|error| io::Error::other(error.message))?
+    if !crate::checkout::personal_destination(link)
+        .map_err(|error| io::Error::other(error.message))?
     {
-        let local = crate::destination::resolve(parent)?.join(link.file_name().unwrap_or_default());
-        let relative = local.strip_prefix(&root).ok().and_then(Path::to_str);
-        if relative.is_none_or(|path| path.split('/').any(|part| part == ".git"))
-            || repository_context::untracked(&Repository::new(&root), relative.unwrap_or_default())
-                .map_err(|error| io::Error::other(error.message))?
-                != Some(true)
-        {
-            return Err(io::Error::other("cannot replace a team file"));
-        }
+        return Err(io::Error::other("cannot replace a team file"));
     }
     fs::create_dir_all(parent)?;
     match state {
@@ -62,13 +51,34 @@ fn parent(path: &Path) -> io::Result<&Path> {
 }
 
 fn replace_copy(target: &Path, link: &Path) -> io::Result<()> {
+    publish_link(target, link, |original| {
+        !original.is_symlink() && links::same_bytes(original, target)
+    })
+}
+
+pub(crate) fn replace_confirmed(
+    target: &Path,
+    link: &Path,
+    original: &storage::Snapshot,
+) -> io::Result<()> {
+    if !crate::checkout::personal_destination(link)
+        .map_err(|error| io::Error::other(error.message))?
+    {
+        return Err(io::Error::other("cannot replace a team file"));
+    }
+    publish_link(target, link, |displaced| {
+        storage::Snapshot::read(displaced).is_ok_and(|new| original.same_file(&new))
+    })
+}
+
+fn publish_link(target: &Path, link: &Path, matches: impl FnOnce(&Path) -> bool) -> io::Result<()> {
     let staging = tempfile::Builder::new()
         .prefix(".engramma-link-")
         .tempdir_in(parent(link)?)?;
     let original = staging.path().join("original");
     symlink(target, &original)?;
     renameat_with(CWD, &original, CWD, link, RenameFlags::EXCHANGE)?;
-    let agrees = !original.is_symlink() && links::same_bytes(&original, target);
+    let agrees = matches(&original);
     if agrees {
         return Ok(());
     }
@@ -115,8 +125,9 @@ fn checked(command: &str, args: &[&str], paths: &[&Path]) -> io::Result<()> {
 fn publish_files(archive: &Path, backup: &Path, target: &Path) -> io::Result<()> {
     ensure_archive_path(archive, target)?;
     fs::create_dir_all(target)?;
-    for item in fs::read_dir(backup)? {
-        let item = item?;
+    let mut entries = fs::read_dir(backup)?.collect::<io::Result<Vec<_>>>()?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for item in entries {
         let source = item.path();
         let destination = target.join(item.file_name());
         ensure_archive_path(archive, &destination)?;
@@ -130,7 +141,8 @@ fn publish_files(archive: &Path, backup: &Path, target: &Path) -> io::Result<()>
                     .prefix(".engramma-copy-")
                     .tempdir_in(target)?;
                 let copy = staging.path().join("file");
-                checked("cp", &["-p"], &[&source, &copy])?;
+                checked("cp", &["-a", "-n", "-T"], &[&source, &copy])
+                    .map_err(|_| io::Error::other("copy failed or differs from the original"))?;
                 if !links::same_bytes(&source, &copy) {
                     return Err(io::Error::other("copy differs from the original"));
                 }
@@ -192,6 +204,12 @@ fn adopt_directory(archive: &Path, target: &Path, link: &Path) -> io::Result<()>
         let same = !original.is_symlink()
             && checked("diff", &["-qr", "--no-dereference"], &[&original, &backup]).is_ok();
         if !same || checked("ln", &["-sT"], &[target, link]).is_err() {
+            if crate::project_progress::interrupted() {
+                return Err(io::Error::other(format!(
+                    "adoption interrupted; original directory kept in {}",
+                    config::short(&original)
+                )));
+            }
             if renameat_with(CWD, &original, CWD, link, RenameFlags::NOREPLACE).is_ok() {
                 let _ = fs::remove_dir(&stage);
                 return Err(io::Error::other(if same {
@@ -211,4 +229,10 @@ fn adopt_directory(archive: &Path, target: &Path, link: &Path) -> io::Result<()>
     };
     install()
         .map_err(|error| io::Error::other(format!("{error}; backup in {}", config::short(&backup))))
+}
+
+pub(crate) fn relink_broken(target: &Path, link: &Path, old: &Path) -> io::Result<()> {
+    publish_link(target, link, |displaced| {
+        fs::read_link(displaced).is_ok_and(|current| current == old) && !displaced.exists()
+    })
 }

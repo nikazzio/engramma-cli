@@ -212,7 +212,9 @@ fn save(
             style.ok("✓")
         );
     }
-    if area != "global" && !profile.agents.claude_memory && memory.excluded_worktree(log, dir, area)
+    if area != "global"
+        && !profile.agents.claude_memory
+        && memory.excluded_worktree(log, dir, area, None)
     {
         println!("   Claude memory excluded from the save of {area}");
     }

@@ -65,6 +65,15 @@ impl Detacher<'_> {
         if self.keep.contains(&location) {
             return Ok(());
         }
+        if location.starts_with(self.archive) || !crate::checkout::personal_destination(&location)?
+        {
+            self.audit.notice(
+                None,
+                "problem",
+                format!("{label}: cannot detach a team file, leaving the link untouched"),
+            );
+            return Ok(());
+        }
         if let Some(repo) = repo {
             let relative = local.strip_prefix(repo).ok().and_then(Path::to_str);
             if relative.is_none()
@@ -424,6 +433,7 @@ pub(crate) fn run(
             directory: archive.clone(),
             items: Vec::new(),
             repos: Vec::new(),
+            memory: Vec::new(),
         },
         keep: BTreeSet::new(),
     };
@@ -472,6 +482,19 @@ pub(crate) fn run(
             if !other && !has_problems(&tool.audit) {
                 if !dry {
                     session::detach(style)?;
+                } else if session::configured() {
+                    let settings =
+                        config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
+                    if !settings.is_symlink() {
+                        tool.audit.notice(
+                            None,
+                            "planned",
+                            format!(
+                                "would remove the session-start hook from {}",
+                                config::short(&settings)
+                            ),
+                        );
+                    }
                 }
                 tool.detach_commands()?;
                 if !has_problems(&tool.audit) {
@@ -670,6 +693,7 @@ pub(crate) fn release_integration(
             directory: archive.to_owned(),
             items: Vec::new(),
             repos: Vec::new(),
+            memory: Vec::new(),
         },
         keep: BTreeSet::new(),
     };
@@ -725,6 +749,7 @@ pub(crate) fn profile_transition(
             directory: archive.to_owned(),
             items: Vec::new(),
             repos: Vec::new(),
+            memory: Vec::new(),
         },
         keep: BTreeSet::new(),
     };

@@ -14,6 +14,8 @@ pub(crate) struct MemoryReport {
     diagnostics: Vec<String>,
     received: usize,
     blocked_receive: usize,
+    computer: std::collections::BTreeMap<&'static str, usize>,
+    verbose: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -48,6 +50,32 @@ impl Transfer {
 }
 
 impl MemoryReport {
+    pub(crate) fn verbose(&mut self, verbose: bool) {
+        self.verbose = verbose;
+    }
+
+    pub(crate) fn observe(
+        &mut self,
+        report: &crate::memory_inventory::Observation,
+        log: &mut RunLog,
+    ) {
+        let file = shell_quote(&report.file.to_string_lossy());
+        let mut entry = format!(
+            "   memory · computer · {} · scope {} · file {file}",
+            report.status,
+            shell_quote(&report.scope)
+        );
+        if !report.reason.is_empty() {
+            entry.push_str(" · ");
+            entry.push_str(report.reason);
+        }
+        log.line(&entry);
+        if self.verbose {
+            println!("{entry}");
+        }
+        *self.computer.entry(report.status).or_default() += 1;
+    }
+
     pub(crate) fn diagnostic(&mut self, log: &mut RunLog, action: &str, scope: &str, reason: &str) {
         let line = format!(
             "   memory · {action} · blocked · scope {} · {reason}",
@@ -89,8 +117,10 @@ impl MemoryReport {
         log: &mut RunLog,
         dir: &Path,
         workspace: &str,
+        repo: Option<&str>,
     ) -> bool {
-        let spec = format!(":(top,literal)workspaces/{workspace}/memory");
+        let suffix = repo.map_or_else(String::new, |repo| format!("/{repo}"));
+        let spec = format!(":(top,literal)workspaces/{workspace}/memory{suffix}");
         let git = Repository::new(dir);
         let Ok(Some(output)) = git.probe(&[
             "status",
@@ -183,6 +213,9 @@ impl MemoryReport {
             line.push_str(detail);
         }
         log.line(&line);
+        if self.verbose {
+            println!("{line}");
+        }
         *match transfer {
             Transfer::Saved => &mut self.saved,
             Transfer::Received => &mut self.received,
@@ -197,6 +230,25 @@ impl MemoryReport {
 
     pub(crate) fn finish(self, log: &mut RunLog) {
         let mut lines = Vec::new();
+        let computer = [
+            "copied",
+            "to copy",
+            "to link",
+            "available",
+            "conflict",
+            "blocked",
+            "excluded",
+        ]
+        .into_iter()
+        .filter_map(|status| {
+            self.computer
+                .get(status)
+                .map(|count| format!("{count} {status}"))
+        })
+        .collect::<Vec<_>>();
+        if !computer.is_empty() {
+            lines.push(format!("   computer · {}", computer.join(" · ")));
+        }
         for (action, counters) in [
             (
                 "receive",

@@ -10,12 +10,20 @@ use signal_hook::{
 use std::{
     io::{self, IsTerminal, Write},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicUsize, Ordering},
     },
     time::Instant,
 };
 use unicode_width::UnicodeWidthChar;
+
+static SIGNAL: OnceLock<Arc<AtomicUsize>> = OnceLock::new();
+
+pub(crate) fn interrupted() -> bool {
+    SIGNAL
+        .get()
+        .is_some_and(|code| code.load(Ordering::Relaxed) != 0)
+}
 
 pub(crate) struct Cancellation {
     code: Arc<AtomicUsize>,
@@ -25,9 +33,10 @@ pub(crate) struct Cancellation {
 impl Cancellation {
     pub(crate) fn new() -> Result<Self> {
         let mut signals = Self {
-            code: Arc::new(AtomicUsize::new(0)),
+            code: SIGNAL.get_or_init(|| Arc::new(AtomicUsize::new(0))).clone(),
             registered: Vec::new(),
         };
+        signals.code.store(0, Ordering::Relaxed);
         for signal in [SIGHUP, SIGINT, SIGTERM] {
             signals.registered.push(signal_hook::flag::register_usize(
                 signal,

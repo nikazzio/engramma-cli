@@ -47,7 +47,7 @@ pub(crate) fn prepare_repo(
         clone_repo(&repo.url, path, cancel)?;
         let git = Repository::new(path);
         let branch = default_branch(&git, repo.branch.as_deref()).map_err(|error| error.message)?;
-        if !quiet(git.command(&["checkout", "--quiet", &branch])) {
+        if !switch_branch(&git, &branch).map_err(|error| error.message)? {
             return Err(format!("cloned, but git checkout {branch} failed").into());
         }
     } else {
@@ -181,6 +181,20 @@ fn network(
     })
 }
 
+fn switch_branch(git: &Repository<'_>, branch: &str) -> Result<bool> {
+    let local = format!("refs/heads/{branch}");
+    if git
+        .probe(&["show-ref", "--verify", "--quiet", &local])?
+        .is_some()
+    {
+        return Ok(quiet(git.command(&["switch", "--quiet", "--", branch])));
+    }
+    let origin = format!("refs/remotes/origin/{branch}");
+    Ok(quiet(git.command(&[
+        "switch", "--quiet", "--track", "-c", branch, &origin,
+    ])))
+}
+
 fn quiet(mut command: Command) -> bool {
     command
         .stdout(Stdio::null())
@@ -211,7 +225,8 @@ pub(crate) fn git_text(git: &Repository<'_>, args: &[&str]) -> Result<Option<Str
 }
 
 pub(crate) fn current_branch(git: &Repository<'_>) -> Result<Option<String>> {
-    git_text(git, &["symbolic-ref", "-q", "--short", "HEAD"])
+    Ok(git_text(git, &["symbolic-ref", "-q", "HEAD"])?
+        .and_then(|branch| branch.strip_prefix("refs/heads/").map(str::to_owned)))
 }
 
 pub(crate) fn short_head(git: &Repository<'_>) -> Result<String> {
@@ -279,7 +294,7 @@ pub(crate) fn align(
         );
         return Ok(None);
     }
-    if branch != default && !quiet(git.command(&["checkout", "--quiet", &default])) {
+    if branch != default && !switch_branch(&git, &default)? {
         audit.notice(name, "problem", format!("git checkout {default} failed"));
         return Ok(None);
     }
@@ -296,7 +311,20 @@ pub(crate) fn align(
     }
     let after = short_head(&git)?;
     if branch != default {
-        audit.notice(name, "done", format!("{branch} → {default} @ {after}"));
+        let local = format!("refs/heads/{branch}");
+        let merged = git
+            .probe(&["merge-base", "--is-ancestor", &local, &origin])?
+            .is_some();
+        let reason = if merged {
+            format!("merged into {default}")
+        } else {
+            "removed from the remote".into()
+        };
+        audit.notice(
+            name,
+            "done",
+            format!("{branch} → {default} @ {after} · {branch} {reason}"),
+        );
     } else if before != after {
         audit.notice(name, "done", format!("{default} {before} → {after}"));
     } else {

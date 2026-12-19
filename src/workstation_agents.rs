@@ -62,7 +62,12 @@ pub(crate) fn action(
     false
 }
 
-pub(crate) fn run(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) -> Result<()> {
+pub(crate) fn run(
+    audit: &mut Audit,
+    archive: &Path,
+    profile: &ComputerProfile,
+    interactive: bool,
+) -> Result<()> {
     let global = archive.join("global");
     let entries = storage::read_optional(&global.join("links.txt"))?;
     let claude_home = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
@@ -137,7 +142,12 @@ pub(crate) fn run(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) 
             " (~/.agents)",
         )?;
         codex_config(audit, archive, profile, &codex_home.join("config.toml"))?;
-        crate::agent_plugins::codex(audit, &global.join("codex/plugins.txt"), &codex_home)?;
+        crate::agent_plugins::codex(
+            audit,
+            &global.join("codex/plugins.txt"),
+            &codex_home,
+            interactive,
+        )?;
     }
     if active("copilot") && crate::agents::installed("copilot") {
         let mut content = format!("{COPILOT_MARKER}\n");
@@ -324,7 +334,7 @@ fn codex_instructions(
     explicit: bool,
 ) -> Result<()> {
     let boost = directory.join("BOOST.md");
-    let using_boost = profile.integrations.includes("boost") && boost.is_file();
+    let using_boost = profile.integration_active("boost") && boost.is_file();
     let from = rules.map(config::short).unwrap_or_default();
     let boost_source = if using_boost {
         format!(" and {}", config::short(&boost))
@@ -491,7 +501,7 @@ fn code_graph(
 ) -> Result<()> {
     let path = std::env::var_os("PATH");
     let Some(executable) = crate::program::find("code-review-graph", path.as_deref())
-        .filter(|_| profile.integrations.includes("code-review-graph"))
+        .filter(|_| profile.integration_active("code-review-graph"))
     else {
         return Ok(());
     };

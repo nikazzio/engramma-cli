@@ -430,6 +430,17 @@ pub(crate) fn inspect(
                 "problem",
                 format!("Skill directory linked elsewhere: {component}"),
             );
+        } else if untracked(&git, &component)? != Some(true) {
+            let message = if shared {
+                format!(
+                    "{component} is already tracked in the repo, leaving the team's file untouched"
+                )
+            } else if skill {
+                format!("Skill already present in the project: {component}")
+            } else {
+                format!("{component}: tracked in the repo, not linking it")
+            };
+            audit.notice(Some(name), "problem", message);
         } else if skill && link.exists() && !link.is_symlink() {
             audit.notice(
                 Some(name),
@@ -457,12 +468,6 @@ pub(crate) fn inspect(
                 Some(name),
                 "problem",
                 format!("{component} is linked elsewhere, leaving the link untouched"),
-            );
-        } else if untracked(&git, &component)? != Some(true) {
-            audit.notice(
-                Some(name),
-                "problem",
-                format!("{component}: tracked in the repo, not linking it"),
             );
         } else if excluded(audit, name, &format!("/{component}"), exclusions) {
             audit.link(archive, &target, &link, Some(name), &label, false);

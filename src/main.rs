@@ -12,6 +12,7 @@ mod config;
 mod destination;
 mod detach;
 mod git;
+mod global_conflict;
 mod global_settings;
 mod help;
 mod hooks;
@@ -22,6 +23,7 @@ mod json_merge;
 mod link_install;
 mod links;
 mod log;
+mod memory_inventory;
 mod memory_report;
 mod mise;
 mod note;
@@ -48,6 +50,7 @@ mod session_start;
 mod status;
 mod storage;
 mod style;
+mod terminal_prompt;
 mod tools;
 mod update;
 mod update_clone;
@@ -59,6 +62,7 @@ mod workspace_environment;
 mod workstation;
 mod workstation_agents;
 mod workstation_checks;
+mod workstation_tools;
 
 use std::{env, io, process::ExitCode};
 
@@ -210,6 +214,12 @@ impl<'a> Options<'a> {
                 return Ok(());
             }
             return help::show(command);
+        }
+        if command != "status" && args.contains(&"--short") {
+            return Err(Error::usage(command, "--short only works with status"));
+        }
+        if command.is_empty() && args.contains(&"--global") {
+            return Err(Error::usage("", "Unknown option: --global"));
         }
         if self.json && !matches!(command, "" | "check" | "list") {
             return Err(Error::usage(

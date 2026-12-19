@@ -53,6 +53,27 @@ fn local_remote(url: &str, base: &Path) -> Result<Option<PathBuf>> {
     Ok(plain.canonicalize().ok())
 }
 
+pub(crate) fn personal_destination(path: &Path) -> Result<bool> {
+    let Some(parent) = path.parent() else {
+        return Ok(false);
+    };
+    let local = crate::destination::resolve(parent)?.join(path.file_name().unwrap_or_default());
+    if local.components().any(|part| part.as_os_str() == ".git") {
+        return Ok(false);
+    }
+    let existing = parent.ancestors().find(|ancestor| ancestor.is_dir());
+    let Some(existing) = existing else {
+        return Ok(false);
+    };
+    let Some(root) = Repository::new(existing).root()? else {
+        return Ok(true);
+    };
+    let Some(relative) = local.strip_prefix(&root).ok().and_then(Path::to_str) else {
+        return Ok(false);
+    };
+    Ok(crate::repository_context::untracked(&Repository::new(&root), relative)? == Some(true))
+}
+
 pub(crate) fn validate(repo: &Path, expected: &str) -> Result<Option<Problem>> {
     if repo.join(".git").symlink_metadata().is_err_and(|e| {
         matches!(

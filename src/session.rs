@@ -158,13 +158,9 @@ pub(crate) fn apply(mode: &str, style: &Style) -> Result<()> {
             );
         } else {
             println!(
-                " {} session-start hook {} {path}",
+                " {} {} the session-start hook {path}",
                 style.ok("✓"),
-                if mode == "off" {
-                    "removed from"
-                } else {
-                    "added to"
-                }
+                if mode == "off" { "removed" } else { "added" }
             );
         }
     }
@@ -186,4 +182,94 @@ pub(crate) fn configured() -> bool {
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .is_some_and(|mut settings| update(&mut settings, "manual").unwrap_or(false))
+}
+
+pub(crate) fn inspect(
+    audit: &mut crate::workspace_checks::Audit,
+    archive: &Path,
+    setting: &str,
+) -> Result<()> {
+    use crate::{
+        config,
+        workspace_checks::{Mode, manifest},
+    };
+    let file = directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
+    let path = short(&file);
+    if file.is_symlink() {
+        if setting == "manual" {
+            audit.notice(None, "info", format!("session_start = manual: {path} is linked to the archive, so its hooks are shared by the computers that link it"));
+        } else {
+            audit.notice(None, "problem", format!("session_start = {setting} needs {path} as a file of this computer, not a link (merge in global/links.txt)"));
+        }
+        return Ok(());
+    }
+    let raw = storage::read_optional(&file)?;
+    let invalid = |audit: &mut crate::workspace_checks::Audit| {
+        audit.notice(None, "problem", format!("{path} is not valid JSON or its hooks are not in the documented shape: session-start hook not checked"));
+    };
+    let Ok(data) = serde_json::from_str::<Value>(if raw.is_empty() { "{}" } else { &raw }) else {
+        invalid(audit);
+        return Ok(());
+    };
+    let Ok(present) = update(&mut data.clone(), "manual") else {
+        invalid(audit);
+        return Ok(());
+    };
+    if setting == "manual" {
+        let detail = if present {
+            "hook added outside engramma, works as update (eng config set session_start check, update or off to manage it)"
+        } else {
+            "no hook (eng config set session_start check or update to add it)"
+        };
+        audit.notice(None, "info", format!("session_start = manual: {detail}"));
+    } else {
+        let required = update(&mut data.clone(), setting).unwrap_or(true);
+        if required {
+            let action = if setting == "off" {
+                "remove the session-start hook"
+            } else if present {
+                "replace the session-start hook with the standard one"
+            } else {
+                "add the session-start hook"
+            };
+            match audit.mode {
+                Mode::Check => audit.notice(None, "problem", format!("session_start = {setting}, but the hook does not match: eng setup will {action}")),
+                Mode::Dry => audit.notice(None, "planned", format!("would {action} in {path} (session_start = {setting})")),
+                Mode::Apply => {}
+            }
+        } else if setting == "off" {
+            audit.notice(None, "fine", "session_start = off: no hook");
+        } else {
+            audit.notice(
+                None,
+                "fine",
+                format!("session_start = {setting}: hook in {path}"),
+            );
+        }
+    }
+    let commands = config::home().join(".local/bin/engramma");
+    if present && setting != "off" && !crate::program::executable(&commands) {
+        audit.notice(None, "problem", format!("the session-start hook runs {}, which is missing: the hook does nothing (eng setup links the command)", short(&commands)));
+    }
+    let entries = storage::read_optional(&archive.join("global/links.txt"))?;
+    for line in manifest(&entries) {
+        let mut words = line.split_whitespace();
+        let (Some(source), Some("${CLAUDE_HOME}/settings.json")) = (words.next(), words.next())
+        else {
+            continue;
+        };
+        let shared = archive.join("global").join(source);
+        let contains = fs::read(&shared)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|mut settings| update(&mut settings, "manual").unwrap_or(false));
+        if contains {
+            audit.notice(
+                None,
+                "warning",
+                format!("global/{source} in the archive still has a session-start hook"),
+            );
+        }
+    }
+    Ok(())
 }

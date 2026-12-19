@@ -658,7 +658,7 @@ fn apply(choice: &Choice, config: &Config, style: &Style, appearance: Option<&st
         _ => {}
     }
     crate::archive_push::using_socket(choice.ssh.as_ref().map(|agent| agent.socket()), || {
-        workstation::apply(explicit, &args, config, style)
+        workstation::apply(explicit, &args, config, style, true)
     })?;
     if let Some(appearance) = appearance {
         config.command(&["set", "icons", appearance], style)?;

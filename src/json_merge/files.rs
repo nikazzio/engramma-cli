@@ -56,7 +56,7 @@ fn load(snapshot: &Snapshot) -> serde_json::Result<Option<Value>> {
 }
 
 fn publish(changes: Vec<(&str, Snapshot, Vec<u8>)>) -> Result<()> {
-    publish_with(changes, |_, file| file.publish())
+    publish_with(changes, |_, file| file.publish_using_mv())
 }
 
 pub(super) fn publish_with(

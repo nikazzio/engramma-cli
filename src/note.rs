@@ -72,7 +72,7 @@ pub(crate) fn append(
         )));
     }
     let append = || -> std::io::Result<()> {
-        let original = Snapshot::read(&file)?;
+        let original = Snapshot::read_with_cat(&file)?;
         let mut bytes = original.bytes().unwrap_or_default().to_vec();
         bytes.extend_from_slice(b"\n");
         bytes.extend_from_slice(text.as_bytes());
@@ -82,7 +82,7 @@ pub(crate) fn append(
                 "note destination changed during update",
             ));
         }
-        original.publish(&bytes)
+        original.publish_with_mv(&bytes)
     };
     let shown = short(&file);
     append().map_err(|_| {

@@ -82,6 +82,18 @@ impl Snapshot {
         Self::capture(path, None)
     }
 
+    pub(crate) fn read_with_cat(path: &Path) -> io::Result<Self> {
+        let mut snapshot = Self::read(path)?;
+        if let Some(original) = &mut snapshot.original {
+            let contents = Command::new("cat").arg("--").arg(path).output()?;
+            if !contents.status.success() || contents.stdout != original.bytes {
+                return Err(io::Error::other("file changed while reading it"));
+            }
+            original.bytes = contents.stdout;
+        }
+        Ok(snapshot)
+    }
+
     pub(crate) fn read_link_to(path: &Path, target: &Path) -> io::Result<Self> {
         let expected = target.canonicalize()?;
         if !path.is_symlink() || path.canonicalize()? != expected {
@@ -193,7 +205,7 @@ impl Snapshot {
 }
 
 impl Prepared {
-    fn publish_using_mv(self) -> io::Result<()> {
+    pub(crate) fn publish_using_mv(self) -> io::Result<()> {
         let seen = Snapshot::capture(&self.snapshot.path, self.snapshot.expected_link.clone())?;
         if self.snapshot != seen {
             return Err(io::Error::other("file changed during update"));

@@ -4,13 +4,21 @@ use std::{
     fs,
     io::Write,
     os::unix::fs::{MetadataExt, PermissionsExt},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
-pub(crate) fn report(dir: &Path, write: bool) -> Result<()> {
+struct Removed {
+    source: String,
+    relative: String,
+    link: PathBuf,
+    expected: PathBuf,
+    committed: bool,
+}
+
+fn list(dir: &Path) -> Result<Vec<Removed>> {
     let git = Repository::new(dir);
     let Some(history) = git.probe(&["log", "--format=", "-p", "--", "global/links.txt"])? else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let history = String::from_utf8_lossy(&history);
     let mut entries = BTreeSet::new();
@@ -24,6 +32,7 @@ pub(crate) fn report(dir: &Path, write: bool) -> Result<()> {
         entries.insert(change.split('#').next().unwrap_or_default().trim_end());
     }
     let homes = Homes::load();
+    let mut removed = Vec::new();
     for entry in entries {
         let mut fields = entry.split_whitespace();
         let (Some(source), Some(target)) = (fields.next(), fields.next()) else {
@@ -37,25 +46,67 @@ pub(crate) fn report(dir: &Path, write: bool) -> Result<()> {
         if link.exists() || !fs::read_link(&link).is_ok_and(|path| path == expected) {
             continue;
         }
-        let path = config::short(&link);
-        if git
+        let committed = git
             .probe(&["cat-file", "-e", &format!("HEAD:{relative}")])?
-            .is_some()
-        {
+            .is_none();
+        removed.push(Removed {
+            source: source.into(),
+            relative,
+            link,
+            expected,
+            committed,
+        });
+    }
+    Ok(removed)
+}
+
+pub(crate) fn check(dir: &Path, audit: &mut crate::workspace_checks::Audit) -> Result<()> {
+    for Removed {
+        source,
+        link,
+        committed,
+        ..
+    } in list(dir)?
+    {
+        let path = config::short(&link);
+        let message = if committed {
+            format!(
+                "{source}: removed from engramma, {path} points to nothing (eng setup keeps the last version)"
+            )
+        } else {
+            format!("{source}: deleted in engramma but not committed, {path} points to nothing")
+        };
+        audit.notice(None, "problem", message);
+    }
+    Ok(())
+}
+
+pub(crate) fn report(dir: &Path, write: bool) -> Result<()> {
+    let git = Repository::new(dir);
+    for Removed {
+        source,
+        relative,
+        link,
+        expected,
+        committed,
+    } in list(dir)?
+    {
+        let path = config::short(&link);
+        if !committed {
             println!(
                 "engramma: {source} is deleted in engramma but not committed; {path} points to nothing."
             );
         } else if !write {
             println!(
-                "engramma: {source} was removed from engramma; would restore the last version in {path}."
+                "{source}: removed from engramma, {path} would become an independent copy of its last version"
             );
         } else if restore(&git, &relative, &link, &expected).unwrap_or(false) {
             println!(
-                "engramma: {source} was removed from engramma; {path} is now an independent copy of its last version."
+                "{source}: removed from engramma, {path} is now an independent copy of its last version"
             );
         } else {
             println!(
-                "engramma: {source} was removed from engramma and its last version could not be restored in {path}. Retry with eng setup."
+                "{source}: removed from engramma and its last version could not be restored in {path}. Retry with eng setup."
             );
         }
     }

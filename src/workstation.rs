@@ -9,7 +9,7 @@ use crate::{
     memory_report::MemoryReport,
     mise::Mise,
     profile::ComputerProfile,
-    program, project_destinations, session, storage,
+    project_destinations, session, storage,
     style::{Style, shell_path},
     workspace_checks::{Audit, Mode},
     workstation_checks,
@@ -65,7 +65,11 @@ impl<'a> Arguments<'a> {
                         _ => {
                             return Err(Error::usage(
                                 "setup",
-                                format!("Invalid value for {word}: {value}"),
+                                if word == "--session-start" {
+                                    "--session-start needs manual, off, check or update".into()
+                                } else {
+                                    format!("Invalid value for {word}: {value}")
+                                },
                             ));
                         }
                     }
@@ -212,6 +216,22 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
     Ok(Some(archive))
 }
 
+fn selected_agents(profile: &ComputerProfile, args: &Arguments<'_>) -> config::AgentProfile {
+    let agents = args
+        .agents
+        .or(profile.agents.selected.as_deref())
+        .unwrap_or("claude");
+    let claude = agents.split(',').any(|agent| agent == "claude");
+    let memory = claude
+        && args
+            .memory
+            .map_or(profile.agents.claude_memory, |mode| mode == "on");
+    config::AgentProfile {
+        selected: Some(agents.to_owned()),
+        claude_memory: memory,
+    }
+}
+
 fn save_preferences(
     archive: &Path,
     profile: &ComputerProfile,
@@ -219,18 +239,10 @@ fn save_preferences(
     config: &Config,
     style: &Style,
 ) -> Result<()> {
-    let agents = args
-        .agents
-        .or(profile.agents.selected.as_deref())
-        .unwrap_or("claude");
+    let planned = selected_agents(profile, args);
+    let agents = planned.selected.as_deref().unwrap_or("claude");
     let claude = agents.split(',').any(|agent| agent == "claude");
-    let memory = args
-        .memory
-        .unwrap_or(if claude && profile.agents.claude_memory {
-            "on"
-        } else {
-            "off"
-        });
+    let memory = if planned.claude_memory { "on" } else { "off" };
     if !claude && (args.memory == Some("on") || args.session.is_some()) {
         return Err(Error::usage(
             "setup",
@@ -249,10 +261,14 @@ fn save_preferences(
                 .split(',')
                 .all(|name| known.contains(name) && seen.insert(name))
         {
-            return Err(Error::usage(
-                "setup",
-                format!("Unknown or repeated integration in '{request}'"),
-            ));
+            let unknown = request
+                .split(',')
+                .find(|name| !known.contains(name))
+                .unwrap_or(request);
+            return Err(Error::fail(format!(
+                "{unknown}: not in {}",
+                config::short(&archive.join("global/integrations.txt"))
+            )));
         }
     }
     if args.agents.is_some() || args.memory.is_some() {
@@ -311,16 +327,25 @@ pub(crate) fn run(
             "the guided setup needs an interactive terminal and no archive or agent options",
         ));
     }
-    let first = archive::select(explicit).map_or(true, |dir| {
-        let path = storage::path_hash(&dir)
-            .ok()
-            .map(|key| config::root().join("agent-profiles").join(key));
-        path.is_none_or(|path| !path.is_file())
-    });
-    if args.wizard || (!requested && first && interactive && !args.dry) {
+    let explicit_archive = explicit.is_some() || config::variable("ENGRAMMA_DATA_DIR").is_some();
+    let first = match archive::select(explicit) {
+        Ok(dir) => {
+            let path = storage::path_hash(&dir)
+                .ok()
+                .map(|key| config::root().join("agent-profiles").join(key));
+            dir.join("global/agents-defaults.txt").is_file()
+                && path.is_none_or(|path| !path.exists())
+        }
+        Err(_) => {
+            !explicit_archive
+                && archive_config::saved()?.is_none()
+                && config::variable("ENGRAMMA_DIR").is_none()
+        }
+    };
+    if args.wizard || (!requested && first && interactive && !args.dry && !explicit_archive) {
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
     }
-    execute(explicit, &args, config, style)
+    execute(explicit, &args, config, style, interactive)
 }
 
 pub(crate) fn apply(
@@ -328,9 +353,51 @@ pub(crate) fn apply(
     words: &[&str],
     config: &Config,
     style: &Style,
+    interactive: bool,
 ) -> Result<()> {
     let args = Arguments::parse(words)?;
-    execute(explicit, &args, config, style)
+    execute(explicit, &args, config, style, interactive)
+}
+
+pub(crate) fn unavailable(
+    reason: &str,
+    config: &Config,
+    style: &Style,
+    setup: bool,
+    mode: Mode,
+) -> Result<Audit> {
+    let path = std::env::current_exe()?;
+    let program = path.parent().unwrap_or(Path::new("/"));
+    let mut audit = Audit {
+        mode,
+        review: false,
+        name: "program".into(),
+        directory: program.to_owned(),
+        items: Vec::new(),
+        repos: Vec::new(),
+        memory: Vec::new(),
+    };
+    let placeholder = config::home().join("engramma-data");
+    println!(" ARCHIVE");
+    eprintln!(
+        "   {} archive: not available · {reason}",
+        style.error(style.error_icon())
+    );
+    println!(" THIS COMPUTER");
+    command_links(&mut audit, &placeholder, None)?;
+    workstation_checks::commands(&mut audit, config)?;
+    if Mise::load().is_none() {
+        audit.notice(None, "problem", "mise not installed");
+    }
+    if crate::agents::installed("git") {
+        audit.notice(None, "fine", "git");
+    } else {
+        audit.notice(None, "problem", "git not installed");
+    }
+    if setup && mode == Mode::Dry {
+        audit.notice(None, "info", "dry run finished");
+    }
+    Ok(audit)
 }
 
 fn execute(
@@ -338,10 +405,30 @@ fn execute(
     args: &Arguments<'_>,
     config: &Config,
     style: &Style,
+    interactive: bool,
 ) -> Result<()> {
     let linked = !args.inputs.is_empty() && !args.dry;
     let archive = if args.inputs.is_empty() {
-        archive::select(explicit)?
+        match archive::select(explicit) {
+            Ok(dir) => dir,
+            Err(error) => {
+                let mode = if args.dry { Mode::Dry } else { Mode::Apply };
+                let mut log = RunLog::start(config);
+                crate::report::header(
+                    "setup",
+                    if args.dry { "local preview" } else { "" },
+                    None,
+                    config,
+                    style,
+                    args.verbose,
+                );
+                let mut audit = unavailable(&error.message, config, style, true, mode)?;
+                crate::report::audit(&audit, style, &mut log, args.verbose);
+                audit.notice(None, "problem", error.message);
+                crate::report::summary(&[audit], style, &mut log, args.dry, args.verbose, true);
+                return Err(Error::fail(""));
+            }
+        }
     } else {
         let Some(archive) = attach(args, style)? else {
             return Ok(());
@@ -362,7 +449,17 @@ fn execute(
         memory.finish(&mut log);
         crate::removed_links::report(&archive, true)?;
     }
-    let profile = ComputerProfile::load(&archive, config, style)?;
+    let mut profile = ComputerProfile::load(&archive, config, style)?;
+    if args.dry {
+        if args.agents.is_some() || args.memory.is_some() {
+            profile.agents = selected_agents(&profile, args);
+            println!(" would save the selection for this computer");
+        }
+        if let Some(request) = args.integrations {
+            profile.integrations = crate::integrations::Selection::requested(request);
+            println!(" would save the integration selection for this computer: {request}");
+        }
+    }
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     crate::report::header(
         "setup",
@@ -373,12 +470,25 @@ fn execute(
         args.verbose,
     );
     log.line("Engramma · setup");
-    let audit = inspect(&archive, config, &profile, mode)?;
+    let mut audit = inspect(&archive, config, &profile, mode, interactive)?;
+    println!(" global files");
+    let archive_info = crate::check::archive_state(&archive, config, false, true)?;
+    crate::report::audit(&archive_info, style, &mut log, args.verbose);
+
+    if project_destinations::agent(&profile.agents, "claude") {
+        let setting = config.get("session_start");
+        session::inspect(&mut audit, &archive, args.session.unwrap_or(&setting))?;
+    }
     let failed = crate::report::audit(&audit, style, &mut log, args.verbose);
     if mode == Mode::Apply && project_destinations::agent(&profile.agents, "claude") {
         let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
         let before = installation::fingerprint(&settings).ok();
         if let Some(value) = args.session {
+            if matches!(value, "check" | "update")
+                && let Some(parent) = settings.parent()
+            {
+                fs::create_dir_all(parent)?;
+            }
             config.command(&["set", "session_start", value], style)?;
         } else {
             session::apply(&config.get("session_start"), style)?;
@@ -416,6 +526,7 @@ pub(crate) fn inspect(
     config: &Config,
     profile: &ComputerProfile,
     mode: Mode,
+    interactive: bool,
 ) -> Result<Audit> {
     let mut audit = Audit {
         mode,
@@ -424,6 +535,7 @@ pub(crate) fn inspect(
         directory: archive.to_owned(),
         items: Vec::new(),
         repos: Vec::new(),
+        memory: Vec::new(),
     };
     let settings = config::root().join("config");
     if mode == Mode::Apply && !settings.exists() {
@@ -446,50 +558,27 @@ pub(crate) fn inspect(
             ),
         }
     }
-    command_links(&mut audit, archive, profile)?;
+    command_links(&mut audit, archive, Some(profile))?;
     workstation_checks::commands(&mut audit, config)?;
-    let mise = Mise::load();
-    if mise.is_none() {
-        audit.notice(None, "problem", "mise not installed");
-    }
+    let mise = crate::workstation_tools::ensure_mise(&mut audit, interactive)?;
     let global = archive.join("global");
     let entries = storage::read_optional(&global.join("requires.txt"))?;
-    let mut seen = BTreeSet::new();
-    for line in entries.lines() {
-        let mut fields = line
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .split_whitespace();
-        let Some(name) = fields.next().filter(|name| seen.insert(*name)) else {
-            continue;
-        };
-        if profile.agents.selected.is_some() && matches!(name, "claude" | "codex" | "copilot") {
-            continue;
-        }
-        let optional = fields.next() == Some("optional");
-        let present = mise.as_ref().map_or_else(
-            || program::find(name, std::env::var_os("PATH").as_deref()).is_some(),
-            |mise| mise.has_program(name),
-        );
-        let (status, message) = if present {
-            ("fine", name.to_owned())
-        } else if optional {
-            ("fine", format!("{name} missing, optional"))
-        } else {
-            ("problem", format!("{name} not installed"))
-        };
-        audit.notice(None, status, message);
-    }
+    crate::workstation_tools::report(
+        &mut audit,
+        &entries,
+        mise.as_ref(),
+        profile.agents.selected.is_some(),
+        interactive,
+    )?;
     workstation_checks::shell(&mut audit, mise.as_ref(), &entries)?;
-    global_links(&mut audit, archive, profile)?;
+    global_links(&mut audit, archive, profile, interactive)?;
     let merge_mode = if mode == Mode::Apply {
         MergeMode::Run
     } else {
         MergeMode::Dry
     };
     let mut merge_ok = true;
-    for outcome in global_settings::reconcile(archive, profile, merge_mode, true)? {
+    for outcome in global_settings::reconcile(archive, profile, merge_mode, true, interactive)? {
         let source = outcome.source;
         match outcome.events {
             Err(error) => {
@@ -505,6 +594,22 @@ pub(crate) fn inspect(
             }
             Ok(events) => {
                 for event in events {
+                    if event.path.is_empty() && event.detail.starts_with("symlink → copy") {
+                        audit.notice(
+                            None,
+                            if mode == Mode::Apply {
+                                "done"
+                            } else if mode == Mode::Dry {
+                                "planned"
+                            } else {
+                                "problem"
+                            },
+                            if mode == Mode::Check {
+                            format!("{source} is still a symlink: Claude Code rewrites it and breaks it (eng setup switches to the 3-way merge)")
+                        } else { format!("{source}: {}", event.detail) },
+                        );
+                        continue;
+                    }
                     merge_ok &=
                         !matches!(event.kind, Kind::Conflict | Kind::Invalid | Kind::Blocked);
                     let (status, message) = match event.kind {
@@ -546,19 +651,22 @@ pub(crate) fn inspect(
                         ),
                         Kind::Conflict => (
                             "problem",
-                            format!("{source} {}: changed on both sides", event.path),
+                            format!("{source} {}: conflict, changed on both sides", event.path),
                         ),
                         Kind::Invalid | Kind::Blocked => {
                             ("problem", format!("{source}: {}", event.detail))
                         }
                     };
                     audit.notice(None, status, message);
+                    if event.kind == Kind::Conflict {
+                        audit.suggest(format!("eng setup in an interactive terminal: resolve the conflicts in {source}"));
+                    }
                 }
             }
         }
     }
     workstation_checks::claude_settings(&mut audit, archive, profile, merge_ok)?;
-    crate::workstation_agents::run(&mut audit, archive, profile)?;
+    crate::workstation_agents::run(&mut audit, archive, profile, interactive)?;
     Ok(audit)
 }
 
@@ -590,18 +698,83 @@ fn recorded_link(
     }
 }
 
-fn command_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) -> Result<()> {
+fn command_links(
+    audit: &mut Audit,
+    archive: &Path,
+    profile: Option<&ComputerProfile>,
+) -> Result<()> {
     let executable = std::env::current_exe()?;
     let bin = config::home().join(".local/bin");
+    let mut elsewhere = Vec::new();
     for name in ["engramma", "eng"] {
-        // Command links are removed separately during detach.
-        audit.link(
-            archive,
-            &executable,
-            &bin.join(name),
+        let link = bin.join(name);
+        let label = format!("{name} command");
+        if let Ok(old) = fs::read_link(&link)
+            && old != executable
+        {
+            if link.exists() {
+                elsewhere.push((link, old));
+            } else {
+                let previous = config::short(&old);
+                match audit.mode {
+                    Mode::Check => audit.notice(
+                        None,
+                        "problem",
+                        format!("{label}: points to {previous}, which no longer exists"),
+                    ),
+                    Mode::Dry => audit.notice(
+                        None,
+                        "planned",
+                        format!(
+                            "{label}: {previous} no longer exists, would point to {}",
+                            config::short(&executable)
+                        ),
+                    ),
+                    Mode::Apply => {
+                        if crate::link_install::relink_broken(&executable, &link, &old).is_ok() {
+                            audit.notice(
+                                None,
+                                "done",
+                                format!(
+                                    "{label}: {previous} no longer exists, now points to {}",
+                                    config::short(&executable)
+                                ),
+                            );
+                        } else {
+                            audit.notice(
+                                None,
+                                "problem",
+                                format!(
+                                    "{label}: cannot point it to {}",
+                                    config::short(&executable)
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+        } else {
+            audit.link(archive, &executable, &link, None, &label, false);
+        }
+    }
+    if let Some((_, first)) = elsewhere.first() {
+        let place = first.parent().and_then(Path::parent).unwrap_or(first);
+        audit.notice(
             None,
-            &format!("{name} command"),
-            false,
+            "problem",
+            format!(
+                "eng and engramma point to another copy of the program: {} (left untouched)",
+                config::short(place)
+            ),
+        );
+        audit.suggest(
+            elsewhere
+                .iter()
+                .map(|(link, _)| {
+                    format!("ln -sfn {} {}", shell_path(&executable), shell_path(link))
+                })
+                .collect::<Vec<_>>()
+                .join(" && "),
         );
     }
     let program = executable
@@ -615,20 +788,24 @@ fn command_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) -
             ("eng.bash", "bash-completion/completions/engramma"),
             ("_eng", "zsh/site-functions/_eng"),
         ] {
-            recorded_link(
-                audit,
-                archive,
-                profile,
-                &program.join("completions").join(source),
-                &data.join(target),
-                target,
-            );
+            let source = program.join("completions").join(source);
+            let destination = data.join(target);
+            if let Some(profile) = profile {
+                recorded_link(audit, archive, profile, &source, &destination, target);
+            } else {
+                audit.link(archive, &source, &destination, None, target, false);
+            }
         }
     }
     Ok(())
 }
 
-fn global_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) -> Result<()> {
+fn global_links(
+    audit: &mut Audit,
+    archive: &Path,
+    profile: &ComputerProfile,
+    interactive: bool,
+) -> Result<()> {
     let global = archive.join("global");
     let homes = Homes::load();
     let mut skipped = BTreeSet::new();
@@ -648,7 +825,7 @@ fn global_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) ->
         let tokens = fields.collect::<Vec<_>>();
         let disabled = tokens.iter().any(|word| {
             word.strip_prefix('@')
-                .is_some_and(|name| !profile.integrations.includes(name))
+                .is_some_and(|name| !profile.integration_active(name))
         }) || (profile.agents.selected.is_some()
             && homes
                 .agent(source, &target)
@@ -656,7 +833,7 @@ fn global_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) ->
         let source_path = Path::new(source);
         if !source_path
             .components()
-            .all(|part| matches!(part, Component::Normal(_)))
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
         {
             audit.notice(None, "problem", format!("{source}: invalid global source"));
             continue;
@@ -674,7 +851,12 @@ fn global_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) ->
                 format!("{source}: listed in global/links.txt but missing from global/"),
             );
         } else if tokens.first() != Some(&"merge") {
-            recorded_link(audit, archive, profile, &file, &target, source);
+            if target.is_file() && !target.is_symlink() && !crate::links::same_bytes(&target, &file)
+            {
+                crate::global_conflict::report(audit, &target, &file, source, interactive)?;
+            } else {
+                recorded_link(audit, archive, profile, &file, &target, source);
+            }
         } else {
             skipped.insert(file);
         }

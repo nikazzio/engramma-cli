@@ -27,14 +27,17 @@ struct Claim {
 struct Scan<'a> {
     archive: &'a Path,
     selected: BTreeSet<&'a str>,
+    repo: Option<&'a str>,
     claims: Vec<Claim>,
     problems: Vec<String>,
 }
 
 impl Scan<'_> {
     fn selected(&self, owner: &str) -> bool {
-        self.selected
-            .contains(owner.split('/').next().unwrap_or(owner))
+        let (workspace, repo) = owner
+            .split_once('/')
+            .map_or((owner, None), |(workspace, repo)| (workspace, Some(repo)));
+        self.selected.contains(workspace) && self.repo.is_none_or(|wanted| repo == Some(wanted))
     }
 
     fn claim(&mut self, owner: &str, path: &Path, kind: Kind) -> Result<()> {
@@ -112,7 +115,7 @@ impl Scan<'_> {
         agents: &AgentProfile,
         claude_home: &Path,
     ) -> Result<()> {
-        let active = self.selected(name);
+        let active = self.selected.contains(name);
         let manifest = notes.join("repos.txt");
         let location = notes.join("location.txt");
         let memory = notes.join("workspace-memory.txt");
@@ -239,7 +242,9 @@ impl Scan<'_> {
             if agents.claude_memory {
                 self.claim(&owner, &memory_link(claude_home, &repo), Kind::Link)?;
             }
-            if active && let Some(problem) = checkout::validate(&repo, url)? {
+            if self.selected(&owner)
+                && let Some(problem) = checkout::validate(&repo, url)?
+            {
                 let path = config::short(&repo);
                 let message = match problem {
                     checkout::Problem::LinkedDestination => {
@@ -393,9 +398,21 @@ pub(crate) fn validate(
     paths: &WorkspacePaths,
     agents: &AgentProfile,
 ) -> Result<Vec<String>> {
+    validate_selected(dir, selected, config, paths, agents, None)
+}
+
+pub(crate) fn validate_selected(
+    dir: &Path,
+    selected: &[&str],
+    config: &Config,
+    paths: &WorkspacePaths,
+    agents: &AgentProfile,
+    repo: Option<&str>,
+) -> Result<Vec<String>> {
     let mut scan = Scan {
         archive: dir,
         selected: selected.iter().copied().collect(),
+        repo,
         claims: Vec::new(),
         problems: Vec::new(),
     };

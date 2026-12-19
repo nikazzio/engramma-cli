@@ -130,6 +130,7 @@ pub(crate) fn reconcile(
     profile: &ComputerProfile,
     mode: Mode,
     convert_links: bool,
+    interactive: bool,
 ) -> Result<Vec<Outcome>> {
     let homes = Homes::load();
     let global = archive.join("global");
@@ -141,7 +142,6 @@ pub(crate) fn reconcile(
     let integrations = storage::read_optional(&global.join("integrations.txt"))?;
     let integrations = integration_choices(&integrations, &profile.integrations);
     let legacy_root = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/global");
-    let choices = BTreeMap::new();
     let mut outcomes = Vec::new();
     for line in entries.lines() {
         let mut fields = line
@@ -168,16 +168,28 @@ pub(crate) fn reconcile(
         {
             continue;
         }
-        let archive_file = global.join(source);
+        let normalized = Path::new(source)
+            .components()
+            .filter_map(|part| match part {
+                std::path::Component::Normal(entry) => Some(Ok(entry)),
+                std::path::Component::CurDir => None,
+                _ => Some(Err(())),
+            })
+            .collect::<std::result::Result<PathBuf, ()>>();
         let safe_destination = computer
             .parent()
             .map(destination::resolve)
             .transpose()?
             .is_some_and(|parent| !parent.starts_with(archive));
-        if !Path::new(source)
-            .components()
-            .all(|part| matches!(part, std::path::Component::Normal(_)))
-            || destination::resolve(&archive_file)? != archive_file
+        let Ok(relative) = normalized else {
+            outcomes.push(Outcome {
+                source: source.into(),
+                events: Err(Error::fail("invalid settings source")),
+            });
+            continue;
+        };
+        let archive_file = global.join(&relative);
+        if destination::resolve(&archive_file)? != archive_file
             || !computer.is_absolute()
             || !safe_destination
         {
@@ -188,6 +200,13 @@ pub(crate) fn reconcile(
             continue;
         }
         if !archive_file.is_file() {
+            continue;
+        }
+        if mode != Mode::Dry && !crate::checkout::personal_destination(&computer)? {
+            outcomes.push(Outcome {
+                source: source.into(),
+                events: Err(Error::fail("cannot replace a team file")),
+            });
             continue;
         }
         let mode = if computer.is_symlink() {
@@ -207,7 +226,10 @@ pub(crate) fn reconcile(
                     events: Ok(vec![Event {
                         kind: crate::json_merge::Kind::Applied,
                         path: String::new(),
-                        detail: "replace the symlink with a local settings file".into(),
+                        detail: format!(
+                            "symlink → copy with 3-way merge ({})",
+                            config::short(&computer)
+                        ),
                     }]),
                 });
                 continue;
@@ -224,19 +246,63 @@ pub(crate) fn reconcile(
         } else {
             &[]
         };
+        let old_base = legacy_root.join(&relative);
+        let mut choices = BTreeMap::new();
+        if interactive && mode == Mode::Run {
+            let options = Options {
+                excluded,
+                choices: &choices,
+                show_values: true,
+            };
+            let preview = json_merge::merge_file(
+                archive,
+                &archive_file,
+                &computer,
+                &old_base,
+                Mode::Dry,
+                &options,
+            );
+            if let Ok(preview) = preview {
+                for event in preview
+                    .into_iter()
+                    .filter(|event| event.kind == crate::json_merge::Kind::Conflict)
+                {
+                    let answer = crate::terminal_prompt::read(&format!(
+                        "{source} {}: changed on both sides\n     {}\n     keep [c] this computer · [e] engramma · [s] skip?",
+                        event.path, event.detail
+                    ))?;
+                    match answer.as_str() {
+                        "c" => {
+                            choices.insert(event.path, "computer".into());
+                        }
+                        "e" => {
+                            choices.insert(event.path, "engramma".into());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         let options = Options {
             excluded,
             choices: &choices,
             show_values: false,
         };
-        let events = json_merge::merge_file(
-            archive,
-            &archive_file,
-            &computer,
-            &legacy_root.join(source),
-            mode,
-            &options,
-        );
+        let mut events =
+            json_merge::merge_file(archive, &archive_file, &computer, &old_base, mode, &options);
+        if mode == Mode::Convert {
+            events = match events {
+                Ok(items) if items.is_empty() => Ok(vec![Event {
+                    kind: crate::json_merge::Kind::Applied,
+                    path: String::new(),
+                    detail: format!(
+                        "symlink → copy with 3-way merge ({})",
+                        config::short(&computer)
+                    ),
+                }]),
+                _ => Err(Error::fail("settings conversion failed, link kept")),
+            };
+        }
         if events.is_ok()
             && let Some(previous) = before
             && installation::record(

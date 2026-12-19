@@ -58,6 +58,19 @@ pub(crate) fn shell(audit: &mut Audit, mise: Option<&Mise>, requires: &str) -> R
                 "problem",
                 format!("{program} not activated in {location}: {reason}"),
             );
+            let shell = Path::new(&shell)
+                .file_name()
+                .and_then(|shell| shell.to_str())
+                .unwrap_or("bash");
+            if program == "mise"
+                && let Some(mise) = mise
+            {
+                audit.suggest(format!("printf '%s\\n' 'eval \"$({} activate {shell})\"' >> {location}, then open a new terminal", mise.executable().display()));
+            } else if program == "zoxide" {
+                audit.suggest(format!(
+                    "echo 'eval \"$(zoxide init {shell})\"' >> {location}, then open a new terminal"
+                ));
+            }
         }
     }
     Ok(())
@@ -104,10 +117,12 @@ pub(crate) fn commands(audit: &mut Audit, config: &Config) -> Result<()> {
                 "problem",
                 "completion of eng not in fpath: Tab does not complete the commands of eng in zsh",
             );
+            audit.suggest(r#"printf '%s
+' 'fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)' >> ~/.zshenv, then open a new terminal"#);
         }
     }
     for problem in config.problems() {
-        audit.notice(None, "warning", problem);
+        audit.notice(None, "warning", format!("configuration: {problem}"));
     }
     Ok(())
 }
@@ -234,7 +249,7 @@ fn clause_hooks(
             }
             if hooks
                 .iter()
-                .any(|(name, key)| !profile.integrations.includes(name) && command.contains(key))
+                .any(|(name, key)| !profile.integration_active(name) && command.contains(key))
             {
                 continue;
             }

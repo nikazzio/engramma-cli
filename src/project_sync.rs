@@ -170,10 +170,9 @@ fn select(
         if let Some(selected) = args.repo {
             work.repos.retain(|repo| repo.folder == selected);
             if work.repos.is_empty() {
-                return Err(Error::usage(
-                    "sync",
-                    format!("Unknown repository: '{selected}' in {name}"),
-                ));
+                return Err(Error::fail(format!(
+                    "Unknown repository: '{selected}' in {name}"
+                )));
             }
         }
         jobs.push(Work {
@@ -203,6 +202,7 @@ pub(crate) fn run(
                 .collect::<Vec<_>>(),
             config,
             style,
+            crate::terminal_prompt::interactive(non_interactive),
         );
     }
     let archive = archive::select(explicit)?;
@@ -217,12 +217,26 @@ pub(crate) fn run(
         .map(Path::new)
         .map(destination::resolve)
         .transpose()?;
+    let saved = args
+        .names
+        .first()
+        .and_then(|name| paths.get(*name))
+        .cloned();
     if let Some(directory) = &directory {
         paths.insert(args.names[0].into(), directory.clone());
+    }
+    if let (Some(directory), Some(previous)) = (&directory, &saved)
+        && previous != directory
+    {
+        println!(
+            " was {} before: it is neither moved nor deleted",
+            config::short(previous)
+        );
     }
     select(&archive, &args, config, &paths)?;
     let mut log = RunLog::start(config);
     let mut memory = MemoryReport::default();
+    memory.verbose(crate::report::verbose(config, args.verbose));
     println!(
         " Engramma · sync{}",
         if args.dry { " · local preview" } else { "" }
@@ -283,7 +297,14 @@ fn sync(
     let profile = ComputerProfile::load(archive, config, style)?;
     let jobs = select(archive, args, config, paths)?;
     let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
-    let problems = project_destinations::validate(archive, &names, config, paths, &profile.agents)?;
+    let problems = project_destinations::validate_selected(
+        archive,
+        &names,
+        config,
+        paths,
+        &profile.agents,
+        args.repo,
+    )?;
     if !problems.is_empty() {
         return Err(Error::fail(problems.join("\n")));
     }
@@ -306,7 +327,20 @@ fn sync(
     let threads = args
         .jobs
         .unwrap_or_else(|| config.get("threads").parse().unwrap_or(3));
-    println!(" To update the configuration of this computer: eng sync global.");
+    println!(" archive  {}", config::short(archive));
+    let executable = std::env::current_exe()?;
+    let installed = config::home().join(".local/bin/eng");
+    if installed.canonicalize().as_deref().ok() != Some(&executable) {
+        println!(
+            " Set up this computer with {} setup.",
+            crate::style::shell_path(&executable)
+        );
+    } else {
+        println!(" To update the configuration of this computer: eng sync global.");
+    }
+    if !jobs.is_empty() {
+        println!(" WORKSPACE");
+    }
     let inspector = workspace_checks::Inspector {
         archive,
         config,
@@ -395,6 +429,11 @@ fn sync(
                     }
                 }
                 None if path.join(".git").exists() => {
+                    audit.notice(
+                        Some(&repo.folder),
+                        "planned",
+                        "git fetch origin to check for updates",
+                    );
                     align(&mut audit, repo, &path)?;
                 }
                 None => audit.notice(
@@ -406,6 +445,12 @@ fn sync(
         }
         if !args.dry {
             crate::prune::apply(&mut audit, &branches, config, args.prune, non_interactive)?;
+        }
+        for observation in &audit.memory {
+            memory.observe(observation, log);
+        }
+        if args.dry && !profile.agents.claude_memory {
+            memory.excluded_worktree(log, archive, &job.name, args.repo);
         }
         failures |= crate::report::audit(&audit, style, log, args.verbose);
         summaries.push(audit);
@@ -422,6 +467,7 @@ fn sync(
             directory: archive.to_owned(),
             items: Vec::new(),
             repos: Vec::new(),
+            memory: Vec::new(),
         };
         item.notice(None, "problem", error.message);
         failures |= crate::report::audit(&item, style, log, args.verbose);

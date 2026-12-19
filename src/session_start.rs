@@ -61,7 +61,7 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
     let mut adopted = Vec::new();
     let mut conflicts = Vec::new();
     let mut failed = Vec::new();
-    for outcome in global_settings::reconcile(dir, profile, Mode::Run, false)? {
+    for outcome in global_settings::reconcile(dir, profile, Mode::Run, false, false)? {
         match outcome.events {
             Ok(events) => {
                 for event in events {
