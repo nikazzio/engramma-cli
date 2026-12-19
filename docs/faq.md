@@ -30,7 +30,7 @@ eng detach all
 
 A successful detach replaces managed links with independent local copies. `detach all` also removes the command and completion links and clears the selected archive. Checkouts, installed plugins, local settings, logs, and backups remain available. If detach reports an error, keep the archive and check the path in the report.
 
-Use `eng detach <workspace>` for one workspace or `eng detach global` for workstation configuration. To reconnect after `detach all`, copy any changes from the local copies back into the archive, run `~/.local/share/engramma/program/bin/sync.sh setup ~/engramma-data`, then sync again.
+Use `eng detach <workspace>` for one workspace or `eng detach global` for workstation configuration. To reconnect after `detach all`, copy any changes from the local copies back into the archive, run `~/.local/share/engramma/program/bin/eng setup ~/engramma-data`, then sync again.
 
 ## Uninstall Engramma
 
@@ -41,7 +41,7 @@ eng detach all --uninstall
 
 Uninstall detaches the active archive, removes unchanged workstation files recorded by Engramma and removes the Claude Code session-start hook, as `detach all` does. It preserves the program checkout, private archive, project checkouts, local edits, and plugins managed by the agents. Workspace notes and memory become independent local copies. For older installations, Engramma detaches existing managed links and keeps workstation files whose origin it cannot verify.
 
-To reinstall, use `~/.local/share/engramma/program/bin/sync.sh setup <archive>` and then sync the workspace. Reconcile any edits to the detached copies with the archive first.
+To reinstall, use `~/.local/share/engramma/program/bin/eng setup <archive>` and then sync the workspace. Reconcile any edits to the detached copies with the archive first.
 
 ## Update the program
 

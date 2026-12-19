@@ -2,7 +2,7 @@
 
 **Take your project context to the next computer.**
 
-Engramma keeps agent instructions, notes, and skills in a private Git archive. It links them into your projects and can sync Claude Code’s local memory.
+Engramma is a standalone executable that keeps agent instructions, notes, and skills in a private Git archive. It links them into your projects and can sync Claude Code’s local memory.
 
 [![CI](https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml)
 [![Docs build](https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml)
@@ -24,7 +24,7 @@ Engramma keeps agent instructions, notes, and skills in a private Git archive. I
 
 ## Quickstart
 
-**Status:** beta. **Platforms:** Linux and WSL. Requires Bash 5+, Python 3.10+, Git, OpenSSH, `flock`, and `curl`, `tar` and `sha256sum` for the installer. Setup offers to install [mise](https://mise.jdx.dev) when it is missing.
+**Status:** beta. **Platforms:** Linux and WSL on x86-64 or ARM64. The executable uses Git, OpenSSH for SSH remotes, and mise for project tools. The installer uses Bash, Python 3, curl, and sha256sum.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash

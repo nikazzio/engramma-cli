@@ -11,6 +11,7 @@ setup() {
 	export ENGRAMMA_RELEASES_API="file://$TEST_ROOT/releases.json"
 	export ENGRAMMA_DOWNLOADS="file://$TEST_ROOT/releases"
 	PROGRAM="$XDG_DATA_HOME/engramma/program"
+	TARGET="$(uname -m)-unknown-linux-musl"
 }
 
 teardown() {
@@ -19,13 +20,14 @@ teardown() {
 
 # A published release: its package, as scripts/package.py builds it, and SHA256SUMS.
 publish() {
-	local version="$1" source="$TEST_ROOT/build/engramma-$1" release="$TEST_ROOT/releases/v$1"
+	local version="$1" stem="engramma-$1-$TARGET" release="$TEST_ROOT/releases/v$1"
+	local source="$TEST_ROOT/build/$stem"
 	mkdir -p "$source/bin" "$release"
 	echo "$version" >"$source/VERSION"
-	printf '#!/bin/sh\necho "setup $*"\n' >"$source/bin/sync.sh"
-	chmod +x "$source/bin/sync.sh"
-	tar -czf "$release/engramma-$version.tar.gz" -C "$TEST_ROOT/build" "engramma-$version"
-	(cd "$release" && sha256sum "engramma-$version.tar.gz" >SHA256SUMS)
+	printf '#!/bin/sh\necho "setup $*"\n' >"$source/bin/eng"
+	chmod +x "$source/bin/eng"
+	tar -czf "$release/$stem.tar.gz" -C "$TEST_ROOT/build" "$stem/VERSION" "$stem/bin/eng"
+	(cd "$release" && sha256sum "$stem.tar.gz" >SHA256SUMS)
 }
 
 releases() {
@@ -39,9 +41,9 @@ releases() {
 	run bash "$INSTALLER" --no-setup
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Engramma 0.1.0-beta.4 installed in $PROGRAM"* ]]
-	[[ "$output" == *"Next step, in a terminal: $PROGRAM/bin/sync.sh setup --wizard"* ]]
+	[[ "$output" == *"Next step, in a terminal: $PROGRAM/bin/eng setup --wizard"* ]]
 	[ "$(cat "$PROGRAM/VERSION")" = 0.1.0-beta.4 ]
-	[ -x "$PROGRAM/bin/sync.sh" ]
+	[ -x "$PROGRAM/bin/eng" ]
 	[ -z "$(find "$XDG_DATA_HOME/engramma" -maxdepth 1 -name '.engramma-install-*')" ]
 }
 
@@ -77,10 +79,10 @@ EOF
 @test "a package that does not match its checksum installs nothing" {
 	publish 0.1.0
 	releases v0.1.0
-	echo tampered >>"$TEST_ROOT/releases/v0.1.0/engramma-0.1.0.tar.gz"
+	echo tampered >>"$TEST_ROOT/releases/v0.1.0/engramma-0.1.0-$TARGET.tar.gz"
 	run bash "$INSTALLER" --no-setup
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"checksum of engramma-0.1.0.tar.gz does not match: nothing installed"* ]]
+	[[ "$output" == *"checksum of engramma-0.1.0-$TARGET.tar.gz does not match: nothing installed"* ]]
 	[ ! -e "$PROGRAM" ]
 	[ -z "$(find "$XDG_DATA_HOME/engramma" -mindepth 1 -maxdepth 1)" ]
 }

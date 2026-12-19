@@ -30,17 +30,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bats parallel shellcheck zsh
-      - run: make lint
-      - run: make test
-      - name: Verify source distribution
+      - name: Build and check the executable
         run: |
-          make dist
+          rust_version="$(sed -nE 's/^rust-version = "(.*)"/\1/p' Cargo.toml)"
+          rustup toolchain install "$rust_version" --profile minimal --component rustfmt --component clippy
+          export RUSTUP_TOOLCHAIN="$rust_version"
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked
+          cargo build --locked --release
+          make lint
+          ENG_TEST_BINARY="$PWD/target/release/eng" make test
+      - name: Verify the source distribution
+        run: |
+          make dist-source
           cd dist
           sha256sum --check SHA256SUMS
-          version="$(cat ../VERSION)"
-          tar -xzf "engramma-$version.tar.gz"
-          test "$("./engramma-$version/bin/sync.sh" --version)" = "Engramma $version"
-          bats "engramma-$version/tests/demo.bats"
 
   contracts:
     name: Contracts and repository checks

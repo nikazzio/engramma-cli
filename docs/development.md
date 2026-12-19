@@ -1,27 +1,34 @@
 # Development
 
-Engramma uses Bash 5 and the Python standard library. Developer tools are separate from the runtime.
+Engramma builds with Rust 1.100.1 and the 2024 edition. Linux releases contain an executable linked statically against musl. The development tools use Bash and Python.
 
 | Path | Contents |
 |---|---|
-| `bin/`, `lib/` | Command entry point and implementation |
+| `src/` | Command entry point, archive and Git operations, agent configuration, and terminal output |
 | `completions/` | Bash and Zsh completions |
 | `tests/` | Bats and Python tests with isolated profiles and local Git remotes |
 | `examples/archive/` | Sample archive layout |
 
 ## Development checkout
 
-Work in a clone and run it directly: `bin/sync.sh` finds its files from where it is. Keep the `eng` command on an installed release (see [Quickstart](getting-started.md)), so a change in progress never runs as your daily command; run the clone with its full path, for example `~/code/engramma-cli/bin/sync.sh check`.
+Build in a development clone. Keep the `eng` command on an installed release and run the development executable by its full path.
 
 ```bash
 git clone git@github.com:nikazzio/engramma-cli.git ~/code/engramma-cli
+cd ~/code/engramma-cli
+mise install
+cargo build --locked
+./target/debug/eng check
 ```
 
 ## Checks
 
 ```bash
-make test
-make test-bats TESTS=tests/sync.bats FILTER='single repo'
+cargo fmt --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked
+cargo build --locked --release
+ENG_TEST_BINARY="$PWD/target/release/eng" make test-bats TESTS=tests/sync.bats FILTER='single repo'
 make lint
 python3 scripts/devtools.py install
 make check-tools
@@ -37,7 +44,7 @@ The recording shows a file preview, a rejected push, the retry and the final han
 
 ## Performance
 
-Run `scripts/benchmark.sh` to time a warm check and sync with two and twenty repositories. It uses a temporary workstation and local remotes. The Git process count includes child Git processes. One Linux run measured 0.51 s / 17 processes and 0.59 s / 52 processes at two repositories, then 1.73 s / 161 processes and 1.82 s / 322 processes at twenty. Disk, load, and Git version affect the results.
+Run `ENG_TEST_BINARY="$PWD/target/release/eng" scripts/benchmark.sh` to time warm checks and syncs for two and twenty repositories. The script uses an isolated workstation, local remotes, and Git Trace2 process counts.
 
 ## Documentation site
 
@@ -73,8 +80,8 @@ On both test profiles, verify that a new session reads a team rule, a personal n
 
 ## CI and releases
 
-PRs and pushes to `main` run lint and tests on Ubuntu 22.04 and 24.04, validate repository workflows and secrets, and build the documentation. Both Linux jobs check the source distribution checksum, version, and demo from the extracted package.
+PRs and pushes to `main` run lint and tests on Ubuntu 22.04 and 24.04, validate repository workflows and secrets, and build the documentation. Both Linux jobs build the executable and run the Rust and Bats tests. The release workflow checks both architecture packages and publishes their checksums together.
 
 Releases are automated with release-please. Commit messages follow Conventional Commits: `feat`, `fix`, `perf`, and `refactor` appear in the changelog, other types are hidden. After each merge to `main`, release-please updates a release PR that bumps `VERSION` and adds the changelog entry. Versions stay in the `0.1.0-beta.N` series.
 
-Merging the release PR creates a draft release and its tag. The **Release** workflow then runs `make check`, builds the package, verifies the checksum, version, and demo from the extracted archive, attaches the archive and checksums, publishes the release, and deploys the documentation. If a check fails, the release stays a draft.
+Merging the release PR creates a draft release and its tag. The **Release** workflow then runs `make check`, builds the x86-64 and ARM64 musl packages, verifies the checksums, version and executable from each archive, attaches both packages and the source archive with their checksums, publishes the release, and deploys the documentation. If a check fails, the release stays a draft.

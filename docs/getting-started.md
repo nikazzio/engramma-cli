@@ -1,6 +1,6 @@
 # Quickstart
 
-You need Linux or WSL with Bash 5+, Python 3.10+, Git, OpenSSH, and `curl`, `tar` and `sha256sum` for the installer. The installer offers to install [mise](https://mise.jdx.dev) when it is missing, and the wizard checks your Git name and email and your SSH access. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
+Engramma runs on Linux or WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer needs Bash 5, Python 3, curl, and sha256sum. The wizard checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
 
 ## 1. Install
 
@@ -84,9 +84,9 @@ The archive does not manage the shell, personal files outside it, or system pack
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash -s -- --no-setup
-~/.local/share/engramma/program/bin/sync.sh init
-~/.local/share/engramma/program/bin/sync.sh setup --agents codex,copilot --dry-run
-~/.local/share/engramma/program/bin/sync.sh setup --agents codex,copilot --non-interactive
+~/.local/share/engramma/program/bin/eng init
+~/.local/share/engramma/program/bin/eng setup --agents codex,copilot --dry-run
+~/.local/share/engramma/program/bin/eng setup --agents codex,copilot --non-interactive
 ```
 
 To attach an existing archive, pass its path or Git URL to `setup`. See [Commands](commands.md) for every option.

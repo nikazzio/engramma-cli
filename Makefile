@@ -1,4 +1,4 @@
-.PHONY: test test-bats test-python lint check-tools check dist demo-gif
+.PHONY: test test-bats test-python lint check-tools check dist dist-source demo-gif
 
 # Bats files to run and an optional regular expression on test names:
 #   make test-bats TESTS=tests/sync.bats FILTER='single repo'
@@ -6,6 +6,8 @@ TESTS ?= tests
 FILTER ?=
 # Parallel Bats jobs: GNU parallel from PATH or .tools/bin, one job per CPU.
 JOBS ?= $(shell nproc 2>/dev/null || echo 1)
+TARGET ?= $(shell uname -m)-unknown-linux-musl
+RUST_BINARY ?= target/$(TARGET)/release/eng
 
 test: test-bats test-python
 
@@ -28,7 +30,11 @@ check-tools:
 
 check: lint test check-tools
 
-dist:
+dist: dist-source
+	cargo build --locked --release --target "$(TARGET)"
+	python3 scripts/package.py --target "$(TARGET)" --binary "$(RUST_BINARY)"
+
+dist-source:
 	python3 scripts/package.py
 
 # Records docs/assets/engramma-demo.gif and .png from scripts/demo.tape.

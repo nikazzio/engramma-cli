@@ -27,11 +27,11 @@ for argument in "$@"; do
 done
 
 ((BASH_VERSINFO[0] >= 5)) || fail "Bash 5 or later is required"
-for command in curl tar python3 git sha256sum; do
+for command in curl python3 git sha256sum; do
 	command -v "$command" >/dev/null || fail "$command is required: install it and run the installer again"
 done
 
-if [[ -e "$PROGRAM_DIR" ]]; then
+if [[ -e "$PROGRAM_DIR" || -L "$PROGRAM_DIR" ]]; then
 	printf 'Engramma is already installed in %s.\nTo update it: eng update\n' "$PROGRAM_DIR"
 	exit 0
 fi
@@ -67,18 +67,47 @@ mkdir -p "$parent"
 staging="$(mktemp -d "$parent/.engramma-install-XXXXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
 
-package="engramma-$version.tar.gz"
+case "$(uname -sm)" in
+	"Linux x86_64") target=x86_64-unknown-linux-musl ;;
+	"Linux aarch64") target=aarch64-unknown-linux-musl ;;
+	*) fail "this platform is not supported" ;;
+esac
+stem="engramma-$version-$target"
+package="$stem.tar.gz"
 printf 'Downloading Engramma %s...\n' "$version"
 curl -fsSL -o "$staging/$package" "$DOWNLOADS/v$version/$package" || fail "cannot download $package"
 curl -fsSL -o "$staging/SHA256SUMS" "$DOWNLOADS/v$version/SHA256SUMS" || fail "cannot download the checksums of $version"
-(cd "$staging" && grep -E "^[0-9a-f]{64}  $package\$" SHA256SUMS | sha256sum --check --status) ||
+awk -v name="$package" 'length($1) == 64 && $1 ~ /^[a-f0-9]+$/ && $0 == $1 "  " name {print; count++} END {exit(count != 1)}' \
+	"$staging/SHA256SUMS" >"$staging/checksum" &&
+	(cd "$staging" && sha256sum --check --status checksum) ||
 	fail "the checksum of $package does not match: nothing installed"
 
 mkdir "$staging/unpacked"
-tar -xzf "$staging/$package" -C "$staging/unpacked" --no-same-owner --no-same-permissions
-[[ "$(ls -A "$staging/unpacked")" == "engramma-$version" ]] || fail "unexpected content in $package: nothing installed"
-[[ "$(cat "$staging/unpacked/engramma-$version/VERSION")" == "$version" ]] || fail "unexpected version in $package: nothing installed"
-mv -T -- "$staging/unpacked/engramma-$version" "$PROGRAM_DIR"
+python3 - "$staging/$package" "$staging/unpacked/$stem" "$stem" <<'PYTHON' ||
+	fail "unexpected content in $package: nothing installed"
+import os
+from pathlib import Path, PurePosixPath
+import shutil
+import sys
+import tarfile
+
+archive, raw_output, expected = sys.argv[1:]
+output = Path(raw_output)
+with tarfile.open(archive, "r:gz") as payload:
+    for member in payload:
+        parts = PurePosixPath(member.name).parts
+        if not member.isfile() or parts[:1] != (expected,) or len(parts) < 2 or {"..", ".git"}.intersection(parts):
+            sys.exit(1)
+        file = output.joinpath(*parts[1:])
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with file.open("xb") as target, payload.extractfile(member) as source:
+            shutil.copyfileobj(source, target)
+        os.chmod(file, 0o755 if member.mode & 0o111 else 0o644)
+PYTHON
+[[ "$(cat "$staging/unpacked/$stem/VERSION")" == "$version" ]] || fail "unexpected version in $package: nothing installed"
+[[ -x "$staging/unpacked/$stem/bin/eng" ]] || fail "executable missing from $package: nothing installed"
+mv -Tn -- "$staging/unpacked/$stem" "$PROGRAM_DIR"
+[[ ! -e "$staging/unpacked/$stem" ]] || fail "the installation directory appeared while downloading: nothing replaced"
 printf 'Engramma %s installed in %s.\n' "$version" "$PROGRAM_DIR"
 
 # mise installs the programs of the archive and of each workspace: offered here,
@@ -97,6 +126,6 @@ if ! command -v mise >/dev/null && [[ ! -x "$HOME/.local/bin/mise" ]]; then
 fi
 
 if $RUN_SETUP && { : <>/dev/tty; } 2>/dev/null; then
-	exec "$PROGRAM_DIR/bin/sync.sh" setup --wizard </dev/tty
+	exec "$PROGRAM_DIR/bin/eng" setup --wizard </dev/tty
 fi
-printf 'Next step, in a terminal: %s setup --wizard\n' "$PROGRAM_DIR/bin/sync.sh"
+printf 'Next step, in a terminal: %s setup --wizard\n' "$PROGRAM_DIR/bin/eng"
