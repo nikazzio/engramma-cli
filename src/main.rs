@@ -370,7 +370,6 @@ impl<'a> Options<'a> {
                 let _guard = archive::lock(&dir)?;
                 profile::ComputerProfile::load(&dir, &config, &style)?;
                 review::validate_workspace(&dir, command, name)?;
-                report::command_title(&format!("note {name}"), &config::short(&dir), &style);
                 note::append(&dir, name, repo, text, &style)
             }
             "diff" | "changes" => {
@@ -388,11 +387,6 @@ impl<'a> Options<'a> {
                 };
                 let profile = profile::ComputerProfile::load(&dir, &config, &style)?;
                 review::validate_workspace(&dir, command, workspace)?;
-                report::command_title(
-                    &format!("{command} {workspace}"),
-                    &config::short(&dir),
-                    &style,
-                );
                 if command == "diff" {
                     review::diff(&dir, workspace, &profile.agents, &style)
                 } else {
