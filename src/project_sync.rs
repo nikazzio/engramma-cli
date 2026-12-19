@@ -1,0 +1,390 @@
+use crate::{
+    Error, Result, archive, archive_sync,
+    config::{self, Config, ProjectRepository, Workspace, WorkspacePaths},
+    destination,
+    git::Repository,
+    log::RunLog,
+    memory_report::MemoryReport,
+    profile::ComputerProfile,
+    project_destinations,
+    repository_sync::{align, current_branch, prepare_repo, short_head},
+    storage,
+    style::Style,
+    workspace_checks::{self, Audit, Mode},
+    workspace_environment::SshProbes,
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Default)]
+struct Arguments<'a> {
+    names: Vec<&'a str>,
+    directory: Option<&'a str>,
+    repo: Option<&'a str>,
+    jobs: Option<usize>,
+    prune: bool,
+    dry: bool,
+    verbose: bool,
+}
+
+impl<'a> Arguments<'a> {
+    fn parse(words: &[&'a str]) -> Result<Self> {
+        let mut options = Self::default();
+        let bad = |message| Error::usage("sync", message);
+        let mut words = words.iter().copied();
+        while let Some(word) = words.next() {
+            match word {
+                "--path" => {
+                    options.directory = Some(
+                        words
+                            .next()
+                            .filter(|value| !value.is_empty() && !value.starts_with('-'))
+                            .ok_or_else(|| bad("Missing directory after --path"))?,
+                    )
+                }
+                "--repo" => {
+                    options.repo = Some(
+                        words
+                            .next()
+                            .filter(|value| !value.is_empty() && !value.starts_with('-'))
+                            .ok_or_else(|| bad("Missing repository after --repo"))?,
+                    )
+                }
+                "--jobs" | "-j" => {
+                    options.jobs = Some(
+                        words
+                            .next()
+                            .and_then(|value| value.parse::<usize>().ok())
+                            .filter(|&value| value > 0)
+                            .ok_or_else(|| bad("--jobs needs a positive number"))?,
+                    )
+                }
+                "--prune" => options.prune = true,
+                "-n" | "--dry-run" => options.dry = true,
+                "-v" | "--verbose" => options.verbose = true,
+                flag if flag.starts_with('-') => {
+                    return Err(Error::usage("sync", format!("Unknown option: {flag}")));
+                }
+                name => options.names.push(name),
+            }
+        }
+        let global = options.names.contains(&"global");
+        if global && options.names.len() != 1 {
+            return Err(bad("global must be used alone: eng sync global"));
+        }
+        if global && (options.jobs.is_some() || options.prune) {
+            return Err(bad("--jobs and --prune only work with sync"));
+        }
+        if options.repo.is_some() && (global || options.names.len() != 1) {
+            return Err(bad("--repo works only with sync of a named workspace"));
+        }
+        if options.repo.is_some() && options.directory.is_some() {
+            return Err(bad("--repo and --path cannot be used together"));
+        }
+        if let Some(path) = options.directory {
+            if global || options.names.len() != 1 {
+                return Err(bad("--path only works with sync of a single workspace"));
+            }
+            if path.chars().any(char::is_whitespace) {
+                return Err(Error::usage(
+                    "sync",
+                    format!("The directory cannot contain spaces: '{path}'"),
+                ));
+            }
+        }
+        Ok(options)
+    }
+}
+
+fn remember(name: &str, directory: &Path) -> Result<()> {
+    let root = config::root();
+    fs::create_dir_all(&root)?;
+    let _guard = storage::lock(fs::File::open(&root)?, 5)?;
+    let file = root.join("paths");
+    let previous = storage::Snapshot::read(&file)?;
+    let value = previous.text()?.unwrap_or_default();
+    if value.lines().any(|line| {
+        let mut words = line.split_whitespace();
+        words.next() == Some(name)
+            && words
+                .next()
+                .is_some_and(|path| Path::new(path) == directory)
+    }) {
+        return Ok(());
+    }
+    let mut next = String::new();
+    for line in value
+        .lines()
+        .filter(|line| line.split_whitespace().next() != Some(name))
+    {
+        next.push_str(line);
+        next.push('\n');
+    }
+    next.push_str(&format!("{name} {}\n", directory.display()));
+    previous.publish_with_mv(next.as_bytes())?;
+    Ok(())
+}
+
+struct Work {
+    name: String,
+    directory: PathBuf,
+    repos: Vec<ProjectRepository>,
+}
+
+fn select(
+    archive: &Path,
+    args: &Arguments<'_>,
+    config: &Config,
+    paths: &WorkspacePaths,
+) -> Result<Vec<Work>> {
+    let available = archive::workspaces(archive)?;
+    for &name in &args.names {
+        if !archive::valid_workspace(name) || !available.iter().any(|candidate| candidate == name) {
+            let available = if available.is_empty() {
+                "none".into()
+            } else {
+                available.join(" ")
+            };
+            return Err(Error::usage(
+                "sync",
+                format!("Unknown workspace: '{name}' (available: {available})"),
+            ));
+        }
+    }
+    let mut jobs = Vec::new();
+    for name in available {
+        if !args.names.is_empty() && !args.names.contains(&name.as_str()) {
+            continue;
+        }
+        let mut work = Workspace::read(
+            &archive.join("workspaces").join(&name),
+            &name,
+            config,
+            paths,
+        )?;
+        if args.names.is_empty() && !work.directory.is_dir() {
+            continue;
+        }
+        if let Some(selected) = args.repo {
+            work.repos.retain(|repo| repo.folder == selected);
+            if work.repos.is_empty() {
+                return Err(Error::usage(
+                    "sync",
+                    format!("Unknown repository: '{selected}' in {name}"),
+                ));
+            }
+        }
+        jobs.push(Work {
+            name,
+            directory: work.directory,
+            repos: work.repos,
+        });
+    }
+    Ok(jobs)
+}
+
+pub(crate) fn run(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let args = Arguments::parse(words)?;
+    if args.names == ["global"] {
+        return crate::workstation::run(
+            explicit,
+            &words
+                .iter()
+                .copied()
+                .filter(|&word| word != "global")
+                .collect::<Vec<_>>(),
+            config,
+            style,
+        );
+    }
+    let archive = archive::select(explicit)?;
+    let _guard = if args.dry {
+        None
+    } else {
+        Some(archive::lock(&archive)?)
+    };
+    let mut paths = config::workspace_paths()?;
+    let directory = args
+        .directory
+        .map(Path::new)
+        .map(destination::resolve)
+        .transpose()?;
+    if let Some(directory) = &directory {
+        paths.insert(args.names[0].into(), directory.clone());
+    }
+    select(&archive, &args, config, &paths)?;
+    let mut log = RunLog::start(config);
+    let mut memory = MemoryReport::default();
+    println!(
+        " Engramma · sync{}",
+        if args.dry { " · local preview" } else { "" }
+    );
+    log.line("Engramma · sync");
+    let outcome = sync(
+        &archive,
+        &args,
+        config,
+        style,
+        &paths,
+        directory.as_deref(),
+        &mut log,
+        &mut memory,
+    );
+    memory.finish(&mut log);
+    log.line(&format!(
+        "Engramma · sync · result {}",
+        outcome.as_ref().err().map_or(0, |error| error.code)
+    ));
+    outcome
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sync(
+    archive: &Path,
+    args: &Arguments<'_>,
+    config: &Config,
+    style: &Style,
+    paths: &WorkspacePaths,
+    directory: Option<&Path>,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+) -> Result<()> {
+    let fetched = !args.dry && archive_sync::receive(archive, config, log, memory)?;
+    let profile = ComputerProfile::load(archive, config, style)?;
+    let jobs = select(archive, args, config, paths)?;
+    let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
+    let problems = project_destinations::validate(archive, &names, config, paths, &profile.agents)?;
+    if !problems.is_empty() {
+        return Err(Error::fail(problems.join("\n")));
+    }
+    if let Some(directory) = directory {
+        let path = config::short(directory);
+        let config_path = config::short(&config::root().join("paths"));
+        if args.dry {
+            println!(" save {path} in {config_path}");
+        } else {
+            remember(args.names[0], directory)
+                .map_err(|_| Error::fail(format!("cannot save {path} in {config_path}")))?;
+        }
+    }
+    let probes = if args.dry {
+        SshProbes::default()
+    } else {
+        SshProbes::run(jobs.iter().flat_map(|job| &job.repos))
+    };
+    let mode = if args.dry { Mode::Dry } else { Mode::Apply };
+    let threads = args
+        .jobs
+        .unwrap_or_else(|| config.get("threads").parse().unwrap_or(3));
+    println!(" To update the configuration of this computer: eng sync global.");
+    let inspector = workspace_checks::Inspector {
+        archive,
+        config,
+        paths,
+        agents: &profile.agents,
+        probes: &probes,
+        mode,
+    };
+    let mut failures = false;
+    for job in &jobs {
+        let mut git_results = Vec::new();
+        if !args.dry {
+            for repos in job.repos.chunks(threads.max(1)) {
+                let results = std::thread::scope(|scope| {
+                    let workers = repos
+                        .iter()
+                        .map(|repo| {
+                            let path = job.directory.join(&repo.folder);
+                            let probes = &probes;
+                            scope.spawn(move || prepare_repo(repo, &path, probes))
+                        })
+                        .collect::<Vec<_>>();
+                    workers
+                        .into_iter()
+                        .map(|worker| {
+                            worker
+                                .join()
+                                .unwrap_or_else(|_| Err("repository job failed".into()))
+                        })
+                        .collect::<Vec<_>>()
+                });
+                git_results.extend(results);
+            }
+        }
+        let mut audit = inspector.workspace(&job.name, args.repo)?;
+        for (index, repo) in job.repos.iter().enumerate() {
+            let path = job.directory.join(&repo.folder);
+            match git_results.get(index) {
+                Some(Ok(true)) => {
+                    let branch = current_branch(&Repository::new(&path))?.unwrap_or_default();
+                    audit.notice(
+                        Some(&repo.folder),
+                        "done",
+                        format!(
+                            "cloned · {branch} @ {}",
+                            short_head(&Repository::new(&path))?
+                        ),
+                    );
+                }
+                Some(Ok(false)) => align(&mut audit, repo, &path, args.prune)?,
+                Some(Err(message)) => audit.notice(Some(&repo.folder), "problem", message),
+                None if path.join(".git").exists() => align(&mut audit, repo, &path, false)?,
+                None => audit.notice(
+                    Some(&repo.folder),
+                    "planned",
+                    format!("git clone {}", repo.url),
+                ),
+            }
+        }
+        failures |= report(&audit, style, log, args.verbose);
+    }
+    if !args.dry {
+        archive_sync::send(archive, &names, args.repo, fetched, &profile, log, memory)?;
+    }
+    if failures {
+        Err(Error::fail(""))
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn report(audit: &Audit, style: &Style, log: &mut RunLog, verbose: bool) -> bool {
+    println!(
+        " {}  {}",
+        style.title(&audit.name),
+        style.dim(&config::short(&audit.directory))
+    );
+    let mut failures = false;
+    let verbose = verbose || config::variable("ENGRAMMA_VERBOSE").as_deref() == Some("1");
+    for item in &audit.items {
+        let repo = item
+            .repo
+            .as_deref()
+            .map_or_else(String::new, |name| format!("{name}: "));
+        log.line(&format!(
+            "   {} · {repo}{}",
+            item.status,
+            item.safe_message.as_deref().unwrap_or(&item.message)
+        ));
+        if item.status == "problem" {
+            failures = true;
+            eprintln!("   {} {repo}{}", style.error("✗"), item.message);
+        } else if item.status != "fine" || verbose {
+            let mark = match item.status {
+                "warning" => style.warning(),
+                "planned" => style.cyan("◇"),
+                "done" => style.ok("✓"),
+                _ => style.dim("·"),
+            };
+            println!("   {mark} {repo}{}", item.message);
+        }
+    }
+    failures
+}

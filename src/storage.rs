@@ -141,8 +141,20 @@ impl Snapshot {
             .map(|original| original.bytes.as_slice())
     }
 
+    pub(crate) fn remove(self) -> io::Result<()> {
+        if self.original.is_none() || self != Self::capture(&self.path, None)? {
+            return Err(io::Error::other("file changed before removal"));
+        }
+        fs::remove_file(self.path)
+    }
+
     pub(crate) fn publish(self, bytes: &[u8]) -> io::Result<()> {
         self.prepare(bytes)?.publish()
+    }
+
+    pub(crate) fn publish_with_mv(self, bytes: &[u8]) -> io::Result<()> {
+        let prepared = self.prepare(bytes)?;
+        prepared.publish_using_mv()
     }
 
     pub(crate) fn prepare(self, bytes: &[u8]) -> io::Result<Prepared> {
@@ -177,6 +189,27 @@ impl Snapshot {
 }
 
 impl Prepared {
+    fn publish_using_mv(self) -> io::Result<()> {
+        let seen = Snapshot::capture(&self.snapshot.path, self.snapshot.expected_link.clone())?;
+        if self.snapshot != seen {
+            return Err(io::Error::other("file changed during update"));
+        }
+        let mut command = Command::new("mv");
+        command.arg("-T");
+        if self.snapshot.original.is_none() {
+            command.arg("-n");
+        }
+        let status = command
+            .arg("--")
+            .arg(self.temporary.path())
+            .arg(&self.snapshot.path)
+            .status()?;
+        if !status.success() || self.temporary.path().exists() {
+            return Err(io::Error::other("cannot publish prepared file"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn publish(self) -> io::Result<()> {
         if self.snapshot.original.is_some() {
             if self.snapshot

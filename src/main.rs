@@ -4,6 +4,7 @@ mod agents;
 mod archive;
 mod archive_config;
 mod archive_push;
+mod archive_sync;
 mod check;
 mod checkout;
 mod config;
@@ -13,19 +14,25 @@ mod global_settings;
 mod help;
 mod hooks;
 mod init;
+mod installation;
 mod integrations;
 mod json_merge;
+mod link_install;
 mod links;
 mod log;
 mod memory_report;
 mod mise;
 mod note;
 mod picker;
+mod portability;
 mod profile;
 mod program;
 mod project_destinations;
+mod project_sync;
 mod removed_links;
 mod repo_state;
+mod repository_context;
+mod repository_sync;
 mod review;
 mod save;
 mod secret_scan;
@@ -37,6 +44,8 @@ mod style;
 mod tools;
 mod workspace_checks;
 mod workspace_edit;
+mod workspace_environment;
+mod workstation;
 
 use std::{env, io, process::ExitCode};
 
@@ -238,13 +247,9 @@ impl<'a> Options<'a> {
                 command,
                 "eng session-start does not accept arguments",
             )),
-            "check" | "" => check::run(
-                &archive::select(self.directory)?,
-                args,
-                &config,
-                &style,
-                self.json,
-            ),
+            "check" | "" => check::run(self.directory, args, &config, &style, self.json),
+            "sync" => project_sync::run(self.directory, args, &config, &style),
+            "setup" => workstation::run(self.directory, args, &config, &style),
             "save" => save::run(self.directory, args, &config, &style, self.plain),
             "status" => {
                 use std::io::{self, IsTerminal};

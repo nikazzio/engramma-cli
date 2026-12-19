@@ -1,5 +1,7 @@
 mod workspace;
-pub(crate) use workspace::{Workspace, WorkspacePaths, workspace_paths};
+pub(crate) use workspace::{
+    Repository as ProjectRepository, Workspace, WorkspacePaths, workspace_paths,
+};
 
 use crate::{Error, Result, session, storage, style::Style};
 use std::{
@@ -142,7 +144,7 @@ fn positive(v: &str) -> bool {
     !v.is_empty() && !v.starts_with('0') && v.bytes().all(|c| c.is_ascii_digit())
 }
 
-fn valid_agents(value: &str) -> bool {
+pub(crate) fn valid_agents(value: &str) -> bool {
     let mut seen = 0;
     for name in value.split(',') {
         let bit = match name {
@@ -303,7 +305,7 @@ impl Config {
             .unwrap_or_default()
     }
 
-    fn problems(&self) -> Vec<String> {
+    pub(crate) fn problems(&self) -> Vec<String> {
         let mut errors = Vec::new();
         for key in self
             .values
@@ -448,7 +450,7 @@ impl Config {
     }
 }
 
-fn template() -> String {
+pub(crate) fn template() -> String {
     let mut out = String::from(
         "# Engramma settings for this computer: one \"key = value\" per line, # starts a comment.\n# eng config shows the values in use, eng config set <key> <value> changes one,\n# eng config unset <key> goes back to the default. ENGRAMMA_<KEY> overrides a key.\n",
     );

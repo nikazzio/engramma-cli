@@ -339,19 +339,27 @@ fn children(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-pub(crate) fn memory_link(claude: &Path, directory: &Path) -> PathBuf {
-    let key: String = directory
-        .to_string_lossy()
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() {
-                character
+pub(crate) fn claude_key(directory: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    directory
+        .as_os_str()
+        .as_bytes()
+        .iter()
+        .map(|&byte| {
+            if byte.is_ascii_alphanumeric() {
+                char::from(byte)
             } else {
                 '-'
             }
         })
-        .collect();
-    claude.join("projects").join(key).join("memory")
+        .collect()
+}
+
+pub(crate) fn memory_link(claude: &Path, directory: &Path) -> PathBuf {
+    claude
+        .join("projects")
+        .join(claude_key(directory))
+        .join("memory")
 }
 
 pub(crate) fn agent(profile: &AgentProfile, agent: &str) -> bool {

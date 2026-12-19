@@ -67,10 +67,10 @@ fn failure(style: &Style, message: &str) -> Error {
     Error::fail(format!(" {} {message}", style.error("✗")))
 }
 
-fn remove_stale_index_lock(dir: &Path) -> bool {
+pub(crate) fn stale_index_lock(dir: &Path) -> Option<fs::Metadata> {
     let lock = dir.join(".git/index.lock");
     let Ok(meta) = lock.symlink_metadata() else {
-        return false;
+        return None;
     };
     if !meta.is_file()
         || meta
@@ -79,10 +79,10 @@ fn remove_stale_index_lock(dir: &Path) -> bool {
             .and_then(|time| time.elapsed().ok())
             .is_none_or(|age| age < Duration::from_secs(120))
     {
-        return false;
+        return None;
     }
     let Ok(processes) = fs::read_dir("/proc") else {
-        return false;
+        return None;
     };
     for process in processes.flatten() {
         if !process
@@ -96,9 +96,17 @@ fn remove_stale_index_lock(dir: &Path) -> bool {
         if fs::read(process.path().join("comm")).is_ok_and(|comm| comm == b"git\n")
             && fs::read_link(process.path().join("cwd")).is_ok_and(|cwd| cwd.starts_with(dir))
         {
-            return false;
+            return None;
         }
     }
+    Some(meta)
+}
+
+pub(crate) fn remove_stale_index_lock(dir: &Path) -> bool {
+    let lock = dir.join(".git/index.lock");
+    let Some(meta) = stale_index_lock(dir) else {
+        return false;
+    };
     lock.symlink_metadata().is_ok_and(|current| {
         current.dev() == meta.dev()
             && current.ino() == meta.ino()

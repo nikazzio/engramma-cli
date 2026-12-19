@@ -21,6 +21,26 @@ impl<'a> Repository<'a> {
         command
     }
 
+    pub(crate) fn fetch_archive(&self, seconds: u64) -> bool {
+        let mut command = Command::new("timeout");
+        command
+            .arg(seconds.to_string())
+            .args(["git", "-C"])
+            .arg(self.directory)
+            .args(["fetch", "--quiet"])
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env(
+                "GIT_SSH_COMMAND",
+                "ssh -o BatchMode=yes -o ConnectTimeout=10",
+            )
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(socket) = crate::archive_push::agent_socket() {
+            command.env("SSH_AUTH_SOCK", socket);
+        }
+        command.status().is_ok_and(|status| status.success())
+    }
+
     fn read_command(&self, args: &[&str]) -> Command {
         let mut command = self.command(args);
         command.env("GIT_OPTIONAL_LOCKS", "0");

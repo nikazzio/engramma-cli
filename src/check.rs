@@ -1,23 +1,25 @@
 use crate::{
     Error, Result, archive,
     config::{self, Config},
-    global_settings,
-    json_merge::{Kind, Mode},
+    git::Repository,
+    log::RunLog,
     profile::ComputerProfile,
     project_destinations,
     style::Style,
-    workspace_checks,
+    workspace_checks::{self, Audit},
+    workspace_environment::SshProbes,
 };
 use serde_json::json;
 use std::path::Path;
 
 pub(crate) fn run(
-    dir: &Path,
+    explicit: Option<&str>,
     args: &[&str],
     config: &Config,
     style: &Style,
     json_output: bool,
 ) -> Result<()> {
+    let refresh = args.contains(&"--refresh");
     let check_computer = args.iter().all(|arg| arg.starts_with('-')) || args.contains(&"global");
     let mut names = Vec::new();
     for &arg in args {
@@ -30,6 +32,29 @@ pub(crate) fn run(
             name => names.push(name),
         }
     }
+    let mut log = RunLog::start(config);
+    let directory = match archive::select(explicit) {
+        Ok(directory) => directory,
+        Err(error) => {
+            log.line("Engramma · check · archive unavailable");
+            if json_output {
+                let suggestion = "eng init creates a new archive; eng setup <address or directory> links an existing one";
+                println!(
+                    "{:#}",
+                    json!({
+                        "format": "engramma.check", "version": 1, "ok": false, "exit_status": 1,
+                        "problems": 1, "results": [{
+                            "section": "engramma", "detail": null, "repo": null, "status": "problem",
+                            "message": error.message, "suggestion": suggestion
+                        }], "repos": []
+                    })
+                );
+                return Err(Error::fail(""));
+            }
+            return Err(error);
+        }
+    };
+    let dir = directory.as_path();
     let profile = ComputerProfile::load(dir, config, style)?;
     let available = archive::workspaces(dir)?;
     if names.contains(&"global") && names.len() != 1 {
@@ -74,48 +99,44 @@ pub(crate) fn run(
             groups.push(("destinations", problems));
         }
     }
-    if check_computer && groups.is_empty() {
-        let mut problems = Vec::new();
-        for outcome in global_settings::reconcile(dir, &profile, Mode::Dry, false)? {
-            let source = outcome.source;
-            match outcome.events {
-                Err(error) => problems.push(format!(
-                    "{source}: settings merge failed ({}). Try again with eng setup",
-                    error.message
-                )),
-                Ok(events) => {
-                    for event in events {
-                        let message = match event.kind {
-                            Kind::Applied => {
-                                format!("{source} {} ← engramma, to apply", event.path)
-                            }
-                            Kind::Adopted => {
-                                format!("{source} {} → engramma, to adopt", event.path)
-                            }
-                            Kind::Conflict => {
-                                format!("{source} {}: changed on both sides", event.path)
-                            }
-                            Kind::Invalid | Kind::Blocked => format!("{source}: {}", event.detail),
-                        };
-                        problems.push(message);
-                    }
-                }
-            }
-        }
-        if !problems.is_empty() {
-            groups.push(("configuration", problems));
+    let destinations_ok = groups.iter().all(|(name, _)| *name != "destinations");
+    let mut audits = Vec::new();
+    let _guard = if refresh {
+        Some(archive::lock(dir)?)
+    } else {
+        None
+    };
+    if destinations_ok && (check_computer || refresh) {
+        audits.push(archive_state(dir, config, refresh, check_computer)?);
+        if check_computer {
+            audits.push(crate::workstation::inspect(
+                dir,
+                config,
+                &profile,
+                workspace_checks::Mode::Check,
+            )?);
         }
     }
-    let mut audits = Vec::new();
-    if groups.iter().all(|(name, _)| *name != "destinations") && names != ["global"] {
+    if destinations_ok && names != ["global"] {
+        let mut repos = Vec::new();
+        if refresh {
+            for name in &names {
+                repos.extend(config::Workspace::repositories(
+                    &dir.join("workspaces").join(name),
+                )?);
+            }
+        }
+        let probes = SshProbes::run(repos.iter());
+        let inspector = workspace_checks::Inspector {
+            archive: dir,
+            config,
+            paths: &paths,
+            agents: &profile.agents,
+            probes: &probes,
+            mode: workspace_checks::Mode::Check,
+        };
         for name in names {
-            audits.push(workspace_checks::inspect(
-                dir,
-                name,
-                config,
-                &paths,
-                &profile.agents,
-            )?);
+            audits.push(inspector.workspace(name, None)?);
         }
     }
     let problem_count = groups
@@ -127,7 +148,30 @@ pub(crate) fn run(
             .flat_map(|audit| &audit.items)
             .filter(|notice| notice.status == "problem")
             .count();
-    if problem_count > 0 {
+    let incomplete = "Workstation configuration checks are incomplete in the Rust build.";
+    log.line("Engramma · check");
+    for (name, problems) in &groups {
+        log.line(name);
+        for problem in problems {
+            log.line(&format!("   problem · {problem}"));
+        }
+    }
+    for audit in &audits {
+        log.line(&format!(
+            "{} · {}",
+            audit.name,
+            config::short(&audit.directory)
+        ));
+        for notice in &audit.items {
+            let message = notice.safe_message.as_deref().unwrap_or(&notice.message);
+            log.line(&format!("   {} · {message}", notice.status));
+        }
+    }
+    if check_computer {
+        log.line(incomplete);
+    }
+    let failed = problem_count > 0 || check_computer;
+    {
         if json_output {
             let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
                 json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
@@ -145,14 +189,27 @@ pub(crate) fn run(
                     "section": audit.name, "repo": notice.repo, "status": notice.status, "message": notice.message
                 })));
             }
+            if check_computer {
+                results.push(json!({
+                    "section": "check", "detail": null, "repo": null, "status": "warning",
+                    "message": incomplete, "suggestion": null
+                }));
+            }
             println!(
                 "{:#}",
                 json!({
-                    "format": "engramma.check", "version": 1, "ok": false, "exit_status": 1,
+                    "format": "engramma.check", "version": 1, "ok": !failed, "exit_status": u8::from(failed),
                     "problems": problem_count, "results": results, "repos": repos,
                 })
             );
         } else {
+            println!(
+                " Engramma · check · {}",
+                if refresh { "refresh" } else { "local check" }
+            );
+            let verbose = args.iter().any(|arg| matches!(*arg, "-v" | "--verbose"))
+                || config::variable("ENGRAMMA_VERBOSE").as_deref() == Some("1")
+                || config.get("density") == "detailed";
             for (section, problems) in groups {
                 eprintln!(" {}", style.title(section));
                 for problem in problems {
@@ -160,30 +217,108 @@ pub(crate) fn run(
                 }
             }
             for audit in audits {
-                eprintln!(
+                println!(
                     " {}  {}",
                     style.title(&audit.name),
                     style.dim(&config::short(&audit.directory))
                 );
-                for notice in audit
-                    .items
-                    .into_iter()
-                    .filter(|notice| notice.status != "fine")
-                {
+                for notice in audit.items {
+                    if notice.status == "fine" && !verbose && check_computer {
+                        continue;
+                    }
+                    let label = notice
+                        .repo
+                        .map_or_else(String::new, |repo| format!("{repo}: "));
                     if notice.status == "problem" {
-                        eprintln!("   {} {}", style.error("✗"), notice.message);
-                    } else {
-                        let label = notice
-                            .repo
-                            .map_or_else(String::new, |repo| format!("{repo}: "));
+                        eprintln!("   {} {label}{}", style.error("✗"), notice.message);
+                    } else if notice.status == "fine" {
+                        println!("   {label}{}   [  OK  ]", notice.message);
+                    } else if notice.status == "warning" {
                         println!("   {} {label}{}", style.warning(), notice.message);
+                    } else {
+                        println!("   {label}{}", notice.message);
                     }
                 }
             }
+            if check_computer {
+                eprintln!("{incomplete}");
+            }
         }
-        return Err(Error::fail(""));
     }
-    Err(Error::fail(
-        "The remaining checks are not yet available in the Rust build.",
-    ))
+    if failed { Err(Error::fail("")) } else { Ok(()) }
+}
+
+fn archive_state(dir: &Path, config: &Config, refresh: bool, unsaved: bool) -> Result<Audit> {
+    let git = Repository::new(dir);
+    let mut audit = Audit {
+        mode: workspace_checks::Mode::Check,
+        name: "engramma".into(),
+        directory: dir.to_owned(),
+        items: Vec::new(),
+        repos: Vec::new(),
+    };
+    workspace_checks::report_lock(&mut audit, None, dir);
+    let upstream = git.has_upstream()?;
+    if !upstream {
+        audit.notice(
+            None,
+            "info",
+            "no remote branch configured for engramma: automatic update not available",
+        );
+    } else {
+        let fetched =
+            refresh && git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30));
+        if refresh && !fetched {
+            audit.notice(None, "warning", "git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)");
+        } else {
+            let behind = git.commit_count("HEAD..@{upstream}")?;
+            let ahead = git.commit_count("@{upstream}..HEAD")?;
+            let remote = if fetched {
+                "on the remote"
+            } else {
+                "in the local Git reference"
+            };
+            let suffix = if fetched { "" } else { " · last known state" };
+            if behind > 0 && ahead > 0 {
+                audit.notice(None, "problem", format!("engramma: {} only on this computer and {behind} only {remote}; a rebase is needed{suffix}", plural(ahead, "commit")));
+            } else if behind > 0 {
+                audit.notice(None, "warning", format!("engramma: {} {remote} to download (eng sync updates the local copy{suffix})", plural(behind, "commit")));
+            } else {
+                audit.notice(
+                    None,
+                    "fine",
+                    format!("in line with the remote reference{suffix}"),
+                );
+            }
+        }
+    }
+    if unsaved {
+        let changed = git.changed_files()?;
+        if changed != 0 {
+            let pronoun = if changed == 1 { "it" } else { "them" };
+            audit.notice(
+                None,
+                "local",
+                format!(
+                    "{} (other computers cannot see {pronoun})",
+                    plural(changed, "uncommitted file")
+                ),
+            );
+        }
+        if upstream {
+            let ahead = git.commit_count("@{upstream}..HEAD")?;
+            if ahead > 0 {
+                audit.notice(
+                    None,
+                    "local",
+                    format!("{} not pushed to the remote", plural(ahead, "commit")),
+                );
+            }
+        }
+    }
+    Ok(audit)
+}
+
+fn plural(count: usize, noun: &str) -> String {
+    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }

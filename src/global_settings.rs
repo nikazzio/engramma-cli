@@ -1,5 +1,5 @@
 use crate::{
-    Error, Result, config,
+    Error, Result, config, destination,
     integrations::Selection,
     json_merge::{self, Event, Mode, Options},
     profile::ComputerProfile,
@@ -57,7 +57,7 @@ impl Homes {
         Some(PathBuf::from(path))
     }
 
-    fn agent(&self, source: &str, computer: &Path) -> Option<&'static str> {
+    pub(crate) fn agent(&self, source: &str, computer: &Path) -> Option<&'static str> {
         if computer.starts_with(&self.claude) || computer == self.home.join(".claude.json") {
             Some("claude")
         } else if computer.starts_with(&self.codex)
@@ -169,6 +169,21 @@ pub(crate) fn reconcile(
             continue;
         }
         let archive_file = global.join(source);
+        if !Path::new(source)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+            || destination::resolve(&archive_file)? != archive_file
+            || !computer.is_absolute()
+            || computer.parent().is_none_or(|parent| {
+                destination::resolve(parent).is_ok_and(|parent| parent.starts_with(archive))
+            })
+        {
+            outcomes.push(Outcome {
+                source: source.into(),
+                events: Err(Error::fail("invalid settings source or destination")),
+            });
+            continue;
+        }
         if !archive_file.is_file() {
             continue;
         }

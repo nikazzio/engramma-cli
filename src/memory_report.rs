@@ -12,11 +12,15 @@ pub(crate) struct MemoryReport {
     retry: usize,
     already_sent: usize,
     diagnostics: Vec<String>,
+    received: usize,
+    blocked_receive: usize,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum Transfer {
     Saved,
+    Received,
+    BlockedReceive,
     ExcludedSave,
     ExcludedPush,
     Pushed,
@@ -28,6 +32,8 @@ impl Transfer {
     fn labels(self) -> (&'static str, &'static str) {
         match self {
             Self::Saved => ("save", "saved"),
+            Self::Received => ("receive", "received"),
+            Self::BlockedReceive => ("receive", "blocked"),
             Self::ExcludedSave => ("save", "excluded"),
             Self::ExcludedPush => ("push", "excluded"),
             Self::Pushed => ("push", "pushed"),
@@ -179,6 +185,8 @@ impl MemoryReport {
         log.line(&line);
         *match transfer {
             Transfer::Saved => &mut self.saved,
+            Transfer::Received => &mut self.received,
+            Transfer::BlockedReceive => &mut self.blocked_receive,
             Transfer::ExcludedSave => &mut self.excluded_save,
             Transfer::ExcludedPush => &mut self.excluded_push,
             Transfer::Pushed => &mut self.pushed,
@@ -190,6 +198,15 @@ impl MemoryReport {
     pub(crate) fn finish(self, log: &mut RunLog) {
         let mut lines = Vec::new();
         for (action, counters) in [
+            (
+                "receive",
+                [
+                    (self.received, "received"),
+                    (self.blocked_receive, "blocked"),
+                    (0, ""),
+                    (0, ""),
+                ],
+            ),
             (
                 "save",
                 [

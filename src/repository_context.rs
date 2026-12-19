@@ -1,0 +1,509 @@
+use crate::{
+    Result,
+    config::{self, AgentProfile},
+    git::Repository,
+    links,
+    project_destinations::{agent, enabled_file},
+    repo_state::repo_details,
+    storage,
+    workspace_checks::{Audit, Mode, Notice, files, manifest, report_lock},
+    workspace_environment,
+};
+use std::{
+    fs,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
+
+const WORKTREE: &str = ".worktreeinclude";
+const WORKTREE_HEADER: &str =
+    "# Engramma: personal files copied into new worktrees. eng sync rewrites this file. sha256";
+
+pub(crate) fn untracked(git: &Repository<'_>, file: &str) -> Result<Option<bool>> {
+    Ok(git
+        .probe(&[
+            "ls-files",
+            "--with-tree=HEAD",
+            "--",
+            &format!(":(literal){file}"),
+        ])?
+        .map(|output| output.is_empty()))
+}
+
+fn exclusions(git: &Repository<'_>) -> Result<Option<PathBuf>> {
+    let Some(path) = git.probe(&[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "info/exclude",
+    ])?
+    else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(std::ffi::OsStr::from_bytes(
+        path.strip_suffix(b"\n").unwrap_or(&path),
+    ));
+    Ok(path.is_absolute().then_some(path))
+}
+
+fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Path>) -> bool {
+    let Some(file) = exclusions else {
+        audit.notice(
+            Some(repo),
+            "problem",
+            format!("{pattern}: cannot find the Git exclusions"),
+        );
+        return false;
+    };
+    let update = || -> std::io::Result<bool> {
+        // Snapshot rejects symlinks before publication and preserves the existing mode.
+        let original = storage::Snapshot::read(file)?;
+        let bytes = original.bytes().unwrap_or_default();
+        if bytes
+            .split(|&byte| byte == b'\n')
+            .any(|line| line == pattern.as_bytes())
+        {
+            return Ok(false);
+        }
+        if audit.mode == Mode::Apply {
+            let mut contents = bytes.to_vec();
+            if !contents.is_empty() && !contents.ends_with(b"\n") {
+                contents.push(b'\n');
+            }
+            contents.extend_from_slice(pattern.as_bytes());
+            contents.push(b'\n');
+            original.publish_with_mv(&contents)?;
+        }
+        Ok(true)
+    };
+    match update() {
+        Ok(false) => true,
+        Ok(true) => {
+            let (status, message) = match audit.mode {
+                Mode::Check => ("problem", format!("{pattern} is not in .git/info/exclude")),
+                Mode::Dry => ("planned", format!("{pattern} → .git/info/exclude")),
+                Mode::Apply => ("done", format!("{pattern} → .git/info/exclude")),
+            };
+            audit.notice(Some(repo), status, message);
+            true
+        }
+        Err(_) => {
+            audit.notice(
+                Some(repo),
+                "problem",
+                format!("{pattern}: cannot update the Git exclusions"),
+            );
+            false
+        }
+    }
+}
+
+fn repo_note(
+    audit: &mut Audit,
+    git: &Repository<'_>,
+    name: &str,
+    note: &Path,
+    link: &Path,
+    exclusions: Option<&Path>,
+) -> Result<()> {
+    const FILE: &str = "CLAUDE.local.md";
+    if untracked(git, FILE)? != Some(true) {
+        audit.notice(
+            Some(name),
+            "problem",
+            "CLAUDE.local.md: team file or Git index unreadable, personal note skipped",
+        );
+        return Ok(());
+    }
+    let Ok(original) = storage::Snapshot::read(link) else {
+        audit.notice(
+            Some(name),
+            "problem",
+            "CLAUDE.local.md: invalid note destination",
+        );
+        return Ok(());
+    };
+    let mut expected = vec![b'@'];
+    expected.extend_from_slice(note.as_os_str().as_bytes());
+    if let Some(contents) = original.bytes() {
+        if trim_newlines(contents) == expected {
+            audit.notice(Some(name), "fine", "CLAUDE.local.md → @import ok");
+            excluded(audit, name, FILE, exclusions);
+            return Ok(());
+        }
+        if fs::read(note).as_deref().ok() != Some(contents) {
+            audit.notice(Some(name), "problem", format!("CLAUDE.local.md has its own content: not overwriting it (move it to repo-notes/{name}.md)"));
+            return Ok(());
+        }
+    }
+    match audit.mode {
+        Mode::Check if original.bytes().is_some() => {
+            audit.notice(
+                Some(name),
+                "problem",
+                "CLAUDE.local.md: copy of the note in place of the @import (eng sync replaces it)",
+            );
+            excluded(audit, name, FILE, exclusions);
+        }
+        Mode::Check => audit.notice(
+            Some(name),
+            "problem",
+            "CLAUDE.local.md missing: Claude does not load the personal note",
+        ),
+        Mode::Dry => audit.notice(
+            Some(name),
+            "planned",
+            "CLAUDE.local.md → @import of the personal note",
+        ),
+        Mode::Apply => {
+            if !excluded(audit, name, FILE, exclusions) {
+                return Ok(());
+            }
+            expected.push(b'\n');
+            if untracked(git, FILE)? == Some(true) && original.publish_with_mv(&expected).is_ok() {
+                audit.notice(
+                    Some(name),
+                    "done",
+                    format!("CLAUDE.local.md updated → @{}", config::short(note)),
+                );
+            } else {
+                audit.notice(Some(name), "problem", "CLAUDE.local.md: note write failed");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn include(
+    audit: &mut Audit,
+    name: &str,
+    repo: &Path,
+    git: &Repository<'_>,
+    candidates: &[String],
+    exclusions: Option<&Path>,
+) -> Result<()> {
+    match untracked(git, WORKTREE)? {
+        Some(true) => {}
+        Some(false) => {
+            audit.notice(
+                Some(name),
+                "fine",
+                ".worktreeinclude: versioned by the team, left untouched",
+            );
+            return Ok(());
+        }
+        None => {
+            audit.notice(Some(name), "problem", ".worktreeinclude: cannot verify the Git index and current commit, leaving the path untouched");
+            return Ok(());
+        }
+    }
+    let file = repo.join(WORKTREE);
+    let original = storage::Snapshot::read(&file).ok();
+    let old = original.as_ref().and_then(storage::Snapshot::bytes);
+    if file.symlink_metadata().is_ok() {
+        let header = old.and_then(|bytes| {
+            bytes
+                .iter()
+                .position(|&b| b == b'\n')
+                .map(|index| bytes.split_at(index))
+        });
+        let ours = header.is_some_and(|(header, _)| {
+            header.starts_with(WORKTREE_HEADER.as_bytes())
+                && header.get(WORKTREE_HEADER.len()) == Some(&b' ')
+        });
+        if !ours {
+            audit.notice(
+                Some(name),
+                "fine",
+                ".worktreeinclude: has its own content, left untouched",
+            );
+            return Ok(());
+        }
+        let valid = if let Some((header, contents)) = header {
+            let expected = header.rsplit(|&b| b == b' ').next().unwrap_or_default();
+            storage::hash(&contents[1..])?.as_bytes() == expected
+        } else {
+            false
+        };
+        if !valid {
+            audit.notice(Some(name), "problem", ".worktreeinclude edited by hand, left untouched (delete it and run eng sync to list the personal files again)");
+            return Ok(());
+        }
+    }
+    let mut entries = Vec::new();
+    for candidate in candidates {
+        let file = repo.join(candidate);
+        if (audit.mode == Mode::Apply && file.symlink_metadata().is_err())
+            || untracked(git, candidate)? != Some(true)
+        {
+            continue;
+        }
+        if candidate.starts_with(['#', '!'])
+            || candidate.ends_with(' ')
+            || candidate.contains(['[', ']', '*', '?', '\\'])
+        {
+            audit.notice(Some(name), "warning", format!("{candidate}: not listed in .worktreeinclude, its name holds characters that Git patterns treat as syntax"));
+        } else {
+            entries.push(candidate.as_str());
+        }
+    }
+    if entries.is_empty() {
+        if old.is_some() {
+            match audit.mode {
+                Mode::Check => audit.notice(
+                    Some(name),
+                    "problem",
+                    ".worktreeinclude lists files no longer linked (eng sync removes it)",
+                ),
+                Mode::Dry => audit.notice(
+                    Some(name),
+                    "planned",
+                    ".worktreeinclude: no personal files → would remove it",
+                ),
+                Mode::Apply => {
+                    let removed = untracked(git, WORKTREE)? == Some(true)
+                        && original.is_some_and(|snapshot| snapshot.remove().is_ok());
+                    if removed {
+                        audit.notice(
+                            Some(name),
+                            "done",
+                            ".worktreeinclude removed: no personal files",
+                        );
+                    } else {
+                        audit.notice(Some(name), "problem", ".worktreeinclude: removal failed");
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+    let contents = format!("{}\n", entries.join("\n"));
+    let digest = storage::hash(contents.as_bytes())?;
+    let expected = format!("{WORKTREE_HEADER} {digest}\n{contents}");
+    if !excluded(audit, name, "/.worktreeinclude", exclusions) {
+        return Ok(());
+    }
+    if old.is_some_and(|bytes| trim_newlines(bytes) == trim_newlines(expected.as_bytes())) {
+        audit.notice(
+            Some(name),
+            "fine",
+            ".worktreeinclude → personal files for new worktrees",
+        );
+    } else if audit.mode == Mode::Apply {
+        let written = untracked(git, WORKTREE)? == Some(true)
+            && original
+                .is_some_and(|snapshot| snapshot.publish_with_mv(expected.as_bytes()).is_ok());
+        if written {
+            audit.notice(
+                Some(name),
+                "done",
+                ".worktreeinclude → personal files for new worktrees",
+            );
+        } else {
+            audit.notice(Some(name), "problem", ".worktreeinclude: write failed");
+        }
+    } else if audit.mode == Mode::Dry {
+        audit.notice(
+            Some(name),
+            "planned",
+            ".worktreeinclude → personal files for new worktrees",
+        );
+    } else if old.is_some() {
+        audit.notice(
+            Some(name),
+            "problem",
+            ".worktreeinclude is out of date (eng sync rewrites it)",
+        );
+    } else {
+        audit.notice(
+            Some(name),
+            "problem",
+            ".worktreeinclude missing: new worktrees miss the personal files (eng sync writes it)",
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn trim_newlines(bytes: &[u8]) -> &[u8] {
+    let length = bytes
+        .iter()
+        .rposition(|&byte| byte != b'\n')
+        .map_or(0, |index| index + 1);
+    &bytes[..length]
+}
+
+pub(crate) fn inspect(
+    audit: &mut Audit,
+    archive: &Path,
+    notes: &Path,
+    name: &str,
+    repo: &Path,
+    agents: &AgentProfile,
+) -> Result<()> {
+    if !repo.join(".git").exists() {
+        if audit.mode != Mode::Check {
+            return Ok(());
+        }
+        let message = "not cloned · eng sync clones it";
+        audit.notice(Some(name), "problem", message);
+        audit.repos.push(Notice {
+            repo: Some(name.into()),
+            status: "error",
+            message: message.into(),
+            safe_message: None,
+        });
+        return Ok(());
+    }
+    let git = Repository::new(repo);
+    report_lock(audit, Some(name), repo);
+    let exclusions = exclusions(&git)?;
+    let exclusions = exclusions.as_deref();
+    let mut include_candidates = Vec::new();
+    let note = notes.join("repo-notes").join(format!("{name}.md"));
+    if agent(agents, "claude") && note.is_file() {
+        const FILE: &str = "CLAUDE.local.md";
+        include_candidates.push(FILE.into());
+        repo_note(audit, &git, name, &note, &repo.join(FILE), exclusions)?;
+    }
+    let mut links = Vec::new();
+    if agent(agents, "copilot") || (agents.selected.is_some() && agent(agents, "codex")) {
+        for (target, component, label) in [
+            (note, ".engramma-notes.md", "personal note for agents"),
+            (
+                notes.join("AGENTS.md"),
+                ".engramma-workspace.md",
+                "workspace rules",
+            ),
+        ] {
+            if target.is_file() {
+                links.push((target, component.to_owned(), label.to_owned()));
+            }
+        }
+    }
+    if agents.selected.as_deref() != Some("none") {
+        for target in files(&notes.join("skills").join(name)) {
+            let Some(skill) = target.file_name().and_then(|file| file.to_str()) else {
+                continue;
+            };
+            if skill.starts_with('.') || target.is_symlink() || !target.join("SKILL.md").is_file() {
+                continue;
+            }
+            if !skill.bytes().enumerate().all(|(index, b)| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || (index > 0 && b == b'-')
+            }) {
+                audit.notice(
+                    Some(name),
+                    "problem",
+                    format!("Invalid skill name: {skill}"),
+                );
+                continue;
+            }
+            links.push((
+                target.clone(),
+                format!(".agents/skills/{skill}"),
+                skill.to_owned(),
+            ));
+        }
+    }
+    for target in files(&notes.join("repo-files").join(name)) {
+        let Some(component) = target.file_name().and_then(|file| file.to_str()) else {
+            continue;
+        };
+        if !component.starts_with("..") && target.exists() && enabled_file(agents, component) {
+            links.push((target.clone(), component.to_owned(), component.to_owned()));
+        }
+    }
+    for (target, component, label) in links {
+        let skill = component.starts_with(".agents/skills/");
+        let shared = matches!(
+            component.as_str(),
+            ".engramma-notes.md" | ".engramma-workspace.md"
+        );
+        let link = repo.join(&component);
+        include_candidates.push(component.clone());
+        if component.starts_with(".agents/skills/")
+            && (repo.join(".agents").is_symlink() || repo.join(".agents/skills").is_symlink())
+        {
+            audit.notice(
+                Some(name),
+                "problem",
+                format!("Skill directory linked elsewhere: {component}"),
+            );
+        } else if skill && link.exists() && !link.is_symlink() {
+            audit.notice(
+                Some(name),
+                "problem",
+                format!("Skill already present in the project: {component}"),
+            );
+        } else if skill && fs::read_link(&link).is_ok_and(|current| current != target) {
+            audit.notice(
+                Some(name),
+                "problem",
+                format!("Skill linked elsewhere: {component}"),
+            );
+        } else if shared
+            && link.exists()
+            && !link.is_symlink()
+            && !links::same_bytes(&link, &target)
+        {
+            audit.notice(
+                Some(name),
+                "problem",
+                format!("{component} already exists and differs, leaving the local copy untouched"),
+            );
+        } else if shared && fs::read_link(&link).is_ok_and(|current| current != target) {
+            audit.notice(
+                Some(name),
+                "problem",
+                format!("{component} is linked elsewhere, leaving the link untouched"),
+            );
+        } else if untracked(&git, &component)? != Some(true) {
+            audit.notice(
+                Some(name),
+                "problem",
+                format!("{component}: tracked in the repo, not linking it"),
+            );
+        } else if excluded(audit, name, &format!("/{component}"), exclusions) {
+            audit.link(archive, &target, &link, Some(name), &label, false);
+        }
+    }
+    let exclude_manifest = storage::read_optional(&notes.join("excludes.txt"))?;
+    for line in manifest(&exclude_manifest) {
+        if let Some((owner, pattern)) = line.split_once(char::is_whitespace)
+            && owner == name
+        {
+            excluded(audit, name, pattern.trim_start(), exclusions);
+        }
+    }
+    include(audit, name, repo, &git, &include_candidates, exclusions)?;
+    workspace_environment::compose(audit, notes, name, repo)?;
+    let branch = git
+        .probe(&["branch", "--show-current"])?
+        .unwrap_or_default();
+    let branch = String::from_utf8_lossy(&branch);
+    let branch = branch.trim_end();
+    let branch = if branch.is_empty() {
+        "detached HEAD"
+    } else {
+        branch
+    };
+    let details = repo_details(&git)?;
+    let (state, label) = if details.is_empty() {
+        let problem = audit.items.iter().any(|item| {
+            item.repo.as_deref() == Some(name) && matches!(item.status, "problem" | "warning")
+        });
+        (if problem { "warning" } else { "fine" }, branch.to_owned())
+    } else {
+        for item in details {
+            audit.notice(Some(name), "local", item);
+        }
+        ("warning", format!("{branch} · work only on this computer"))
+    };
+    audit.repos.push(Notice {
+        repo: Some(name.into()),
+        status: state,
+        message: label,
+        safe_message: None,
+    });
+    Ok(())
+}
