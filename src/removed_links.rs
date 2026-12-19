@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-pub(crate) fn report(dir: &Path) -> Result<()> {
+pub(crate) fn report(dir: &Path, write: bool) -> Result<()> {
     let git = Repository::new(dir);
     let Some(history) = git.probe(&["log", "--format=", "-p", "--", "global/links.txt"])? else {
         return Ok(());
@@ -44,6 +44,10 @@ pub(crate) fn report(dir: &Path) -> Result<()> {
         {
             println!(
                 "engramma: {source} is deleted in engramma but not committed; {path} points to nothing."
+            );
+        } else if !write {
+            println!(
+                "engramma: {source} was removed from engramma; would restore the last version in {path}."
             );
         } else if restore(&git, &relative, &link, &expected).unwrap_or(false) {
             println!(

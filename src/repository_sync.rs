@@ -2,76 +2,87 @@ use crate::{
     Result, archive_push,
     config::ProjectRepository,
     git::Repository,
+    project_progress::Cancellation,
     workspace_checks::{Audit, Mode},
     workspace_environment::SshProbes,
 };
 use std::{
     fs,
+    io::{Read, Seek, SeekFrom},
+    os::unix::{process::CommandExt, process::ExitStatusExt},
     path::Path,
     process::{Command, Stdio},
 };
+
+pub(crate) struct RepoFailure {
+    pub(crate) message: String,
+    pub(crate) detail: String,
+}
+
+impl From<String> for RepoFailure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            detail: String::new(),
+        }
+    }
+}
 
 pub(crate) fn prepare_repo(
     repo: &ProjectRepository,
     path: &Path,
     probes: &SshProbes,
-) -> std::result::Result<bool, String> {
+    cancel: &Cancellation,
+) -> std::result::Result<bool, RepoFailure> {
     let cloned = !path.join(".git").exists();
     if !probes.accepted(&repo.url) {
-        return Err(if cloned {
+        let message = if cloned {
             "clone skipped: SSH to origin not authenticated"
         } else {
             "fetch skipped: SSH to origin not authenticated"
-        }
-        .into());
+        };
+        return Err(message.to_owned().into());
     }
-    let success = if cloned {
-        clone_repo(&repo.url, path)
+    if cloned {
+        clone_repo(&repo.url, path, cancel)?;
+        let git = Repository::new(path);
+        let branch = default_branch(&git, repo.branch.as_deref()).map_err(|error| error.message)?;
+        if !quiet(git.command(&["checkout", "--quiet", &branch])) {
+            return Err(format!("cloned, but git checkout {branch} failed").into());
+        }
     } else {
         let mut git = Command::new("timeout");
         git.args(["120", "git", "-C"])
             .arg(path)
             .args(["fetch", "--prune", "--quiet", "origin"]);
-        network(git)
-    };
-    if !success {
-        return Err(if cloned {
-            "git clone failed"
-        } else {
-            "git fetch failed: leaving it untouched"
-        }
-        .into());
-    }
-    if cloned {
-        let git = Repository::new(path);
-        let branch = default_branch(&git, repo.branch.as_deref()).map_err(|error| error.message)?;
-        if !quiet(git.command(&["checkout", "--quiet", &branch])) {
-            return Err(format!("cloned, but git checkout {branch} failed"));
-        }
+        network(git, "git fetch", cancel)?;
     }
     Ok(cloned)
 }
 
-fn clone_repo(url: &str, path: &Path) -> bool {
-    let Some(parent) = path.parent() else {
-        return false;
-    };
-    if fs::create_dir_all(parent).is_err() {
-        return false;
-    }
-    let Ok(stage) = tempfile::Builder::new()
+fn clone_repo(
+    url: &str,
+    path: &Path,
+    cancel: &Cancellation,
+) -> std::result::Result<(), RepoFailure> {
+    let failure = || RepoFailure::from(format!("git clone failed ({url})"));
+    let parent = path.parent().ok_or_else(failure)?;
+    fs::create_dir_all(parent).map_err(|_| failure())?;
+    let stage = tempfile::Builder::new()
         .prefix(".engramma-clone-")
         .tempdir_in(parent)
-    else {
-        return false;
-    };
+        .map_err(|_| failure())?;
     let clone = stage.path().join("checkout");
     let mut command = Command::new("timeout");
     command
         .args(["600", "git", "clone", "--quiet", "--", url])
         .arg(&clone);
-    if !network(command) {
-        return false;
+    network(command, "git clone", cancel).map_err(|mut error| {
+        error.message = format!("{} ({url})", error.message);
+        error
+    })?;
+    if cancel.stopped() {
+        return Err(failure());
     }
     if path
         .symlink_metadata()
@@ -84,28 +95,90 @@ fn clone_repo(url: &str, path: &Path) -> bool {
             path,
             rustix::fs::RenameFlags::NOREPLACE,
         )
-        .is_ok()
+        .map_err(|_| failure())?;
     } else if !path.is_symlink()
         && fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
     {
-        // A directory that acquired contents while cloning cannot be replaced by rename.
-        fs::rename(clone, path).is_ok()
+        // rename fails if the destination acquired contents during the clone.
+        fs::rename(clone, path).map_err(|_| failure())?;
     } else {
-        false
+        return Err(failure());
     }
+    Ok(())
 }
 
-fn network(mut command: Command) -> bool {
+fn network(
+    mut command: Command,
+    label: &str,
+    cancel: &Cancellation,
+) -> std::result::Result<(), RepoFailure> {
+    let failure = || RepoFailure::from(format!("{label} failed"));
+    if cancel.stopped() {
+        return Err(failure());
+    }
+    let mut diagnostic = tempfile::tempfile().map_err(|_| failure())?;
     command
-        .env(
-            "GIT_SSH_COMMAND",
-            "ssh -o BatchMode=yes -o ConnectTimeout=10",
-        )
-        .env("GIT_TERMINAL_PROMPT", "0");
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(diagnostic.try_clone().map_err(|_| failure())?)
+        .process_group(0);
+    let ssh = std::env::var_os("GIT_SSH_COMMAND")
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "ssh -o BatchMode=yes -o ConnectTimeout=15".into());
+    command.env("GIT_SSH_COMMAND", ssh);
     if let Some(socket) = archive_push::agent_socket() {
         command.env("SSH_AUTH_SOCK", socket);
     }
-    quiet(command)
+    let mut child = command.spawn().map_err(|_| failure())?;
+    let status = loop {
+        let pending = match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => true,
+            Err(_) => false,
+        };
+        if !pending || cancel.stopped() {
+            if let Some(pid) = i32::try_from(child.id())
+                .ok()
+                .and_then(rustix::process::Pid::from_raw)
+            {
+                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(failure());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let code = status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or_default());
+    let offset = diagnostic
+        .metadata()
+        .map_or(0, |metadata| metadata.len().saturating_sub(8192));
+    let mut text = Vec::new();
+    if diagnostic.seek(SeekFrom::Start(offset)).is_ok() {
+        let _ = diagnostic.take(8192).read_to_end(&mut text);
+    }
+    let lines = String::from_utf8_lossy(&text);
+    let mut lines = lines
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .rev()
+        .take(3)
+        .collect::<Vec<_>>();
+    lines.reverse();
+    let mut detail = lines.join("\n");
+    if code == 124 {
+        detail.push_str("\ntimeout: stopped after the maximum time");
+    }
+    Err(RepoFailure {
+        message: format!("{label} failed (exit {code})"),
+        detail,
+    })
 }
 
 fn quiet(mut command: Command) -> bool {
@@ -131,7 +204,7 @@ fn default_branch(git: &Repository<'_>, expected: Option<&str>) -> Result<String
     Ok(if develop { "develop" } else { "main" }.into())
 }
 
-fn git_text(git: &Repository<'_>, args: &[&str]) -> Result<Option<String>> {
+pub(crate) fn git_text(git: &Repository<'_>, args: &[&str]) -> Result<Option<String>> {
     Ok(git
         .probe(args)?
         .map(|bytes| String::from_utf8_lossy(&bytes).trim_end().to_owned()))
@@ -145,7 +218,7 @@ pub(crate) fn short_head(git: &Repository<'_>) -> Result<String> {
     Ok(git_text(git, &["rev-parse", "--short=7", "HEAD"])?.unwrap_or_default())
 }
 
-fn finished(git: &Repository<'_>, branch: &str, default: &str) -> Result<bool> {
+pub(crate) fn finished(git: &Repository<'_>, branch: &str, default: &str) -> Result<bool> {
     let local = format!("refs/heads/{branch}");
     let track = git_text(git, &["for-each-ref", "--format=%(upstream:track)", &local])?;
     if track.as_deref() == Some("[gone]") {
@@ -165,13 +238,12 @@ pub(crate) fn align(
     audit: &mut Audit,
     repo: &ProjectRepository,
     path: &Path,
-    prune: bool,
-) -> Result<()> {
+) -> Result<Option<String>> {
     let git = Repository::new(path);
     let name = Some(repo.folder.as_str());
     let Some(status) = git.probe(&["status", "--porcelain"])? else {
         audit.notice(name, "problem", "cannot read Git status: update skipped");
-        return Ok(());
+        return Ok(None);
     };
     if !status.is_empty() {
         audit.notice(
@@ -179,7 +251,7 @@ pub(crate) fn align(
             "local",
             "files with uncommitted changes: update skipped",
         );
-        return Ok(());
+        return Ok(None);
     }
     let before = short_head(&git)?;
     let Some(branch) = current_branch(&git)? else {
@@ -188,7 +260,7 @@ pub(crate) fn align(
             "skipped",
             format!("detached HEAD @ {before}: checkout left on the current commit"),
         );
-        return Ok(());
+        return Ok(None);
     };
     let default = default_branch(&git, repo.branch.as_deref())?;
     if branch != default && !finished(&git, &branch, &default)? {
@@ -197,7 +269,7 @@ pub(crate) fn align(
             "local",
             format!("branch {branch} still in progress: update skipped"),
         );
-        return Ok(());
+        return Ok(None);
     }
     if audit.mode == Mode::Dry {
         audit.notice(
@@ -205,11 +277,11 @@ pub(crate) fn align(
             "planned",
             format!("checkout {default} + merge --ff-only origin/{default}"),
         );
-        return Ok(());
+        return Ok(None);
     }
     if branch != default && !quiet(git.command(&["checkout", "--quiet", &default])) {
         audit.notice(name, "problem", format!("git checkout {default} failed"));
-        return Ok(());
+        return Ok(None);
     }
     let origin = format!("refs/remotes/origin/{default}");
     if !quiet(git.command(&["merge", "--ff-only", "--quiet", &origin])) {
@@ -220,7 +292,7 @@ pub(crate) fn align(
                 "local and remote {default} have different commits: cannot update automatically"
             ),
         );
-        return Ok(());
+        return Ok(None);
     }
     let after = short_head(&git)?;
     if branch != default {
@@ -230,75 +302,5 @@ pub(crate) fn align(
     } else {
         audit.notice(name, "fine", format!("{default}, already up to date"));
     }
-    if prune {
-        prune_finished(audit, &git, repo, &default, &origin)?;
-    }
-    Ok(())
-}
-
-fn prune_finished(
-    audit: &mut Audit,
-    git: &Repository<'_>,
-    repo: &ProjectRepository,
-    default: &str,
-    _: &str,
-) -> Result<()> {
-    let remote_head = git_text(
-        git,
-        &["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"],
-    )?;
-    for branch in git_text(
-        git,
-        &[
-            "for-each-ref",
-            "--format=%(refname:lstrip=2)",
-            "refs/heads/",
-        ],
-    )?
-    .unwrap_or_default()
-    .lines()
-    {
-        if matches!(branch, "main" | "master" | "develop")
-            || branch == default
-            || remote_head
-                .as_deref()
-                .and_then(|head| head.strip_prefix("origin/"))
-                == Some(branch)
-            || !finished(git, branch, default)?
-        {
-            continue;
-        }
-        let current = format!("refs/heads/{branch}");
-        let pushed = git_text(
-            git,
-            &[
-                "for-each-ref",
-                "--count=1",
-                "--contains",
-                &current,
-                "refs/remotes/origin/",
-            ],
-        )?
-        .is_some_and(|text| !text.is_empty());
-        if !pushed {
-            audit.notice(
-                Some(&repo.folder),
-                "warning",
-                format!("branch {branch} left, its commits are not on the remote"),
-            );
-        } else if quiet(git.command(&["branch", "-D", "--", branch])) {
-            audit.notice(
-                Some(&repo.folder),
-                "done",
-                format!("local branch {branch} deleted"),
-            );
-        } else {
-            audit.notice(
-                Some(&repo.folder),
-                "warning",
-                format!("git branch -D {branch} failed (checked out in another worktree?)"),
-            );
-        }
-    }
-    Ok(())
+    Ok(Some(default))
 }

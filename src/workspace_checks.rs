@@ -19,6 +19,7 @@ pub(crate) struct Notice {
     pub(crate) status: &'static str,
     pub(crate) message: String,
     pub(crate) safe_message: Option<String>,
+    pub(crate) suggestion: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,15 +50,33 @@ impl Audit {
             status,
             message: message.into(),
             safe_message: None,
+            suggestion: None,
         });
     }
 
+    pub(crate) fn suggest(&mut self, suggestion: impl Into<String>) {
+        if let Some(item) = self.items.last_mut() {
+            item.suggestion = Some(suggestion.into());
+        }
+    }
+
     pub(crate) fn private_problem(&mut self, message: String, safe_message: String) {
+        self.private(None, "problem", message, Some(safe_message));
+    }
+
+    pub(crate) fn private(
+        &mut self,
+        repo: Option<&str>,
+        status: &'static str,
+        message: String,
+        safe: Option<String>,
+    ) {
         self.items.push(Notice {
-            repo: None,
-            status: "problem",
+            repo: repo.map(str::to_owned),
+            status,
             message,
-            safe_message: Some(safe_message),
+            safe_message: Some(safe.unwrap_or_default()),
+            suggestion: None,
         });
     }
 

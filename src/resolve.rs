@@ -4,7 +4,7 @@ use crate::{
     git::Repository,
     log::RunLog,
     profile::ComputerProfile,
-    project_destinations, project_sync, repository_context,
+    project_destinations, repository_context,
     storage::Snapshot,
     style::Style,
     workspace_checks::{Inspector, Mode},
@@ -56,7 +56,7 @@ pub(crate) fn run(
         review: interactive && io::stdin().is_terminal() && io::stdout().is_terminal(),
     };
     let audit = inspector.workspace(name, None)?;
-    if project_sync::report(&audit, style, &mut log, true) {
+    if crate::report::audit(&audit, style, &mut log, true) {
         Err(Error::fail(""))
     } else {
         Ok(())

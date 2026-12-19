@@ -6,7 +6,10 @@ use crate::{
 };
 use regex::Regex;
 use serde_json::{Value, json};
-use std::fs::{self, OpenOptions};
+use std::{
+    fs::{self, File, OpenOptions},
+    path::Path,
+};
 
 const COMMAND: &str = "[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start";
 
@@ -85,6 +88,21 @@ fn update(settings: &mut Value, mode: &str) -> Result<bool> {
     Ok(true)
 }
 
+pub(crate) fn lock_settings(file: &Path) -> Result<File> {
+    let state = crate::json_merge::destination_state(
+        file,
+        &directory("XDG_STATE_HOME", ".local/state").join("engramma"),
+    )?;
+    fs::create_dir_all(&state)?;
+    Ok(storage::lock(
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(state.join("lock"))?,
+        10,
+    )?)
+}
+
 fn change(mode: &str) -> Result<bool> {
     let dir = directory("ENGRAMMA_CLAUDE_HOME", ".claude").canonicalize()?;
     let file = dir.join("settings.json");
@@ -98,18 +116,7 @@ fn change(mode: &str) -> Result<bool> {
         return Ok(update(&mut settings, mode).unwrap_or(false));
     }
     // The local hook and the settings merge must share the destination lock.
-    let state = crate::json_merge::destination_state(
-        &file,
-        &directory("XDG_STATE_HOME", ".local/state").join("engramma"),
-    )?;
-    fs::create_dir_all(&state)?;
-    let _guard = storage::lock(
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(state.join("lock"))?,
-        10,
-    )?;
+    let _guard = lock_settings(&file)?;
     if file.is_symlink() {
         return Err(Error::fail(format!(
             "{} is a symbolic link to a shared file: the hook can be set only in a settings file of this computer (merge in global/links.txt)",
@@ -162,4 +169,21 @@ pub(crate) fn apply(mode: &str, style: &Style) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn detach(style: &Style) -> Result<()> {
+    let directory = directory("ENGRAMMA_CLAUDE_HOME", ".claude");
+    let file = directory.join("settings.json");
+    if file.is_file() && !file.is_symlink() && change("manual")? {
+        apply("off", style)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn configured() -> bool {
+    let file = directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
+    fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .is_some_and(|mut settings| update(&mut settings, "manual").unwrap_or(false))
 }

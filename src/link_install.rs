@@ -1,4 +1,4 @@
-use crate::{config, links, project_destinations, storage};
+use crate::{config, git::Repository, links, project_destinations, repository_context, storage};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
     fs, io,
@@ -19,6 +19,22 @@ pub(crate) fn apply(
         .ok_or_else(|| io::Error::other("missing link parent"))?;
     if crate::destination::resolve(parent)?.starts_with(archive) {
         return Err(io::Error::other("destination inside the archive"));
+    }
+    let existing_parent = parent.ancestors().find(|ancestor| ancestor.is_dir());
+    if let Some(existing_parent) = existing_parent
+        && let Some(root) = Repository::new(existing_parent)
+            .root()
+            .map_err(|error| io::Error::other(error.message))?
+    {
+        let local = crate::destination::resolve(parent)?.join(link.file_name().unwrap_or_default());
+        let relative = local.strip_prefix(&root).ok().and_then(Path::to_str);
+        if relative.is_none_or(|path| path.split('/').any(|part| part == ".git"))
+            || repository_context::untracked(&Repository::new(&root), relative.unwrap_or_default())
+                .map_err(|error| io::Error::other(error.message))?
+                != Some(true)
+        {
+            return Err(io::Error::other("cannot replace a team file"));
+        }
     }
     fs::create_dir_all(parent)?;
     match state {

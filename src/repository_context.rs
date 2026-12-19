@@ -351,6 +351,7 @@ pub(crate) fn inspect(
             status: "error",
             message: message.into(),
             safe_message: None,
+            suggestion: None,
         });
         return Ok(());
     }
@@ -504,6 +505,7 @@ pub(crate) fn inspect(
         status: state,
         message: label,
         safe_message: None,
+        suggestion: None,
     });
     Ok(())
 }

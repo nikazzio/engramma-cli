@@ -35,22 +35,26 @@ fn recent(dir: &Path) -> Vec<PathBuf> {
     files.into_iter().map(|(_, path)| path).collect()
 }
 
-pub(crate) struct RunLog(Option<File>);
+pub(crate) struct RunLog(Option<File>, Option<PathBuf>);
 
 impl RunLog {
+    pub(crate) fn disabled() -> Self {
+        Self(None, None)
+    }
     pub(crate) fn start(config: &Config) -> Self {
         use std::env;
         if let Some(path) = env::var_os("ENGRAMMA_LOG_FILE").filter(|p| !p.is_empty()) {
             if path == "/dev/null" {
-                return Self(None);
+                return Self(None, None);
             }
             return Self(
                 OpenOptions::new()
                     .append(true)
                     .create(true)
                     .mode(0o600)
-                    .open(path)
+                    .open(&path)
                     .ok(),
+                Some(path.into()),
             );
         }
         let dir = directory();
@@ -71,16 +75,29 @@ impl RunLog {
                     .mode(0o600)
                     .open(dir.join(name))
             };
-            let file = create(format!("{name}.log"))
-                .or_else(|_| create(format!("{name}-{}.log", std::process::id())))
-                .ok()?;
+            let first = format!("{name}.log");
+            let (file, path) = match create(first.clone()) {
+                Ok(file) => (file, dir.join(first)),
+                Err(_) => {
+                    let alternative = format!("{name}-{}.log", std::process::id());
+                    (create(alternative.clone()).ok()?, dir.join(alternative))
+                }
+            };
             let keep = config.get("logs_keep").parse().unwrap_or(20);
             for old in recent(&dir).into_iter().skip(keep) {
                 let _ = fs::remove_file(old);
             }
-            Some(file)
+            Some((file, path))
         })();
-        Self(file)
+        match file {
+            Some((file, path)) => Self(Some(file), Some(path)),
+            None => Self(None, None),
+        }
+    }
+
+    pub(crate) fn path(&self) -> Option<&Path> {
+        self.0.as_ref()?;
+        self.1.as_deref()
     }
 
     pub(crate) fn enabled(&self) -> bool {

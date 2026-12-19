@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod agent_plugins;
 mod agents;
 mod archive;
 mod archive_config;
@@ -9,6 +10,7 @@ mod check;
 mod checkout;
 mod config;
 mod destination;
+mod detach;
 mod git;
 mod global_settings;
 mod help;
@@ -28,10 +30,13 @@ mod portability;
 mod profile;
 mod program;
 mod project_destinations;
+mod project_progress;
 mod project_sync;
-mod removed_links;
+mod prune;
 mod release_package;
+mod removed_links;
 mod repo_state;
+mod report;
 mod repository_context;
 mod repository_sync;
 mod resolve;
@@ -46,10 +51,14 @@ mod style;
 mod tools;
 mod update;
 mod update_clone;
+mod wizard;
+mod wizard_ssh;
 mod workspace_checks;
 mod workspace_edit;
 mod workspace_environment;
 mod workstation;
+mod workstation_agents;
+mod workstation_checks;
 
 use std::{env, io, process::ExitCode};
 
@@ -252,7 +261,9 @@ impl<'a> Options<'a> {
                 "eng session-start does not accept arguments",
             )),
             "check" | "" => check::run(self.directory, args, &config, &style, self.json),
-            "sync" => project_sync::run(self.directory, args, &config, &style),
+            "sync" => {
+                project_sync::run(self.directory, args, &config, &style, self.non_interactive)
+            }
             "resolve" => resolve::run(
                 self.directory,
                 args,
@@ -260,8 +271,16 @@ impl<'a> Options<'a> {
                 &style,
                 !self.non_interactive && !self.plain,
             ),
+            "detach" => detach::run(self.directory, args, &config, &style),
             "update" => update::run(self.directory, args),
-            "setup" => workstation::run(self.directory, args, &config, &style),
+            "setup" => workstation::run(
+                self.directory,
+                args,
+                &config,
+                &style,
+                self.plain,
+                self.non_interactive,
+            ),
             "save" => save::run(self.directory, args, &config, &style, self.plain),
             "status" => {
                 use std::io::{self, IsTerminal};

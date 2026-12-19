@@ -42,3 +42,26 @@ pub(crate) fn remember(dir: &Path, style: &Style) -> Result<()> {
     previous.publish(&entry)?;
     Ok(())
 }
+
+pub(crate) fn forget(archive: &Path, dry: bool) -> Result<bool> {
+    let dir = config::root();
+    if !dir.is_dir() {
+        return Ok(false);
+    }
+    let _guard = if dry {
+        None
+    } else {
+        Some(storage::lock(fs::File::open(dir)?, 5)?)
+    };
+    let selection = storage::Snapshot::read(&path())?;
+    let matches = selection
+        .text()?
+        .and_then(|value| value.lines().next())
+        .filter(|value| !value.is_empty())
+        .and_then(|value| destination::resolve(Path::new(value)).ok())
+        .is_some_and(|value| value == archive);
+    if matches && !dry {
+        selection.remove()?;
+    }
+    Ok(matches)
+}

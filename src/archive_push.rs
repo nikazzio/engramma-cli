@@ -11,6 +11,7 @@ use std::{
     os::unix::{ffi::OsStringExt, fs::FileTypeExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Mutex,
 };
 
 fn socket_has_keys(socket: &OsStr) -> bool {
@@ -23,7 +24,32 @@ fn socket_has_keys(socket: &OsStr) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+static WIZARD_SOCKET: Mutex<Option<OsString>> = Mutex::new(None);
+
+pub(crate) fn using_socket<T>(socket: Option<&OsStr>, action: impl FnOnce() -> T) -> T {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            if let Ok(mut current) = WIZARD_SOCKET.lock() {
+                *current = None;
+            }
+        }
+    }
+    let _reset = Reset;
+    if let Ok(mut selected) = WIZARD_SOCKET.lock() {
+        *selected = socket.map(OsStr::to_owned);
+    }
+    action()
+}
+
 pub(crate) fn agent_socket() -> Option<OsString> {
+    if let Some(socket) = WIZARD_SOCKET
+        .lock()
+        .ok()
+        .and_then(|selected| selected.clone())
+    {
+        return Some(socket);
+    }
     if let Some(socket) = env::var_os("SSH_AUTH_SOCK").filter(|p| !p.is_empty())
         && socket_has_keys(&socket)
     {

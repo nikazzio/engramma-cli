@@ -39,6 +39,7 @@ pub(crate) fn shell_quote(value: &str) -> String {
 
 pub(crate) struct Style {
     enabled: bool,
+    pub(crate) plain: bool,
     mocha: bool,
     warning: &'static str,
     icons: Icons,
@@ -104,6 +105,7 @@ impl Style {
         };
         Self {
             enabled,
+            plain,
             mocha,
             warning,
             icons,
@@ -121,6 +123,14 @@ impl Style {
             basic.into()
         };
         format!("{prefix}\x1b[{code}m{text}\x1b[0m")
+    }
+
+    pub(crate) fn error_icon(&self) -> &'static str {
+        match self.icons {
+            Icons::Ascii => "x",
+            Icons::Unicode => "✖",
+            Icons::Nerd => "\u{f00d}",
+        }
     }
 
     pub(crate) fn warning(&self) -> String {

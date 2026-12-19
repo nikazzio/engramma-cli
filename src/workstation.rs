@@ -9,9 +9,10 @@ use crate::{
     memory_report::MemoryReport,
     mise::Mise,
     profile::ComputerProfile,
-    program, project_destinations, project_sync, session, storage,
+    program, project_destinations, session, storage,
     style::{Style, shell_path},
     workspace_checks::{Audit, Mode},
+    workstation_checks,
 };
 use std::{
     collections::BTreeSet,
@@ -85,7 +86,7 @@ impl<'a> Arguments<'a> {
     }
 }
 
-fn git_address(source: &str) -> bool {
+pub(crate) fn git_address(source: &str) -> bool {
     source.split_once("://").is_some_and(|(scheme, _)| {
         scheme
             .as_bytes()
@@ -97,7 +98,7 @@ fn git_address(source: &str) -> bool {
     }) || crate::workspace_environment::ssh_host(source).is_some()
 }
 
-fn free(path: &Path) -> bool {
+pub(crate) fn free(path: &Path) -> bool {
     match path.symlink_metadata() {
         Ok(meta) => {
             meta.is_dir() && fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
@@ -211,7 +212,13 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
     Ok(Some(archive))
 }
 
-fn save_preferences(archive: &Path, profile: &ComputerProfile, args: &Arguments<'_>) -> Result<()> {
+fn save_preferences(
+    archive: &Path,
+    profile: &ComputerProfile,
+    args: &Arguments<'_>,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
     let agents = args
         .agents
         .or(profile.agents.selected.as_deref())
@@ -248,6 +255,18 @@ fn save_preferences(archive: &Path, profile: &ComputerProfile, args: &Arguments<
             ));
         }
     }
+    if args.agents.is_some() || args.memory.is_some() {
+        let mode = if args.dry { Mode::Dry } else { Mode::Apply };
+        crate::detach::profile_transition(
+            archive,
+            config,
+            style,
+            &profile.agents,
+            agents,
+            memory == "on",
+            mode,
+        )?;
+    }
     if args.dry || (args.agents.is_none() && args.memory.is_none() && args.integrations.is_none()) {
         return Ok(());
     }
@@ -257,10 +276,12 @@ fn save_preferences(archive: &Path, profile: &ComputerProfile, args: &Arguments<
     if args.agents.is_some() || args.memory.is_some() {
         let file = root.join("agent-profiles").join(&profile.archive_key);
         storage::Snapshot::read(&file)?.publish(format!("{agents} {memory}\n").as_bytes())?;
+        println!(" selection saved for this computer");
     }
     if let Some(request) = args.integrations {
         let file = root.join("integration-profiles").join(&profile.archive_key);
         storage::Snapshot::read(&file)?.publish(format!("{request}\n").as_bytes())?;
+        println!(" selection saved for this computer: {request}");
     }
     Ok(())
 }
@@ -270,18 +291,59 @@ pub(crate) fn run(
     words: &[&str],
     config: &Config,
     style: &Style,
+    plain: bool,
+    non_interactive: bool,
 ) -> Result<()> {
+    use std::io::{self, IsTerminal};
     let args = Arguments::parse(words)?;
-    if args.wizard {
-        return Err(Error::fail(
-            "The guided setup is not yet available in the Rust build.",
+    let interactive = !non_interactive
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && config::variable("TERM").is_some_and(|term| term != "dumb");
+    let requested = !args.inputs.is_empty()
+        || args.agents.is_some()
+        || args.memory.is_some()
+        || args.integrations.is_some()
+        || args.session.is_some();
+    if args.wizard && (!interactive || requested) {
+        return Err(Error::usage(
+            "setup",
+            "the guided setup needs an interactive terminal and no archive or agent options",
         ));
     }
+    let first = archive::select(explicit).map_or(true, |dir| {
+        let path = storage::path_hash(&dir)
+            .ok()
+            .map(|key| config::root().join("agent-profiles").join(key));
+        path.is_none_or(|path| !path.is_file())
+    });
+    if args.wizard || (!requested && first && interactive && !args.dry) {
+        return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
+    }
+    execute(explicit, &args, config, style)
+}
+
+pub(crate) fn apply(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let args = Arguments::parse(words)?;
+    execute(explicit, &args, config, style)
+}
+
+fn execute(
+    explicit: Option<&str>,
+    args: &Arguments<'_>,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
     let linked = !args.inputs.is_empty() && !args.dry;
     let archive = if args.inputs.is_empty() {
         archive::select(explicit)?
     } else {
-        let Some(archive) = attach(&args, style)? else {
+        let Some(archive) = attach(args, style)? else {
             return Ok(());
         };
         archive
@@ -293,34 +355,60 @@ pub(crate) fn run(
     };
     let mut log = RunLog::start(config);
     let profile = ComputerProfile::load(&archive, config, style)?;
-    save_preferences(&archive, &profile, &args)?;
+    save_preferences(&archive, &profile, args, config, style)?;
     if !args.dry {
         let mut memory = MemoryReport::default();
         archive_sync::receive(&archive, config, &mut log, &mut memory)?;
         memory.finish(&mut log);
+        crate::removed_links::report(&archive, true)?;
     }
     let profile = ComputerProfile::load(&archive, config, style)?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
-    println!(
-        " Engramma · setup{}",
-        if args.dry { " · local preview" } else { "" }
+    crate::report::header(
+        "setup",
+        if args.dry { "local preview" } else { "" },
+        Some(&profile),
+        config,
+        style,
+        args.verbose,
     );
     log.line("Engramma · setup");
     let audit = inspect(&archive, config, &profile, mode)?;
-    let failed = project_sync::report(&audit, style, &mut log, args.verbose);
+    let failed = crate::report::audit(&audit, style, &mut log, args.verbose);
     if mode == Mode::Apply && project_destinations::agent(&profile.agents, "claude") {
+        let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
+        let before = installation::fingerprint(&settings).ok();
         if let Some(value) = args.session {
             config.command(&["set", "session_start", value], style)?;
         } else {
             session::apply(&config.get("session_start"), style)?;
         }
+        if let Some(before) = before
+            && installation::record(&settings, &archive, &profile.archive_key, before.as_deref())
+                .is_err()
+        {
+            eprintln!(
+                " cannot record {} for the uninstall",
+                config::short(&settings)
+            );
+        }
+    } else if args.dry
+        && let Some(value) = args.session
+    {
+        println!(" {} would set session_start = {value}", style.cyan("◇"));
     }
     if failed && linked {
         eprintln!("archive linked, configuration to complete. Try again with: eng setup");
     }
-    let message = "Workstation configuration is incomplete in the Rust build.";
-    log.line(message);
-    Err(Error::fail(message))
+    crate::report::summary(
+        std::slice::from_ref(&audit),
+        style,
+        &mut log,
+        args.dry,
+        args.verbose,
+        failed,
+    );
+    if failed { Err(Error::fail("")) } else { Ok(()) }
 }
 
 pub(crate) fn inspect(
@@ -337,9 +425,6 @@ pub(crate) fn inspect(
         items: Vec::new(),
         repos: Vec::new(),
     };
-    for problem in config.problems() {
-        audit.notice(None, "warning", problem);
-    }
     let settings = config::root().join("config");
     if mode == Mode::Apply && !settings.exists() {
         match storage::create_if_missing(&settings, config::template().as_bytes()) {
@@ -362,6 +447,7 @@ pub(crate) fn inspect(
         }
     }
     command_links(&mut audit, archive, profile)?;
+    workstation_checks::commands(&mut audit, config)?;
     let mise = Mise::load();
     if mise.is_none() {
         audit.notice(None, "problem", "mise not installed");
@@ -378,6 +464,9 @@ pub(crate) fn inspect(
         let Some(name) = fields.next().filter(|name| seen.insert(*name)) else {
             continue;
         };
+        if profile.agents.selected.is_some() && matches!(name, "claude" | "codex" | "copilot") {
+            continue;
+        }
         let optional = fields.next() == Some("optional");
         let present = mise.as_ref().map_or_else(
             || program::find(name, std::env::var_os("PATH").as_deref()).is_some(),
@@ -392,25 +481,32 @@ pub(crate) fn inspect(
         };
         audit.notice(None, status, message);
     }
+    workstation_checks::shell(&mut audit, mise.as_ref(), &entries)?;
     global_links(&mut audit, archive, profile)?;
     let merge_mode = if mode == Mode::Apply {
         MergeMode::Run
     } else {
         MergeMode::Dry
     };
-    for outcome in global_settings::reconcile(archive, profile, merge_mode, mode == Mode::Apply)? {
+    let mut merge_ok = true;
+    for outcome in global_settings::reconcile(archive, profile, merge_mode, true)? {
         let source = outcome.source;
         match outcome.events {
-            Err(error) => audit.notice(
-                None,
-                "problem",
-                format!(
-                    "{source}: settings merge failed ({}). Try again with eng setup",
-                    error.message
-                ),
-            ),
+            Err(error) => {
+                merge_ok = false;
+                audit.notice(
+                    None,
+                    "problem",
+                    format!(
+                        "{source}: settings merge failed ({}). Try again with eng setup",
+                        error.message
+                    ),
+                );
+            }
             Ok(events) => {
                 for event in events {
+                    merge_ok &=
+                        !matches!(event.kind, Kind::Conflict | Kind::Invalid | Kind::Blocked);
                     let (status, message) = match event.kind {
                         Kind::Applied => (
                             if mode == Mode::Apply {
@@ -461,6 +557,8 @@ pub(crate) fn inspect(
             }
         }
     }
+    workstation_checks::claude_settings(&mut audit, archive, profile, merge_ok)?;
+    crate::workstation_agents::run(&mut audit, archive, profile)?;
     Ok(audit)
 }
 
@@ -533,6 +631,7 @@ fn command_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) -
 fn global_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) -> Result<()> {
     let global = archive.join("global");
     let homes = Homes::load();
+    let mut skipped = BTreeSet::new();
     for line in storage::read_optional(&global.join("links.txt"))?.lines() {
         let mut fields = line
             .split('#')
@@ -547,16 +646,13 @@ fn global_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) ->
             continue;
         };
         let tokens = fields.collect::<Vec<_>>();
-        if tokens.iter().any(|word| {
+        let disabled = tokens.iter().any(|word| {
             word.strip_prefix('@')
                 .is_some_and(|name| !profile.integrations.includes(name))
         }) || (profile.agents.selected.is_some()
             && homes
                 .agent(source, &target)
-                .is_some_and(|agent| !project_destinations::agent(&profile.agents, agent)))
-        {
-            continue;
-        }
+                .is_some_and(|agent| !project_destinations::agent(&profile.agents, agent)));
         let source_path = Path::new(source);
         if !source_path
             .components()
@@ -566,6 +662,11 @@ fn global_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) ->
             continue;
         }
         let file = global.join(source);
+        if disabled {
+            skipped.insert(file.clone());
+            crate::detach::release_integration(audit, archive, &target, &file, source)?;
+            continue;
+        }
         if !file.is_file() {
             audit.notice(
                 None,
@@ -574,28 +675,10 @@ fn global_links(audit: &mut Audit, archive: &Path, profile: &ComputerProfile) ->
             );
         } else if tokens.first() != Some(&"merge") {
             recorded_link(audit, archive, profile, &file, &target, source);
+        } else {
+            skipped.insert(file);
         }
     }
-    if project_destinations::agent(&profile.agents, "claude") {
-        let skills = archive.join("skills");
-        let home = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("skills");
-        if skills.is_dir() {
-            let mut entries = fs::read_dir(&skills)?.collect::<std::io::Result<Vec<_>>>()?;
-            entries.sort_by_key(fs::DirEntry::file_name);
-            for item in entries {
-                if item.path().is_dir() && !item.file_name().as_encoded_bytes().starts_with(b".") {
-                    let label = format!("skill {}", item.file_name().to_string_lossy());
-                    recorded_link(
-                        audit,
-                        archive,
-                        profile,
-                        &item.path(),
-                        &home.join(item.file_name()),
-                        &label,
-                    );
-                }
-            }
-        }
-    }
+    crate::portability::report(audit, archive, &[global, archive.join("skills")], &skipped)?;
     Ok(())
 }

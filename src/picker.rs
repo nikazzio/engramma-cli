@@ -251,6 +251,24 @@ fn fit(text: &str, max_width: usize) -> String {
 }
 
 pub(crate) fn select(title: &str, labels: &[String]) -> Result<Option<usize>> {
+    Ok(menu(title, labels, None)?.and_then(|items| items.first().copied()))
+}
+
+pub(crate) fn multi(
+    title: &str,
+    labels: &[String],
+    chosen: &[usize],
+) -> Result<Option<Vec<usize>>> {
+    menu(title, labels, Some(chosen))
+}
+
+fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Option<Vec<usize>>> {
+    let multiple = chosen.is_some();
+    let mut checked = chosen
+        .unwrap_or_default()
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>();
     let mut terminal = Terminal::open()?;
     let folded: Vec<_> = labels.iter().map(|label| label.to_lowercase()).collect();
     let mut query = String::new();
@@ -294,7 +312,20 @@ pub(crate) fn select(title: &str, labels: &[String]) -> Result<Option<usize>> {
             row(
                 index - start + 3,
                 if selected { "\x1b[7m" } else { "" },
-                &format!("{} {}", if selected { ">" } else { " " }, labels[label]),
+                &format!(
+                    "{} {}{}",
+                    if selected { ">" } else { " " },
+                    if multiple {
+                        if checked.contains(&label) {
+                            "[x] "
+                        } else {
+                            "[ ] "
+                        }
+                    } else {
+                        ""
+                    },
+                    labels[label]
+                ),
             );
         }
         if matching.is_empty() {
@@ -305,6 +336,8 @@ pub(crate) fn select(title: &str, labels: &[String]) -> Result<Option<usize>> {
             "\x1b[2m",
             if help {
                 "Home/End first/last  PgUp/PgDn page  Ctrl-U clear  ? close help"
+            } else if multiple {
+                "Up/Down  Space toggle  Enter accept  Esc cancel  ? help"
             } else {
                 "Up/Down  Enter select  Esc cancel  ? help"
             },
@@ -318,7 +351,14 @@ pub(crate) fn select(title: &str, labels: &[String]) -> Result<Option<usize>> {
         };
         match key {
             Key::Cancel => return Ok(None),
-            Key::Enter if !matching.is_empty() => return Ok(Some(matching[cursor])),
+            Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),
+            Key::Enter if !matching.is_empty() => return Ok(Some(vec![matching[cursor]])),
+            Key::Text(' ') if multiple && !matching.is_empty() => {
+                let item = matching[cursor];
+                if !checked.remove(&item) {
+                    checked.insert(item);
+                }
+            }
             Key::Up => cursor = cursor.saturating_sub(1),
             Key::Down => cursor += 1,
             Key::Home => cursor = 0,

@@ -149,7 +149,13 @@ pub(crate) fn run(
             .flat_map(|audit| &audit.items)
             .filter(|notice| notice.status == "problem")
             .count();
-    let incomplete = "Workstation configuration checks are incomplete in the Rust build.";
+    let incomplete = "The check is incomplete for this configuration in the Rust build.";
+    let pending = audits.iter().any(|audit| {
+        audit
+            .items
+            .iter()
+            .any(|notice| notice.status == "incomplete")
+    });
     log.line("Engramma · check");
     for (name, problems) in &groups {
         log.line(name);
@@ -168,83 +174,135 @@ pub(crate) fn run(
             log.line(&format!("   {} · {message}", notice.status));
         }
     }
-    if check_computer {
+    if pending {
         log.line(incomplete);
     }
-    let failed = problem_count > 0 || check_computer;
-    {
-        if json_output {
-            let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
-                json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
-            })).collect::<Vec<_>>();
-            let mut repos = Vec::new();
-            for audit in audits {
-                let detail = config::short(&audit.directory);
-                results.extend(audit.items.iter().map(|notice| {
-                    json!({
-                        "section": audit.name, "detail": detail, "repo": notice.repo,
-                        "status": notice.status, "message": notice.message, "suggestion": null
-                    })
-                }));
-                repos.extend(audit.repos.iter().map(|notice| json!({
-                    "section": audit.name, "repo": notice.repo, "status": notice.status, "message": notice.message
-                })));
-            }
-            if check_computer {
-                results.push(json!({
-                    "section": "check", "detail": null, "repo": null, "status": "warning",
-                    "message": incomplete, "suggestion": null
-                }));
-            }
-            println!(
-                "{:#}",
+    let failed = problem_count > 0 || pending;
+    if json_output {
+        let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
+            json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
+        })).collect::<Vec<_>>();
+        let mut repos = Vec::new();
+        for audit in &audits {
+            let detail = config::short(&audit.directory);
+            results.extend(audit.items.iter().filter(|notice| notice.safe_message.as_deref() != Some("")).map(|notice| {
                 json!({
-                    "format": "engramma.check", "version": 1, "ok": !failed, "exit_status": u8::from(failed),
-                    "problems": problem_count, "results": results, "repos": repos,
+                    "section": audit.name, "detail": detail, "repo": notice.repo,
+                    "status": notice.status, "message": notice.message, "suggestion": notice.suggestion
                 })
-            );
-        } else {
-            println!(
-                " Engramma · check · {}",
-                if refresh { "refresh" } else { "local check" }
-            );
-            let verbose = args.iter().any(|arg| matches!(*arg, "-v" | "--verbose"))
-                || config::variable("ENGRAMMA_VERBOSE").as_deref() == Some("1")
-                || config.get("density") == "detailed";
-            for (section, problems) in groups {
-                eprintln!(" {}", style.title(section));
-                for problem in problems {
-                    eprintln!("   {} {problem}", style.error("✗"));
-                }
+            }));
+            repos.extend(audit.repos.iter().map(|notice| json!({
+                "section": audit.name, "repo": notice.repo, "status": notice.status, "message": notice.message
+            })));
+        }
+        if pending {
+            results.push(json!({
+                "section": "check", "detail": null, "repo": null, "status": "warning",
+                "message": incomplete, "suggestion": null
+            }));
+        }
+        println!(
+            "{:#}",
+            json!({
+                "format": "engramma.check", "version": 1, "ok": !failed, "exit_status": u8::from(failed),
+                "problems": problem_count, "results": results, "repos": repos,
+            })
+        );
+    } else {
+        let verbose = crate::report::verbose(
+            config,
+            args.iter().any(|arg| matches!(*arg, "-v" | "--verbose")),
+        );
+        crate::report::header(
+            "check",
+            if refresh { "refresh" } else { "local check" },
+            Some(&profile),
+            config,
+            style,
+            verbose,
+        );
+        let width = config.get("width").parse::<usize>().unwrap_or(80);
+        if check_computer {
+            println!(" THIS COMPUTER");
+        }
+        for (section, problems) in groups {
+            let mut item = Audit {
+                mode: workspace_checks::Mode::Check,
+                review: false,
+                name: section.into(),
+                directory: dir.to_owned(),
+                items: Vec::new(),
+                repos: Vec::new(),
+            };
+            for problem in problems {
+                item.notice(None, "problem", problem);
             }
-            for audit in audits {
-                println!(
-                    " {}  {}",
-                    style.title(&audit.name),
-                    style.dim(&config::short(&audit.directory))
-                );
-                for notice in audit.items {
-                    if notice.status == "fine" && !verbose && check_computer {
+            audits.push(item);
+        }
+        let mut project_heading = false;
+        for audit in &audits {
+            if audit.name == "configuration" {
+                println!(" AGENTS");
+            }
+            if available.contains(&audit.name) && !project_heading {
+                println!(" WORKSPACE");
+                project_heading = true;
+            }
+            let problems = audit
+                .items
+                .iter()
+                .filter(|item| item.status == "problem")
+                .count();
+            let warnings = audit
+                .items
+                .iter()
+                .filter(|item| matches!(item.status, "warning" | "local"))
+                .count();
+            let outcome = if problems > 0 {
+                format!("  · {problems} to fix · [ FAIL ]")
+            } else if warnings > 0 {
+                format!(
+                    "  · {warnings} warning{}",
+                    if warnings == 1 { "" } else { "s" }
+                )
+            } else {
+                String::new()
+            };
+            println!(
+                " {}  {}{outcome}",
+                style.title(&audit.name),
+                style.dim(&config::short(&audit.directory))
+            );
+            if verbose || !check_computer {
+                for notice in &audit.items {
+                    if notice.status == "problem" && !verbose {
                         continue;
                     }
                     let label = notice
                         .repo
+                        .as_ref()
                         .map_or_else(String::new, |repo| format!("{repo}: "));
-                    if notice.status == "problem" {
-                        eprintln!("   {} {label}{}", style.error("✗"), notice.message);
-                    } else if notice.status == "fine" {
-                        println!("   {label}{}   [  OK  ]", notice.message);
-                    } else if notice.status == "warning" {
-                        println!("   {} {label}{}", style.warning(), notice.message);
-                    } else {
-                        println!("   {label}{}", notice.message);
-                    }
+                    let text = format!("     {label}{}", notice.message);
+                    println!("{}", crate::report::badge(&text, notice.status, width));
                 }
             }
-            if check_computer {
-                eprintln!("{incomplete}");
+        }
+        if check_computer && !args.contains(&"global") {
+            let missing = available
+                .iter()
+                .filter(|name| !audits.iter().any(|audit| &audit.name == *name))
+                .collect::<Vec<_>>();
+            if !missing.is_empty() {
+                println!(" not yet on this computer");
+                for name in missing {
+                    println!("   {name}  → eng sync {name}");
+                }
             }
         }
+        if pending {
+            eprintln!("{incomplete}");
+        }
+        crate::report::summary(&audits, style, &mut log, false, verbose, failed);
     }
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }

@@ -190,10 +190,11 @@ pub(crate) fn run(
     words: &[&str],
     config: &Config,
     style: &Style,
+    non_interactive: bool,
 ) -> Result<()> {
     let args = Arguments::parse(words)?;
     if args.names == ["global"] {
-        return crate::workstation::run(
+        return crate::workstation::apply(
             explicit,
             &words
                 .iter()
@@ -236,6 +237,7 @@ pub(crate) fn run(
         directory.as_deref(),
         &mut log,
         &mut memory,
+        non_interactive,
     );
     memory.finish(&mut log);
     log.line(&format!(
@@ -255,8 +257,29 @@ fn sync(
     directory: Option<&Path>,
     log: &mut RunLog,
     memory: &mut MemoryReport,
+    non_interactive: bool,
 ) -> Result<()> {
+    let git = Repository::new(archive);
+    let previous = git.probe(&["rev-parse", "HEAD"])?;
     let fetched = !args.dry && archive_sync::receive(archive, config, log, memory)?;
+    if let Some(previous) = &previous
+        && let Ok(previous) = std::str::from_utf8(previous)
+        && git
+            .probe(&[
+                "diff",
+                "--quiet",
+                previous.trim_end(),
+                "HEAD",
+                "--",
+                "global",
+                "skills",
+                "skills-ignore.txt",
+            ])?
+            .is_none()
+    {
+        println!(" Global updates received. To apply them: eng sync global.");
+    }
+    crate::removed_links::report(archive, !args.dry)?;
     let profile = ComputerProfile::load(archive, config, style)?;
     let jobs = select(archive, args, config, paths)?;
     let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
@@ -294,32 +317,53 @@ fn sync(
         review: false,
     };
     let mut failures = false;
+    let mut summaries = Vec::new();
+    let cancel = crate::project_progress::Cancellation::new()?;
+    let progress = crate::project_progress::Progress::start(config, style, args.dry);
     for job in &jobs {
         let mut git_results = Vec::new();
         if !args.dry {
             for repos in job.repos.chunks(threads.max(1)) {
+                let done = git_results.len();
                 let results = std::thread::scope(|scope| {
                     let workers = repos
                         .iter()
                         .map(|repo| {
                             let path = job.directory.join(&repo.folder);
                             let probes = &probes;
-                            scope.spawn(move || prepare_repo(repo, &path, probes))
+                            let cancel = &cancel;
+                            (
+                                &repo.folder,
+                                scope.spawn(move || prepare_repo(repo, &path, probes, cancel)),
+                            )
                         })
                         .collect::<Vec<_>>();
+                    if progress.active() {
+                        loop {
+                            let waiting = workers.iter().find(|(_, worker)| !worker.is_finished());
+                            let Some((repo, _)) = waiting else {
+                                break;
+                            };
+                            progress.line(&job.name, repo, done, job.repos.len());
+                            std::thread::sleep(std::time::Duration::from_millis(40));
+                        }
+                    }
                     workers
                         .into_iter()
-                        .map(|worker| {
+                        .map(|(_, worker)| {
                             worker
                                 .join()
-                                .unwrap_or_else(|_| Err("repository job failed".into()))
+                                .unwrap_or_else(|_| Err("repository job failed".to_owned().into()))
                         })
                         .collect::<Vec<_>>()
                 });
+                cancel.check()?;
                 git_results.extend(results);
             }
         }
+        progress.clear();
         let mut audit = inspector.workspace(&job.name, args.repo)?;
+        let mut branches = Vec::new();
         for (index, repo) in job.repos.iter().enumerate() {
             let path = job.directory.join(&repo.folder);
             match git_results.get(index) {
@@ -334,9 +378,25 @@ fn sync(
                         ),
                     );
                 }
-                Some(Ok(false)) => align(&mut audit, repo, &path, args.prune)?,
-                Some(Err(message)) => audit.notice(Some(&repo.folder), "problem", message),
-                None if path.join(".git").exists() => align(&mut audit, repo, &path, false)?,
+                Some(Ok(false)) => {
+                    if let Some(default) = align(&mut audit, repo, &path)? {
+                        branches.extend(crate::prune::collect(
+                            &mut audit,
+                            &repo.folder,
+                            &path,
+                            &default,
+                        )?);
+                    }
+                }
+                Some(Err(error)) => {
+                    audit.notice(Some(&repo.folder), "problem", &error.message);
+                    if !error.detail.is_empty() {
+                        audit.private(Some(&repo.folder), "info", error.detail.clone(), None);
+                    }
+                }
+                None if path.join(".git").exists() => {
+                    align(&mut audit, repo, &path)?;
+                }
                 None => audit.notice(
                     Some(&repo.folder),
                     "planned",
@@ -344,48 +404,33 @@ fn sync(
                 ),
             }
         }
-        failures |= report(&audit, style, log, args.verbose);
+        if !args.dry {
+            crate::prune::apply(&mut audit, &branches, config, args.prune, non_interactive)?;
+        }
+        failures |= crate::report::audit(&audit, style, log, args.verbose);
+        summaries.push(audit);
+        cancel.check()?;
     }
-    if !args.dry {
-        archive_sync::send(archive, &names, args.repo, fetched, &profile, log, memory)?;
+    if !args.dry
+        && let Err(error) =
+            archive_sync::send(archive, &names, args.repo, fetched, &profile, log, memory)
+    {
+        let mut item = Audit {
+            mode,
+            review: false,
+            name: "archive".into(),
+            directory: archive.to_owned(),
+            items: Vec::new(),
+            repos: Vec::new(),
+        };
+        item.notice(None, "problem", error.message);
+        failures |= crate::report::audit(&item, style, log, args.verbose);
+        summaries.push(item);
     }
+    crate::report::summary(&summaries, style, log, args.dry, args.verbose, failures);
     if failures {
         Err(Error::fail(""))
     } else {
         Ok(())
     }
-}
-
-pub(crate) fn report(audit: &Audit, style: &Style, log: &mut RunLog, verbose: bool) -> bool {
-    println!(
-        " {}  {}",
-        style.title(&audit.name),
-        style.dim(&config::short(&audit.directory))
-    );
-    let mut failures = false;
-    let verbose = verbose || config::variable("ENGRAMMA_VERBOSE").as_deref() == Some("1");
-    for item in &audit.items {
-        let repo = item
-            .repo
-            .as_deref()
-            .map_or_else(String::new, |name| format!("{name}: "));
-        log.line(&format!(
-            "   {} · {repo}{}",
-            item.status,
-            item.safe_message.as_deref().unwrap_or(&item.message)
-        ));
-        if item.status == "problem" {
-            failures = true;
-            eprintln!("   {} {repo}{}", style.error("✗"), item.message);
-        } else if item.status != "fine" || verbose {
-            let mark = match item.status {
-                "warning" => style.warning(),
-                "planned" => style.cyan("◇"),
-                "done" => style.ok("✓"),
-                _ => style.dim("·"),
-            };
-            println!("   {mark} {repo}{}", item.message);
-        }
-    }
-    failures
 }

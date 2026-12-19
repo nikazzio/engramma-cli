@@ -1,5 +1,5 @@
 use crate::{
-    Error, Result, config, destination,
+    Error, Result, config, destination, installation,
     integrations::Selection,
     json_merge::{self, Event, Mode, Options},
     profile::ComputerProfile,
@@ -169,14 +169,17 @@ pub(crate) fn reconcile(
             continue;
         }
         let archive_file = global.join(source);
+        let safe_destination = computer
+            .parent()
+            .map(destination::resolve)
+            .transpose()?
+            .is_some_and(|parent| !parent.starts_with(archive));
         if !Path::new(source)
             .components()
             .all(|part| matches!(part, std::path::Component::Normal(_)))
             || destination::resolve(&archive_file)? != archive_file
             || !computer.is_absolute()
-            || computer.parent().is_none_or(|parent| {
-                destination::resolve(parent).is_ok_and(|parent| parent.starts_with(archive))
-            })
+            || !safe_destination
         {
             outcomes.push(Outcome {
                 source: source.into(),
@@ -191,12 +194,21 @@ pub(crate) fn reconcile(
             if !convert_links {
                 continue;
             }
-            if mode != Mode::Run
-                || !std::fs::read_link(&computer).is_ok_and(|link| link == archive_file)
-            {
+            if !std::fs::read_link(&computer).is_ok_and(|link| link == archive_file) {
                 outcomes.push(Outcome {
                     source: source.into(),
                     events: Err(Error::fail("the link has changed")),
+                });
+                continue;
+            }
+            if mode == Mode::Dry {
+                outcomes.push(Outcome {
+                    source: source.into(),
+                    events: Ok(vec![Event {
+                        kind: crate::json_merge::Kind::Applied,
+                        path: String::new(),
+                        detail: "replace the symlink with a local settings file".into(),
+                    }]),
                 });
                 continue;
             }
@@ -204,6 +216,9 @@ pub(crate) fn reconcile(
         } else {
             mode
         };
+        let before = (convert_links && mode != Mode::Dry)
+            .then(|| installation::fingerprint(&computer).ok())
+            .flatten();
         let excluded = if computer == homes.claude.join("settings.json") {
             integrations.excluded_hooks.as_slice()
         } else {
@@ -222,6 +237,23 @@ pub(crate) fn reconcile(
             mode,
             &options,
         );
+        if events.is_ok()
+            && let Some(previous) = before
+            && installation::record(
+                &computer,
+                archive,
+                &profile.archive_key,
+                previous.as_deref(),
+            )
+            .is_err()
+        {
+            outcomes.push(Outcome {
+                source: source.into(),
+                events: Err(Error::fail(
+                    "cannot record the installed file for uninstall",
+                )),
+            });
+        }
         outcomes.push(Outcome {
             source: source.into(),
             events,
