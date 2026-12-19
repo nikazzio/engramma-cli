@@ -12,10 +12,54 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 from urllib.request import urlopen
 
 REPO = "nikazzio/engramma-cli"
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?")
+
+
+# Colors and icons of the active theme, passed by eng; empty outside a terminal.
+STYLE = {key: os.environ.get(f"ENGRAMMA_STYLE_{key.upper()}", "")
+         for key in ("title", "muted", "ok", "done", "error", "reset")}
+ICONS = {kind: os.environ.get(f"ENGRAMMA_ICON_{kind.upper()}", default)
+         for kind, default in (("ok", "o"), ("done", "+"), ("err", "x"))}
+BRAND = os.environ.get("ENGRAMMA_BRAND", "engramma")
+ARROW = os.environ.get("ENGRAMMA_ICON_ARROW", "->")
+
+
+def styled(kind, text):
+    return f"{STYLE[kind]}{text}{STYLE['reset']}" if STYLE[kind] else text
+
+
+def plain_entry(text):
+    """A changelog line without commit links: issue numbers and closes stay."""
+    text = re.sub(r"\s*\(\[[0-9a-f]{7,40}\]\([^)]*\)\)", "", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text).strip()
+    return re.sub(r", (closes .+)$", r" (\1)", text)
+
+
+def release_notes(section, width):
+    """Lines of one CHANGELOG section: version and date, groups, wrapped entries."""
+    heading, *body = section.strip().splitlines()
+    match = re.match(r"\[?([^\]\s]+)\]?(?:\([^)]*\))?\s*(?:\(([^)]*)\))?", heading)
+    title = match.group(1) + (f" · {match.group(2)}" if match.group(2) else "")
+    lines = ["", "  " + styled("title", title)]
+    seen = set()
+    for row in body:
+        if row.startswith("### "):
+            lines.append("    " + styled("title", row[4:].strip()))
+            seen = set()
+        elif row.startswith("* "):
+            entry = plain_entry(row[2:])
+            if entry not in seen:
+                seen.add(entry)
+                lines.extend(textwrap.wrap(entry, max(width, 40), initial_indent="      • ",
+                                           subsequent_indent="        "))
+        elif row.strip():
+            lines.extend(textwrap.wrap(plain_entry(row), max(width, 40), initial_indent="    ",
+                                       subsequent_indent="    "))
+    return lines
 
 
 def version_key(version):
@@ -115,7 +159,8 @@ def update(root):
         raise ValueError("Unrecognized installation version")
     newer = [v for v in release_versions() if version_key(v) > version_key(current)]
     if not newer:
-        print(f"Already up to date ({current}).")
+        print(f"{BRAND}  {styled('title', 'update')}  {styled('muted', current)}")
+        print(f" {styled('ok', ICONS['ok'])} Engramma is up to date")
         return
     version = newer[-1]
     with tempfile.TemporaryDirectory(prefix=".engramma-download-", dir=root.parent) as temporary:
@@ -123,9 +168,13 @@ def update(root):
         package.mkdir()
         unpack(version, package)
         notes = (package / "CHANGELOG.md").read_text()
+        width = int(os.environ.get("ENGRAMMA_WIDTH") or 80)
+        print(f"{BRAND}  {styled('title', 'update')}  {styled('muted', f'{current} {ARROW} {version}')}")
         for section in re.split(r"(?m)^## ", notes)[1:]:
             if any(re.match(r"\[?" + re.escape(v) + r"(?:[\s\]])", section) for v in newer):
-                print(section.strip())
+                print("\n".join(release_notes(section, width)))
+        print()
+        backup = None
         if os.path.lexists(root / ".git"):
             update_clone(root, version, package)
         else:
@@ -141,8 +190,9 @@ def update(root):
             exchange = ctypes.CDLL(None, use_errno=True).renameat2
             if exchange(-100, os.fsencode(root), -100, os.fsencode(backup), 2):
                 raise OSError(ctypes.get_errno(), "Cannot switch installation directories")
-            print(f"Previous installation kept in {backup}")
-    print(f"Updated Engramma to {version}.")
+    print(f" {styled('done', ICONS['done'])} Updated Engramma to {version}")
+    if backup:
+        print(styled("muted", f"   Previous installation kept in {str(backup).replace(str(Path.home()), '~', 1)}"))
 
 
 if __name__ == "__main__":
@@ -159,4 +209,4 @@ if __name__ == "__main__":
         finally:
             os.close(descriptor)
     except (AttributeError, KeyError, OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as error:
-        sys.exit(f"Update stopped: {error}")
+        sys.exit(f" {styled('error', ICONS['err'])} Update stopped: {error}")

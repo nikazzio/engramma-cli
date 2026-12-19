@@ -99,6 +99,27 @@ teardown() {
 	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "my notes" ]
 }
 
+@test "the personal note imports a team AGENTS.md and detach keeps the import" {
+	"$SYNC" sync demo >/dev/null
+	echo "team rules" >"$WORKSPACE/alpha/AGENTS.md"
+	git -C "$WORKSPACE/alpha" add AGENTS.md
+	git -C "$WORKSPACE/alpha" commit --quiet -m "team rules"
+
+	run "$SYNC" check demo
+	[[ "$output" == *"@import out of date"* ]]
+
+	"$SYNC" sync demo >/dev/null
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "$(printf '@AGENTS.md\n@%s' "$NOTES/repo-notes/alpha.md")" ]
+	run "$SYNC" check demo
+	[[ "$output" != *"CLAUDE.local.md coexist"* ]]
+
+	"$SYNC" detach demo >/dev/null
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "$(printf '@AGENTS.md\n\n%s' "$(cat "$NOTES/repo-notes/alpha.md")")" ]
+	run "$SYNC" sync demo
+	[[ "$output" != *"has its own content"* ]]
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "$(printf '@AGENTS.md\n@%s' "$NOTES/repo-notes/alpha.md")" ]
+}
+
 @test "warns about a leftover CLAUDE.md in the workspace folder" {
 	"$SYNC" sync demo >/dev/null
 	echo "# old" >"$WORKSPACE/CLAUDE.md"
@@ -166,7 +187,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[ "$(current_branch alpha)" = develop ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse develop)" ]
-	[[ "$output" == *"issue/finished → develop @ "*"· issue/finished merged into develop"* ]]
+	[[ "$output" == *"issue/finished -> develop @ "*"· issue/finished merged into develop"* ]]
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
@@ -608,7 +629,7 @@ EOF
 
 	run "$SYNC" check global
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"skill example → symlink ok"* ]]
+	[[ "$output" == *"skill example -> symlink ok"* ]]
 }
 
 @test "never overwrites a real skill folder with the same name" {
@@ -646,7 +667,7 @@ EOF
 	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 
 	run "$SYNC" sync global -n
-	[[ "$output" == *"skill example: is no longer in engramma → would remove the symlink"* ]]
+	[[ "$output" == *"skill example: is no longer in engramma -> would remove the symlink"* ]]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 
 	run "$SYNC" sync global
@@ -707,7 +728,7 @@ setup_full_workspace() {
 
 	run "$SYNC" detach all --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"symlink → copy"* ]]
+	[[ "$output" == *"symlink -> copy"* ]]
 	[ "$(snapshot)" = "$before" ]
 }
 
@@ -877,7 +898,7 @@ stable_output() {
 	git -C "$WORKSPACE/beta" reset --quiet --hard HEAD~1
 	second="$(stable_output sync demo --jobs 4)"
 	[ "$first" = "$second" ]
-	[[ "$first" == *"beta"*"main"*"→"* ]]
+	[[ "$first" == *"beta"*"main"*"->"* ]]
 	[[ "$first" == *"gamma"*"issue/open"*"still in progress"* ]]
 
 	git -C "$WORKSPACE/beta" reset --quiet --hard HEAD~1
@@ -1015,7 +1036,7 @@ EOF
 	"$SYNC" sync demo >/dev/null
 	run "$SYNC" list demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"● alpha"* ]]
+	[[ "$output" == *"* alpha"* ]]
 	[[ "$output" != *"not on this computer"* ]]
 }
 

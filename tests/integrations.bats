@@ -89,7 +89,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	local columns
 	columns="$(printf '   %-20s ' 'boost')"
-	[[ "$output" == *"${columns}●          ●        ●"* ]]
+	[[ "$output" == *"${columns}*          *        *"* ]]
 }
 
 @test "plugin integrations require an enabled plugin in Claude settings" {

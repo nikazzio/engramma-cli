@@ -52,7 +52,7 @@ install_fixture() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"would remove ~/.claude/settings.json"* ]]
 	[[ "$output" == *"would remove ~/.config/mise/config.toml"* ]]
-	[[ "$output" != *"mise/config.toml: symlink → copia"* ]]
+	[[ "$output" != *"mise/config.toml: symlink -> copia"* ]]
 	[ "$(snapshot)" = "$before" ]
 
 	run "$eng" detach all --uninstall
@@ -228,7 +228,7 @@ STUB
 	run "$SYNC" detach all --uninstall --dry-run
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"installation record unreadable"* ]]
-	[[ "$output" != *"symlink → copia"* ]]
+	[[ "$output" != *"symlink -> copia"* ]]
 
 	run "$SYNC" detach all --uninstall
 	chmod 700 "$registry"

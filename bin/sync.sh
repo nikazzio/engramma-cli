@@ -108,7 +108,7 @@ source "$LIB_DIR/integrations.sh"
 source "$LIB_DIR/session_start.sh"
 
 # Names a workspace cannot take: eng <name> would run the command instead.
-RESERVED_NAMES="check sync setup init list tools integrations agents save diff resolve note changes update new add log config status detach help session-start global all"
+RESERVED_NAMES="check sync setup init list tools integrations agents save diff resolve note changes search update new add log config status detach help session-start global all"
 
 
 usage() {
@@ -127,6 +127,7 @@ Commands
   resolve <ws>             review conflicting local and archive copies
   note <ws> [repo] <text>  append a personal note to the archive
   changes <ws>             show files changed since your last review
+  search <query>           search instructions, notes and memory across all workspaces
   update                   upgrade the program to a verified release
   sync [ws | global]       receives the archive, updates the repos and links the context,
                            then saves and pushes the notes and memory of the workspaces.
@@ -221,6 +222,7 @@ command_help() {
 		resolve) syntax='resolve <workspace>'; example='eng resolve studio' ;;
 		note) syntax='note <workspace> [repo] <text>'; example='eng note studio "Review the release"' ;;
 		changes) syntax='changes <workspace>'; example='eng changes studio' ;;
+		search) syntax='search <query> [--workspace <ws>] [--scope all|instructions|notes|memory] [--limit <n>] [--json]'; example='eng search "release checklist" --scope notes' ;;
 		update) syntax='update'; example='eng update' ;;
 		save) syntax='save <workspace | global> [<message>] [--require-push]'; example='eng save demo "Update the notes"' ;;
 		new) syntax='new <workspace> [<directory>]'; example='eng new demo clienti/demo' ;;
@@ -237,15 +239,19 @@ command_help() {
 	fi
 }
 
+# A usage error, in the style of the other outcomes: the reason after the
+# failure icon, the help command under it.
 fail_usage() {
 	JSON_READY=false
-	echo "$1" >&2
-	if [[ -n "${EXPLICIT_COMMAND:-}" ]]; then
-		echo "Help: eng $EXPLICIT_COMMAND --help" >&2
-	else
-		echo "Help: eng --help" >&2
-	fi
+	echo " ${RED}$ICON_ERR${RESET} $1" >&2
+	echo "   ${DIM}help:${RESET} ${CMD}eng ${EXPLICIT_COMMAND:+$EXPLICIT_COMMAND }--help${RESET}" >&2
 	exit 2
+}
+
+# The same message wherever a workspace name is unknown; $2 = global when the
+# command also accepts global.
+unknown_workspace() {
+	fail_usage "Unknown workspace: '$1' (available: $(available_workspaces)${2:+, or global})"
 }
 
 COMMAND=check
@@ -257,6 +263,9 @@ REQUESTED_CLAUDE_MEMORY=""
 REQUESTED_PATH=""
 REQUESTED_REPO=""
 REQUESTED_JOBS=""
+SEARCH_WORKSPACE=""
+SEARCH_SCOPE="all"
+SEARCH_LIMIT="30"
 REQUIRE_PUSH=false
 REQUESTED_UNINSTALL=false
 PRUNE=false
@@ -289,7 +298,7 @@ case "${1:-}" in
 		esac
 		exit 0
 		;;
-	check | sync | setup | init | detach | list | session-start | status | tools | save | diff | resolve | note | changes | update | new | add | log | config | integrations | agents)
+	check | sync | setup | init | detach | list | session-start | status | tools | save | diff | resolve | note | changes | search | update | new | add | log | config | integrations | agents)
 		COMMAND="$1"
 		EXPLICIT_COMMAND="$1"
 		shift
@@ -308,7 +317,7 @@ done
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--)
-			[[ "$COMMAND" == note ]] || fail_usage "Unexpected --"
+			[[ "$COMMAND" == note || "$COMMAND" == search ]] || fail_usage "Unexpected --"
 			shift
 			WORKSPACES+=("$@")
 			break
@@ -381,6 +390,24 @@ while [[ $# -gt 0 ]]; do
 			[[ "$COMMAND" == status ]] || fail_usage "--short only works with status"
 			STATUS_SHORT=true
 			;;
+		--workspace)
+			[[ "$COMMAND" == search ]] || fail_usage "--workspace only works with search"
+			[[ $# -ge 2 && -n "$2" && "$2" != -* ]] || fail_usage "Missing workspace after --workspace"
+			SEARCH_WORKSPACE="$2"
+			shift
+			;;
+		--scope)
+			[[ "$COMMAND" == search ]] || fail_usage "--scope only works with search"
+			[[ "${2:-}" =~ ^(all|instructions|notes|memory)$ ]] || fail_usage "--scope needs all, instructions, notes or memory"
+			SEARCH_SCOPE="$2"
+			shift
+			;;
+		--limit)
+			[[ "$COMMAND" == search ]] || fail_usage "--limit only works with search"
+			[[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || fail_usage "Missing number after --limit"
+			SEARCH_LIMIT="$2"
+			shift
+			;;
 		-*)
 			case "$COMMAND" in
 				save | new | add | init | log | config | integrations | agents | session-start | status)
@@ -407,8 +434,8 @@ fi
 if $REFRESH && [[ "$COMMAND" != check ]]; then
 	fail_usage "--refresh only works with check"
 fi
-if $JSON_OUTPUT && [[ "$COMMAND" != check && "$COMMAND" != list ]]; then
-	fail_usage "--json only works with check and list"
+if $JSON_OUTPUT && [[ "$COMMAND" != check && "$COMMAND" != list && "$COMMAND" != search ]]; then
+	fail_usage "--json only works with check, list and search"
 fi
 if $JSON_OUTPUT && [[ "$COMMAND" == check ]]; then JSON_READY=true; fi
 if [[ -n "$REQUESTED_JOBS" ]] || $PRUNE; then
@@ -475,13 +502,24 @@ case "$COMMAND" in
 	detach)
 		((${#WORKSPACES[@]} == 1)) || fail_usage "eng detach needs a workspace, or global or all"
 		;;
+	search)
+		((${#WORKSPACES[@]} >= 1)) || fail_usage "Usage: eng search <query> [--workspace <ws>] [--scope all|instructions|notes|memory] [--limit <n>] [--json]"
+		;;
 esac
 
-if [[ "$COMMAND" == update ]]; then python3 "$LIB_DIR/update.py" "$PROGRAM_DIR" "${ENGRAMMA_DIR:-}"; exit $?; fi
+if [[ "$COMMAND" == update ]]; then
+	output_width
+	ENGRAMMA_BRAND="$(brand engramma)" ENGRAMMA_STYLE_TITLE="$TITLE" ENGRAMMA_STYLE_MUTED="$DIM" \
+		ENGRAMMA_STYLE_OK="$GREEN" ENGRAMMA_STYLE_DONE="$DONE" ENGRAMMA_STYLE_ERROR="$RED" ENGRAMMA_STYLE_RESET="$RESET" \
+		ENGRAMMA_ICON_OK="$ICON_OK" ENGRAMMA_ICON_DONE="$ICON_DONE" ENGRAMMA_ICON_ERR="$ICON_ERR" ENGRAMMA_ICON_ARROW="$ICON_ARROW" \
+		ENGRAMMA_WIDTH="$OUTPUT_WIDTH" \
+		python3 "$LIB_DIR/update.py" "$PROGRAM_DIR" "${ENGRAMMA_DIR:-}"
+	exit $?
+fi
 if [[ "$COMMAND" == log ]]; then show_last_log; exit $?; fi
 if [[ "$COMMAND" == config ]]; then config_command "${WORKSPACES[@]}"; exit $?; fi
 if ! $HAS_ARCHIVE; then
-	if [[ "$COMMAND" == list ]] && $JSON_OUTPUT; then
+	if [[ "$COMMAND" == list && $JSON_OUTPUT == true ]] || [[ "$COMMAND" == search ]]; then
 		echo "$ARCHIVE_ERROR" >&2
 		exit 1
 	fi
@@ -490,6 +528,17 @@ if ! $HAS_ARCHIVE; then
 		exit 1
 	fi
 	run_without_archive
+fi
+if [[ "$COMMAND" == search ]]; then
+	search_query="${WORKSPACES[*]}"
+	search_args=(search "$ENGRAMMA_DIR" "$search_query" --scope "$SEARCH_SCOPE" --limit "$SEARCH_LIMIT")
+	[[ -n "$SEARCH_WORKSPACE" ]] && search_args+=(--workspace "$SEARCH_WORKSPACE")
+	if $JSON_OUTPUT; then
+		"$PYTHON" -I "$LIB_DIR/search.py" "${search_args[@]}" --json >&3
+	else
+		"$PYTHON" -I "$LIB_DIR/search.py" "${search_args[@]}"
+	fi
+	exit $?
 fi
 if [[ "$COMMAND" == status ]] && $STATUS_SHORT; then status_line; exit 0; fi
 
@@ -510,7 +559,7 @@ if [[ -n "$REQUESTED_AGENTS$REQUESTED_CLAUDE_MEMORY" ]]; then resolve_agent_requ
 
 case "$COMMAND" in
 	note | diff | changes | resolve)
-		is_workspace "${WORKSPACES[0]}" || fail_usage "Unknown workspace: ${WORKSPACES[0]}"
+		is_workspace "${WORKSPACES[0]}" || unknown_workspace "${WORKSPACES[0]}"
 		WORKSPACE_NAME="${WORKSPACES[0]}" WORKSPACE_NOTES_DIR="$ENGRAMMA_DIR/workspaces/${WORKSPACES[0]}"
 		case "$COMMAND" in
 			note) append_note "${WORKSPACES[@]:1}"; exit $? ;;
@@ -520,7 +569,7 @@ case "$COMMAND" in
 		;;
 	agents) agents_command; exit $? ;;
 	save | new | add)
-		echo "Archive: $(tilde "$ENGRAMMA_DIR")"
+		command_title "$COMMAND ${WORKSPACES[0]:-}" "$(tilde "$ENGRAMMA_DIR")"
 		case "$COMMAND" in
 			save)
 				start_log
@@ -562,7 +611,7 @@ if [[ "$COMMAND" == detach && "${WORKSPACES[0]}" == all ]]; then
 fi
 
 for name in "${WORKSPACES[@]}"; do
-	is_workspace "$name" || fail_usage "Unknown workspace: '$name' (available: $(available_workspaces))"
+	is_workspace "$name" || unknown_workspace "$name"
 done
 REPO_JOBS="${REQUESTED_JOBS:-$(configured_repo_jobs)}"
 
@@ -635,16 +684,16 @@ list_workspaces() {
 			shown="${url#*@}" shown="${shown#*://}" shown="${shown/://}" shown="${shown%.git}"
 			repo_dir="$WORKSPACE_DIR/$folder"
 			if checkout_present "$repo_dir"; then
-				mark="${GREEN}●${RESET}"
+				mark="${GREEN}$ICON_ON${RESET}"
 			else
-				mark="${DIM}○${RESET}"
+				mark="${DIM}$ICON_OFF${RESET}"
 			fi
 			printf '   %s %s%-*s%s  %s%-8s%s %s%s%s\n' "$mark" "$TEXT" "$width" "$folder" "$RESET" \
 				"$REF" "${branch:-auto}" "$RESET" "$DIM" "$shown" "$RESET"
 		done
 	done
 	echo ""
-	echo "   ${GREEN}●${RESET} ${DIM}cloned on this computer   ${RESET}${DIM}○ not cloned yet · auto = develop if it exists, otherwise main${RESET}"
+	echo "   ${GREEN}$ICON_ON${RESET} ${DIM}cloned on this computer   ${RESET}${DIM}$ICON_OFF not cloned yet · auto = develop if it exists, otherwise main${RESET}"
 }
 
 # Stack the two sides when the terminal is too narrow for aligned columns.
@@ -673,10 +722,10 @@ status_summary() {
 		if $upstream; then line="${GREEN}$ICON_OK${RESET} all saved and sent"; else line="local archive only"; fi
 	else
 		line=""
-		((changed)) && line+="${YELLOW}●$changed${RESET} to save"
-		((ahead)) && line+="${line:+ }${YELLOW}↑$ahead${RESET} to send"
+		((changed)) && line+="${YELLOW}$ICON_ON$changed${RESET} to save"
+		((ahead)) && line+="${line:+ }${YELLOW}$ICON_UP$ahead${RESET} to send"
 	fi
-	((behind)) && line+=" ${CYAN}↓$behind${RESET} to receive"
+	((behind)) && line+=" ${CYAN}$ICON_DOWN$behind${RESET} to receive"
 	while read -r name; do
 		[[ -n "$name" ]] || continue
 		load_workspace "$name"
@@ -732,7 +781,7 @@ status_summary() {
 			echo "  The project work listed below is still local."
 		fi
 	else
-		echo "$(brand engramma)  Archive  $line · $inventory"
+		echo "$(brand engramma)  ${TITLE}Archive${RESET}  $line · $inventory"
 	fi
 	$upstream || $STATUS_VERBOSE || echo "  No upstream configured for this archive."
 	if ((${#project_work[@]})); then
@@ -854,6 +903,8 @@ workspace_steps() {
 		check_absolute_paths "$WORKSPACE_NOTES_DIR"
 	fi
 	process_repos
+	section "context health"
+	check_context_health
 	block_end
 }
 
@@ -870,7 +921,7 @@ report_absent_workspaces() {
 	BLOCK_EXPANDED=true
 	local name
 	for name in "${absent[@]}"; do
-		info "${BOLD}$name${RESET}  ${DIM}→ eng sync $name${RESET}"
+		info "${BOLD}$name${RESET}  ${DIM}$ICON_ARROW eng sync $name${RESET}"
 	done
 	block_end
 }

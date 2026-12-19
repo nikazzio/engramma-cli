@@ -23,7 +23,7 @@ ensure_link() {
 
 	if [[ -L "$link" ]]; then
 		if [[ "$(readlink "$link")" == "$target" ]]; then
-			fine "${REF}$label${RESET} → symlink ok"
+			fine "${REF}$label${RESET} $ICON_ARROW symlink ok"
 		else
 			problem "${REF}$label${RESET}: symlink to $(path "$(readlink "$link")"), not to engramma: leaving it alone"
 		fi
@@ -42,7 +42,7 @@ ensure_link() {
 
 	if [[ -f "$link" && -f "$target" ]] && cmp -s "$link" "$target"; then
 		case "$MODE" in
-			dry) would "${REF}$label${RESET}: identical copy of engramma's file → would replace it with the symlink" ;;
+			dry) would "${REF}$label${RESET}: identical copy of engramma's file $ICON_ARROW would replace it with the symlink" ;;
 			check) problem "${REF}$label${RESET}: identical copy of engramma's file in place of the symlink ${DIM}(eng sync replaces it)${RESET}" ;;
 			*)
 				if replace_global_link "$target" "$link"; then
@@ -63,12 +63,12 @@ ensure_link() {
 	fi
 
 	case "$MODE" in
-		dry) would "${REF}$label${RESET} → symlink to $(path "$target")" ;;
+		dry) would "${REF}$label${RESET} $ICON_ARROW symlink to $(path "$target")" ;;
 		check) problem "${REF}$label${RESET}: symlink missing" ;;
 		*)
 			if { [[ -e "$target" ]] || mkdir -p -- "$target"; } &&
 				mkdir -p -- "${link%/*}" && ln -sT -- "$target" "$link"; then
-				ok "${REF}$label${RESET} → symlink created ${DIM}($(path "$target"))${RESET}"
+				ok "${REF}$label${RESET} $ICON_ARROW symlink created ${DIM}($(path "$target"))${RESET}"
 			else
 				problem "$label: cannot create the link $(path "$link")"
 			fi
@@ -212,11 +212,11 @@ ensure_excluded() {
 	fi
 
 	case "$MODE" in
-		dry) would "${FILE}$pattern${RESET} → .git/info/exclude" ;;
+		dry) would "${FILE}$pattern${RESET} $ICON_ARROW .git/info/exclude" ;;
 		check) problem "${FILE}$pattern${RESET} is not in .git/info/exclude" ;;
 		*)
 			if append_exclusion "$exclude_file" "$pattern"; then
-				ok "${FILE}$pattern${RESET} → .git/info/exclude"
+				ok "${FILE}$pattern${RESET} $ICON_ARROW .git/info/exclude"
 			else
 				problem "$pattern: cannot update the Git exclusions"
 				return 1
@@ -241,19 +241,40 @@ write_repo_note() (
 # Include HEAD so staging a deletion cannot turn a team path into a personal
 # one. A failed lookup never grants permission to replace a file.
 repo_path_untracked() {
-	local tracked
-	if ! tracked="$(git -C "$1" ls-files --with-tree=HEAD -- ":(literal)$2" 2>/dev/null)"; then
+	local tracked tree=(--with-tree=HEAD)
+	# Before the first commit there is no HEAD to compare: the index alone is
+	# checked, only when HEAD is a branch that does not exist yet.
+	if ! git -C "$1" rev-parse --verify --quiet HEAD >/dev/null 2>&1 &&
+		git -C "$1" symbolic-ref --quiet HEAD >/dev/null 2>&1 &&
+		! git -C "$1" show-ref --verify --quiet "$(git -C "$1" symbolic-ref --quiet HEAD)"; then
+		tree=()
+	fi
+	if ! tracked="$(git -C "$1" ls-files "${tree[@]}" -- ":(literal)$2" 2>/dev/null)"; then
 		problem "$2: cannot verify the Git index and current commit, leaving the path untouched"
 		return 2
 	fi
 	[[ -z "$tracked" ]]
 }
 
+# Claude Code counts CLAUDE.local.md as a CLAUDE.md and then stops reading
+# AGENTS.md by default. Where the team keeps AGENTS.md without a CLAUDE.md, the
+# note file imports it before the personal note.
+repo_note_imports_agents() {
+	[[ -f "$1/AGENTS.md" && ! -e "$1/CLAUDE.md" ]]
+}
+
+# True when $1 is a note file written by engramma for the note $2, with or
+# without the AGENTS.md import.
+is_repo_note_import() {
+	[[ "$1" == "@$2" || "$1" == "@AGENTS.md"$'\n'"@$2" ]]
+}
+
 ensure_repo_note() {
 	local repo="$1" name="$2"
 	local note="$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
 	local file="$repo/$REPO_NOTE_FILE"
-	local expected="@$note"
+	local expected="@$note" current=""
+	if repo_note_imports_agents "$repo"; then expected="@AGENTS.md"$'\n'"$expected"; fi
 
 	[[ -f "$note" ]] || return 0
 	if ! repo_path_untracked "$repo" "$REPO_NOTE_FILE"; then
@@ -264,16 +285,20 @@ ensure_repo_note() {
 		problem "${FILE}$REPO_NOTE_FILE${RESET}: invalid note destination"
 		return
 	fi
-	if [[ -f "$file" && "$(cat "$file")" == "$expected" ]]; then
-		fine "${FILE}$REPO_NOTE_FILE${RESET} → @import ok"
-	elif [[ -f "$file" ]] && ! cmp -s -- "$file" "$note"; then
+	[[ -f "$file" ]] && current="$(cat -- "$file")"
+	if [[ -f "$file" && "$current" == "$expected" ]]; then
+		fine "${FILE}$REPO_NOTE_FILE${RESET} $ICON_ARROW @import ok"
+	elif [[ -f "$file" ]] && ! is_repo_note_import "$current" "$note" && ! cmp -s -- "$file" "$note" \
+		&& [[ "$current" != "@AGENTS.md"$'\n\n'"$(cat -- "$note")" ]]; then
 		problem "${FILE}$REPO_NOTE_FILE${RESET} has its own content: not overwriting it ${DIM}(move it to repo-notes/$name.md)${RESET}"
 		return
 	else
 		case "$MODE" in
-			dry) would "${FILE}$REPO_NOTE_FILE${RESET} → @import of the personal note" ;;
+			dry) would "${FILE}$REPO_NOTE_FILE${RESET} $ICON_ARROW @import of the personal note" ;;
 			check)
-				if [[ -f "$file" ]]; then
+				if is_repo_note_import "$current" "$note"; then
+					problem "${FILE}$REPO_NOTE_FILE${RESET}: @import out of date ${DIM}(eng sync updates it)${RESET}"
+				elif [[ -f "$file" ]]; then
 					problem "${FILE}$REPO_NOTE_FILE${RESET}: copy of the note in place of the @import ${DIM}(eng sync replaces it)${RESET}"
 				else
 					problem "${FILE}$REPO_NOTE_FILE${RESET} missing: Claude does not load the personal note"
@@ -282,7 +307,7 @@ ensure_repo_note() {
 			*)
 				ensure_excluded "$repo" "$REPO_NOTE_FILE" || return
 				if write_repo_note "$file" "$expected"; then
-					ok "${FILE}$REPO_NOTE_FILE${RESET} updated → @$(path "$note")"
+					ok "${FILE}$REPO_NOTE_FILE${RESET} updated $ICON_ARROW @$(path "$note")"
 				else
 					problem "${FILE}$REPO_NOTE_FILE${RESET}: note write failed"
 				fi
@@ -426,7 +451,7 @@ ensure_worktree_include() {
 	if ((${#WORKTREE_INCLUDE_ENTRIES[@]} == 0)); then
 		[[ -f "$file" ]] || return 0
 		case "$MODE" in
-			dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: no personal files → would remove it" ;;
+			dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: no personal files $ICON_ARROW would remove it" ;;
 			check) problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} lists files no longer linked ${DIM}(eng sync removes it)${RESET}" ;;
 			*)
 				if rm -f -- "$file"; then ok "${FILE}$WORKTREE_INCLUDE_FILE${RESET} removed: no personal files"; else problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: removal failed"; fi
@@ -441,11 +466,11 @@ ensure_worktree_include() {
 	}
 	ensure_excluded "$repo" "/$WORKTREE_INCLUDE_FILE" || return 0
 	if [[ -f "$file" && "$(cat -- "$file")" == "$expected" ]]; then
-		fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees"
+		fine "${FILE}$WORKTREE_INCLUDE_FILE${RESET} $ICON_ARROW personal files for new worktrees"
 		return 0
 	fi
 	case "$MODE" in
-		dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees" ;;
+		dry) would "${FILE}$WORKTREE_INCLUDE_FILE${RESET} $ICON_ARROW personal files for new worktrees" ;;
 		check)
 			if [[ -f "$file" ]]; then
 				problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET} is out of date ${DIM}(eng sync rewrites it)${RESET}"
@@ -455,7 +480,7 @@ ensure_worktree_include() {
 			;;
 		*)
 			if write_repo_note "$file" "$expected"; then
-				ok "${FILE}$WORKTREE_INCLUDE_FILE${RESET} → personal files for new worktrees"
+				ok "${FILE}$WORKTREE_INCLUDE_FILE${RESET} $ICON_ARROW personal files for new worktrees"
 			else
 				problem "${FILE}$WORKTREE_INCLUDE_FILE${RESET}: write failed"
 			fi
@@ -620,7 +645,7 @@ remove_orphan_skill_links() {
 		[[ "$target" == "$ENGRAMMA_DIR/skills/"* && ! -e "$target" ]] || continue
 		name="$(basename "$link")"
 		case "$MODE" in
-			dry) would "${REF}skill $name${RESET}$where: is no longer in engramma → would remove the symlink" ;;
+			dry) would "${REF}skill $name${RESET}$where: is no longer in engramma $ICON_ARROW would remove the symlink" ;;
 			check) problem "${REF}skill $name${RESET}$where: is no longer in engramma, symlink left behind ${DIM}(eng sync removes it)${RESET}" ;;
 			*)
 				rm "$link"
@@ -717,8 +742,56 @@ review_conflict() {
 		repo_path_untracked "${computer%/*}" "${computer##*/}" || return 1
 	fi
 	$IS_INTERACTIVE || return 1
-	python3 "$LIB_DIR/resolve.py" "$archive" "$computer" "$BACKUP_DIR" </dev/tty >/dev/tty
+	ENGRAMMA_STYLE_ADDED="$GREEN" ENGRAMMA_STYLE_REMOVED="$RED" ENGRAMMA_STYLE_MUTED="$DIM" ENGRAMMA_STYLE_COMMAND="$CMD" \
+		ENGRAMMA_STYLE_ERROR="$RED" ENGRAMMA_STYLE_RESET="$RESET" ENGRAMMA_ICON_ERR="$ICON_ERR" \
+		python3 "$LIB_DIR/resolve.py" "$archive" "$computer" "$BACKUP_DIR" </dev/tty >/dev/tty
 	status=$?
 	((status == 0)) || return 1
 	ok "Copies agree: $(path "$computer")"
 }
+
+# Check MEMORY.md startup limits, combined agent instruction budgets, broken
+# local @import / docs/ references, and AGENTS.md / CLAUDE.md coexistence.
+check_context_health() {
+	local agent enabled=() agents_csv="" budget codex_limit=0
+	local entry folder repo_args=() output message suggestion found=false
+	for agent in "${KNOWN_AGENTS[@]}"; do
+		agent_enabled "$agent" && enabled+=("$agent")
+	done
+	((${#enabled[@]})) || return 0
+	agents_csv="$(IFS=,; printf '%s' "${enabled[*]}")"
+	budget="$(config_value context_budget_bytes)"
+	if agent_enabled codex; then
+		if [[ -z "$CODEX_MAX_BYTES" ]] && ! CODEX_MAX_BYTES="$(codex_instruction_limit)"; then
+			CODEX_MAX_BYTES=unknown
+		fi
+		[[ "$CODEX_MAX_BYTES" =~ ^[0-9]+$ ]] && codex_limit="$CODEX_MAX_BYTES"
+	fi
+	while IFS= read -r entry; do
+		read -r folder _ <<<"$entry"
+		case "$folder" in "" | . | .. | .git | _workspace | -* | */* | *[[:cntrl:]]*) continue ;; esac
+		[[ -d "$WORKSPACE_DIR/$folder" ]] || continue
+		repo_args+=(--repo "$folder=$WORKSPACE_DIR/$folder")
+	done < <(selected_repo_entries)
+	output="$("$PYTHON" "$LIB_DIR/context_lint.py" \
+		--global-dir "$GLOBAL_DIR" \
+		--workspace-notes-dir "$WORKSPACE_NOTES_DIR" \
+		--workspace-dir "$WORKSPACE_DIR" \
+		--agents "$agents_csv" \
+		--budget-bytes "$budget" \
+		--codex-max-bytes "$codex_limit" \
+		--codex-home "$CODEX_HOME_DIR" \
+		--requested-repo "${REQUESTED_REPO:-}" \
+		"${repo_args[@]}")" || {
+		warn "Context health check failed"
+		return 0
+	}
+	while IFS=$'\x1f' read -r message suggestion; do
+		[[ -n "$message" ]] || continue
+		found=true
+		warn "$message"
+		[[ -z "$suggestion" ]] || fix_with 60 "$suggestion"
+	done <<<"$output"
+	$found || fine "context files within limits"
+}
+

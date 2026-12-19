@@ -38,9 +38,9 @@ print_memory_inventory() {
 			totals+=("$count $label")
 		done
 		(("${#totals[@]}")) || continue
-		if ! $shown; then put " Claude memory · inventory"; shown=true; fi
+		if ! $shown; then put " ${TITLE}Claude memory${RESET} ${DIM}· inventory${RESET}"; shown=true; fi
 		printf -v line '%s · ' "${totals[@]}"
-		put "   $operation · ${line% · }"
+		put "   $operation ${DIM}·${RESET} ${line% · }"
 	done
 	if $VERBOSE; then
 		for line in "${MEMORY_DETAILS[@]}"; do printf '%s\n' "$line"; done
@@ -48,7 +48,7 @@ print_memory_inventory() {
 		for line in "${MEMORY_DIAGNOSTICS[@]}"; do printf '%s\n' "$line"; done
 	fi
 	if $shown || (("${#MEMORY_DIAGNOSTICS[@]}")); then
-		[[ -z "$LOG_FILE" ]] || put "   Per-file detail: eng log"
+		[[ -z "$LOG_FILE" ]] || put "   ${DIM}per-file detail:${RESET} ${CMD}eng log${RESET}"
 		put ""
 	fi
 	return 0

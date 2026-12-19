@@ -100,7 +100,7 @@ teardown() {
 	[ ! -e "$program/global" ]
 	run "$program/bin/sync.sh" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Set up this computer with "* ]]
+	[[ "$output" == *"set up this computer: "* ]]
 	[ ! -e "$HOME/.local/bin/eng" ]
 
 	run "$program/bin/sync.sh" setup

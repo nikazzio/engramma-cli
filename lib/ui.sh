@@ -502,10 +502,16 @@ logs_newest_first() {
 # A hint or diagnostic can be repeated in a block and in the final summary.
 # Omit its literal value before terminal line wrapping splits it into pieces.
 PRIVATE_LOG_VALUES=()
+# Kept longest first: a shorter value replaced first could leave the rest of a
+# longer one, such as the arguments after "curl … | bash", in the log.
 keep_off_log() {
-	local value
+	local value index
 	for value in "$@"; do
-		[[ -z "$value" ]] || PRIVATE_LOG_VALUES+=("$value")
+		[[ -n "$value" ]] || continue
+		for ((index = 0; index < ${#PRIVATE_LOG_VALUES[@]}; index++)); do
+			((${#value} > ${#PRIVATE_LOG_VALUES[index]})) && break
+		done
+		PRIVATE_LOG_VALUES=("${PRIVATE_LOG_VALUES[@]:0:index}" "$value" "${PRIVATE_LOG_VALUES[@]:index}")
 	done
 }
 
@@ -527,7 +533,12 @@ show_tool_output() {
 	local line
 	while IFS= read -r line; do
 		[[ -n "${line//[[:space:]]/}" ]] || continue
-		trail_line "$line"
+		# Without the live zone (--plain, NO_COLOR, a pipe) the line is printed.
+		if [[ -n "$LIVE_DIR" ]]; then
+			trail_line "$line"
+		else
+			screen_line "     $line"
+		fi
 	done <<<"$1"
 }
 
@@ -1112,7 +1123,7 @@ print_notes() {
 		[[ "$kind" == "$wanted" ]] || continue
 		printf -v pad '%*s' $((width - ${#where})) ''
 		put "   ${REPO}$where${RESET}$pad  ${TEXT}$message${RESET}"
-		[[ -n "$step" ]] && put "   $pad${where//?/ }  ${RULE}→${RESET} $step"
+		[[ -n "$step" ]] && put "   $pad${where//?/ }  ${RULE}$ICON_ARROW${RESET} $step"
 	done
 	put ""
 }
@@ -1264,6 +1275,12 @@ print_logo() {
 	put "   ${DIM}personal context for agents, versioned and projected onto every machine${RESET}"
 }
 
+# The first line of a command that is not a full run, as eng status prints it:
+# the brand word, the command in the title color and details in grey.
+command_title() {
+	echo "$(brand engramma)  ${TITLE}${1% }${RESET}${2:+  ${DIM}$2${RESET}}"
+}
+
 print_header() {
 	local mode_label
 	case "$MODE" in
@@ -1277,13 +1294,13 @@ print_header() {
 			;;
 		*) mode_label="" ;;
 	esac
-	# Standard: the logo only when setting up, a line of title otherwise.
-	if ! $VERBOSE && [[ "$1" != setup* ]]; then
+	# Standard: the logo for setup and sync, a line of title otherwise.
+	if ! $VERBOSE && [[ "$1" != setup* && "$1" != sync* ]]; then
 		local where="no archive"
 		[[ -n "$ENGRAMMA_DIR" ]] && where="$(tilde "$ENGRAMMA_DIR")"
 		put ""
-		put " $(brand ◆) $(brand engramma)  ${TITLE}$1${RESET}${mode_label:+  ${RULE}·${RESET} $mode_label}  ${RULE}·${RESET} ${DIM}$(hostname -s 2>/dev/null) · $where${RESET}"
-		put "   ${DIM}$(header_details)${RESET}"
+		put "$(brand engramma)  ${TITLE}$1${RESET}${mode_label:+  ${RULE}·${RESET} $mode_label}  ${RULE}·${RESET} ${DIM}$(hostname -s 2>/dev/null) · $where${RESET}"
+		put "  ${DIM}$(header_details)${RESET}"
 		start_activity
 		return
 	fi

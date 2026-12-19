@@ -47,7 +47,7 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     assert send("initialize", {"protocolVersion": "2025-06-18"})["result"]["protocolVersion"] == "2025-06-18"
     send("notifications/initialized", {}, notification=True)
     names = {tool["name"] for tool in send("tools/list", {})["result"]["tools"]}
-    assert names == {"list_workspaces", "archive_status", "preview_changes", "check_workspace", "add_note", "save_workspace"}
+    assert names == {"list_workspaces", "archive_status", "preview_changes", "check_workspace", "search_context", "read_context", "add_note", "save_workspace"}
     assert call("archive_status") == "Everything in the archive is saved and sent."
     workspace = json.loads(call("list_workspaces"))["workspaces"][0]
     assert workspace["name"] == "demo"
@@ -56,6 +56,10 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     assert send("tools/call", {"name": "save_workspace", "arguments": {"workspace": "global"}})["error"]["code"] == -32602
     call("add_note", workspace="demo", repository="alpha", text=message)
     assert note.read_text().endswith(message + "\n")
+    found = json.loads(call("search_context", query="literal $HOME", scope="notes"))
+    assert found["format"] == "engramma.search" and found["matches"][0]["path"] == "workspaces/demo/repo-notes/alpha.md"
+    assert message in call("read_context", path="workspaces/demo/repo-notes/alpha.md")
+    assert send("tools/call", {"name": "read_context", "arguments": {"path": "../etc/passwd"}})["error"]["code"] == -32602
     assert "alpha.md" in call("preview_changes", workspace="demo")
     assert call("archive_status").startswith("engramma ●1:")
     archive = Path(notes).parents[1]
@@ -83,6 +87,13 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
         assert local["isError"] and "Nothing sent" in local["content"][0]["text"], local
     assert "Local follow-up." in subprocess.check_output(["git", "-C", archive, "show", "HEAD:workspaces/demo/repo-notes/alpha.md"], text=True)
     assert "Local follow-up." not in subprocess.check_output(read_remote, text=True)
+    # A linked directory inside the archive cannot expose files outside the allowlist.
+    (archive / "global/claude").mkdir(parents=True, exist_ok=True)
+    (archive / "global/claude/settings.json").write_text('{"token": "hidden"}')
+    (Path(notes) / "docs").mkdir(exist_ok=True)
+    (Path(notes) / "docs/leak").symlink_to(archive / "global/claude")
+    leaked = send("tools/call", {"name": "read_context", "arguments": {"path": "workspaces/demo/docs/leak/settings.json"}})["result"]
+    assert leaked["isError"] and "hidden" not in leaked["content"][0]["text"], leaked
     process.stdin.close()
 PY
 }

@@ -88,7 +88,7 @@ sys.exit(0 if isinstance(folders, list) and sys.argv[2] in folders else 1)
 		return 0
 	fi
 	case "$MODE" in
-		dry) would "archive folder → Claude Code permissions.additionalDirectories ${DIM}($(path "$archive"))${RESET}" ;;
+		dry) would "archive folder $ICON_ARROW Claude Code permissions.additionalDirectories ${DIM}($(path "$archive"))${RESET}" ;;
 		check)
 			problem "Claude Code asks before reading the workspace notes: the archive folder is not in permissions.additionalDirectories"
 			fix_with 30 "${CMD}eng setup${RESET} ${DIM}(adds $(path "$archive") on this computer only)${RESET}"
@@ -214,7 +214,7 @@ ensure_global_link() {
 
 	if [[ -L "$link" ]]; then
 		if [[ "$(readlink "$link")" == "$target" ]]; then
-			fine "${FILE}$name${RESET} → symlink ok"
+			fine "${FILE}$name${RESET} $ICON_ARROW symlink ok"
 		else
 			problem "${FILE}$name${RESET}: symlink to $(path "$(readlink "$link")"), not to engramma: leaving it alone"
 		fi
@@ -231,7 +231,7 @@ ensure_global_link() {
 				problem "${FILE}$name${RESET}: cannot replace the identical copy in $(path "$link")"
 			fi
 		else
-			link_global_file "$name" "$target" "$link" "identical copy → symlink"
+			link_global_file "$name" "$target" "$link" "identical copy $ICON_ARROW symlink"
 		fi
 	else
 		resolve_global_difference "$name" "$target" "$link"
@@ -249,7 +249,7 @@ link_global_file() {
 				return 1
 			fi
 			track_installed_file "$link" absent
-			ok "${FILE}$name${RESET} → symlink created ${DIM}($(path "$link"))${RESET}"
+			ok "${FILE}$name${RESET} $ICON_ARROW symlink created ${DIM}($(path "$link"))${RESET}"
 			;;
 	esac
 }
@@ -324,7 +324,7 @@ resolve_global_difference() {
 	unset 'NOTES[conflict]'
 	NOTES=("${NOTES[@]}")
 	LAST_NOTE=$(("${#NOTES[@]}" - 1))
-	ok "${FILE}$name${RESET} → symlink created ${DIM}($(path "$link"))${RESET}"
+	ok "${FILE}$name${RESET} $ICON_ARROW symlink created ${DIM}($(path "$link"))${RESET}"
 }
 
 ENGRAMMA_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/engramma"
@@ -350,13 +350,13 @@ merge_global_file() {
 			return
 		fi
 		case "$MODE" in
-			dry) would "${FILE}$name${RESET}: symlink → copy with 3-way merge ${DIM}($(path "$destination"))${RESET}" ;;
+			dry) would "${FILE}$name${RESET}: symlink $ICON_ARROW copy with 3-way merge ${DIM}($(path "$destination"))${RESET}" ;;
 			check) problem "${FILE}$name${RESET} is still a symlink: Claude Code rewrites it and breaks it ${DIM}(eng setup switches to the 3-way merge)${RESET}" ;;
 			*)
 				local conversion
 				if conversion="$(run_json_merge "$target" "$destination" "$base" convert)" && [[ -z "$conversion" ]]; then
 					track_installed_file "$destination" "$before"
-					ok "${FILE}$name${RESET}: symlink → copy with 3-way merge ${DIM}($(path "$destination"))${RESET}"
+					ok "${FILE}$name${RESET}: symlink $ICON_ARROW copy with 3-way merge ${DIM}($(path "$destination"))${RESET}"
 				else
 					problem "$name: settings conversion failed, link kept"
 				fi
@@ -414,11 +414,11 @@ merge_global_file() {
 				fix_with 30 "${CMD}eng setup${RESET} in an interactive terminal: resolve the conflicts in $name"
 				;;
 			applied:run) ok "${FILE}$name${RESET} ${REF}$path${RESET} ← engramma ${DIM}$detail${RESET}" ;;
-			adopted:run) ok "${FILE}$name${RESET} ${REF}$path${RESET} → engramma ${DIM}$detail${RESET}" ;;
+			adopted:run) ok "${FILE}$name${RESET} ${REF}$path${RESET} $ICON_ARROW engramma ${DIM}$detail${RESET}" ;;
 			applied:dry) would "${FILE}$name${RESET} ${REF}$path${RESET} ← engramma ${DIM}$detail${RESET}" ;;
-			adopted:dry) would "${FILE}$name${RESET} ${REF}$path${RESET} → engramma ${DIM}$detail${RESET}" ;;
+			adopted:dry) would "${FILE}$name${RESET} ${REF}$path${RESET} $ICON_ARROW engramma ${DIM}$detail${RESET}" ;;
 			applied:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} ← engramma, to apply ${DIM}$detail${RESET}" ;;
-			adopted:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} → engramma, to adopt ${DIM}$detail${RESET}" ;;
+			adopted:*) problem "${FILE}$name${RESET} ${REF}$path${RESET} $ICON_ARROW engramma, to adopt ${DIM}$detail${RESET}" ;;
 		esac
 	done <<<"$result"
 }

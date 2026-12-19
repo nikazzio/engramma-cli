@@ -280,9 +280,9 @@ align_repo() {
 	if [[ "$current_branch $before" == "$default_branch $(short_head "$repo")" ]]; then
 		repo_status fine "$default_branch, already up to date"
 	elif [[ "$current_branch" == "$default_branch" ]]; then
-		repo_status ok "$default_branch ${DIM}$before → $(short_head "$repo")${RESET}"
+		repo_status ok "$default_branch ${DIM}$before $ICON_ARROW $(short_head "$repo")${RESET}"
 	else
-		repo_status ok "${current_branch:-detached HEAD} → $default_branch @ $(short_head "$repo")$reason"
+		repo_status ok "${current_branch:-detached HEAD} $ICON_ARROW $default_branch @ $(short_head "$repo")$reason"
 	fi
 }
 

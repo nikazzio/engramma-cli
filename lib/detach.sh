@@ -17,7 +17,7 @@ detach_link() {
 	fi
 
 	if [[ "$MODE" == dry ]]; then
-		would "${REF}$label${RESET}: symlink → copy of $(path "$target")"
+		would "${REF}$label${RESET}: symlink $ICON_ARROW copy of $(path "$target")"
 		return
 	fi
 
@@ -50,7 +50,7 @@ detach_link() {
 		return
 	fi
 	rm -rf -- "$staging"
-	ok "${REF}$label${RESET}: symlink → independent copy"
+	ok "${REF}$label${RESET}: symlink $ICON_ARROW independent copy"
 }
 
 detach_repo_link() {
@@ -60,27 +60,31 @@ detach_repo_link() {
 detach_repo_note() {
 	local repo="$1" name="$2"
 	local note="$WORKSPACE_NOTES_DIR/repo-notes/$name.md"
-	local file="$repo/$REPO_NOTE_FILE" staging
+	local file="$repo/$REPO_NOTE_FILE" staging current
 
-	[[ -f "$file" && ! -L "$file" && -f "$note" && "$(cat "$file")" == "@$note" ]] || return 0
+	[[ -f "$file" && ! -L "$file" && -f "$note" ]] || return 0
+	current="$(cat -- "$file")"
+	is_repo_note_import "$current" "$note" || return 0
 	if ! repo_path_untracked "$repo" "$REPO_NOTE_FILE"; then
 		problem "$REPO_NOTE_FILE: cannot detach a team file, leaving the note untouched"
 		return
 	fi
 
 	if [[ "$MODE" == dry ]]; then
-		would "${FILE}$REPO_NOTE_FILE${RESET}: @import → note text"
+		would "${FILE}$REPO_NOTE_FILE${RESET}: @import $ICON_ARROW note text"
 		return
 	fi
 
 	staging="$(mktemp -d -- "$file.engramma-XXXXXXXX")" || { problem "${FILE}$REPO_NOTE_FILE${RESET}: cannot prepare the note"; return; }
-	if ! cp -- "$note" "$staging/copy" || ! mv -T -- "$staging/copy" "$file"; then
+	# The copy keeps the AGENTS.md import, so Claude still reads the team rules.
+	if ! { if [[ "$current" == @AGENTS.md$'\n'* ]]; then printf '@AGENTS.md\n\n'; fi; cat -- "$note"; } >"$staging/copy" \
+		|| ! mv -T -- "$staging/copy" "$file"; then
 		rm -rf -- "$staging"
 		problem "${FILE}$REPO_NOTE_FILE${RESET}: note copy failed, the original reference stays"
 		return
 	fi
 	rmdir -- "$staging"
-	ok "${FILE}$REPO_NOTE_FILE${RESET}: @import → note text"
+	ok "${FILE}$REPO_NOTE_FILE${RESET}: @import $ICON_ARROW note text"
 }
 
 detach_repo_files() {

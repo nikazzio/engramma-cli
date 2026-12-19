@@ -135,24 +135,24 @@ apply_agent_request() {
 }
 
 agents_command() {
-	local agent status
+	local agent mark status
+	command_title agents
 	for agent in "${KNOWN_AGENTS[@]}"; do
 		if agent_enabled "$agent"; then
-			status="active"
+			mark="${GREEN}$ICON_ON${RESET}" status="active"
 			command -v "$agent" >/dev/null || status+=" · program to install"
 		else
-			status="disabled"
+			mark="${DIM}$ICON_OFF${RESET}" status="disabled"
 		fi
-		printf '  %-8s %s\n' "$agent" "$status"
+		printf '   %s %s%-8s%s %s\n' "$mark" "$TEXT" "$agent" "$RESET" "${DIM}$status${RESET}"
 	done
 	if [[ "$CLAUDE_MEMORY" == on ]]; then
-		echo "  Claude memory: synced for managed workspaces"
+		echo "   ${DIM}Claude memory: synced for managed workspaces${RESET}"
 	else
-		echo "  Claude memory: sync disabled"
+		echo "   ${DIM}Claude memory: sync disabled${RESET}"
 	fi
-	echo "  Codex memory: not synced"
-	echo "  Copilot memory: managed by GitHub"
-	echo "  Change the selection with eng setup --agents claude,codex,copilot --claude-memory off"
+	echo "   ${DIM}Codex memory: not synced · Copilot memory: managed by GitHub${RESET}"
+	echo "   ${DIM}change:${RESET} ${CMD}eng setup --agents claude,codex,copilot --claude-memory off${RESET}"
 }
 
 # Recognize explicit placeholders, private configuration directories and the

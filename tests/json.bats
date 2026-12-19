@@ -62,7 +62,7 @@ json() {
 	git -C "$TEST_ROOT/main" worktree add -q --detach "$WORKSPACE/alpha"
 	echo "gitdir: missing" >"$WORKSPACE/beta/.git"
 	run "$SYNC" list demo --plain
-	[[ "$output" == *"● alpha"*"○ beta"* ]]
+	[[ "$output" == *"* alpha"*". beta"* ]]
 	run_json list demo --json
 	[ "$(json '[r["cloned"] for r in d["workspaces"][0]["repos"]]')" = '[True, False]' ]
 }
@@ -71,9 +71,22 @@ json() {
 	run_json sync demo --json
 	[ "$status" -eq 2 ]
 	[ -z "$output" ]
-	grep -q -- "--json only works with check and list" "$TEST_ROOT/stderr"
+	grep -q -- "--json only works with check, list and search" "$TEST_ROOT/stderr"
 
 	run_json check --json --help
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Usage: eng check"*"--json"* ]]
+}
+
+@test "check --json reports context health warnings with suggestions" {
+	"$SYNC" sync demo >/dev/null
+	python3 -c 'import pathlib, sys; pathlib.Path(sys.argv[1]).write_text("\n".join(f"- line {i}" for i in range(205)) + "\n")' \
+		"$NOTES/memory/alpha/MEMORY.md"
+	printf '# Alpha\n@docs/missing.md\n' >"$WORKSPACE/alpha/AGENTS.md"
+	"$SYNC" sync demo >/dev/null
+
+	run_json check demo --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'any(r["status"] == "warning" and "memory/alpha/MEMORY.md" in r["message"] and r["suggestion"] for r in d["results"])')" = True ]
+	[ "$(json 'any(r["status"] == "warning" and "docs/missing.md" in r["message"] and r["suggestion"] for r in d["results"])')" = True ]
 }

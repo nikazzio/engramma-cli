@@ -160,7 +160,7 @@ push_from_other_computer() {
 	before="$(snapshot)"
 	run "$SYNC" status
 	[ "$status" -eq 0 ]
-	[[ "$output" == "engramma  Archive  ●1 to save · 1 workspace"* ]]
+	[[ "$output" == "engramma  Archive  *1 to save · 1 workspace"* ]]
 	[[ "$output" == *"save: eng save demo"* ]]
 	[ "$(snapshot)" = "$before" ]
 
@@ -171,7 +171,7 @@ push_from_other_computer() {
 	git -C "$other" push --quiet
 	git -C "$ENGRAMMA_DIR" fetch --quiet
 	run "$SYNC" status
-	[[ "$output" == "engramma  Archive  o all saved and sent ↓1 to receive"*"last fetch just now"* ]]
+	[[ "$output" == "engramma  Archive  o all saved and sent v1 to receive"*"last fetch just now"* ]]
 	[[ "$output" == *"receive: eng sync"* ]]
 
 	run "$SYNC" sync demo --short
