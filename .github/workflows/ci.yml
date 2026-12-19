@@ -109,9 +109,8 @@ jobs:
           tar -xzf "dist/$archive.tar.gz" -C dist
           binary="$PWD/dist/$archive/bin/eng"
           test "$("$binary" --version)" = "Engramma $version"
-          readelf -l "$binary" > dist/program-headers
-          if grep -q INTERP dist/program-headers; then exit 1; fi
-          ENG_TEST_BINARY="$binary" make test-bats
+          bash scripts/check-distribution.sh "$TARGET"
+          ENG_TEST_BINARY="$PWD/target/$TARGET/release/eng" make test-bats
 
   contracts:
     name: Contracts and repository checks
