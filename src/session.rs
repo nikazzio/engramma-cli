@@ -158,9 +158,13 @@ pub(crate) fn apply(mode: &str, style: &Style) -> Result<()> {
             );
         } else {
             println!(
-                " {} {} the session-start hook {path}",
+                " {} session-start hook {} {path}",
                 style.ok("✓"),
-                if mode == "off" { "removed" } else { "added" }
+                if mode == "off" {
+                    "removed from"
+                } else {
+                    "added to"
+                }
             );
         }
     }
@@ -170,8 +174,12 @@ pub(crate) fn apply(mode: &str, style: &Style) -> Result<()> {
 pub(crate) fn detach(style: &Style) -> Result<()> {
     let directory = directory("ENGRAMMA_CLAUDE_HOME", ".claude");
     let file = directory.join("settings.json");
-    if file.is_file() && !file.is_symlink() && change("manual")? {
-        apply("off", style)?;
+    if file.is_file() && !file.is_symlink() && change("manual")? && change("off")? {
+        println!(
+            " {} removed the session-start hook from {}",
+            style.ok("✓"),
+            short(&file)
+        );
     }
     Ok(())
 }

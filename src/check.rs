@@ -162,7 +162,7 @@ pub(crate) fn run(
             mode: workspace_checks::Mode::Check,
             review: false,
         };
-        for name in names {
+        for &name in &names {
             audits.push(inspector.workspace(name, None)?);
         }
     }
@@ -267,6 +267,9 @@ pub(crate) fn run(
             }
             audits.push(item);
         }
+        if names == ["global"] {
+            println!(" global files");
+        }
         let mut project_heading = false;
         for audit in &audits {
             if audit.name == "configuration" {
@@ -286,8 +289,18 @@ pub(crate) fn run(
                 .iter()
                 .filter(|item| matches!(item.status, "warning" | "local"))
                 .count();
+            let path = config::short(&audit.directory);
             let outcome = if problems > 0 {
-                format!("  · {problems} to fix · [ FAIL ]")
+                let detail = format!("  · {problems} to fix ");
+                let padding = width
+                    .saturating_sub(
+                        unicode_width::UnicodeWidthStr::width(path.as_str())
+                            + audit.name.len()
+                            + detail.len()
+                            + 13,
+                    )
+                    .max(1);
+                format!("{detail}{} [ FAIL ]", "·".repeat(padding))
             } else if warnings > 0 {
                 format!(
                     "  · {warnings} warning{}",
@@ -307,16 +320,12 @@ pub(crate) fn run(
                         " {} {} {checks} checks ok  {}",
                         style.ok_icon(),
                         audit.name,
-                        config::short(&audit.directory)
+                        path
                     )
                 } else {
-                    format!(
-                        " {}  {}{outcome}",
-                        audit.name,
-                        config::short(&audit.directory)
-                    )
+                    format!(" {}  {}{outcome}", audit.name, path)
                 };
-            println!("{}", style.title(&crate::report::fit(&header, width)));
+            println!("{}", style.title(&header));
             if !verbose && check_computer {
                 for notice in &audit.items {
                     if notice.status == "info"

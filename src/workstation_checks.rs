@@ -117,8 +117,7 @@ pub(crate) fn commands(audit: &mut Audit, config: &Config) -> Result<()> {
                 "problem",
                 "completion of eng not in fpath: Tab does not complete the commands of eng in zsh",
             );
-            audit.suggest(r#"printf '%s
-' 'fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)' >> ~/.zshenv, then open a new terminal"#);
+            audit.suggest(r#"printf '%s\n' 'fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)' >> ~/.zshenv, then open a new terminal"#);
         }
     }
     for problem in config.problems() {
@@ -292,6 +291,23 @@ fn clause_hooks(
                 config::short(&path)
             ),
         );
+        if let Some(owner) = owner
+            && let Some(hint) = integrations
+                .lines()
+                .chain(required.lines())
+                .find_map(|line| {
+                    let (entry, hint) = line.split_once('#')?;
+                    (entry.split_whitespace().next() == Some(owner) && !hint.trim().is_empty())
+                        .then(|| hint.trim())
+                })
+        {
+            let action = if crate::agents::installed(owner) {
+                "reinstall the hooks of"
+            } else {
+                "install"
+            };
+            audit.suggest(format!("{action} {owner}: {hint}"));
+        }
     }
     Ok(())
 }

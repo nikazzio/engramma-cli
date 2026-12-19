@@ -81,7 +81,7 @@ pub(crate) fn check(dir: &Path, audit: &mut crate::workspace_checks::Audit) -> R
     Ok(())
 }
 
-pub(crate) fn report(dir: &Path, write: bool) -> Result<()> {
+pub(crate) fn report(dir: &Path, write: bool, session: bool) -> Result<()> {
     let git = Repository::new(dir);
     for Removed {
         source,
@@ -92,7 +92,9 @@ pub(crate) fn report(dir: &Path, write: bool) -> Result<()> {
     } in list(dir)?
     {
         let path = config::short(&link);
-        if !committed {
+        if !committed && !session {
+            println!("{source}: deleted in engramma but not committed, {path} points to nothing");
+        } else if !committed {
             println!(
                 "engramma: {source} is deleted in engramma but not committed; {path} points to nothing."
             );
@@ -101,9 +103,15 @@ pub(crate) fn report(dir: &Path, write: bool) -> Result<()> {
                 "{source}: removed from engramma, {path} would become an independent copy of its last version"
             );
         } else if restore(&git, &relative, &link, &expected).unwrap_or(false) {
-            println!(
-                "{source}: removed from engramma, {path} is now an independent copy of its last version"
-            );
+            if session {
+                println!(
+                    "engramma: {source} was removed from engramma; {path} is now an independent copy of its last version."
+                );
+            } else {
+                println!(
+                    "{source}: removed from engramma, {path} is now an independent copy of its last version"
+                );
+            }
         } else {
             println!(
                 "{source}: removed from engramma and its last version could not be restored in {path}. Retry with eng setup."

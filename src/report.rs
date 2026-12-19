@@ -55,32 +55,23 @@ pub(crate) fn header(
         }
     }
     let title = format!(" Engramma · {command}{option} · {metadata}");
-    if config.get("width").parse::<usize>().is_ok() {
-        println!("{}", style.title(&fit(&title, width(config))));
-    } else {
-        println!(
-            " {} · {command}{option} · {}",
-            style.title("Engramma"),
-            style.dim(&metadata)
-        );
-    }
+    println!("{}", style.title(&title));
 }
 
 pub(crate) fn width(config: &Config) -> usize {
     let choice = config.get("width");
-    if let Ok(number) = choice.parse::<usize>() {
-        return number;
-    }
+    let maximum = choice.parse::<usize>().unwrap_or(100);
     use std::io::{self, IsTerminal};
-    if io::stdout().is_terminal() {
+    let available = if io::stdout().is_terminal() {
         rustix::termios::tcgetwinsize(io::stdout())
             .ok()
-            .map(|size| usize::from(size.ws_col))
+            .map(|size| usize::from(size.ws_col).saturating_sub(1))
             .filter(|&width| width > 0)
             .unwrap_or(80)
     } else {
         80
-    }
+    };
+    available.min(maximum)
 }
 
 pub(crate) fn fit(line: &str, width: usize) -> String {
@@ -107,9 +98,8 @@ pub(crate) fn badge(message: &str, status: &str, width: usize) -> String {
         "done" => "[ DONE ]",
         "planned" => "[  DRY ]",
         "warning" | "local" | "problem" => "[ WARN ]",
-        _ => return fit(message, width),
+        _ => return message.to_owned(),
     };
-    let message = fit(message, width.saturating_sub(label.len() + 2));
     let spacing = width.saturating_sub(message.width() + label.len()).max(2);
     format!("{message}{:spacing$}{label}", "")
 }
@@ -122,6 +112,7 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
     );
     let verbose = verbose || config::variable("ENGRAMMA_VERBOSE").as_deref() == Some("1");
     let mut failures = false;
+    let mut current = Vec::new();
     for item in &audit.items {
         let repo = item
             .repo
@@ -130,6 +121,10 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
         let safe = item.safe_message.as_deref().unwrap_or(&item.message);
         if !safe.is_empty() {
             log.line(&format!("   {} · {repo}{safe}", item.status));
+        }
+        if item.status == "current" {
+            current.extend(item.repo.as_deref());
+            continue;
         }
         if item.status == "problem" {
             failures = true;
@@ -152,6 +147,30 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
             if let Some(suggestion) = &item.suggestion {
                 println!("     > {suggestion}");
             }
+        }
+    }
+    if !current.is_empty() {
+        let mut line = String::new();
+        let mut first = true;
+        for name in current {
+            if !line.is_empty() && line.width() + 2 + name.width() > 46 {
+                if first {
+                    println!("   · {line},  already up to date");
+                    first = false;
+                } else {
+                    println!("     {line},");
+                }
+                line.clear();
+            }
+            if !line.is_empty() {
+                line.push_str(", ");
+            }
+            line.push_str(name);
+        }
+        if first {
+            println!("   · {line}  already up to date");
+        } else {
+            println!("     {line}");
         }
     }
     failures
@@ -193,9 +212,9 @@ pub(crate) fn summary_at(
         let terminal_error = status == "problem" && !io::stdout().is_terminal();
         let write = |line: &str| {
             if terminal_error {
-                eprintln!("{}", fit(line, width));
+                eprintln!("{line}");
             } else {
-                println!("{}", fit(line, width));
+                println!("{line}");
             }
         };
         let icon = if status == "problem" {

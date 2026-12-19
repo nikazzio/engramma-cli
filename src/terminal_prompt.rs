@@ -1,11 +1,8 @@
-use crate::{Result, config};
+use crate::Result;
 use std::io::{self, BufRead, IsTerminal, Write};
 
 pub(crate) fn interactive(disabled: bool) -> bool {
-    !disabled
-        && io::stdin().is_terminal()
-        && io::stdout().is_terminal()
-        && config::variable("TERM").is_some_and(|term| term != "dumb")
+    !disabled && io::stdin().is_terminal() && io::stdout().is_terminal()
 }
 
 pub(crate) fn read(prompt: &str) -> Result<String> {

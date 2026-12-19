@@ -87,7 +87,12 @@ pub(crate) fn report(
         } else {
             if interactive && audit.mode == Mode::Apply && offered(audit, name, hint)? && present()
             {
-                audit.notice(None, "done", format!("{name} installed"));
+                audit.private(
+                    None,
+                    "done",
+                    format!("{name} installed with {hint}"),
+                    Some(format!("{name} installed")),
+                );
                 continue;
             }
             audit.private_problem(

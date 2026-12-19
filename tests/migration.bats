@@ -44,8 +44,8 @@ teardown() {
 		"$data_dir/zsh/site-functions/_eng"
 	)
 	new_targets=(
-		"$program/bin/sync.sh"
-		"$program/bin/sync.sh"
+		"${ENG_TEST_BINARY:-$program/bin/sync.sh}"
+		"${ENG_TEST_BINARY:-$program/bin/sync.sh}"
 		"$program/completions/eng.bash"
 		"$program/completions/eng.bash"
 		"$program/completions/_eng"
@@ -89,6 +89,9 @@ teardown() {
 	local i target
 	for i in "${!destinations[@]}"; do
 		target="$old/${new_targets[i]#"$program"/}"
+		if ((i < 2)); then
+			target="$old/bin/sync.sh"
+		fi
 		mkdir -p "${destinations[i]%/*}"
 		ln -s "$target" "${destinations[i]}"
 	done
@@ -130,7 +133,7 @@ STOP
 	chmod +x "$TEST_ROOT/bin/mv"
 	PATH="$TEST_ROOT/bin:$PATH" STOP_LINK="$hook_path" run switch_links new
 	[ "$status" -eq 1 ]
-	[ "$(readlink "$command_link")" = "$program/bin/sync.sh" ]
+	[ "$(readlink "$command_link")" = "${ENG_TEST_BINARY:-$program/bin/sync.sh}" ]
 	[ "$(readlink "$hook_path")" = "$old/bin/sync.sh" ]
 
 	switch_links new

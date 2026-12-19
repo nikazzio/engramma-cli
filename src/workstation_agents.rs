@@ -527,11 +527,24 @@ fn code_graph(
         );
     } else {
         match audit.mode {
-            Mode::Check => audit.notice(
-                None,
-                "problem",
-                format!("MCP code-review-graph not registered in {label} (eng setup registers it)"),
-            ),
+            Mode::Check => {
+                audit.notice(
+                    None,
+                    "problem",
+                    format!(
+                        "MCP code-review-graph not registered in {label} (eng setup registers it)"
+                    ),
+                );
+                let scope = if program == "claude" { " -s user" } else { "" };
+                let executable = if program == "claude" {
+                    "~/.local/share/mise/shims/code-review-graph".into()
+                } else {
+                    crate::style::shell_path(&executable)
+                };
+                audit.suggest(format!(
+                    "{program} mcp add{scope} code-review-graph -- {executable} serve --auto-watch"
+                ));
+            }
             Mode::Dry => audit.notice(
                 None,
                 "planned",

@@ -159,7 +159,7 @@ pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
     }
     if setting != "check" {
         merge_report(dir, &profile).map_err(|error| Error::fail(error.message))?;
-        removed_links::report(dir, true)?;
+        removed_links::report(dir, true, true)?;
     }
     let changed = git.changed_files()?;
     let ahead = if upstream {

@@ -677,6 +677,7 @@ pub(crate) fn release_integration(
     file: &Path,
     source: &Path,
     label: &str,
+    integration: Option<&str>,
 ) -> Result<()> {
     if !file.is_absolute()
         || !source.starts_with(archive)
@@ -698,13 +699,16 @@ pub(crate) fn release_integration(
         keep: BTreeSet::new(),
     };
     if audit.mode == Mode::Check {
+        let reason = integration.map_or_else(
+            || "agent disabled on this computer".to_owned(),
+            |name| format!("integration {name} off on this computer"),
+        );
         audit.notice(
             None,
             "problem",
-            format!(
-                "{label}: disabled integration still linked (eng setup keeps an independent copy)"
-            ),
+            format!("{label}: {reason}, still linked in {}", config::short(file)),
         );
+        audit.suggest("eng setup keeps an independent copy");
     } else {
         detacher.link(file, label, Some(source), None)?;
         audit.items.extend(detacher.audit.items);

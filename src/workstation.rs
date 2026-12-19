@@ -56,7 +56,18 @@ impl<'a> Arguments<'a> {
                         "--claude-memory" if matches!(value, "on" | "off") => {
                             options.memory = Some(value)
                         }
-                        "--integrations" => options.integrations = Some(value),
+                        "--integrations"
+                            if value.split(',').all(|name| {
+                                !name.is_empty()
+                                    && name.bytes().enumerate().all(|(index, byte)| {
+                                        byte.is_ascii_lowercase()
+                                            || byte.is_ascii_digit()
+                                            || (index > 0 && byte == b'-')
+                                    })
+                            }) =>
+                        {
+                            options.integrations = Some(value)
+                        }
                         "--session-start"
                             if matches!(value, "manual" | "off" | "check" | "update") =>
                         {
@@ -73,6 +84,12 @@ impl<'a> Arguments<'a> {
                             ));
                         }
                     }
+                }
+                "--jobs" | "-j" | "--prune" => {
+                    return Err(Error::usage(
+                        "setup",
+                        "--jobs and --prune only work with sync",
+                    ));
                 }
                 flag if flag.starts_with('-') => {
                     return Err(Error::usage("setup", format!("Unknown option: {flag}")));
@@ -244,10 +261,14 @@ fn save_preferences(
     let claude = agents.split(',').any(|agent| agent == "claude");
     let memory = if planned.claude_memory { "on" } else { "off" };
     if !claude && (args.memory == Some("on") || args.session.is_some()) {
-        return Err(Error::usage(
-            "setup",
-            "Claude memory and --session-start need Claude Code among the agents of this computer",
-        ));
+        let option = if args.session.is_some() {
+            "--session-start"
+        } else {
+            "--claude-memory"
+        };
+        return Err(Error::fail(format!(
+            "{option} needs Claude Code among the agents of this computer"
+        )));
     }
     if let Some(request) = args.integrations {
         let entries = storage::read_optional(&archive.join("global/integrations.txt"))?;
@@ -310,12 +331,8 @@ pub(crate) fn run(
     plain: bool,
     non_interactive: bool,
 ) -> Result<()> {
-    use std::io::{self, IsTerminal};
     let args = Arguments::parse(words)?;
-    let interactive = !non_interactive
-        && io::stdin().is_terminal()
-        && io::stdout().is_terminal()
-        && config::variable("TERM").is_some_and(|term| term != "dumb");
+    let interactive = crate::terminal_prompt::interactive(non_interactive);
     let requested = !args.inputs.is_empty()
         || args.agents.is_some()
         || args.memory.is_some()
@@ -447,8 +464,8 @@ fn execute(
         let mut memory = MemoryReport::default();
         archive_sync::receive(&archive, config, &mut log, &mut memory)?;
         memory.finish(&mut log);
-        crate::removed_links::report(&archive, true)?;
     }
+    crate::removed_links::report(&archive, !args.dry, false)?;
     let mut profile = ComputerProfile::load(&archive, config, style)?;
     if args.dry {
         if args.agents.is_some() || args.memory.is_some() {
@@ -482,25 +499,23 @@ fn execute(
     let failed = crate::report::audit(&audit, style, &mut log, args.verbose);
     if mode == Mode::Apply && project_destinations::agent(&profile.agents, "claude") {
         let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
-        let before = installation::fingerprint(&settings).ok();
         if let Some(value) = args.session {
+            let had_hook = session::configured();
             if matches!(value, "check" | "update")
                 && let Some(parent) = settings.parent()
             {
                 fs::create_dir_all(parent)?;
             }
             config.command(&["set", "session_start", value], style)?;
+            if !had_hook && session::configured() {
+                println!(
+                    " {} added the session-start hook in {}",
+                    style.ok("✓"),
+                    config::short(&settings)
+                );
+            }
         } else {
             session::apply(&config.get("session_start"), style)?;
-        }
-        if let Some(before) = before
-            && installation::record(&settings, &archive, &profile.archive_key, before.as_deref())
-                .is_err()
-        {
-            eprintln!(
-                " cannot record {} for the uninstall",
-                config::short(&settings)
-            );
         }
     } else if args.dry
         && let Some(value) = args.session
@@ -790,6 +805,38 @@ fn command_links(
         ] {
             let source = program.join("completions").join(source);
             let destination = data.join(target);
+            if let Ok(old) = fs::read_link(&destination)
+                && old != source
+                && !destination.exists()
+            {
+                let message = format!(
+                    "{target}: points to {}, which no longer exists",
+                    config::short(&old)
+                );
+                match audit.mode {
+                    Mode::Check => audit.notice(None, "problem", message),
+                    Mode::Dry => audit.notice(
+                        None,
+                        "planned",
+                        format!("{message}; would point to {}", config::short(&source)),
+                    ),
+                    Mode::Apply => {
+                        match crate::link_install::relink_broken(&source, &destination, &old) {
+                            Ok(()) => audit.notice(
+                                None,
+                                "done",
+                                format!("{target}: now points to {}", config::short(&source)),
+                            ),
+                            Err(error) => audit.notice(
+                                None,
+                                "problem",
+                                format!("{target}: cannot replace the broken link ({error})"),
+                            ),
+                        }
+                    }
+                }
+                continue;
+            }
             if let Some(profile) = profile {
                 recorded_link(audit, archive, profile, &source, &destination, target);
             } else {
@@ -823,13 +870,15 @@ fn global_links(
             continue;
         };
         let tokens = fields.collect::<Vec<_>>();
-        let disabled = tokens.iter().any(|word| {
-            word.strip_prefix('@')
-                .is_some_and(|name| !profile.integration_active(name))
-        }) || (profile.agents.selected.is_some()
-            && homes
-                .agent(source, &target)
-                .is_some_and(|agent| !project_destinations::agent(&profile.agents, agent)));
+        let inactive_integration = tokens
+            .iter()
+            .filter_map(|word| word.strip_prefix('@'))
+            .find(|name| !profile.integration_active(name));
+        let disabled = inactive_integration.is_some()
+            || (profile.agents.selected.is_some()
+                && homes
+                    .agent(source, &target)
+                    .is_some_and(|agent| !project_destinations::agent(&profile.agents, agent)));
         let source_path = Path::new(source);
         if !source_path
             .components()
@@ -841,7 +890,14 @@ fn global_links(
         let file = global.join(source);
         if disabled {
             skipped.insert(file.clone());
-            crate::detach::release_integration(audit, archive, &target, &file, source)?;
+            crate::detach::release_integration(
+                audit,
+                archive,
+                &target,
+                &file,
+                source,
+                inactive_integration,
+            )?;
             continue;
         }
         if !file.is_file() {

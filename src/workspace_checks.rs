@@ -151,8 +151,28 @@ impl Audit {
                         format!("{label} → symlink to {}", config::short(target)),
                     );
                 } else {
+                    let suggestion = match &state {
+                        links::State::Checkout(Some(origin)) => link.parent().map(|parent| {
+                            let name = crate::project_destinations::suggested_repo_folder(origin);
+                            format!(
+                                "mv {} {}, then in {} add {name} {origin}",
+                                crate::style::shell_path(link),
+                                crate::style::shell_path(&parent.join(&name)),
+                                config::short(
+                                    &archive
+                                        .join("workspaces")
+                                        .join(&self.name)
+                                        .join("repos.txt")
+                                ),
+                            )
+                        }),
+                        _ => None,
+                    };
                     let (ok, message) = links::describe(state, label, link, adopt);
                     self.notice(repo, if ok { "fine" } else { "problem" }, message);
+                    if let Some(suggestion) = suggestion {
+                        self.suggest(suggestion);
+                    }
                 }
             }
             Err(_) => self.notice(

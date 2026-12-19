@@ -231,7 +231,12 @@ impl Scan<'_> {
             }
             if RESERVED_REPO_FOLDERS.contains(&folder) {
                 if active {
-                    self.problems.push(format!("{folder}: directory reserved for the workspace notes, repo untouched ({url})"));
+                    let suggested = suggested_repo_folder(url);
+                    self.problems.push(format!(
+                        "{folder}: directory reserved for the workspace notes, repo untouched ({url})
+  > in {} rename the repo directory: {suggested} {url}",
+                        config::short(&manifest)
+                    ));
                 }
                 continue;
             }
@@ -431,4 +436,20 @@ pub(crate) fn validate_selected(
     }
     scan.problems.extend(scan.conflicts());
     Ok(scan.problems)
+}
+
+pub(crate) fn suggested_repo_folder(url: &str) -> String {
+    let path = url.strip_suffix(".git").unwrap_or(url);
+    let path = path.rsplit(':').next().unwrap_or(path);
+    let path = path
+        .strip_prefix("//")
+        .and_then(|path| path.split_once('/'))
+        .map_or(path, |(_, path)| path);
+    let (parent, repo) = path.rsplit_once('/').unwrap_or(("", path));
+    let owner = parent.rsplit('/').next().unwrap_or_default();
+    if owner.is_empty() || repo.starts_with(owner) {
+        repo.to_owned()
+    } else {
+        format!("{owner}-{repo}")
+    }
 }

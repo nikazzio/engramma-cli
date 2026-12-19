@@ -366,8 +366,8 @@ remove_global_profile_on_other_computer() {
 	[[ "$output" == *"points to $TEST_ROOT/deleted-clone/bin/sync.sh, which no longer exists"* ]]
 
 	run "$SYNC" setup
-	[[ "$output" == *"no longer exists, now points to $program/bin/sync.sh"* ]]
-	[ "$(readlink "$HOME/.local/bin/eng")" = "$program/bin/sync.sh" ]
+	[[ "$output" == *"no longer exists, now points to ${ENG_TEST_BINARY:-$program/bin/sync.sh}"* ]]
+	[ "$(readlink "$HOME/.local/bin/eng")" = "${ENG_TEST_BINARY:-$program/bin/sync.sh}" ]
 	[ "$(readlink "$HOME/.local/share/zsh/site-functions/_eng")" = "$program/completions/_eng" ]
 
 	# A copy that still exists is never taken over.

@@ -10,12 +10,13 @@ use crate::{
     repository_sync::{align, current_branch, prepare_repo, short_head},
     storage,
     style::Style,
-    workspace_checks::{self, Audit, Mode},
+    workspace_checks::{self, Mode},
     workspace_environment::SshProbes,
 };
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 #[derive(Default)]
@@ -56,7 +57,11 @@ impl<'a> Arguments<'a> {
                     options.jobs = Some(
                         words
                             .next()
-                            .and_then(|value| value.parse::<usize>().ok())
+                            .ok_or_else(|| {
+                                Error::usage("sync", format!("Missing number after {word}"))
+                            })?
+                            .parse::<usize>()
+                            .ok()
                             .filter(|&value| value > 0)
                             .ok_or_else(|| bad("--jobs needs a positive number"))?,
                     )
@@ -171,7 +176,7 @@ fn select(
             work.repos.retain(|repo| repo.folder == selected);
             if work.repos.is_empty() {
                 return Err(Error::fail(format!(
-                    "Unknown repository: '{selected}' in {name}"
+                    "{name}: repo '{selected}' missing or invalid"
                 )));
             }
         }
@@ -293,7 +298,7 @@ fn sync(
     {
         println!(" Global updates received. To apply them: eng sync global.");
     }
-    crate::removed_links::report(archive, !args.dry)?;
+    crate::removed_links::report(archive, !args.dry, false)?;
     let profile = ComputerProfile::load(archive, config, style)?;
     let jobs = select(archive, args, config, paths)?;
     let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
@@ -352,6 +357,10 @@ fn sync(
     };
     let mut failures = false;
     let mut summaries = Vec::new();
+    let mut slow = Vec::new();
+    let slow_after = config::variable("ENGRAMMA_SLOW_REPO_SECONDS")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(30);
     let cancel = crate::project_progress::Cancellation::new()?;
     let progress = crate::project_progress::Progress::start(config, style, args.dry);
     for job in &jobs {
@@ -368,7 +377,11 @@ fn sync(
                             let cancel = &cancel;
                             (
                                 &repo.folder,
-                                scope.spawn(move || prepare_repo(repo, &path, probes, cancel)),
+                                scope.spawn(move || {
+                                    let start = Instant::now();
+                                    let result = prepare_repo(repo, &path, probes, cancel);
+                                    (result, start.elapsed())
+                                }),
                             )
                         })
                         .collect::<Vec<_>>();
@@ -385,9 +398,12 @@ fn sync(
                     workers
                         .into_iter()
                         .map(|(_, worker)| {
-                            worker
-                                .join()
-                                .unwrap_or_else(|_| Err("repository job failed".to_owned().into()))
+                            worker.join().unwrap_or_else(|_| {
+                                (
+                                    Err("repository job failed".to_owned().into()),
+                                    Duration::ZERO,
+                                )
+                            })
                         })
                         .collect::<Vec<_>>()
                 });
@@ -400,7 +416,9 @@ fn sync(
         let mut branches = Vec::new();
         for (index, repo) in job.repos.iter().enumerate() {
             let path = job.directory.join(&repo.folder);
-            match git_results.get(index) {
+            let start = Instant::now();
+            let job_result = git_results.get(index);
+            match job_result.map(|(result, _)| result) {
                 Some(Ok(true)) => {
                     let branch = current_branch(&Repository::new(&path))?.unwrap_or_default();
                     audit.notice(
@@ -442,6 +460,12 @@ fn sync(
                     format!("git clone {}", repo.url),
                 ),
             }
+            if let Some((_, prepare_duration)) = job_result {
+                let elapsed = (*prepare_duration + start.elapsed()).as_secs();
+                if slow_after < 0 || elapsed > slow_after as u64 {
+                    slow.push(format!("{}/{} {elapsed}s", job.name, repo.folder));
+                }
+            }
         }
         if !args.dry {
             crate::prune::apply(&mut audit, &branches, config, args.prune, non_interactive)?;
@@ -460,18 +484,36 @@ fn sync(
         && let Err(error) =
             archive_sync::send(archive, &names, args.repo, fetched, &profile, log, memory)
     {
-        let mut item = Audit {
-            mode,
-            review: false,
-            name: "archive".into(),
-            directory: archive.to_owned(),
-            items: Vec::new(),
-            repos: Vec::new(),
-            memory: Vec::new(),
-        };
+        let mut item = crate::check::archive_state(archive, config, false, true)?;
+        item.name = "archive".into();
         item.notice(None, "problem", error.message);
         failures |= crate::report::audit(&item, style, log, args.verbose);
         summaries.push(item);
+    }
+    let failed_repos = summaries
+        .iter()
+        .flat_map(|audit| {
+            let mut seen = std::collections::BTreeSet::new();
+            audit.items.iter().filter_map(move |item| {
+                let repo = item.repo.as_deref()?;
+                (item.status == "problem" && seen.insert(repo))
+                    .then(|| format!("{}/{repo}", audit.name))
+            })
+        })
+        .collect::<Vec<_>>();
+    if !failed_repos.is_empty() {
+        println!(
+            " {}  {}",
+            style.title("failed repos"),
+            failed_repos.join(", ")
+        );
+    }
+    if !slow.is_empty() {
+        println!(
+            " {}  over {slow_after}s  {}",
+            style.title("slow repos"),
+            slow.join(" · ")
+        );
     }
     crate::report::summary(&summaries, style, log, args.dry, args.verbose, failures);
     if failures {

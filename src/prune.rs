@@ -3,7 +3,7 @@ use crate::{
     config::Config,
     git::Repository,
     repository_sync::{finished, git_text},
-    style::shell_path,
+    style::{shell_path, shell_quote},
     workspace_checks::Audit,
 };
 use std::{
@@ -123,7 +123,8 @@ pub(crate) fn apply(
         } else {
             let name = &branch.name;
             let path = shell_path(&branch.path);
-            audit.notice(Some(&branch.repo), "warning", format!("left {name}: commits not on the remote · git -C {path} log --oneline {name} --not --remotes=origin lists the commits of {name} that are on no branch of origin"));
+            let quoted = shell_quote(name);
+            audit.notice(None, "warning", format!("{} left {name}: commits not on the remote · git -C {path} log --oneline {quoted} --not --remotes=origin lists the commits of {name} that are on no branch of origin", branch.repo));
             audit.notice(Some(&branch.repo), "info", &branch.shown);
         }
     }

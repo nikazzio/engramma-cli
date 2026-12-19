@@ -328,7 +328,7 @@ pub(crate) fn align(
     } else if before != after {
         audit.notice(name, "done", format!("{default} {before} → {after}"));
     } else {
-        audit.notice(name, "fine", format!("{default}, already up to date"));
+        audit.notice(name, "current", "already up to date");
     }
     Ok(Some(default))
 }

@@ -347,7 +347,7 @@ EOF
 	cat >"$TEST_ROOT/bin/cp" <<'EOF'
 #!/bin/bash
 for arg in "$@"; do
-	[[ "$arg" == */memory/beta/MEMORY.md ]] && exit 1
+	[[ "$arg" != */memory/beta/MEMORY.md && "$arg" != */memory/beta/.engramma-copy-*/file ]] || exit 1
 done
 exec /bin/cp "$@"
 EOF
@@ -371,6 +371,9 @@ EOF
 for arg in "$@"; do
 	if [[ "$arg" == */memory/beta/MEMORY.md ]]; then
 		echo "new memory" >"$arg"
+		break
+	elif [[ "$arg" == */memory/beta/.engramma-copy-*/file ]]; then
+		echo "new memory" >"${arg%/.engramma-copy-*}/MEMORY.md"
 		break
 	fi
 done

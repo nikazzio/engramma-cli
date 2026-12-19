@@ -146,7 +146,13 @@ fn publish_files(archive: &Path, backup: &Path, target: &Path) -> io::Result<()>
                 if !links::same_bytes(&source, &copy) {
                     return Err(io::Error::other("copy differs from the original"));
                 }
-                renameat_with(CWD, &copy, CWD, &destination, RenameFlags::NOREPLACE)?;
+                renameat_with(CWD, &copy, CWD, &destination, RenameFlags::NOREPLACE).map_err(
+                    |error| {
+                        io::Error::other(format!(
+                            "copy failed or differs from the original: {error}"
+                        ))
+                    },
+                )?;
             }
             if !links::same_bytes(&source, &destination) {
                 return Err(io::Error::other("archive contents changed during the copy"));

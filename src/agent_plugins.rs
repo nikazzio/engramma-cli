@@ -158,16 +158,6 @@ fn add_claude(
         return Ok(true);
     };
     let actual = file.canonicalize()?;
-    if actual.starts_with(archive) && file != actual {
-        audit.notice(
-            None,
-            "problem",
-            format!(
-                "cannot register marketplace {name}: Claude settings are linked to the archive"
-            ),
-        );
-        return Ok(false);
-    }
     let _guard = session::lock_settings(&actual)?;
     let before = installation::fingerprint(&actual)?;
     if !action(
