@@ -14,38 +14,104 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint-and-unit:
+    name: Lint and Python unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.scope.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Identify documentation-only changes
+        if: github.event_name == 'pull_request'
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The checkout is the merge commit. Treat both ends of a rename as changes.
+          changed="$RUNNER_TEMP/engramma-changed-files"
+          git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$changed"
+          docs_only=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              examples/archive/*|plugins/*) docs_only=false; break ;;
+              docs/*|*.md) docs_only=true ;;
+              *) docs_only=false; break ;;
+            esac
+          done < "$changed"
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+      - name: Install lint tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck zsh
+      - run: make lint
+      - run: make test-python
+
   tests:
     name: Tests (${{ matrix.os }})
+    needs: lint-and-unit
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      RUN_CLI_TESTS: ${{ github.event_name != 'pull_request' || (matrix.os == 'ubuntu-24.04' && needs.lint-and-unit.outputs.docs-only != 'true') }}
+      TARGET: x86_64-unknown-linux-musl
     steps:
+      # Preserve the named, required status checks on every pull request.
+      - name: Require lint and Python unit tests
+        if: needs.lint-and-unit.result != 'success'
+        run: exit 1
+      - name: Record skipped CLI and package checks
+        if: env.RUN_CLI_TESTS != 'true'
+        run: echo 'Full CLI and package checks run on main. Code PRs run them on Ubuntu 24.04.'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.RUN_CLI_TESTS == 'true'
         with:
           persist-credentials: false
       - name: Install test tools
+        if: env.RUN_CLI_TESTS == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y bats parallel shellcheck zsh
-      - name: Build and check the executable
+          sudo apt-get install -y --no-install-recommends bats parallel zsh
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        if: env.RUN_CLI_TESTS == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+      - name: Install the pinned Rust toolchain
+        if: env.RUN_CLI_TESTS == 'true'
         run: |
           rust_version="$(sed -nE 's/^rust-version = "(.*)"/\1/p' Cargo.toml)"
-          rustup toolchain install "$rust_version" --profile minimal --component rustfmt --component clippy
-          export RUSTUP_TOOLCHAIN="$rust_version"
+          rustup toolchain install "$rust_version" --profile minimal --component rustfmt --component clippy --target "$TARGET"
+          echo "RUSTUP_TOOLCHAIN=$rust_version" >> "$GITHUB_ENV"
+      - name: Check and test Rust
+        if: env.RUN_CLI_TESTS == 'true' && matrix.os == 'ubuntu-24.04'
+        run: |
           cargo fmt --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
-          cargo build --locked --release
-          make lint
-          ENG_TEST_BINARY="$PWD/target/release/eng" make test
-      - name: Verify the source distribution
+      - name: Build and verify the distribution
+        if: env.RUN_CLI_TESTS == 'true'
         run: |
-          make dist-source
-          cd dist
-          sha256sum --check SHA256SUMS
+          make dist
+          (cd dist && sha256sum --check SHA256SUMS)
+          version="$(cat VERSION)"
+          archive="engramma-$version-$TARGET"
+          tar -xzf "dist/$archive.tar.gz" -C dist
+          binary="$PWD/dist/$archive/bin/eng"
+          test "$("$binary" --version)" = "Engramma $version"
+          readelf -l "$binary" > dist/program-headers
+          if grep -q INTERP dist/program-headers; then exit 1; fi
+          ENG_TEST_BINARY="$binary" make test-bats
 
   contracts:
     name: Contracts and repository checks
@@ -56,7 +122,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        id: tools-cache
+        with:
+          path: .tools/bin
+          key: devtools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools.lock.json', 'scripts/devtools.py') }}
       - name: Install pinned development tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         run: python3 scripts/devtools.py install
       - run: make check-tools
       - name: Scan repository history

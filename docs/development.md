@@ -80,7 +80,7 @@ On both test profiles, verify that a new session reads a team rule, a personal n
 
 ## CI and releases
 
-PRs and pushes to `main` run lint and tests on Ubuntu 22.04 and 24.04, validate repository workflows and secrets, and build the documentation. Both Linux jobs build the executable and run the Rust and Bats tests. The release workflow checks both architecture packages and publishes their checksums together.
+Lint and Python unit tests run in a separate CI job. Code PRs build the x86-64 musl package and run the Rust and Bats tests on Ubuntu 24.04. Pushes to `main` also run Bats with the packaged executable on Ubuntu 22.04. Documentation-only PRs keep the required checks and skip the CLI build and package tests. Release CI verifies both architecture packages and publishes their checksums together.
 
 Releases are automated with release-please. Commit messages follow Conventional Commits: `feat`, `fix`, `perf`, and `refactor` appear in the changelog, other types are hidden. After each merge to `main`, release-please updates a release PR that bumps `VERSION` and adds the changelog entry. Versions stay in the `0.1.0-beta.N` series.
 

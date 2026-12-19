@@ -22,7 +22,7 @@ test-python:
 lint:
 	shellcheck -x install.sh bin/*.sh lib/*.sh tests/*.bash scripts/*.sh completions/eng.bash
 	zsh -n completions/_eng
-	python3 -c 'import ast, pathlib; [ast.parse(p.read_text()) for p in [*pathlib.Path("lib").glob("*.py"), *pathlib.Path("scripts").glob("*.py")]]'
+	python3 -c 'import ast, pathlib; [ast.parse(p.read_text()) for directory in ("lib", "scripts", "plugins", "tests") for p in pathlib.Path(directory).rglob("*.py")]'
 
 check-tools:
 	.tools/bin/actionlint
