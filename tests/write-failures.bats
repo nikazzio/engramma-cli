@@ -282,3 +282,17 @@ EOF
 	[ -z "$(find "$NOTES/docs" -name '.engramma-displaced-*')" ]
 	[ -z "$(find "$NOTES/docs" -name 'notes.md.engramma-*')" ]
 }
+
+@test "settings replacement never moves the live configuration out of the way" {
+	"$SYNC" config set threads 4
+	export SETTINGS="$XDG_CONFIG_HOME/engramma/config"
+	mkdir -p "$TEST_ROOT/bin"
+	cat >"$TEST_ROOT/bin/mv" <<'MV'
+#!/usr/bin/env bash
+if [[ "${*: -2:1}" == "$SETTINGS" ]]; then exit 1; fi
+exec /bin/mv "$@"
+MV
+	chmod +x "$TEST_ROOT/bin/mv"
+	PATH="$TEST_ROOT/bin:$PATH" "$SYNC" config set threads 7
+	[ "$("$SYNC" config get threads)" = 7 ]
+}

@@ -108,3 +108,26 @@ HOOK
 	[[ "$output" == *"eng save demo"*"done with warnings"* ]]
 	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
 }
+
+@test "interrupting archive push returns 130 and keeps the local commit" {
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	echo pending >>"$NOTES/docs/guide.md"
+	export TEST_ROOT
+	mkdir -p "$TEST_ROOT/slow"
+	cat >"$TEST_ROOT/slow/git" <<'GIT'
+#!/bin/sh
+case " $* " in
+	*" push "*) touch "$TEST_ROOT/pushing"; sleep 15 ;;
+esac
+exec /usr/bin/git "$@"
+GIT
+	chmod +x "$TEST_ROOT/slow/git"
+	export PATH="$TEST_ROOT/slow:$PATH"
+	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/pushing" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" sync demo"; echo "exit $?"'
+	[[ "$output" == *"exit 130"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" -eq 1 ]
+	git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/docs/guide.md | grep -q pending
+	! pgrep -f "$TEST_ROOT/slow/git" >/dev/null
+}

@@ -93,7 +93,12 @@ pub(crate) struct PushResult {
     pub(crate) confirmed: bool,
 }
 
-pub(crate) fn push(dir: &Path, log: &mut RunLog, memory: &mut MemoryReport) -> Result<PushResult> {
+pub(crate) fn push(
+    dir: &Path,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    cancel: &crate::project_progress::Cancellation,
+) -> Result<PushResult> {
     let git = Repository::new(dir);
     let head = git.probe(&["symbolic-ref", "-q", "HEAD"])?;
     let head = head
@@ -110,9 +115,17 @@ pub(crate) fn push(dir: &Path, log: &mut RunLog, memory: &mut MemoryReport) -> R
     if let Some(socket) = agent_socket() {
         command.env("SSH_AUTH_SOCK", socket);
     }
-    let output = command.output()?;
+    use std::io::{Read, Seek};
+    let mut response = tempfile::tempfile()?;
+    command.stdout(response.try_clone()?);
+    let status = cancel.run(&mut command);
+    cancel.check()?;
+    let status = status?;
+    response.rewind()?;
+    let mut stdout = Vec::new();
+    response.read_to_end(&mut stdout)?;
     let mut confirmed = false;
-    for line in output.stdout.split(|&byte| byte == b'\n') {
+    for line in stdout.split(|&byte| byte == b'\n') {
         let mut fields = line.splitn(3, |&byte| byte == b'\t');
         let (Some(flag), Some(mapping), Some(summary)) =
             (fields.next(), fields.next(), fields.next())
@@ -144,10 +157,10 @@ pub(crate) fn push(dir: &Path, log: &mut RunLog, memory: &mut MemoryReport) -> R
             memory.between(log, dir, Transfer::Pushed, &[from, to], "");
         }
     }
-    if !output.status.success() {
+    if !status.success() {
         log.line(&format!(
             "   Git · archive push failed (exit {})",
-            output.status.code().unwrap_or(1)
+            status.code().unwrap_or(1)
         ));
         if !confirmed {
             memory.between(
@@ -167,7 +180,7 @@ pub(crate) fn push(dir: &Path, log: &mut RunLog, memory: &mut MemoryReport) -> R
         );
     }
     Ok(PushResult {
-        success: output.status.success(),
+        success: status.success(),
         confirmed,
     })
 }

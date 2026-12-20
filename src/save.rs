@@ -285,7 +285,12 @@ fn save(
         }
         return Ok(());
     }
-    let pushed = archive_push::push(dir, log, memory)?;
+    let pushed = archive_push::push(
+        dir,
+        log,
+        memory,
+        &crate::project_progress::Cancellation::new()?,
+    )?;
     if courier {
         let message = if pushed.success && pushed.confirmed {
             "  (^v^)  Archive branch confirmed by remote."

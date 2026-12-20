@@ -164,6 +164,42 @@ impl Snapshot {
         fs::remove_file(self.path)
     }
 
+    // A settings reader must always see either the old or the new file.
+    pub(crate) fn replace_settings(self, bytes: &[u8]) -> io::Result<()> {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        let Prepared {
+            snapshot,
+            mut temporary,
+        } = self.prepare(bytes)?;
+        let path = &snapshot.path;
+        temporary.as_file().sync_all()?;
+        if snapshot.original.is_none() {
+            return temporary
+                .persist_noclobber(path)
+                .map(|_| ())
+                .map_err(|e| e.error);
+        }
+        let staged = Snapshot::read(temporary.path())?;
+        if snapshot != Snapshot::read(path)? {
+            return Err(io::Error::other("settings changed during update"));
+        }
+        let exchange = || renameat_with(CWD, temporary.path(), CWD, path, RenameFlags::EXCHANGE);
+        exchange()?;
+        // A concurrent save between validation and exchange must not be discarded.
+        if Snapshot::read(temporary.path()).is_ok_and(|old| snapshot.same_file(&old)) {
+            return Ok(());
+        }
+        if !Snapshot::read(path).is_ok_and(|now| staged.same_file(&now)) || exchange().is_err() {
+            let saved = temporary.path().to_owned();
+            temporary.disable_cleanup(true);
+            return Err(io::Error::other(format!(
+                "concurrent settings preserved in {}",
+                saved.display()
+            )));
+        }
+        Err(io::Error::other("settings changed during update"))
+    }
+
     pub(crate) fn publish(self, bytes: &[u8]) -> io::Result<()> {
         self.prepare(bytes)?.publish()
     }

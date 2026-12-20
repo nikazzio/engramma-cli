@@ -623,8 +623,10 @@ fn sync(
             log,
             memory,
             &activity,
+            &cancel,
         )
     {
+        cancel.check()?;
         let mut item = crate::check::archive_state(archive, config, false, true)?;
         item.name = "archive".into();
         item.notice(None, "problem", error.message);

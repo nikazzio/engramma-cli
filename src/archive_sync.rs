@@ -93,6 +93,7 @@ pub(crate) fn send(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
+    cancel: &crate::project_progress::Cancellation,
 ) -> Result<()> {
     let git = Repository::new(archive);
     if git.root()?.as_deref() != Some(archive) {
@@ -186,7 +187,7 @@ pub(crate) fn send(
         if !activity
             .during("archive", |detail| {
                 detail("git push");
-                archive_push::push(archive, log, memory)
+                archive_push::push(archive, log, memory, cancel)
             })?
             .success
         {
