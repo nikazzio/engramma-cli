@@ -1,4 +1,5 @@
-.PHONY: test test-bats test-python lint check-tools check dist dist-source demo-gif
+.DEFAULT_GOAL := test
+.PHONY: rust-cli test-rust test test-bats test-python lint check-tools check dist dist-source demo-gif
 
 # Bats files to run and an optional regular expression on test names:
 #   make test-bats TESTS=tests/sync.bats FILTER='single repo'
@@ -9,9 +10,22 @@ JOBS ?= $(shell nproc 2>/dev/null || echo 1)
 TARGET ?= $(shell uname -m)-unknown-linux-musl
 RUST_BINARY ?= target/$(TARGET)/release/eng
 
+# CI supplies the packaged executable. Local checks and recordings use the current build.
+ifndef ENG_TEST_BINARY
+export ENG_TEST_BINARY := $(CURDIR)/target/release/eng
+rust-cli:
+	cargo build --locked --release
+else
+rust-cli:
+	@test -x "$(ENG_TEST_BINARY)"
+endif
+
+test-rust:
+	cargo test --locked
+
 test: test-bats test-python
 
-test-bats:
+test-bats: rust-cli
 	@PATH="$(CURDIR)/.tools/bin:$$PATH"; export PATH; \
 	if command -v parallel >/dev/null; then jobs="--jobs $(JOBS)"; else jobs=""; echo "GNU parallel missing: Bats runs one test at a time"; fi; \
 	bats $$jobs $(if $(FILTER),--filter '$(FILTER)') $(TESTS)
@@ -28,7 +42,7 @@ check-tools:
 	.tools/bin/actionlint
 	.tools/bin/gitleaks dir . --redact --no-banner
 
-check: lint test check-tools
+check: lint test-rust test check-tools
 
 dist: dist-source
 	cargo build --locked --release --target "$(TARGET)"
@@ -39,7 +53,8 @@ dist-source:
 
 # Records docs/assets/engramma-demo.gif and .png from scripts/demo.tape.
 # Needs ffmpeg; vhs and ttyd come from: python3 scripts/devtools.py install vhs ttyd
-demo-gif:
+demo-gif: rust-cli
+	@mkdir -p dist
 	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/demo.tape
 	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/picker.tape
 	ffmpeg -v error -y -i docs/assets/engramma-demo.gif -movflags +faststart -pix_fmt yuv420p docs/assets/engramma-demo.mp4

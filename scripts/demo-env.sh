@@ -7,7 +7,13 @@
 # CDPATH would make cd print the directory into the path.
 DEMO_ROOT="$(CDPATH="" cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 DEMO_PROGRAM="${ENG_TEST_BINARY:-$DEMO_ROOT/bin/eng}"
-[[ -x "$DEMO_PROGRAM" ]] || DEMO_PROGRAM="$DEMO_ROOT/bin/sync.sh"
+if [[ -z "${ENG_TEST_BINARY:-}" && ! -x "$DEMO_PROGRAM" ]]; then
+	DEMO_PROGRAM="$DEMO_ROOT/target/release/eng"
+fi
+if [[ ! -x "$DEMO_PROGRAM" ]]; then
+	echo "Engramma executable missing: build with cargo build --locked --release" >&2
+	return 1
+fi
 DEMO="$(mktemp -d)"
 export DEMO
 

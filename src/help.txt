@@ -25,7 +25,9 @@ Commands
   save <ws | global>       saves and pushes the changes of a workspace or of global right
                            away, in a dedicated commit, without downloading or touching repos
   list [ws]                the workspaces of the archive, with directory and repos
-  search <query>          searches workspace instructions, notes and memory
+  search <query>           search instructions, notes and memory in the archive
+  session-start            run the configured Claude Code session-start action
+  help [command]           show general or command-specific help
   tools [ws | global]      the mise and requires.txt tools: installed and missing
   tools install [ws|global]  mise installs the missing tools, at the requested version
   agents                   shows the selected agents and the memory state
@@ -59,7 +61,10 @@ Options
   --plain              static output without colours
   --color <when>       auto, always or never (default: color in eng config)
   --require-push       with save: report success only after Git confirms the push
-  --json               with check and list: print the result as JSON (format version 1)
+  --json               with check, list and search: JSON output (format version 1)
+  --workspace <ws>     with search: limit results to one workspace
+  --scope <scope>      with search: all, instructions, notes or memory
+  --limit <n>          with search: maximum number of matches (default 30)
   --non-interactive    avoid interactive questions
   -n, --dry-run        show what it would do without doing it (init, sync, setup, detach)
   --uninstall          with detach all: also remove the untouched installation files
@@ -73,6 +78,6 @@ Options
   --prune              with sync: delete finished branches without asking
                        when their commits are on the remote
 
-Exit status: 0 if the command succeeded, 1 if there is a problem, 2 for usage errors.
+Exit status: 0 for success, 1 for a problem, 2 for usage errors, 130 for Ctrl+C.
 
 Workspaces:

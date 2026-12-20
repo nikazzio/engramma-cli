@@ -22,6 +22,8 @@ Disabling an agent converts its managed links to local copies. Team instructions
 | Codex | Configuration, instructions, and skill placement |
 | GitHub Copilot CLI | Configuration, instructions, and skill placement |
 
+For the native session checks, see [Claude Code verification](development.md#optional-native-memory-verification) and [Codex and Copilot verification](development.md#optional-native-codex-and-copilot-checks).
+
 ## Claude Code
 
 | Context | Archive location | Workstation location |

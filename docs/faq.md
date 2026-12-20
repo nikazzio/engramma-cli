@@ -45,6 +45,10 @@ To reinstall, use `~/.local/share/engramma/program/bin/eng setup <archive>` and 
 
 ## Update the program
 
+**Bash users** should [migrate with the installer](getting-started.md#switch-from-bash-to-rust) first. Keep a copy of the installer for [offline recovery](getting-started.md#restore-bash-offline).
+
+For an installed Rust release, run
+
 ```bash
 eng update
 ```

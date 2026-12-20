@@ -246,13 +246,15 @@
 }
 
 .md-typeset .eng-install {
-  max-width: 40rem;
+  max-width: 46rem;
 }
 
 .md-typeset .eng-install pre > code {
   background: var(--eng-panel);
   font-size: .72rem;
-  padding: .9rem 1.1rem;
+  padding: .9rem 2.4rem .9rem 1.1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .md-typeset .eng-install pre > code::before {

@@ -16,7 +16,7 @@
 | Configuration | `eng config` values and origins, unknown keys and invalid values reported by `eng check` |
 | Documentation and packaging | Runnable demo script, strict documentation build, and first-use test from the extracted package |
 | Releases | release-please versions and changelog; the package is checked before the release and the site are published |
-| Machine-readable output | Versioned JSON for check and list, including partial results, local work, and checkout presence. |
+| Machine-readable output | Versioned JSON for check, list and search, including partial results, local work, and checkout presence. |
 
 ## Everyday use
 
@@ -29,11 +29,11 @@
 - Sync lists personal files in `.worktreeinclude`, so new worktrees created by Claude Code receive them.
 - The performance benchmark measures warm runs with two and twenty repositories.
 
-## Rust release in testing
+## Rust distribution
 
-1. **Verify the upgrade from Bash beta.6.** The old updater downloads the source package, so it can report the new version while still running Bash. The Rust installer also stops when it finds an existing installation. Fix the transition in the Rust PR and rehearse it with an isolated beta.6 installation and a test archive. Verify that `eng` runs the Rust executable, the archive format stays the same, and the previous installation is available for rollback. [PR #70](https://github.com/nikazzio/engramma-cli/pull/70)
-2. **Merge the Rust PR.** It is set to close the Rust rewrite, Bash restructuring, and CI issues. Release Please updates the release PR, currently targeting beta.7. Installed copies keep running their current version until updated. [#29](https://github.com/nikazzio/engramma-cli/issues/29), [#63](https://github.com/nikazzio/engramma-cli/issues/63), [#64](https://github.com/nikazzio/engramma-cli/issues/64), [release PR #66](https://github.com/nikazzio/engramma-cli/pull/66)
-3. **Merge the release PR.** Release Please creates the tag and draft release. CI verifies both builds before attaching the Rust packages and publishing for Linux and WSL on x86-64 and ARM64.
+- [PR #70](https://github.com/nikazzio/engramma-cli/pull/70) builds static Linux packages for x86-64 and ARM64. [The Bash snapshot](https://github.com/nikazzio/engramma-cli/tree/archive/bash-beta6) preserves the previous implementation.
+- [Migration and offline restore](docs/getting-started.md#switch-from-bash-to-rust) cover the switch from an installed Bash package. The installer checks both command links and rolls back a failed activation.
+- [Release acceptance](https://github.com/nikazzio/engramma-cli/issues/29) includes checking the published assets, rehearsing recovery and confirming an upgrade between two published Rust versions when available.
 
 ## Next work
 

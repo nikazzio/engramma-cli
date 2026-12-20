@@ -1,6 +1,6 @@
 # Engramma plugin for Claude Code and Codex
 
-Install the plugin separately in Claude Code, Codex, or both. It uses the same configured `eng` command as your terminal and requires a version whose `eng help save` lists `--require-push`. From the Engramma program directory, run the commands for the client you want.
+Install the plugin separately in Claude Code, Codex, or both. Its local MCP server runs with `python3` and uses the same configured `eng` command as your terminal. Use a release whose `eng help save` lists `--require-push`. From the Engramma program directory, run the commands for the client you want.
 
 **Claude Code**
 

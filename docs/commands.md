@@ -4,6 +4,8 @@
 eng [--data-dir <archive>] [command] [workspace | global] [options]
 ```
 
+Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` alias accepts the same arguments.
+
 ## Inspect
 
 | Command | Result |
@@ -34,6 +36,7 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng sync [ws...]` | Receive the archive, clone or update the selected repositories, and link workspace context. Then commit workspace changes and push the archive branch. Without a name, includes workspaces already present here. |
 | `eng sync <ws> --repo <folder>` | Sync one registered project checkout and its own context. |
 | `eng sync global` | Receive the archive and apply workstation configuration. |
+| `eng session-start` | Run the configured Claude Code session action. In `check` mode it reports incoming commits. In `update` mode it attempts a fast-forward. |
 | `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-data`. |
 | `eng setup` | Configure the workstation. Opens the wizard on first interactive use. |
 | `eng setup --wizard` | Open the setup wizard and review the plan before applying it. |
@@ -94,7 +97,11 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--prune` | Sync | Delete completed branches only when their commits are present on origin. The main branches (`main`, `master`, `develop`, the branch in `repos.txt` and the default branch of origin) are never deleted. |
 | `--plain` | All | Disable colors and animation. |
 | `--color auto\|always\|never` | All | Choose colors for this run, over `color` in the settings and the `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` variables. |
-| `--json` | Check, list | Print the result as one JSON document. See [JSON output](#json-output). |
+| `--refresh` | Check | Fetch the archive and check SSH access for project remotes. |
+| `--workspace <ws>` | Search | Limit results to one workspace. |
+| `--scope <scope>` | Search | Select `all` (default), `instructions`, `notes` or `memory`. |
+| `--limit <n>` | Search | Return up to this many matches. The default is 30. |
+| `--json` | Check, list, search | Print the result as one JSON document. See [JSON output](#json-output). |
 | `--non-interactive` | All | Skip prompts. Reports still identify unresolved conflicts. |
 | `--version` | Anywhere | Print the version before reading the archive. |
 | `-h`, `--help` | All | Show command syntax and help. |
@@ -124,9 +131,10 @@ Interactive file comparisons, installer commands, and raw Git and installer outp
 
 ### JSON output
 
-`eng check --json` and `eng list --json` print one JSON document on stdout, for scripts, status lines, and agents. Usage errors and the readable list of problems from a standard check go to stderr. If the agent profile is invalid, `eng check --json` exits with status 1 and reports the error on stderr, leaving stdout empty. Without an archive, `eng list --json` leaves stdout empty, writes the reason to stderr, and exits with status 1. The `version` field changes only when a field is removed or changes meaning.
+`eng check --json`, `eng list --json` and `eng search "query" --json` print one JSON document on stdout, for scripts, status lines, and agents. Usage errors and the readable list of problems from a standard check go to stderr. If the agent profile is invalid, `eng check --json` exits with status 1 and reports the error on stderr, leaving stdout empty. Without an archive, `eng list --json` leaves stdout empty, writes the reason to stderr, and exits with status 1. The `version` field changes only when a field is removed or changes meaning.
 
 ```bash
+eng search "staging" --scope notes --json | jq '.matches[].path'
 eng check --json | jq '.results[] | select(.status == "problem")'
 eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 ```
@@ -134,6 +142,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 | Format | Fields |
 |---|---|
 | `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, `message`, and `suggestion` (the readable remediation hint or null), and `repos` with `section`, `repo`, `status`, and `message` (null when absent) |
+| `engramma.search` | `query`, `truncated` and `matches` with `workspace`, `scope`, `path`, `line` and `snippet` |
 | `engramma.list` | `workspaces` with `name`, `directory`, `present`, and `repos` with `directory`, `url`, `branch` (`null` for automatic), and `cloned` |
 
 A status is one of `fine`, `done`, `info`, `planned`, `skipped`, `warning`, `local` (work only on this computer), `problem` (counted in the exit status), or `error`.
@@ -161,10 +170,10 @@ The inventory tracks local acquisition and linking, receipt from the archive rem
 |---|---|
 | `eng diff studio` | Labels each file to save, send or receive. Unmerged index entries are marked for comparison. Uses the last fetched reference. A push or fast-forward covers the whole archive branch. |
 | `eng resolve studio` | Reviews differing regular files found during workspace checks. In an interactive terminal, compare both sides, choose the archive or computer version, or press Enter to skip. The workstation backup keeps both snapshots and the displaced original file, including later writes from an open editor. The backup and the displaced file must share a filesystem. Run sync afterwards to restore links. |
-| `eng note studio "Text"` | Appends text to the workspace’s `docs/notes.md`. Add a repository name before the text for its personal repository note. Send it later with save. |
+| `eng note studio "Text"` | Appends text to the workspace’s `docs/notes.md`. Add a repository name before the text for its personal repository note. Use `eng note studio -- --short` to save text beginning with a dash. Send it later with save. |
 | `eng changes studio` | Records the current commit on the first review. Later reviews list committed file changes in this workspace since the last review on this computer. |
-| `eng search "query"` | Searches instructions, notes, and memory across all workspaces locally. Narrow with `--workspace <ws>`, `--scope instructions\|notes\|memory`, `--limit <n>`, or `--json`. |
-| `eng update` | Finds published Engramma releases, including betas, verifies the package checksum and shows the intervening changelog entries. A clean installation clone on main fast-forwards to the verified tag. A pristine extracted package switches in place and retains the previous installation alongside it. |
+| `eng search "query"` | Searches instructions, notes, and memory across all workspaces locally. Narrow with `--workspace <ws>`, `--scope all\|instructions\|notes\|memory`, `--limit <n>`, or `--json`. |
+| `eng update` | For Bash installations, [switch to Rust](getting-started.md#switch-from-bash-to-rust) first. Finds published Engramma releases, including betas, verifies the package checksum and shows the intervening changelog entries. A clean installation clone on main fast-forwards to the verified tag. A pristine extracted package switches in place and retains the previous installation alongside it. |
 
 Archive commits made by save or sync scan the selected staged files for private key headers (PEM, OpenSSH, PGP), recognized GitHub, GitLab, AWS, Google/GCP, OpenAI, Anthropic, Stripe and Slack credential formats, database connection URLs with embedded passwords, JWTs and `Authorization: Bearer` headers. A match stops the commit and prints the path and Git blob ID. For a verified false positive, set `ENGRAMMA_ALLOW_SECRET_BLOB` to that exact ID for the command. Changing the content changes its ID.
 

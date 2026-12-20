@@ -18,29 +18,47 @@ git clone git@github.com:nikazzio/engramma-cli.git ~/code/engramma-cli
 cd ~/code/engramma-cli
 mise install
 cargo build --locked
-./target/debug/eng check
+./target/debug/eng --version
 ```
 
 ## Checks
 
+Install Bats, ShellCheck, Zsh and Make. For a focused change, choose a relevant filter and run the matching tests.
+
 ```bash
 cargo fmt --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked
-cargo build --locked --release
-ENG_TEST_BINARY="$PWD/target/release/eng" make test-bats TESTS=tests/sync.bats FILTER='single repo'
+make test-bats TESTS=tests/sync.bats FILTER='single repo'
 make lint
+```
+
+`make test-bats` builds `target/release/eng` with locked dependencies. To check a packaged executable, pass an absolute path in `ENG_TEST_BINARY`. The tests use fake archives, isolated user directories and local remotes. GNU parallel runs one job per CPU by default. Set `JOBS` to limit concurrency.
+
+For a complete local run, install the pinned repository tools, then run `make check`. This includes Rust unit tests, Bats acceptance, Python tests, script lint, workflow validation and secret scanning.
+
+```bash
 python3 scripts/devtools.py install
-make check-tools
 make check
+```
+
+To build the distribution, install the musl target and use `make dist`. The source archive and architecture-specific package have separate checksums.
+
+```bash
+rustup target add "$(uname -m)-unknown-linux-musl"
 make dist
+(cd dist && sha256sum --check SHA256SUMS)
+```
+
+### Record the terminal demo
+
+Install ffmpeg, then use the pinned VHS and ttyd tools.
+
+```bash
 python3 scripts/devtools.py install vhs ttyd
 make demo-gif
 ```
 
-Install Bats, ShellCheck, Zsh, and Make. The developer tool installer verifies pinned actionlint, Gitleaks and GNU parallel checksums and installs them into `.tools/bin`. With GNU parallel, `make test` runs Bats tests in parallel, one job per CPU (`JOBS` changes it). `TESTS` selects files and `FILTER` a regular expression on test names. Tests use fake archives, HOME, XDG, agent directories, and remotes. `make demo-gif` records the README demo in `docs/assets/` with [vhs](https://github.com/charmbracelet/vhs): `scripts/demo.tape` types the commands in a real terminal, inside the fake home prepared by `scripts/demo-env.sh`. It needs ffmpeg; vhs and ttyd are optional pinned tools, installed only when named.
-
-The recording shows a file preview, a rejected push, the retry and the final handoff. The site uses a video player with chapter links and a static poster. After recording, match the chapter times on the home page to the new video. The same target records the wizard picker for the quickstart.
+The recording uses the compiled Rust CLI in a temporary home. It shows a note preview, a rejected push, a retry and the final handoff. Check the GIF, MP4, poster and wizard picker in `docs/assets/`. Match the chapter links in `docs/README.md` to the recorded scenes.
 
 ## Performance
 
@@ -60,7 +78,7 @@ CI checks the build and links. GitHub Pages uses GitHub Actions as the source. E
 
 ## Compatibility rehearsal
 
-Before migrating a workstation, use a fake mixed archive containing the older program. `tests/migration.bats` switches the command links with a rollback register. Verify a switch, an interruption, a retry, and a rollback. Compare checkout state, stashes, ignored files, and memory. Confirm a note written after the switch is still available after rollback.
+Use two isolated installations and a fake archive. Follow [Switch from Bash to Rust](getting-started.md#switch-from-bash-to-rust) and check the archive selection, both command links, completions and file contents before and after restoring Bash. The migration tests in `tests/install.bats` also cover a failed command switch and a pre-existing backup. The separate `tests/migration.bats` rehearsal covers older mixed program and data directories.
 
 ## Optional native memory verification
 
@@ -80,10 +98,10 @@ On both test profiles, verify that a new session reads a team rule, a personal n
 
 ## CI and releases
 
-PRs and pushes to `main` run lint and Python unit tests on Ubuntu 24.04, validate repository workflows and secrets, and build the documentation. The lint job checks Python syntax in the CLI, developer scripts, plugin, and unit tests. The repository checks cache pinned tools by installer and lockfile version.
+PRs and pushes to `main` run lint and Python unit tests on Ubuntu 24.04, validate repository workflows and secrets, and build the documentation. The lint job checks shell scripts, completions and Python sources. The repository checks cache pinned tools by installer and lockfile version.
 
 Code PRs build and verify native x86-64 and ARM64 musl packages on Ubuntu 24.04 and run Rust and Bats tests on x86-64. Pushes to `main` also run Bats with the packaged executable on Ubuntu 22.04. Documentation-only PRs keep the required checks and skip the CLI build and package tests. Release CI verifies both architecture packages and publishes their checksums together.
 
 Releases are automated with release-please. Commit messages follow Conventional Commits: `feat`, `fix`, `perf`, and `refactor` appear in the changelog, other types are hidden. After each merge to `main`, release-please updates a release PR that bumps `VERSION` and adds the changelog entry. Versions stay in the `0.1.0-beta.N` series.
 
-Merging the release PR creates a draft release and its tag. The **Release** workflow then runs `make check`, builds the x86-64 and ARM64 musl packages, verifies the checksums, version and executable from each archive, attaches both packages and the source archive with their checksums, publishes the release, and deploys the documentation. If a check fails, the release stays a draft.
+Merging the release PR creates a draft release and its tag. The **Release** workflow checks Rust formatting, Clippy and unit tests, builds the x86-64 and ARM64 musl packages, verifies checksums and installation, runs CLI acceptance on both architectures, attaches both packages and the source archive with their checksums, publishes the release, and deploys the documentation. If a check fails, the release stays a draft.

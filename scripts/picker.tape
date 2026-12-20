@@ -3,7 +3,7 @@ Output dist/agent-picker-frames.png
 Set Shell bash
 Set FontSize 19
 Set Width 940
-Set Height 340
+Set Height 280
 Set Padding 22
 Set Theme "Catppuccin Mocha"
 Hide

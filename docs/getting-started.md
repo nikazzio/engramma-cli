@@ -1,6 +1,8 @@
 # Quickstart
 
-Engramma runs on Linux or WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer needs Bash 5, Python 3, curl, and sha256sum. The wizard checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
+Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. The wizard checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
+
+**Already have the Bash edition?** Go to [Switch from Bash to Rust](#switch-from-bash-to-rust).
 
 ## 1. Install
 
@@ -22,7 +24,7 @@ First, the interactive wizard shows three symbol samples. Pick the row your term
 
 At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The header shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
 
-![Agent selection filtered to matching names, with the current row and selection count visible](assets/agent-picker.png)
+![Agent selection filtered to matching names, with the current row and selected agents visible](assets/agent-picker.png)
 
 The wizard first shows the Git identity the archive commits will use, or the two `git config --global` commands to set it.
 
@@ -38,11 +40,6 @@ The wizard asks for:
 
 Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
-### Switch an installed Bash release to Rust
-
-Save the Rust installer as `install.sh`. Close other Engramma sessions. On Linux or WSL run `bash install.sh --migrate-bash` on one computer at a time. Both commands in `~/.local/bin` must point to the installed `program/bin/sync.sh`. The installer checks the package, switches the program and both commands, and verifies their versions. It rolls back if activation fails. The archive, preferences and agent settings stay in place.
-
-Keep the installer and the adjacent `program-bash-backup` directory. Check `eng --version` and `eng check` before syncing. For offline rollback run `bash install.sh --restore-bash`. The installer keeps the displaced Rust release separately. Use `eng update` for subsequent Rust releases.
 
 ## 2. Connect the archive to a private remote
 
@@ -96,3 +93,35 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
 ```
 
 To attach an existing archive, pass its path or Git URL to `setup`. See [Commands](commands.md) for every option.
+
+## Switch from Bash to Rust
+
+Use this procedure for an installed Bash release such as `0.1.0-beta.6`. The Bash updater downloads a source archive. **Use the Rust installer for the first switch.** For a Git checkout, see [Switch from a clone](faq.md#switch-from-a-clone-to-the-installed-package).
+
+1. Confirm that the [release](https://github.com/nikazzio/engramma-cli/releases) includes a package ending in `x86_64-unknown-linux-musl.tar.gz` or `aarch64-unknown-linux-musl.tar.gz` for your architecture. Wait for those assets before switching. Close other Engramma sessions.
+2. On the first computer, run `readlink ~/.local/bin/{eng,engramma}`. Both links must point to the installed `program/bin/sync.sh`. Save the installer in a directory you can keep for recovery.
+3. Run the following in that directory.
+
+```bash
+curl -fsSLo install.sh https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh
+less install.sh
+bash install.sh --migrate-bash
+eng --version
+eng check
+```
+
+The installer verifies the checksum and version, exchanges program directories, then checks both commands. If activation fails it reverses the switch. Your archive and workstation preferences stay in place. The previous installation is kept in `program-bash-backup` next to `program`.
+
+Review the check results before syncing. Confirm the expected workspace and agent instructions on the first computer, then repeat on the second. Use `eng update` for later Rust releases.
+
+### Restore Bash offline
+
+Close Engramma and run these commands from the directory containing the saved installer.
+
+```bash
+bash install.sh --restore-bash
+eng --version
+eng check
+```
+
+The installer keeps the displaced Rust package in a separate directory and prints its path. Restoring the program leaves archive commits and local edits intact.
