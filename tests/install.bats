@@ -108,3 +108,46 @@ EOF
 	[[ "$output" == *"unknown option --force"* ]]
 	[ ! -e "$PROGRAM" ]
 }
+
+bash_installation() {
+	mkdir -p "$PROGRAM/bin" "$HOME/.local/bin"
+	echo 0.1.0-beta.6 >"$PROGRAM/VERSION"
+	printf '#!/bin/sh\necho "Engramma 0.1.0-beta.6"\n' >"$PROGRAM/bin/sync.sh"
+	chmod +x "$PROGRAM/bin/sync.sh"
+	ln -s "$PROGRAM/bin/sync.sh" "$HOME/.local/bin/eng"
+	ln -s "$PROGRAM/bin/sync.sh" "$HOME/.local/bin/engramma"
+	publish 0.1.0-beta.7
+	releases v0.1.0-beta.7
+	local stem="engramma-0.1.0-beta.7-$TARGET"
+	cat >"$TEST_ROOT/build/$stem/bin/eng" <<'EOF'
+#!/bin/sh
+if [ "$FAIL_ALIAS" = "$0" ]; then exit 1; fi
+echo "Engramma 0.1.0-beta.7"
+EOF
+	(cd "$TEST_ROOT/releases/v0.1.0-beta.7" && tar czf "$stem.tar.gz" -C "$TEST_ROOT/build" "$stem/VERSION" "$stem/bin/eng" && sha256sum "$stem.tar.gz" >SHA256SUMS)
+}
+
+@test "Bash migration switches both commands and restores the original offline" {
+	bash_installation
+	bash "$INSTALLER" --migrate-bash
+	[ "$("$HOME/.local/bin/eng" --version)" = "Engramma 0.1.0-beta.7" ]
+	[ "$("$HOME/.local/bin/engramma" --version)" = "Engramma 0.1.0-beta.7" ]
+	[ -x "$PROGRAM-bash-backup/bin/sync.sh" ]
+	ENGRAMMA_RELEASES_API=file:///unavailable bash "$INSTALLER" --restore-bash
+	[ "$("$HOME/.local/bin/eng" --version)" = "Engramma 0.1.0-beta.6" ]
+	[ "$(readlink "$HOME/.local/bin/engramma")" = "$PROGRAM/bin/sync.sh" ]
+}
+
+@test "Bash migration rolls back a failed alias and preserves an existing backup" {
+	bash_installation
+	FAIL_ALIAS="$HOME/.local/bin/engramma" run bash "$INSTALLER" --migrate-bash
+	[ "$status" -ne 0 ]
+	[ -x "$PROGRAM/bin/sync.sh" ]
+	[ "$(readlink "$HOME/.local/bin/eng")" = "$PROGRAM/bin/sync.sh" ]
+	[ "$(readlink "$HOME/.local/bin/engramma")" = "$PROGRAM/bin/sync.sh" ]
+	mkdir "$PROGRAM-bash-backup"
+	echo original >"$PROGRAM-bash-backup/keep"
+	run bash "$INSTALLER" --migrate-bash
+	[ "$status" -ne 0 ]
+	[ "$(cat "$PROGRAM-bash-backup/keep")" = original ]
+}

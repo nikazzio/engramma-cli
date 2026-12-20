@@ -8,7 +8,7 @@ Engramma runs on Linux or WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH 
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer and `eng update` check all release pages for the highest published version, including betas. The installer verifies the download against `SHA256SUMS` and stops on a mismatch. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. If Engramma is already installed there, it changes nothing and points to `eng update`.
+The installer and `eng update` check all release pages for the highest published version, including betas. The installer verifies the download against `SHA256SUMS` and stops on a mismatch. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. An existing installation is left untouched by default.
 
 To read the script before running it:
 
@@ -37,6 +37,12 @@ The wizard asks for:
 7. **First workspace.** Optionally sync one right away.
 
 Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+
+### Switch an installed Bash release to Rust
+
+Save the Rust installer as `install.sh`. Close other Engramma sessions. On Linux or WSL run `bash install.sh --migrate-bash` on one computer at a time. Both commands in `~/.local/bin` must point to the installed `program/bin/sync.sh`. The installer checks the package, switches the program and both commands, and verifies their versions. It rolls back if activation fails. The archive, preferences and agent settings stay in place.
+
+Keep the installer and the adjacent `program-bash-backup` directory. Check `eng --version` and `eng check` before syncing. For offline rollback run `bash install.sh --restore-bash`. The installer keeps the displaced Rust release separately. Use `eng update` for subsequent Rust releases.
 
 ## 2. Connect the archive to a private remote
 
