@@ -52,7 +52,7 @@ pub(crate) fn header(
     } else {
         format!("  · {detail}")
     };
-    let columns = width(config);
+    let columns = terminal_width().map_or(usize::MAX, |_| width(config));
     let mut emit = |line: String| {
         log.line(&line);
         println!("{line}");

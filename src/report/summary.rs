@@ -91,9 +91,11 @@ fn write_group(
         .unwrap_or_default();
     for (name, items) in places {
         if verbose
-            && items
-                .iter()
-                .all(|item| longest + 5 + item.message.width() <= width)
+            && (terminal_error
+                || !io::stdout().is_terminal()
+                || items
+                    .iter()
+                    .all(|item| longest + 5 + item.message.width() <= width))
         {
             let padding = " ".repeat(longest.saturating_sub(name.width()));
             for item in &items {
