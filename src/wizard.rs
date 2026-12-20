@@ -680,10 +680,24 @@ fn configure(choice: &Choice, config: &Config, style: &Style, preview: bool) -> 
         _ => {}
     }
     if preview {
-        return workstation::preview(explicit, &args, config, style);
+        return workstation::apply(
+            explicit,
+            &args,
+            config,
+            style,
+            false,
+            workstation::Operation::Preview,
+        );
     }
     crate::archive_push::using_socket(choice.ssh.as_ref().map(|agent| agent.socket()), || {
-        workstation::apply(explicit, &args, config, style, true)
+        workstation::apply(
+            explicit,
+            &args,
+            config,
+            style,
+            true,
+            workstation::Operation::Setup,
+        )
     })
 }
 

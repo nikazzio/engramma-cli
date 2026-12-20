@@ -368,18 +368,14 @@ pub(crate) fn run(
     if args.wizard || (!requested && first && interactive && !args.dry && !explicit_archive) {
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
     }
-    execute(explicit, &args, config, style, interactive, false)
-}
-
-pub(crate) fn apply(
-    explicit: Option<&str>,
-    words: &[&str],
-    config: &Config,
-    style: &Style,
-    interactive: bool,
-) -> Result<()> {
-    let args = Arguments::parse(words)?;
-    execute(explicit, &args, config, style, interactive, false)
+    execute(
+        explicit,
+        &args,
+        config,
+        style,
+        interactive,
+        Operation::Setup,
+    )
 }
 
 pub(crate) fn unavailable(
@@ -423,15 +419,24 @@ pub(crate) fn unavailable(
     Ok(audit)
 }
 
-pub(crate) fn preview(
+#[derive(Clone, Copy)]
+pub(crate) enum Operation {
+    Setup,
+    Preview,
+    SyncGlobal,
+}
+
+pub(crate) fn apply(
     explicit: Option<&str>,
     words: &[&str],
     config: &Config,
     style: &Style,
+    interactive: bool,
+    operation: Operation,
 ) -> Result<()> {
     let mut args = Arguments::parse(words)?;
-    args.dry = true;
-    execute(explicit, &args, config, style, false, true)
+    args.dry |= matches!(operation, Operation::Preview);
+    execute(explicit, &args, config, style, interactive, operation)
 }
 
 fn execute(
@@ -440,10 +445,15 @@ fn execute(
     config: &Config,
     style: &Style,
     interactive: bool,
-    wizard_preview: bool,
+    operation: Operation,
 ) -> Result<()> {
+    let command = if matches!(operation, Operation::SyncGlobal) {
+        "sync global"
+    } else {
+        "setup"
+    };
     let start_log = || {
-        if wizard_preview {
+        if matches!(operation, Operation::Preview) {
             RunLog::disabled()
         } else {
             RunLog::start(config)
@@ -459,7 +469,7 @@ fn execute(
                 let mut log = start_log();
                 crate::report::header(
                     &mut log,
-                    "setup",
+                    command,
                     if args.dry { "local preview" } else { "" },
                     None,
                     None,
@@ -504,7 +514,7 @@ fn execute(
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     crate::report::header(
         &mut log,
-        "setup",
+        command,
         if args.dry {
             "--dry-run local preview"
         } else {

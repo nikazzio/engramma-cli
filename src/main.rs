@@ -219,7 +219,12 @@ impl<'a> Options<'a> {
             }
             return help::show(command);
         }
-        if command != "status" && args.contains(&"--short") {
+        if command != "status"
+            && args
+                .iter()
+                .take_while(|&&arg| arg != "--")
+                .any(|&arg| arg == "--short")
+        {
             return Err(Error::usage(command, "--short only works with status"));
         }
         if command.is_empty() && args.contains(&"--global") {

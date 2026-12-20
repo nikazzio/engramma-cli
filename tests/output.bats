@@ -333,3 +333,25 @@ log_files() {
 	run bash -c "$check" _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/empty"
 	[ "$status" -eq 2 ]
 }
+
+@test "sync reports the branch of an unchanged selected repo and workspace" {
+	"$SYNC" sync demo >/dev/null
+	run "$SYNC" sync demo --repo alpha
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"alpha  develop, already up to date"* ]]
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"alpha  develop, already up to date"*"beta   main, already up to date"* ]]
+}
+
+@test "sync global keeps its command title" {
+	run "$SYNC" sync global --plain
+	[[ "$output" == *"sync global  ·"* ]]
+}
+
+@test "verbose check repeats missing links on stderr" {
+	run bash -c '"$1" check demo -v 2>"$2"' _ "$SYNC" "$TEST_ROOT/errors"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"symlink missing"*"[ WARN ]"* ]]
+	grep -q 'demo .*docs: symlink missing' "$TEST_ROOT/errors"
+}

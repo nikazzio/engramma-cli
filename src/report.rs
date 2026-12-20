@@ -265,7 +265,7 @@ pub(crate) fn block_heading(
             return;
         }
         if problems > 0 {
-            let dots = "·".repeat(width.saturating_sub(row.width() + 9).max(1));
+            let dots = "·".repeat(width.saturating_sub(row.width() + 10).max(1));
             println!("\n{} {dots} {}", style.title(&row), style.error("[ FAIL ]"));
         } else {
             let dots = "·".repeat(width.saturating_sub(row.width() + 10));
@@ -566,18 +566,20 @@ fn log_workspace(
         }
         log_notice(log, item, style, "     ", 0);
     }
-    let (repos, current) = repo_groups(&audit.items, true);
-    if !repos.is_empty() || !current.is_empty() {
+    let repos = repo_groups(&audit.items, true);
+    if !repos.is_empty() {
         log.line("   repo");
     }
     let longest = repos
         .iter()
-        .map(|(name, _)| name.width())
+        .flat_map(|group| group.names.iter().map(|name| name.width()))
         .max()
         .unwrap_or(0)
         .min(width / 3);
-    for (index, (name, items)) in repos.iter().enumerate() {
-        let last = index + 1 == repos.len() && current.is_empty();
+    for (index, group) in repos.iter().enumerate() {
+        let name = &group.names[0];
+        let items = &group.notices;
+        let last = index + 1 == repos.len();
         let branch = if last { "└─" } else { "├─" };
         let primary = primary_notice(items);
         let pad = " ".repeat(longest.saturating_sub(name.width()));
@@ -588,6 +590,9 @@ fn log_workspace(
             &format!("   {branch} {name}{pad}  "),
             width,
         );
+        for line in &group.names[1..] {
+            log.line(&format!("{}{line}", if last { "      " } else { "   │  " }));
+        }
         for (i, item) in items.iter().enumerate() {
             if i != primary {
                 log_notice(
@@ -599,12 +604,6 @@ fn log_workspace(
                 );
             }
         }
-    }
-    if !current.is_empty() {
-        log.line(&format!(
-            "   └─ {}  already up to date  [  OK  ]",
-            current.join(", ")
-        ));
     }
     for item in hidden {
         log_notice(log, item, style, "     ", 0);
@@ -670,32 +669,51 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
     audit.items.iter().any(|item| item.status == "problem")
 }
 
-type RepoGroup<'a> = (&'a str, Vec<&'a Notice>);
-fn repo_groups(items: &[Notice], verbose: bool) -> (Vec<RepoGroup<'_>>, Vec<&str>) {
-    let mut repos: Vec<RepoGroup<'_>> = Vec::new();
-    let mut current = Vec::new();
+struct RepoGroup<'a> {
+    names: Vec<String>,
+    notices: Vec<&'a Notice>,
+}
+
+impl RepoGroup<'_> {
+    fn append(&mut self, name: &str) {
+        let line = self.names.last_mut().expect("group has a first name");
+        if line.width() + 2 + name.width() > 46 {
+            line.push(',');
+            self.names.push(name.to_owned());
+        } else {
+            line.push_str(", ");
+            line.push_str(name);
+        }
+    }
+}
+
+fn repo_groups(items: &[Notice], verbose: bool) -> Vec<RepoGroup<'_>> {
+    let mut repos: Vec<(&str, Vec<&Notice>)> = Vec::new();
     for item in items {
         let Some(repo) = item.repo.as_deref() else {
             continue;
         };
-        if item.status == "current"
-            && !items.iter().any(|other| {
-                other.repo == item.repo
-                    && other.status != "current"
-                    && (verbose || other.status != "fine")
-            })
-        {
-            current.push(repo);
-        } else if item.status != "fine" || verbose {
-            if let Some((_, notices)) = repos.iter_mut().find(|(name, _)| *name == repo) {
-                notices.push(item);
-            } else {
-                repos.push((repo, vec![item]));
-            }
+        if item.status == "fine" && !verbose {
+            continue;
+        }
+        if let Some((_, notices)) = repos.iter_mut().find(|(name, _)| *name == repo) {
+            notices.push(item);
+        } else {
+            repos.push((repo, vec![item]));
         }
     }
-    (repos, current)
+    let mut groups: Vec<RepoGroup<'_>> = Vec::new();
+    for (name, notices) in repos {
+        if let [notice]=notices.as_slice() && notice.status=="current"
+            && let Some(group)=groups.iter_mut().find(|g|matches!(g.notices.as_slice(),[n] if n.status=="current" && n.message==notice.message)) {
+            group.append(name);
+        } else {
+            groups.push(RepoGroup{names:vec![name.to_owned()],notices});
+        }
+    }
+    groups
 }
+
 fn primary_notice(notices: &[&Notice]) -> usize {
     notices
         .iter()
@@ -736,27 +754,24 @@ pub(crate) fn sync_audit(
     );
     log_workspace(audit, log, &title, style, width, selected.is_some());
     let failed = audit.items.iter().any(|item| item.status == "problem");
-    if !verbose
-        && audit
-            .items
-            .iter()
-            .all(|item| matches!(item.status, "fine" | "current"))
-    {
+    if !verbose && audit.items.iter().all(|item| item.status == "fine") {
         return failed;
     }
     workspace_details(audit, style, width, verbose);
-    let (repos, current) = repo_groups(&audit.items, verbose);
-    if !repos.is_empty() || !current.is_empty() {
+    let repos = repo_groups(&audit.items, verbose);
+    if !repos.is_empty() {
         println!("   {}", style.dim("repo"));
     }
     let longest = repos
         .iter()
-        .map(|(name, _)| name.width())
+        .flat_map(|group| group.names.iter().map(|name| name.width()))
         .max()
         .unwrap_or(0)
         .min(width / 3);
-    for (index, (name, notices)) in repos.iter().enumerate() {
-        let last = index + 1 == repos.len() && current.is_empty();
+    for (index, group) in repos.iter().enumerate() {
+        let name = &group.names[0];
+        let notices = &group.notices;
+        let last = index + 1 == repos.len();
         let branch = if last { "└─" } else { "├─" };
         let rail = if last { "      " } else { "   │  " };
         let primary = primary_notice(notices);
@@ -777,6 +792,9 @@ pub(crate) fn sync_audit(
             width,
             verbose,
         );
+        for line in &group.names[1..] {
+            println!("{}{}", style.rule(rail), style.text(line));
+        }
         for (index, item) in notices.iter().enumerate() {
             if index != primary {
                 tree_notice(item, style, &format!("{rail}  "), width, verbose);
@@ -790,16 +808,6 @@ pub(crate) fn sync_audit(
                 );
             }
         }
-    }
-    if !current.is_empty() {
-        status_line(
-            "   └─ ",
-            &format!("{}  already up to date", current.join(", ")),
-            "current",
-            style,
-            width,
-            verbose,
-        );
     }
     failed
 }
@@ -945,7 +953,12 @@ pub(crate) fn summary_details(
         let count = places.iter().map(|(_, items)| items.len()).sum::<usize>();
         log.line(&format!(" {label} ({count})"));
         write(&format!(
-            " {icon} {} {}",
+            " {}{} {}",
+            if verbose {
+                String::new()
+            } else {
+                format!("{icon} ")
+            },
             style.bold(&match status {
                 "problem" => style.error(label),
                 "local" => style.warn(label),
@@ -953,15 +966,36 @@ pub(crate) fn summary_details(
             }),
             style.dim(&format!("({count})"))
         ));
+        let longest = places
+            .iter()
+            .map(|(name, _)| name.width())
+            .max()
+            .unwrap_or_default();
         for (name, items) in places {
+            if verbose && status == "problem" {
+                let padding = " ".repeat(longest.saturating_sub(name.width()));
+                for item in &items {
+                    write(&format!(
+                        "   {}{padding}  {}",
+                        style.repo(&name),
+                        style.message(&item.message)
+                    ));
+                    if let Some(hint) = &item.suggestion {
+                        write(&format!(
+                            "       {} {}",
+                            style.dim(style.suggestion()),
+                            style.command(hint)
+                        ));
+                    }
+                }
+                continue;
+            }
             for part in wrap_words(&name, width.saturating_sub(3)) {
                 write(&format!("   {}", style.repo(&part)));
             }
             for item in items {
-                if status != "problem" || !verbose {
-                    for line in wrap_words(&style.message(&item.message), width.saturating_sub(5)) {
-                        write(&format!("     {}", style.text(&line)));
-                    }
+                for line in wrap_words(&style.message(&item.message), width.saturating_sub(5)) {
+                    write(&format!("     {}", style.text(&line)));
                 }
                 if let Some(suggestion) = &item.suggestion {
                     // Align wrapped command lines under the command rather than the marker.
@@ -1083,10 +1117,11 @@ pub(crate) fn summary_outcome(
     };
     let elapsed = elapsed.map_or_else(String::new, |time| format!("  · {}s", time.as_secs()));
     if verbose {
-        let row = format!(" {outcome}{elapsed}");
+        let prefix = if failed { "done: " } else { "" };
+        let row = format!(" {prefix}{outcome}{elapsed}");
         let dots = "·".repeat(width.saturating_sub(row.width() + 10));
         let badge = if failed {
-            style.error("[ FAIL ]")
+            style.warn("[ WARN ]")
         } else if dry {
             style.cyan("[ DRY  ]")
         } else if count(audits, "warning") + count(audits, "local") > 0 {
@@ -1101,7 +1136,10 @@ pub(crate) fn summary_outcome(
     if (failed || verbose)
         && let Some(path) = log.path()
     {
-        println!("   {}", style.dim(&format!("log: {}", config::short(path))));
+        println!(
+            "\n   {}",
+            style.dim(&format!("log: {}", config::short(path)))
+        );
     }
     log.line(&format!("\n {icon} {outcome}{elapsed}"));
 }

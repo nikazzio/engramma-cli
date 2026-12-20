@@ -180,6 +180,7 @@ impl Work {
                     })
                     .collect::<Vec<_>>();
                 if progress.active() {
+                    let started = Instant::now();
                     for ((repo, action), _) in &workers {
                         stage(repo, &format!("{} › {repo} › {action}", self.name), done);
                     }
@@ -195,7 +196,16 @@ impl Work {
                         let completed = done + finished;
                         let total = self.repos.len();
                         progress.repository_count(completed, total);
-                        stage(repo, "", completed);
+                        let elapsed = started.elapsed().as_secs();
+                        if elapsed > 0 {
+                            stage(
+                                repo,
+                                &format!("{}/{repo} · waiting for remote · {elapsed}s", self.name),
+                                completed,
+                            );
+                        } else {
+                            stage(repo, "", completed);
+                        }
                         std::thread::sleep(std::time::Duration::from_millis(40));
                     }
                 }
@@ -290,6 +300,7 @@ pub(crate) fn run(
             config,
             style,
             crate::terminal_prompt::interactive(non_interactive),
+            crate::workstation::Operation::SyncGlobal,
         );
     }
     let archive = archive::select(explicit)?;
@@ -522,82 +533,86 @@ fn sync(
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(30);
     for job in &jobs {
-        let label = args
-            .repo
-            .map_or_else(|| job.name.clone(), |repo| format!("{}/{repo}", job.name));
         let count = if args.dry { 0 } else { job.repos.len() };
-        let (mut audit, branches) = activity.repositories(&label, count, |stage| -> Result<_> {
-            let git_results = if args.dry {
-                Vec::new()
-            } else {
-                job.prepare(threads, &probes, &cancel, &progress, stage)?
-            };
-            let stage = &|task: &str, detail: &str| stage(task, detail, count);
-            let mut audit = inspector.workspace_with_activity(&job.name, args.repo, stage)?;
-            let mut branches = Vec::new();
-            for (index, repo) in job.repos.iter().enumerate() {
-                let path = job.directory.join(&repo.folder);
-                let start = Instant::now();
-                stage(&repo.folder, "");
-                let git_start = audit.items.len();
-                let job_result = git_results.get(index);
-                match job_result.map(|(result, _)| result) {
-                    Some(Ok(true)) => {
-                        let branch = current_branch(&Repository::new(&path))?.unwrap_or_default();
-                        audit.notice(
-                            Some(&repo.folder),
-                            "done",
-                            format!(
-                                "cloned · {branch} @ {}",
-                                short_head(&Repository::new(&path))?
-                            ),
-                        );
-                    }
-                    Some(Ok(false)) => {
-                        if let Some(default) = align(&mut audit, repo, &path, stage)? {
-                            branches.extend(crate::prune::collect(
-                                &mut audit,
-                                &repo.folder,
-                                &path,
-                                &default,
-                            )?);
+        let (mut audit, branches) =
+            activity.repositories(&job.name, count, |stage| -> Result<_> {
+                let git_results = if args.dry {
+                    Vec::new()
+                } else {
+                    job.prepare(threads, &probes, &cancel, &progress, stage)?
+                };
+                let stage = &|task: &str, detail: &str| stage(task, detail, count);
+                let mut audit = inspector.workspace_with_activity(&job.name, args.repo, stage)?;
+                let mut branches = Vec::new();
+                for (index, repo) in job.repos.iter().enumerate() {
+                    let path = job.directory.join(&repo.folder);
+                    let start = Instant::now();
+                    stage(&repo.folder, "");
+                    let git_start = audit.items.len();
+                    let job_result = git_results.get(index);
+                    match job_result.map(|(result, _)| result) {
+                        Some(Ok(true)) => {
+                            let branch =
+                                current_branch(&Repository::new(&path))?.unwrap_or_default();
+                            audit.notice(
+                                Some(&repo.folder),
+                                "done",
+                                format!(
+                                    "cloned · {branch} @ {}",
+                                    short_head(&Repository::new(&path))?
+                                ),
+                            );
                         }
-                    }
-                    Some(Err(error)) => {
-                        audit.notice(Some(&repo.folder), "problem", &error.message);
-                        if !error.detail.is_empty() {
-                            audit.private(Some(&repo.folder), "info", error.detail.clone(), None);
+                        Some(Ok(false)) => {
+                            if let Some(default) = align(&mut audit, repo, &path, stage)? {
+                                branches.extend(crate::prune::collect(
+                                    &mut audit,
+                                    &repo.folder,
+                                    &path,
+                                    &default,
+                                )?);
+                            }
                         }
-                    }
-                    None if path.join(".git").exists() => {
-                        audit.notice(
+                        Some(Err(error)) => {
+                            audit.notice(Some(&repo.folder), "problem", &error.message);
+                            if !error.detail.is_empty() {
+                                audit.private(
+                                    Some(&repo.folder),
+                                    "info",
+                                    error.detail.clone(),
+                                    None,
+                                );
+                            }
+                        }
+                        None if path.join(".git").exists() => {
+                            audit.notice(
+                                Some(&repo.folder),
+                                "planned",
+                                "git fetch origin to check for updates",
+                            );
+                            align(&mut audit, repo, &path, stage)?;
+                        }
+                        None => audit.notice(
                             Some(&repo.folder),
                             "planned",
-                            "git fetch origin to check for updates",
-                        );
-                        align(&mut audit, repo, &path, stage)?;
+                            format!("git clone {}", repo.url),
+                        ),
                     }
-                    None => audit.notice(
-                        Some(&repo.folder),
-                        "planned",
-                        format!("git clone {}", repo.url),
-                    ),
-                }
-                if audit.items[git_start..]
-                    .iter()
-                    .any(|item| item.status == "problem")
-                {
-                    failed_repos.push(format!("{}/{}", job.name, repo.folder));
-                }
-                if let Some((_, prepare_duration)) = job_result {
-                    let elapsed = (*prepare_duration + start.elapsed()).as_secs();
-                    if slow_after < 0 || elapsed > slow_after as u64 {
-                        slow.push(format!("{}/{} {elapsed}s", job.name, repo.folder));
+                    if audit.items[git_start..]
+                        .iter()
+                        .any(|item| item.status == "problem")
+                    {
+                        failed_repos.push(format!("{}/{}", job.name, repo.folder));
+                    }
+                    if let Some((_, prepare_duration)) = job_result {
+                        let elapsed = (*prepare_duration + start.elapsed()).as_secs();
+                        if slow_after < 0 || elapsed > slow_after as u64 {
+                            slow.push(format!("{}/{} {elapsed}s", job.name, repo.folder));
+                        }
                     }
                 }
-            }
-            Ok((audit, branches))
-        })?;
+                Ok((audit, branches))
+            })?;
         if !args.dry {
             crate::prune::apply(&mut audit, &branches, config, args.prune, non_interactive)?;
         }

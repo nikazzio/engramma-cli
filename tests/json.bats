@@ -90,3 +90,14 @@ json() {
 	[ "$(json 'any(r["status"] == "warning" and "memory/alpha/MEMORY.md" in r["message"] and r["suggestion"] for r in d["results"])')" = True ]
 	[ "$(json 'any(r["status"] == "warning" and "docs/missing.md" in r["message"] and r["suggestion"] for r in d["results"])')" = True ]
 }
+
+@test "an invalid agent profile leaves JSON stdout empty" {
+	local key
+	key="$(printf '%s' "$ENGRAMMA_DIR" | sha256sum)"
+	mkdir -p "$XDG_CONFIG_HOME/engramma/agent-profiles"
+	echo claude >"$XDG_CONFIG_HOME/engramma/agent-profiles/${key%% *}"
+	run_json check demo --json
+	[ "$status" -eq 1 ]
+	[ -z "$output" ]
+	grep -q 'invalid agent selection' "$TEST_ROOT/stderr"
+}

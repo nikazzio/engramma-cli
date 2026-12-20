@@ -131,3 +131,8 @@ GIT
 	git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/docs/guide.md | grep -q pending
 	! pgrep -f "$TEST_ROOT/slow/git" >/dev/null
 }
+
+@test "note accepts literal status flags after the option delimiter" {
+	"$SYNC" note demo -- --short
+	grep -Fxq -- --short "$NOTES/docs/notes.md"
+}

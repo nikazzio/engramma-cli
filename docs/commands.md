@@ -124,7 +124,7 @@ Interactive file comparisons, installer commands, and raw Git and installer outp
 
 ### JSON output
 
-`eng check --json` and `eng list --json` print one JSON document on stdout, for scripts, status lines, and agents. Usage errors and the readable list of problems from a standard check go to stderr. Without an archive, `eng list --json` leaves stdout empty, writes the reason to stderr, and exits with status 1. The `version` field changes only when a field is removed or changes meaning.
+`eng check --json` and `eng list --json` print one JSON document on stdout, for scripts, status lines, and agents. Usage errors and the readable list of problems from a standard check go to stderr. If the agent profile is invalid, `eng check --json` exits with status 1 and reports the error on stderr, leaving stdout empty. Without an archive, `eng list --json` leaves stdout empty, writes the reason to stderr, and exits with status 1. The `version` field changes only when a field is removed or changes meaning.
 
 ```bash
 eng check --json | jq '.results[] | select(.status == "problem")'
