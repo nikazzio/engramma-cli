@@ -55,6 +55,12 @@ fn visible_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
+pub(crate) fn imports_workspace_rules(notes: &Path) -> bool {
+    text(&notes.join(".claude/CLAUDE.md")).is_some_and(|body| {
+        visible_lines(&body).any(|(_, line)| import(line) == Some("../AGENTS.md"))
+    })
+}
+
 fn template(target: &str) -> bool {
     target.contains(['$', '*', '{', '}', '<', '>'])
 }

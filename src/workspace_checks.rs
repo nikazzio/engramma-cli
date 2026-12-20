@@ -409,6 +409,28 @@ impl Inspector<'_> {
                     );
                 }
             }
+            // Claude can skip relative imports across symlinks. Expose the same
+            // source directly, without copying rules or replacing a personal file.
+            let local = workspace.directory.join("CLAUDE.local.md");
+            let rules = notes.join("AGENTS.md");
+            if crate::project_destinations::workspace_rules_for_claude(agents, &notes) {
+                if local.symlink_metadata().is_ok()
+                    && !fs::read_link(&local).is_ok_and(|p| p == rules)
+                {
+                    audit.notice(None, "problem", "CLAUDE.local.md already exists: left untouched; Claude may miss the workspace rules");
+                } else {
+                    audit.link(
+                        archive,
+                        &rules,
+                        &local,
+                        None,
+                        "workspace Claude rules",
+                        false,
+                    );
+                }
+            } else if fs::read_link(&local).is_ok_and(|p| p == rules) {
+                crate::link_install::retire_workspace_rules(&mut audit, &local, &rules)?;
+            }
             if agent(agents, "claude")
                 && workspace.directory.join("CLAUDE.md").is_file()
                 && notes.join(".claude/CLAUDE.md").is_file()
@@ -448,6 +470,7 @@ impl Inspector<'_> {
             );
         }
         section(&mut audit, memory_start, "Claude memory");
+        stage("context health", &audit);
         let context_start = audit.items.len();
         let mut codex = portability::CodexLimit::load(agents);
         if selected_repo.is_none() {

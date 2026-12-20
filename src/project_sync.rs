@@ -533,20 +533,23 @@ fn sync(
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(30);
     for job in &jobs {
-        let count = if args.dry { 0 } else { job.repos.len() };
+        let count = job.repos.len();
         let (mut audit, branches) =
-            activity.repositories(&job.name, count, |stage| -> Result<_> {
+            activity.repositories(&job.name, count, |report| -> Result<_> {
                 let git_results = if args.dry {
                     Vec::new()
                 } else {
-                    job.prepare(threads, &probes, &cancel, &progress, stage)?
+                    job.prepare(threads, &probes, &cancel, &progress, report)?
                 };
-                let stage = &|task: &str, detail: &str| stage(task, detail, count);
-                let mut audit = inspector.workspace_with_activity(&job.name, args.repo, stage)?;
+                let completed = if args.dry { 0 } else { count };
+                let inspect = &|task: &str, detail: &str| report(task, detail, completed);
+                let mut audit = inspector.workspace_with_activity(&job.name, args.repo, inspect)?;
                 let mut branches = Vec::new();
                 for (index, repo) in job.repos.iter().enumerate() {
                     let path = job.directory.join(&repo.folder);
                     let start = Instant::now();
+                    let done = if args.dry { index } else { count };
+                    let stage = &|task: &str, detail: &str| report(task, detail, done);
                     stage(&repo.folder, "");
                     let git_start = audit.items.len();
                     let job_result = git_results.get(index);
@@ -597,6 +600,9 @@ fn sync(
                             "planned",
                             format!("git clone {}", repo.url),
                         ),
+                    }
+                    if args.dry {
+                        report(&repo.folder, "", index + 1);
                     }
                     if audit.items[git_start..]
                         .iter()

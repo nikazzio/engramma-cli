@@ -7,7 +7,7 @@ use crate::{
 };
 use std::path::Path;
 mod summary;
-pub(crate) use summary::{summary, summary_details, summary_outcome};
+pub(crate) use summary::{json_problems, summary, summary_details, summary_outcome};
 use unicode_width::UnicodeWidthStr;
 
 pub(crate) fn verbose(config: &Config, requested: bool) -> bool {
@@ -52,6 +52,7 @@ pub(crate) fn header(
     } else {
         format!("  · {detail}")
     };
+    let columns = width(config);
     let mut emit = |line: String| {
         log.line(&line);
         println!("{line}");
@@ -65,10 +66,12 @@ pub(crate) fn header(
         ] {
             emit(format!("   {}", style.brand_text(row)));
         }
-        emit(format!(
-            "   {}",
-            style.dim("personal context for agents, versioned and projected onto every machine")
-        ));
+        for line in wrap_words(
+            "personal context for agents, versioned and projected onto every machine",
+            columns.saturating_sub(3),
+        ) {
+            emit(format!("   {}", style.dim(&line)));
+        }
         emit(String::new());
         let revision = archive
             .and_then(|path| {
@@ -81,17 +84,22 @@ pub(crate) fn header(
                 || "no git".into(),
                 |text| String::from_utf8_lossy(&text).trim().to_owned(),
             );
-        emit(format!(
-            " {}  {}{}  · {}",
+        let revision = format!("{host} · {revision}");
+        let heading = format!(
+            " {}  {}{}",
             style.brand_text("◆"),
             style.title(command),
-            style.dim(&mode),
-            style.dim(&format!("{host} · {revision}"))
-        ));
-        emit(format!(
-            "    {}",
-            style.dim(&format!("archive: {location}"))
-        ));
+            style.dim(&mode)
+        );
+        if 7 + command.width() + mode.width() + revision.width() <= columns {
+            emit(format!("{heading}  · {}", style.dim(&revision)));
+        } else {
+            emit(heading);
+            emit(format!("    {}", style.dim(&revision)));
+        }
+        for line in wrap_words(&format!("archive: {location}"), columns.saturating_sub(4)) {
+            emit(format!("    {}", style.dim(&line)));
+        }
     } else {
         emit(format!(
             "{}  {}{}  · {}",
@@ -132,30 +140,28 @@ pub(crate) fn header(
         }
     }
     let indent = if logo { "    " } else { "  " };
-    emit(format!("{indent}{}", style.dim(&metadata)));
+    let mut description = |text: &str| {
+        for line in wrap_words(text, columns.saturating_sub(indent.len())) {
+            emit(format!("{indent}{}", style.dim(&line)));
+        }
+    };
+    description(&metadata);
     if logo && !verbose {
-        emit(format!(
-            "{indent}{}",
-            style
-                .dim("one line per section, summary at the end; eng <workspace> or -v for details")
-        ));
+        description("one line per section, summary at the end; eng <workspace> or -v for details");
     }
 }
 
 pub(crate) fn width(config: &Config) -> usize {
     let choice = config.get("width");
     let maximum = choice.parse::<usize>().unwrap_or(100);
-    use std::io::{self, IsTerminal};
-    let available = if io::stdout().is_terminal() {
-        rustix::termios::tcgetwinsize(io::stdout())
-            .ok()
-            .map(|size| usize::from(size.ws_col).saturating_sub(1))
-            .filter(|&width| width > 0)
-            .unwrap_or(80)
-    } else {
-        80
-    };
-    available.min(maximum)
+    terminal_width().unwrap_or(80).min(maximum)
+}
+
+pub(crate) fn terminal_width() -> Option<usize> {
+    rustix::termios::tcgetwinsize(std::io::stdout())
+        .ok()
+        .map(|size| usize::from(size.ws_col).saturating_sub(1))
+        .filter(|&width| width > 0)
 }
 
 pub(crate) fn fit(line: &str, width: usize) -> String {
@@ -182,6 +188,16 @@ pub(crate) fn section(title: &str, style: &Style, width: usize) {
         style.title(title),
         style.rule(&"━".repeat(width.saturating_sub(title.width() + 3)))
     );
+}
+
+fn block_failed(items: &[Notice]) -> bool {
+    items.iter().any(|item| item.status == "error")
+        || (items
+            .iter()
+            .any(|item| item.status == "problem" && item.repo.is_some())
+            && !items
+                .iter()
+                .any(|item| matches!(item.status, "warning" | "local")))
 }
 
 fn block_status(
@@ -211,9 +227,7 @@ fn block_status(
         (problems, 0) => format!("{problems} to fix"),
         (problems, warnings) => format!("{problems} to fix · {}", plural(warnings, "warning")),
     };
-    let icon = if items.iter().any(|item| {
-        item.status == "problem" && item.repo.is_some() && warnings == 0 && count("local") == 0
-    }) {
+    let icon = if block_failed(items) {
         style.error(style.error_icon())
     } else if problems > 0 || warnings > 0 || count("local") > 0 {
         style.warning()
@@ -266,20 +280,26 @@ pub(crate) fn block_heading(
             wrapped_stdout(&format!("{outcome}{detail}"), "   ", "   ", style, width);
             return;
         }
-        if problems > 0 {
-            let dots = "·".repeat(width.saturating_sub(row.width() + 10).max(1));
-            println!("\n{} {dots} {}", style.title(&row), style.error("[ FAIL ]"));
+        let dots = "·".repeat(width.saturating_sub(row.width() + 10));
+        let badge = if block_failed(items) {
+            style.error("[ FAIL ]")
+        } else if problems + warnings > 0 {
+            style.warn("[ WARN ]")
         } else {
-            let dots = "·".repeat(width.saturating_sub(row.width() + 10));
-            let badge = if warnings > 0 {
-                style.warn("[ WARN ]")
-            } else {
-                style.ok("[  OK  ]")
-            };
-            println!("\n{} {dots} {badge}", style.title(&row));
-        }
+            style.ok("[  OK  ]")
+        };
+        println!("\n{} {dots} {badge}", style.title(&row));
     } else {
-        let pad = " ".repeat(14usize.saturating_sub(title.width()));
+        let padded = title.width().max(14);
+        if padded + outcome.width() + detail.width() + 6 > width {
+            println!("\n {icon} {}", style.title(title));
+            if !outcome.is_empty() {
+                wrapped_stdout(&outcome, "   ", "   ", style, width);
+            }
+            wrapped_stdout(detail, "   ", "   ", style, width);
+            return;
+        }
+        let pad = " ".repeat(padded - title.width());
         let result = if problems == 0 {
             style.dim(&outcome)
         } else if let Some((issues, warnings)) = outcome.split_once(" · ") {
@@ -726,6 +746,11 @@ fn primary_notice(notices: &[&Notice]) -> usize {
         .or_else(|| {
             notices
                 .iter()
+                .position(|item| item.status == "planned" && item.message.starts_with("checkout "))
+        })
+        .or_else(|| {
+            notices
+                .iter()
                 .position(|item| matches!(item.status, "problem" | "planned" | "current"))
         })
         .unwrap_or(0)
@@ -851,7 +876,7 @@ fn audit_line(item: &Notice, style: &Style, indent: &str) {
     }
 }
 
-fn wrap_words(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap_words(text: &str, width: usize) -> Vec<String> {
     wrap_lines(text, width, width)
 }
 

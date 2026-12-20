@@ -37,6 +37,107 @@ fn group_notices<'a>(audits: &'a [Audit], status: &str) -> Vec<(String, Vec<&'a 
     places
 }
 
+pub(crate) fn json_problems(audits: &[Audit], style: &Style, verbose: bool, width: usize) {
+    let places = group_notices(audits, "problem");
+    if !places.is_empty() {
+        write_group(
+            places,
+            ("problem", "to fix", style.error(style.error_icon())),
+            style,
+            verbose,
+            width,
+            true,
+        );
+    }
+}
+
+fn write_group(
+    places: Vec<(String, Vec<&Notice>)>,
+    (status, label, icon): (&str, &str, String),
+    style: &Style,
+    verbose: bool,
+    width: usize,
+    json: bool,
+) {
+    use std::io::{self, IsTerminal};
+    let terminal_error = status == "problem" && (json || !io::stdout().is_terminal());
+    let write = |line: &str| {
+        if terminal_error {
+            eprintln!("{line}");
+        } else {
+            println!("{line}");
+        }
+    };
+    let count = places.iter().map(|(_, items)| items.len()).sum::<usize>();
+
+    write(&format!(
+        " {}{} {}",
+        if verbose {
+            String::new()
+        } else {
+            format!("{icon} ")
+        },
+        style.bold(&match status {
+            "problem" => style.error(label),
+            "local" => style.warn(label),
+            _ => style.cyan(label),
+        }),
+        style.dim(&format!("({count})"))
+    ));
+    let longest = places
+        .iter()
+        .map(|(name, _)| name.width())
+        .max()
+        .unwrap_or_default();
+    for (name, items) in places {
+        if verbose
+            && items
+                .iter()
+                .all(|item| longest + 5 + item.message.width() <= width)
+        {
+            let padding = " ".repeat(longest.saturating_sub(name.width()));
+            for item in &items {
+                write(&format!(
+                    "   {}{padding}  {}",
+                    style.repo(&name),
+                    style.message(&item.message)
+                ));
+                if let Some(hint) = &item.suggestion {
+                    write(&format!(
+                        "       {} {}",
+                        style.dim(style.suggestion()),
+                        style.command(hint)
+                    ));
+                }
+            }
+            continue;
+        }
+        for part in wrap_words(&name, width.saturating_sub(3)) {
+            write(&format!("   {}", style.repo(&part)));
+        }
+        for item in items {
+            for line in wrap_words(&style.message(&item.message), width.saturating_sub(5)) {
+                write(&format!("     {}", style.text(&line)));
+            }
+            if let Some(suggestion) = &item.suggestion {
+                // Align wrapped command lines under the command rather than the marker.
+                for (index, line) in wrap_words(suggestion, width.saturating_sub(9))
+                    .into_iter()
+                    .enumerate()
+                {
+                    let marker = if index == 0 {
+                        style.dim(style.suggestion())
+                    } else {
+                        " ".into()
+                    };
+                    write(&format!("       {marker} {}", style.command(&line)));
+                }
+            }
+        }
+    }
+    write("");
+}
+
 pub(crate) fn summary_details(
     audits: &[Audit],
     style: &Style,
@@ -45,7 +146,7 @@ pub(crate) fn summary_details(
     log: &mut RunLog,
 ) {
     log.line(&format!("\n {}\n", "─".repeat(width.saturating_sub(1))));
-    use std::io::{self, IsTerminal};
+
     println!(
         "\n {}\n",
         style.brand_text(&"─".repeat(width.saturating_sub(1)))
@@ -87,78 +188,9 @@ pub(crate) fn summary_details(
             println!();
             continue;
         }
-        let terminal_error = status == "problem" && !io::stdout().is_terminal();
-        let write = |line: &str| {
-            if terminal_error {
-                eprintln!("{line}");
-            } else {
-                println!("{line}");
-            }
-        };
         let count = places.iter().map(|(_, items)| items.len()).sum::<usize>();
         log.line(&format!(" {label} ({count})"));
-        write(&format!(
-            " {}{} {}",
-            if verbose {
-                String::new()
-            } else {
-                format!("{icon} ")
-            },
-            style.bold(&match status {
-                "problem" => style.error(label),
-                "local" => style.warn(label),
-                _ => style.cyan(label),
-            }),
-            style.dim(&format!("({count})"))
-        ));
-        let longest = places
-            .iter()
-            .map(|(name, _)| name.width())
-            .max()
-            .unwrap_or_default();
-        for (name, items) in places {
-            if verbose && status == "problem" {
-                let padding = " ".repeat(longest.saturating_sub(name.width()));
-                for item in &items {
-                    write(&format!(
-                        "   {}{padding}  {}",
-                        style.repo(&name),
-                        style.message(&item.message)
-                    ));
-                    if let Some(hint) = &item.suggestion {
-                        write(&format!(
-                            "       {} {}",
-                            style.dim(style.suggestion()),
-                            style.command(hint)
-                        ));
-                    }
-                }
-                continue;
-            }
-            for part in wrap_words(&name, width.saturating_sub(3)) {
-                write(&format!("   {}", style.repo(&part)));
-            }
-            for item in items {
-                for line in wrap_words(&style.message(&item.message), width.saturating_sub(5)) {
-                    write(&format!("     {}", style.text(&line)));
-                }
-                if let Some(suggestion) = &item.suggestion {
-                    // Align wrapped command lines under the command rather than the marker.
-                    for (index, line) in wrap_words(suggestion, width.saturating_sub(9))
-                        .into_iter()
-                        .enumerate()
-                    {
-                        let marker = if index == 0 {
-                            style.dim(style.suggestion())
-                        } else {
-                            " ".into()
-                        };
-                        write(&format!("       {marker} {}", style.command(&line)));
-                    }
-                }
-            }
-        }
-        write("");
+        write_group(places, (status, label, icon), style, verbose, width, false);
     }
     let mut commands = audits
         .iter()

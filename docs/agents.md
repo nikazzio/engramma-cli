@@ -27,7 +27,7 @@ Disabling an agent converts its managed links to local copies. Team instructions
 | Context | Archive location | Workstation location |
 |---|---|---|
 | General instructions | `global/claude/CLAUDE.md` | `~/.claude/CLAUDE.md` |
-| Workspace rules | `workspaces/<ws>/AGENTS.md` | Workspace instructions can import them from `.claude/CLAUDE.md`. |
+| Workspace rules | `workspaces/<ws>/AGENTS.md` | When Claude is enabled and `.claude/CLAUDE.md` imports `@../AGENTS.md`, sync also links the rules directly as workspace `CLAUDE.local.md`. Claude can skip relative imports across symlinks. Existing personal files stay untouched. |
 | Team rules | The team’s repository | Sync and detach preserve paths tracked in the index or the current commit, including staged deletions. |
 | Personal repository notes | `repo-notes/<repo>.md` | `CLAUDE.local.md` imports the personal note. |
 | Automatic memory | `memory/_workspace/` and `memory/<repo>/` | Claude’s local memory directory when sync is enabled. |

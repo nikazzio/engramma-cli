@@ -186,6 +186,9 @@ impl Scan<'_> {
             return Ok(());
         }
         self.claim(name, root, Kind::Directory)?;
+        if workspace_rules_for_claude(agents, notes) {
+            self.claim(name, &root.join("CLAUDE.local.md"), Kind::Link)?;
+        }
         for entry in RESERVED_REPO_FOLDERS {
             if enabled_file(agents, entry) && notes.join(entry).exists() {
                 self.claim(name, &root.join(entry), Kind::Link)?;
@@ -379,6 +382,12 @@ pub(crate) fn agent(profile: &AgentProfile, agent: &str) -> bool {
         .map_or(agent == "claude", |names| {
             names.split(',').any(|name| name == agent)
         })
+}
+
+pub(crate) fn workspace_rules_for_claude(agents: &AgentProfile, notes: &Path) -> bool {
+    agent(agents, "claude")
+        && notes.join("AGENTS.md").is_file()
+        && crate::context_health::imports_workspace_rules(notes)
 }
 
 pub(crate) fn enabled_file(profile: &AgentProfile, name: &str) -> bool {

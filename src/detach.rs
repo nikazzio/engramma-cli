@@ -167,6 +167,11 @@ impl Detacher<'_> {
         let root = &workspace.directory;
         let claude = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
         let notes_start = self.audit.items.len();
+        crate::link_install::retire_workspace_rules(
+            &mut self.audit,
+            &root.join("CLAUDE.local.md"),
+            &notes.join("AGENTS.md"),
+        )?;
         for entry in RESERVED_REPO_FOLDERS {
             self.link(&root.join(entry), entry, Some(&notes.join(entry)), None)?;
         }
@@ -795,6 +800,11 @@ pub(crate) fn profile_transition(
             let notes = archive.join("workspaces").join(&name);
             let work = Workspace::read(&notes, &name, config, &paths)?;
             if disabled.contains("claude") {
+                crate::link_install::retire_workspace_rules(
+                    &mut change.audit,
+                    &work.directory.join("CLAUDE.local.md"),
+                    &notes.join("AGENTS.md"),
+                )?;
                 change.link(
                     &work.directory.join(".claude"),
                     "workspace Claude configuration",

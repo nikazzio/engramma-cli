@@ -101,3 +101,22 @@ json() {
 	[ -z "$output" ]
 	grep -q 'invalid agent selection' "$TEST_ROOT/stderr"
 }
+
+@test "refresh JSON keeps archive results separate from the problem summary" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" sync demo >/dev/null
+	unlink "$WORKSPACE/docs"
+	echo draft >"$WORKSPACE/alpha/draft.txt"
+	run_json check demo --refresh --json
+	[ "$status" -eq 1 ]
+	[ "$(json '[r["status"] for r in d["results"] if r["section"] == "archive"]')" = "['fine']" ]
+	[ "$(json 'any(r["section"] == "engramma" for r in d["results"])')" = False ]
+	grep -q 'docs: symlink missing' "$TEST_ROOT/stderr"
+	run "$SYNC" check demo -v
+	[[ "$output" == *"1 to fix · 1 warning"*"[ WARN ]"* ]]
+}

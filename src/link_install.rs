@@ -242,3 +242,60 @@ pub(crate) fn relink_broken(target: &Path, link: &Path, old: &Path) -> io::Resul
         fs::read_link(displaced).is_ok_and(|current| current == old) && !displaced.exists()
     })
 }
+
+// Remove only the direct rules link created for Claude. If the destination
+// changes during the move, never discard the displaced entry.
+pub(crate) fn retire_workspace_rules(
+    audit: &mut crate::workspace_checks::Audit,
+    link: &Path,
+    rules: &Path,
+) -> crate::Result<()> {
+    use crate::workspace_checks::Mode;
+    if !fs::read_link(link).is_ok_and(|p| p == rules) {
+        return Ok(());
+    }
+    if !crate::checkout::personal_destination(link)? {
+        audit.notice(
+            None,
+            "problem",
+            "workspace CLAUDE.local.md is tracked; leaving it untouched",
+        );
+        return Ok(());
+    }
+    match audit.mode {
+        Mode::Check => audit.notice(
+            None,
+            "problem",
+            "obsolete workspace CLAUDE.local.md link; run eng sync",
+        ),
+        Mode::Dry => audit.notice(
+            None,
+            "planned",
+            "remove obsolete workspace CLAUDE.local.md link",
+        ),
+        Mode::Apply => {
+            let stage = tempfile::Builder::new()
+                .prefix(".engramma-rules-")
+                .tempdir_in(parent(link)?)?;
+            let saved = stage.path().join("CLAUDE.local.md");
+            fs::rename(link, &saved)?;
+            if fs::read_link(&saved).is_ok_and(|p| p == rules) {
+                audit.notice(None, "done", "removed workspace CLAUDE.local.md link");
+            } else if renameat_with(CWD, &saved, CWD, link, RenameFlags::NOREPLACE).is_err() {
+                let _ = stage.keep();
+                audit.notice(
+                    None,
+                    "problem",
+                    format!("concurrent change preserved in {}", config::short(&saved)),
+                );
+            } else {
+                audit.notice(
+                    None,
+                    "problem",
+                    "workspace CLAUDE.local.md changed; left untouched",
+                );
+            }
+        }
+    }
+    Ok(())
+}

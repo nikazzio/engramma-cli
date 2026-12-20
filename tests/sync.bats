@@ -1436,3 +1436,22 @@ EOF
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"work never pushed to origin"* ]]
 }
+
+@test "Claude receives shared workspace rules directly and personal instructions survive" {
+	[[ -n "$ENG_TEST_BINARY" ]] || skip "Rust workspace projection"
+	echo '@../AGENTS.md' >"$NOTES/.claude/CLAUDE.md"
+	echo 'workspace rules' >"$NOTES/AGENTS.md"
+	"$SYNC" sync demo >/dev/null
+	[ "$(readlink "$WORKSPACE/CLAUDE.local.md")" = "$NOTES/AGENTS.md" ]
+	echo 'new rules' >"$NOTES/AGENTS.md"
+	[ "$(cat "$WORKSPACE/CLAUDE.local.md")" = 'new rules' ]
+	echo '# no import' >"$NOTES/.claude/CLAUDE.md"
+	"$SYNC" sync demo >/dev/null
+	[ ! -L "$WORKSPACE/CLAUDE.local.md" ]
+	echo personal >"$WORKSPACE/CLAUDE.local.md"
+	echo '@../AGENTS.md' >"$NOTES/.claude/CLAUDE.md"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ "$(cat "$WORKSPACE/CLAUDE.local.md")" = personal ]
+	[ "$(cat "$NOTES/AGENTS.md")" = 'new rules' ]
+}

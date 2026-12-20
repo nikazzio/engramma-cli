@@ -240,6 +240,7 @@ impl MemoryReport {
     }
 
     pub(crate) fn finish(self, log: &mut RunLog) {
+        let width = crate::report::terminal_width().unwrap_or(usize::MAX);
         let mut lines = Vec::new();
         let computer = [
             "already linked",
@@ -307,12 +308,16 @@ impl MemoryReport {
             log.line("");
             log.line(title);
             for line in lines {
-                let _ = writeln!(out, "{line}");
+                for part in crate::report::wrap_words(line.trim_start(), width.saturating_sub(3)) {
+                    let _ = writeln!(out, "   {part}");
+                }
                 log.line(&line);
             }
         }
         for entry in &self.details {
-            println!("{entry}");
+            for line in crate::report::wrap_words(entry.trim_start(), width.saturating_sub(3)) {
+                println!("   {line}");
+            }
         }
         for diagnostic in &self.diagnostics {
             println!("{diagnostic}");

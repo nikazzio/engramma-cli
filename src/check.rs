@@ -292,6 +292,25 @@ pub(crate) fn run(
         log.line(incomplete);
     }
     let failed = problem_count > 0 || pending;
+    let mut group_audits = Vec::new();
+    for (section, problems) in &groups {
+        let mut item = Audit {
+            mode: workspace_checks::Mode::Check,
+            review: None,
+            name: section.to_string(),
+            directory: dir.to_owned(),
+            items: Vec::new(),
+            repos: Vec::new(),
+            memory: Vec::new(),
+        };
+        for problem in problems {
+            item.notice(None, "problem", problem.as_str());
+        }
+        if !json_output {
+            crate::report::block(&item.name, "", &item.items, style, width, verbose, false);
+        }
+        group_audits.push(item);
+    }
     if json_output {
         let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
             json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
@@ -322,23 +341,10 @@ pub(crate) fn run(
                 "problems": problem_count, "results": results, "repos": repos,
             })
         );
+        audits.extend(group_audits);
+        crate::report::json_problems(&audits, style, verbose, width);
     } else {
-        for (section, problems) in groups {
-            let mut item = Audit {
-                mode: workspace_checks::Mode::Check,
-                review: None,
-                name: section.into(),
-                directory: dir.to_owned(),
-                items: Vec::new(),
-                repos: Vec::new(),
-                memory: Vec::new(),
-            };
-            for problem in problems {
-                item.notice(None, "problem", problem);
-            }
-            crate::report::block(&item.name, "", &item.items, style, width, verbose, false);
-            audits.push(item);
-        }
+        audits.extend(group_audits);
         if check_computer && !args.contains(&"global") {
             let missing = available
                 .iter()
@@ -389,19 +395,24 @@ pub(crate) fn archive_state(
     dir: &Path,
     config: &Config,
     refresh: Option<&crate::cancellation::Cancellation>,
-    unsaved: bool,
+    include_computer: bool,
 ) -> Result<Audit> {
     let git = Repository::new(dir);
     let mut audit = Audit {
         mode: workspace_checks::Mode::Check,
         review: None,
-        name: "engramma".into(),
+        name: if include_computer {
+            "engramma"
+        } else {
+            "archive"
+        }
+        .into(),
         directory: dir.to_owned(),
         items: Vec::new(),
         repos: Vec::new(),
         memory: Vec::new(),
     };
-    if let Some(revision) = git.probe(&["log", "-1", "--format=%h · %cs"])? {
+    if include_computer && let Some(revision) = git.probe(&["log", "-1", "--format=%h · %cs"])? {
         audit.notice(None, "info", String::from_utf8_lossy(&revision).trim_end());
     }
     workspace_checks::report_lock(&mut audit, None, dir);
@@ -439,7 +450,7 @@ pub(crate) fn archive_state(
             }
         }
     }
-    if unsaved {
+    if include_computer {
         let changed = git.changed_files()?;
         if changed != 0 {
             let pronoun = if changed == 1 { "it" } else { "them" };
