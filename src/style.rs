@@ -140,11 +140,33 @@ impl Style {
         }
     }
 
+    pub(crate) fn info(&self) -> String {
+        self.cyan(match self.icons {
+            Icons::Ascii => "i",
+            Icons::Unicode => "•",
+            Icons::Nerd => "\u{f05a}",
+        })
+    }
+
+    pub(crate) fn suggestion(&self) -> &'static str {
+        match self.icons {
+            Icons::Ascii => ">",
+            Icons::Unicode => "↳",
+            Icons::Nerd => "\u{f054}",
+        }
+    }
+
     pub(crate) fn warning(&self) -> String {
         self.warn(self.warning)
     }
     pub(crate) fn ok(&self, text: &str) -> String {
         self.paint(text, "92", "166;227;161", false)
+    }
+    pub(crate) fn rule(&self, text: &str) -> String {
+        self.paint(text, "90", "88;91;112", false)
+    }
+    pub(crate) fn changed(&self, text: &str) -> String {
+        self.paint(text, "36", "148;226;213", false)
     }
     pub(crate) fn dim(&self, text: &str) -> String {
         self.paint(text, "37", "127;132;156", false)
@@ -197,15 +219,18 @@ impl Style {
                 "1;95", "1;95", "1;95", "1;95", "1;94", "1;94", "1;96", "1;96",
             ]
         };
-        let mut brand = String::new();
+        let mut brand = String::from("\x1b[1m");
         let width = text.chars().count();
+        let mut previous = "";
         for (index, letter) in text.chars().enumerate() {
             let color = colors[index * colors.len() / width];
-            brand.push_str(&format!(
-                "\x1b[1m\x1b[{}{}m{letter}",
-                if self.mocha { "38;2;" } else { "" },
-                color
-            ));
+            if color != previous {
+                brand.push_str(if self.mocha { "\x1b[38;2;" } else { "\x1b[" });
+                brand.push_str(color);
+                brand.push('m');
+                previous = color;
+            }
+            brand.push(letter);
         }
         brand.push_str("\x1b[0m");
         brand

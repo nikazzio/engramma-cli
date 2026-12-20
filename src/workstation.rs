@@ -468,7 +468,13 @@ fn execute(
     save_preferences(&archive, &profile, args, config, style)?;
     if !args.dry {
         let mut memory = MemoryReport::default();
-        archive_sync::receive(&archive, config, &mut log, &mut memory)?;
+        archive_sync::receive(
+            &archive,
+            config,
+            &mut log,
+            &mut memory,
+            &crate::activity::Activity::new(config, style, false),
+        )?;
         memory.finish(&mut log);
     }
     crate::removed_links::report(&archive, !args.dry, false)?;
@@ -476,34 +482,73 @@ fn execute(
     if args.dry {
         if args.agents.is_some() || args.memory.is_some() {
             profile.agents = selected_agents(&profile, args);
-            println!(" would save the selection for this computer");
         }
         if let Some(request) = args.integrations {
             profile.integrations = crate::integrations::Selection::requested(request);
-            println!(" would save the integration selection for this computer: {request}");
         }
     }
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     crate::report::header(
         "setup",
-        if args.dry { "local preview" } else { "" },
+        if args.dry {
+            "--dry-run local preview"
+        } else {
+            ""
+        },
         Some(&archive),
         Some(&profile),
         config,
         style,
         args.verbose,
     );
+    let verbose = crate::report::verbose(config, args.verbose);
+    let width = crate::report::width(config);
+    if args.dry {
+        let mut selection = Vec::new();
+        if args.agents.is_some() || args.memory.is_some() {
+            selection.push("would save the selection for this computer".to_owned());
+        }
+        if let Some(request) = args.integrations {
+            selection.push(format!(
+                "would save the integration selection for this computer: {request}"
+            ));
+        }
+        if !selection.is_empty() {
+            println!(
+                "\n {} {}  {}",
+                style.cyan(style.preview()),
+                style.title("agent selection"),
+                style.dim("this computer")
+            );
+            for line in selection {
+                println!(
+                    "{}",
+                    crate::report::badge(&format!("     {line}"), "planned", width)
+                );
+            }
+        }
+    }
     log.line("Engramma · setup");
-    let mut audit = inspect(&archive, config, &profile, mode, interactive)?;
+    crate::report::section("THIS COMPUTER", style, width);
     println!(" global files");
     let archive_info = crate::check::archive_state(&archive, config, false, true)?;
-    crate::report::audit(&archive_info, style, &mut log, args.verbose);
+    crate::report::log_audit(&archive_info, &mut log);
+    let mut inspection = inspect(&archive, config, &profile, mode, interactive, &|_| {})?;
 
     if project_destinations::agent(&profile.agents, "claude") {
+        let start = inspection.audit.items.len();
         let setting = config.get("session_start");
-        session::inspect(&mut audit, &archive, args.session.unwrap_or(&setting))?;
+        session::inspect(
+            &mut inspection.audit,
+            &archive,
+            args.session.unwrap_or(&setting),
+        )?;
+        inspection.audit.mark_area(start, "claude code");
     }
-    let failed = crate::report::audit(&audit, style, &mut log, args.verbose);
+    inspection.display(&archive_info, style, width, verbose, true);
+    let audit = inspection.audit;
+    crate::report::log_audit(&audit, &mut log);
+    let failed = audit.items.iter().any(|item| item.status == "problem");
     if mode == Mode::Apply && project_destinations::agent(&profile.agents, "claude") {
         let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
         if let Some(value) = args.session {
@@ -532,15 +577,124 @@ fn execute(
     if failed && linked {
         eprintln!("archive linked, configuration to complete. Try again with: eng setup");
     }
-    crate::report::summary(
+    crate::report::summary_at(
         std::slice::from_ref(&audit),
         style,
         &mut log,
         args.dry,
-        args.verbose,
+        verbose,
         failed,
+        width,
     );
     if failed { Err(Error::fail("")) } else { Ok(()) }
+}
+
+pub(crate) struct Inspection {
+    pub(crate) audit: Audit,
+    claude: bool,
+    claude_memory: bool,
+    codex: bool,
+    copilot: bool,
+}
+
+impl Inspection {
+    pub(crate) fn display(
+        &self,
+        archive: &Audit,
+        style: &Style,
+        width: usize,
+        verbose: bool,
+        expanded: bool,
+    ) {
+        let by_area = |area| {
+            self.audit
+                .items
+                .iter()
+                .filter(|item| item.area == area)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let mut archive_items = by_area(Some("engramma"));
+        archive_items.extend(archive.items.iter().cloned());
+        crate::report::block(
+            "engramma",
+            &config::short(&archive.directory),
+            &archive_items,
+            style,
+            width,
+            verbose,
+            expanded,
+        );
+        let tools = by_area(Some("tools"));
+        let configuration = by_area(None);
+        crate::report::block(
+            "tools",
+            "mise · global/requires.txt",
+            &tools,
+            style,
+            width,
+            verbose,
+            expanded,
+        );
+        crate::report::block(
+            "configuration",
+            "global/ · skills/",
+            &configuration,
+            style,
+            width,
+            verbose,
+            expanded,
+        );
+        crate::report::section("AGENTS", style, width);
+        let mut found = false;
+        for (area, enabled, detail) in [
+            (
+                "claude code",
+                self.claude,
+                if self.claude_memory {
+                    "memory: on"
+                } else {
+                    "memory: off"
+                },
+            ),
+            ("codex", self.codex, "~/.codex · ~/.agents"),
+            ("copilot", self.copilot, "~/.copilot · memory on GitHub"),
+        ] {
+            let notices = by_area(Some(area));
+            if enabled || !notices.is_empty() {
+                found = true;
+                crate::report::block(area, detail, &notices, style, width, verbose, expanded);
+                if area == "claude code" && !expanded && !verbose {
+                    for item in notices
+                        .iter()
+                        .filter(|item| item.status == "info" && item.message.contains("session"))
+                    {
+                        println!("   {}", style.dim("session start"));
+                        crate::report::status_line(
+                            "     ",
+                            &item.message,
+                            item.status,
+                            style,
+                            width,
+                            verbose,
+                        );
+                    }
+                }
+            }
+        }
+        if !found {
+            println!(
+                "\n {} {}  {}",
+                style.info(),
+                style.title("agents"),
+                style.dim("none selected")
+            );
+            println!(
+                "     {}",
+                style.dim("Choose with eng setup --agents claude,codex,copilot")
+            );
+        }
+    }
 }
 
 pub(crate) fn inspect(
@@ -549,7 +703,8 @@ pub(crate) fn inspect(
     profile: &ComputerProfile,
     mode: Mode,
     interactive: bool,
-) -> Result<Audit> {
+    activity: &dyn Fn(&str),
+) -> Result<Inspection> {
     let mut audit = Audit {
         mode,
         review: None,
@@ -580,8 +735,13 @@ pub(crate) fn inspect(
             ),
         }
     }
+    activity("Engramma commands and completions");
+    let commands_start = audit.items.len();
     command_links(&mut audit, archive, Some(profile))?;
     workstation_checks::commands(&mut audit, config)?;
+    audit.mark_area(commands_start, "engramma");
+    activity("mise and global program requirements");
+    let tools_start = audit.items.len();
     let mise = crate::workstation_tools::ensure_mise(&mut audit, interactive)?;
     let global = archive.join("global");
     let entries = storage::read_optional(&global.join("requires.txt"))?;
@@ -592,7 +752,16 @@ pub(crate) fn inspect(
         profile.agents.selected.is_some(),
         interactive,
     )?;
+    if let Some(tool) = &mise {
+        audit.notice(
+            None,
+            "fine",
+            format!("mise {}", config::short(tool.executable())),
+        );
+    }
+    activity("Shell configuration and global links");
     workstation_checks::shell(&mut audit, mise.as_ref(), &entries)?;
+    audit.mark_area(tools_start, "tools");
     global_links(&mut audit, archive, profile, interactive)?;
     let merge_mode = if mode == Mode::Apply {
         MergeMode::Run
@@ -687,9 +856,19 @@ pub(crate) fn inspect(
             }
         }
     }
+    let claude_start = audit.items.len();
     workstation_checks::claude_settings(&mut audit, archive, profile, merge_ok)?;
-    crate::workstation_agents::run(&mut audit, archive, profile, interactive)?;
-    Ok(audit)
+    audit.mark_area(claude_start, "claude code");
+    crate::workstation_agents::run(&mut audit, archive, profile, interactive, activity)?;
+    Ok(Inspection {
+        audit,
+        claude: project_destinations::agent(&profile.agents, "claude"),
+        claude_memory: profile.agents.claude_memory,
+        codex: profile.agents.selected.is_none()
+            || project_destinations::agent(&profile.agents, "codex")
+            || crate::agents::implicit_codex(archive, &profile.agents)?,
+        copilot: project_destinations::agent(&profile.agents, "copilot"),
+    })
 }
 
 fn recorded_link(
@@ -735,7 +914,7 @@ fn command_links(
             && old != executable
         {
             if link.exists() {
-                elsewhere.push((link, old));
+                elsewhere.push((link, old, executable.clone()));
             } else {
                 let previous = config::short(&old);
                 match audit.mode {
@@ -778,26 +957,6 @@ fn command_links(
         } else {
             audit.link(archive, &executable, &link, None, &label, false);
         }
-    }
-    if let Some((_, first)) = elsewhere.first() {
-        let place = first.parent().and_then(Path::parent).unwrap_or(first);
-        audit.notice(
-            None,
-            "problem",
-            format!(
-                "eng and engramma point to another copy of the program: {} (left untouched)",
-                config::short(place)
-            ),
-        );
-        audit.suggest(
-            elsewhere
-                .iter()
-                .map(|(link, _)| {
-                    format!("ln -sfn {} {}", shell_path(&executable), shell_path(link))
-                })
-                .collect::<Vec<_>>()
-                .join(" && "),
-        );
     }
     let program = executable
         .ancestors()
@@ -844,12 +1003,45 @@ fn command_links(
                 }
                 continue;
             }
+            if let Ok(old) = fs::read_link(&destination)
+                && old != source
+            {
+                elsewhere.push((destination, old, source));
+                continue;
+            }
+            let label = format!(
+                "completion {}",
+                destination
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            );
             if let Some(profile) = profile {
-                recorded_link(audit, archive, profile, &source, &destination, target);
+                recorded_link(audit, archive, profile, &source, &destination, &label);
             } else {
-                audit.link(archive, &source, &destination, None, target, false);
+                audit.link(archive, &source, &destination, None, &label, false);
             }
         }
+    }
+    if let Some((_, first, _)) = elsewhere.first() {
+        let place = first.parent().and_then(Path::parent).unwrap_or(first);
+        audit.notice(
+            None,
+            "problem",
+            format!(
+                "eng and engramma point to another copy of the program: {} (left untouched)",
+                config::short(place)
+            ),
+        );
+        audit.suggest(
+            elsewhere
+                .iter()
+                .map(|(link, _, target)| {
+                    format!("ln -sfn {} {}", shell_path(target), shell_path(link))
+                })
+                .collect::<Vec<_>>()
+                .join(" && "),
+        );
     }
     Ok(())
 }

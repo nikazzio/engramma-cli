@@ -67,6 +67,7 @@ pub(crate) fn run(
     archive: &Path,
     profile: &ComputerProfile,
     interactive: bool,
+    activity: &dyn Fn(&str),
 ) -> Result<()> {
     let global = archive.join("global");
     let entries = storage::read_optional(&global.join("links.txt"))?;
@@ -82,11 +83,7 @@ pub(crate) fn run(
         project_destinations::agent(&profile.agents, agent)
             || (!explicit && agent == "codex" && required.contains("codex"))
     };
-    for (name, label) in [
-        ("claude", "Claude Code"),
-        ("codex", "Codex"),
-        ("copilot", "Copilot CLI"),
-    ] {
+    let program = |audit: &mut Audit, name, label| {
         if explicit && active(name) || !explicit && required.contains(name) {
             if crate::agents::installed(name) {
                 audit.notice(None, "fine", format!("{label} installed"));
@@ -94,7 +91,7 @@ pub(crate) fn run(
                 audit.notice(None, "problem", format!("{name} not installed"));
             }
         }
-    }
+    };
     let rules_for_claude = manifest(&entries).find_map(|line| {
         let mut fields = line.split_whitespace();
         let source = fields.next()?;
@@ -107,7 +104,10 @@ pub(crate) fn run(
     } else {
         rules_for_claude.clone()
     };
+    let start = audit.items.len();
+    program(audit, "claude", "Claude Code");
     if active("claude") {
+        activity("Claude Code instructions, skills and integrations");
         skills(audit, archive, profile, &claude_home.join("skills"), "")?;
         if (required.contains("claude") || explicit) && crate::agents::installed("claude") {
             crate::agent_plugins::claude(
@@ -125,7 +125,11 @@ pub(crate) fn run(
             &config::home().join(".claude.json"),
         )?;
     }
+    audit.mark_area(start, "claude code");
+    let start = audit.items.len();
+    program(audit, "codex", "Codex");
     if active("codex") && crate::agents::installed("codex") {
+        activity("Codex instructions, skills and integrations");
         let rules = if explicit {
             shared.as_deref()
         } else {
@@ -149,7 +153,11 @@ pub(crate) fn run(
             interactive,
         )?;
     }
+    audit.mark_area(start, "codex");
+    let start = audit.items.len();
+    program(audit, "copilot", "Copilot CLI");
     if active("copilot") && crate::agents::installed("copilot") {
+        activity("Copilot instructions and skills");
         let mut content = format!("{COPILOT_MARKER}\n");
         if let Some(path) = shared {
             content.push_str(&fs::read_to_string(path)?);
@@ -174,6 +182,7 @@ pub(crate) fn run(
             " (Copilot)",
         )?;
     }
+    audit.mark_area(start, "copilot");
     Ok(())
 }
 

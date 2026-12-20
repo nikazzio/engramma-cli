@@ -88,6 +88,14 @@ pub(crate) fn scope(
     let linked = fs::read_link(&local).is_ok_and(|target| target == archived);
     let scope = format!("{}/{}", audit.name, key);
     let files = here.keys().chain(there.keys()).collect::<BTreeSet<_>>();
+    if files.is_empty() && enabled && !foreign && !failed {
+        audit.memory.push(Observation {
+            status: "identical",
+            scope: scope.clone(),
+            file: Default::default(),
+            reason: "no memory found",
+        });
+    }
     for file in files {
         let local_file = local.join(file);
         let archived_file = archived.join(file);

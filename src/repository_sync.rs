@@ -253,6 +253,7 @@ pub(crate) fn align(
     audit: &mut Audit,
     repo: &ProjectRepository,
     path: &Path,
+    stage: &dyn Fn(&str, &str),
 ) -> Result<Option<String>> {
     let git = Repository::new(path);
     let name = Some(repo.folder.as_str());
@@ -299,6 +300,10 @@ pub(crate) fn align(
         return Ok(None);
     }
     let origin = format!("refs/remotes/origin/{default}");
+    stage(
+        &repo.folder,
+        &format!("{} › {} › git merge --ff-only", audit.name, repo.folder),
+    );
     if !quiet(git.command(&["merge", "--ff-only", "--quiet", &origin])) {
         audit.notice(
             name,

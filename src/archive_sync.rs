@@ -14,6 +14,7 @@ pub(crate) fn receive(
     config: &Config,
     log: &mut RunLog,
     memory: &mut MemoryReport,
+    activity: &crate::activity::Activity<'_>,
 ) -> Result<bool> {
     let git = Repository::new(archive);
     if crate::save::remove_stale_index_lock(archive) {
@@ -25,7 +26,10 @@ pub(crate) fn receive(
     if !git.has_upstream()? || config::variable("ENGRAMMA_UPDATED").is_some() {
         return Ok(false);
     }
-    if !git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30)) {
+    if !activity.during("archive", |detail| {
+        detail("git fetch");
+        git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30))
+    }) {
         println!(
             " git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)"
         );
@@ -84,6 +88,7 @@ pub(crate) fn send(
     profile: &ComputerProfile,
     log: &mut RunLog,
     memory: &mut MemoryReport,
+    activity: &crate::activity::Activity<'_>,
 ) -> Result<()> {
     let git = Repository::new(archive);
     if git.root()?.as_deref() != Some(archive) {
@@ -173,7 +178,13 @@ pub(crate) fn send(
     }
     let ahead = git.commit_count("@{upstream}..HEAD")?;
     if ahead > 0 {
-        if !archive_push::push(archive, log, memory)?.success {
+        if !activity
+            .during("archive", |detail| {
+                detail("git push");
+                archive_push::push(archive, log, memory)
+            })?
+            .success
+        {
             return Err(Error::fail(
                 "Commits saved on this computer, push failed: retry with eng sync",
             ));

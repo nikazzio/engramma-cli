@@ -12,6 +12,7 @@ pub(crate) struct MemoryReport {
     retry: usize,
     already_sent: usize,
     diagnostics: Vec<String>,
+    details: Vec<String>,
     received: usize,
     blocked_receive: usize,
     computer: std::collections::BTreeMap<&'static str, usize>,
@@ -65,13 +66,23 @@ impl MemoryReport {
             report.status,
             shell_quote(&report.scope)
         );
+        if report.file.as_os_str().is_empty() {
+            entry = format!(
+                "   memory · computer · {} · scope {}",
+                report.status,
+                shell_quote(&report.scope)
+            );
+        }
         if !report.reason.is_empty() {
             entry.push_str(" · ");
             entry.push_str(report.reason);
         }
         log.line(&entry);
         if self.verbose {
-            println!("{entry}");
+            self.details.push(entry);
+        }
+        if report.file.as_os_str().is_empty() {
+            return;
         }
         *self.computer.entry(report.status).or_default() += 1;
     }
@@ -231,6 +242,7 @@ impl MemoryReport {
     pub(crate) fn finish(self, log: &mut RunLog) {
         let mut lines = Vec::new();
         let computer = [
+            "already linked",
             "copied",
             "to copy",
             "to link",
@@ -298,13 +310,16 @@ impl MemoryReport {
                 log.line(&line);
             }
         }
+        for entry in &self.details {
+            println!("{entry}");
+        }
         for diagnostic in &self.diagnostics {
             println!("{diagnostic}");
         }
         if shown || !self.diagnostics.is_empty() {
             if log.enabled() {
-                println!("   Per-file detail: eng log");
-                log.line("   Per-file detail: eng log");
+                println!("   per-file detail: eng log");
+                log.line("   per-file detail: eng log");
             }
             println!();
         }

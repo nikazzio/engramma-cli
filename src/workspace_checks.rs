@@ -14,12 +14,30 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Clone)]
 pub(crate) struct Notice {
+    pub(crate) section: Option<&'static str>,
+    pub(crate) area: Option<&'static str>,
     pub(crate) repo: Option<String>,
     pub(crate) status: &'static str,
     pub(crate) message: String,
     pub(crate) safe_message: Option<String>,
     pub(crate) suggestion: Option<String>,
+}
+
+impl Notice {
+    pub(crate) fn no_upstream() -> Self {
+        Self {
+            section: None,
+            area: None,
+            repo: None,
+            status: "info",
+            message: "no remote branch configured for engramma: automatic update not available"
+                .into(),
+            safe_message: None,
+            suggestion: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,12 +65,20 @@ impl Audit {
         message: impl Into<String>,
     ) {
         self.items.push(Notice {
+            section: None,
+            area: None,
             repo: repo.map(str::to_owned),
             status,
             message: message.into(),
             safe_message: None,
             suggestion: None,
         });
+    }
+
+    pub(crate) fn mark_area(&mut self, start: usize, area: &'static str) {
+        for notice in &mut self.items[start..] {
+            notice.area = Some(area);
+        }
     }
 
     pub(crate) fn suggest(&mut self, suggestion: impl Into<String>) {
@@ -73,6 +99,8 @@ impl Audit {
         safe: Option<String>,
     ) {
         self.items.push(Notice {
+            section: None,
+            area: None,
             repo: repo.map(str::to_owned),
             status,
             message,
@@ -293,6 +321,15 @@ pub(crate) struct Inspector<'a> {
 
 impl Inspector<'_> {
     pub(crate) fn workspace(&self, name: &str, selected_repo: Option<&str>) -> Result<Audit> {
+        self.workspace_with_activity(name, selected_repo, &|_, _| {})
+    }
+
+    pub(crate) fn workspace_with_activity(
+        &self,
+        name: &str,
+        selected_repo: Option<&str>,
+        activity: &dyn Fn(&str, &str),
+    ) -> Result<Audit> {
         let Self {
             archive,
             config,
@@ -316,9 +353,27 @@ impl Inspector<'_> {
             repos: Vec::new(),
             memory: Vec::new(),
         };
+        let mut reported = 0;
+        let mut stage = |task: &str, audit: &Audit| {
+            for item in &audit.items[reported..] {
+                let detail = item.safe_message.as_deref().unwrap_or(&item.message);
+                activity(task, detail);
+            }
+            reported = audit.items.len();
+            activity(task, "");
+        };
+        let section = |audit: &mut Audit, start: usize, title| {
+            for item in &mut audit.items[start..] {
+                item.section = Some(title);
+            }
+        };
+        stage("environment", &audit);
         environment(&mut audit, &notes)?;
         workspace_environment::node(&mut audit, &workspace.repos)?;
         probes.report(&mut audit, &workspace.repos);
+        section(&mut audit, 0, "environment");
+        stage("notes", &audit);
+        let notes_start = audit.items.len();
         if selected_repo.is_none() {
             if !workspace.directory.is_dir() {
                 let path = config::short(&workspace.directory);
@@ -329,6 +384,7 @@ impl Inspector<'_> {
                         Ok(()) => audit.notice(None, "done", format!("mkdir {path}")),
                         Err(_) => {
                             audit.notice(None, "problem", format!("cannot create {path}"));
+                            section(&mut audit, notes_start, "notes");
                             return Ok(audit);
                         }
                     },
@@ -354,6 +410,9 @@ impl Inspector<'_> {
                 audit.notice(None, "problem", "stale CLAUDE.md in the workspace directory: Claude would load the rules twice (delete it by hand)");
             }
         }
+        section(&mut audit, notes_start, "notes");
+        stage("Claude memory", &audit);
+        let memory_start = audit.items.len();
         let memory = notes.join("memory");
         let choice = storage::read_optional(&notes.join("workspace-memory.txt"))?;
         if selected_repo.is_none() {
@@ -382,6 +441,8 @@ impl Inspector<'_> {
                 agents.claude_memory,
             );
         }
+        section(&mut audit, memory_start, "Claude memory");
+        let context_start = audit.items.len();
         let mut codex = portability::CodexLimit::load(agents);
         if selected_repo.is_none() {
             portability::report(
@@ -398,6 +459,7 @@ impl Inspector<'_> {
             );
         }
         for repo in &workspace.repos {
+            stage(&repo.folder, &audit);
             let checkout = workspace.directory.join(&repo.folder);
             repository_context::inspect(
                 &mut audit,
@@ -414,6 +476,7 @@ impl Inspector<'_> {
                 codex.report(&mut audit, Some(&repo.folder), &checkout.join(file), file);
             }
         }
+        stage("context health", &audit);
         crate::context_health::report(
             &mut audit,
             archive,
@@ -423,6 +486,8 @@ impl Inspector<'_> {
             config,
             selected_repo,
         );
+        section(&mut audit, context_start, "context health");
+        stage("context health", &audit);
         Ok(audit)
     }
 }

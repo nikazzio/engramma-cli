@@ -1,0 +1,189 @@
+use crate::{
+    config::{self, Config},
+    report,
+    style::Style,
+};
+use std::{
+    collections::VecDeque,
+    fmt::Write as _,
+    io::{self, IsTerminal, Write},
+    sync::mpsc::{self, RecvTimeoutError},
+    time::{Duration, Instant},
+};
+
+pub(crate) struct Activity<'a> {
+    config: &'a Config,
+    style: &'a Style,
+    enabled: bool,
+    started: Instant,
+}
+
+impl<'a> Activity<'a> {
+    pub(crate) fn new(config: &'a Config, style: &'a Style, disabled: bool) -> Self {
+        let enabled = !disabled
+            && !style.plain
+            && config.get("progress") == "live"
+            && config::variable("CI").is_none()
+            && config::variable("NO_COLOR").is_none()
+            && config::variable("TERM").is_some_and(|term| term != "dumb")
+            && io::stdout().is_terminal();
+        Self {
+            config,
+            style,
+            enabled,
+            started: Instant::now(),
+        }
+    }
+
+    pub(crate) fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    pub(crate) fn during<T>(&self, label: &str, operation: impl FnOnce(&dyn Fn(&str)) -> T) -> T {
+        self.run(label, None, |send| operation(&|detail| send("", detail)))
+    }
+
+    pub(crate) fn workspace<T>(
+        &self,
+        name: &str,
+        operation: impl FnOnce(&dyn Fn(&str, &str)) -> T,
+    ) -> T {
+        self.run(name, Some(name), operation)
+    }
+
+    fn run<T>(
+        &self,
+        label: &str,
+        workspace: Option<&str>,
+        operation: impl FnOnce(&dyn Fn(&str, &str)) -> T,
+    ) -> T {
+        if !self.enabled {
+            return operation(&|_, _| {});
+        }
+        std::thread::scope(|scope| {
+            let (send, receive) = mpsc::channel();
+            scope.spawn(move || self.render(label, workspace, receive));
+            operation(&move |task, detail| {
+                let clean = |text: &str| {
+                    text.chars()
+                        .filter(|ch| !ch.is_control())
+                        .collect::<String>()
+                };
+                let _ = send.send((clean(task), clean(detail)));
+            })
+        })
+    }
+
+    fn render(
+        &self,
+        label: &str,
+        workspace: Option<&str>,
+        receive: mpsc::Receiver<(String, String)>,
+    ) {
+        const FRAME_INTERVAL: Duration = Duration::from_millis(80);
+        let frames: &[char] = if self.style.ascii_icons() {
+            &['-', '\\', '|', '/']
+        } else {
+            &['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+        };
+        let mut title = label.to_owned();
+        let mut trail = VecDeque::<String>::new();
+        let mut deadline = Instant::now() + Duration::from_millis(16);
+        let mut drawn = 0;
+        let mut frame = 0;
+        let mut width = 0;
+        let mut rule = String::new();
+        let mut update = String::new();
+        let mut finished = false;
+        let mut pending = false;
+        loop {
+            match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok((task, detail)) => {
+                    if let Some(name) = workspace {
+                        title = format!("{name} › {task}");
+                    }
+                    let detail = self.style.message(&detail);
+                    if !detail.is_empty() && trail.back() != Some(&detail) {
+                        if trail.len() == 5 {
+                            trail.pop_front();
+                        }
+                        trail.push_back(detail);
+                    }
+                    pending = true;
+                    if Instant::now() < deadline {
+                        continue;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) if drawn == 0 || !pending => break,
+                Err(RecvTimeoutError::Disconnected) => finished = true,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let current_width = report::width(self.config);
+            if width != current_width {
+                width = current_width;
+                rule = self.style.brand_text(&"─".repeat(width.saturating_sub(1)));
+            }
+            let suffix = format!(" · {}s", self.elapsed().as_secs());
+            let room = width.saturating_sub(4 + suffix.len());
+            let shown = if width < 60
+                && let Some((label, count)) = title.rsplit_once(" · ")
+                && count.ends_with(" repo")
+            {
+                let task = label.rsplit_once(' ').map_or(label, |(task, _)| task);
+                format!(
+                    "{} · {count}",
+                    report::fit(task, room.saturating_sub(count.len() + 3))
+                )
+            } else {
+                report::fit(&title, room)
+            };
+            prepare_frame(&mut update, drawn);
+            let _ = write!(
+                update,
+                "{rule}\n  {} {}{}",
+                self.style.cyan(&frames[frame].to_string()),
+                self.style.text(&shown),
+                self.style.dim(&suffix)
+            );
+            for detail in &trail {
+                let _ = write!(
+                    update,
+                    "\n    {} {}",
+                    self.style.rule("│"),
+                    self.style
+                        .dim(&report::fit(detail, width.saturating_sub(6)))
+                );
+            }
+            paint_frame(&update);
+            drawn = 2 + trail.len();
+            if finished {
+                break;
+            }
+            pending = false;
+            frame = (frame + 1) % frames.len();
+            deadline = Instant::now() + FRAME_INTERVAL;
+        }
+        if drawn != 0 {
+            prepare_frame(&mut update, drawn);
+            paint_frame(&update);
+        }
+    }
+}
+
+fn prepare_frame(frame: &mut String, drawn: usize) {
+    frame.clear();
+    frame.push('\r');
+    if drawn > 1 {
+        let _ = write!(frame, "\x1b[{}A\x1b[J", drawn - 1);
+    }
+}
+
+fn paint_frame(frame: &str) {
+    let mut out = io::stdout().lock();
+    let _ = out.write_all(frame.as_bytes());
+    let _ = out.flush();
+}

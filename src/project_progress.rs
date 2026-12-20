@@ -1,21 +1,16 @@
-use crate::{
-    Error, Result,
-    config::{self, Config},
-    style::Style,
-};
+use crate::{Error, Result, config};
 use signal_hook::{
     SigId,
     consts::{SIGHUP, SIGINT, SIGTERM},
 };
 use std::{
-    io::{self, IsTerminal, Write},
+    cell::Cell,
+    io::{self, Write},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Instant,
 };
-use unicode_width::UnicodeWidthChar;
 
 static SIGNAL: OnceLock<Arc<AtomicUsize>> = OnceLock::new();
 
@@ -74,65 +69,34 @@ impl Drop for Cancellation {
 
 pub(crate) struct Progress {
     active: bool,
-    width: usize,
-    start: Instant,
+    native: bool,
+    percentage: Cell<Option<usize>>,
 }
 
 impl Progress {
-    pub(crate) fn start(config: &Config, style: &Style, dry: bool) -> Self {
-        let active = !dry
-            && !style.plain
-            && config.get("progress") == "live"
-            && config::variable("CI").is_none()
-            && config::variable("NO_COLOR").is_none()
-            && config::variable("TERM").is_some_and(|term| term != "dumb")
-            && io::stdout().is_terminal();
-        let width = if active {
-            rustix::termios::tcgetwinsize(io::stdout())
-                .ok()
-                .map_or(80, |window| usize::from(window.ws_col).max(10))
-        } else {
-            80
-        };
+    pub(crate) fn start(active: bool) -> Self {
+        let native = active
+            && (config::variable("WT_SESSION").is_some()
+                || config::variable("TERM_PROGRAM").as_deref() == Some("ghostty")
+                || config::variable("TERM").as_deref() == Some("xterm-ghostty"));
         if active {
             print!("\x1b[?25l");
             let _ = io::stdout().flush();
         }
         Self {
             active,
-            width,
-            start: Instant::now(),
+            native,
+            percentage: Cell::new(None),
         }
     }
 
-    pub(crate) fn line(&self, workspace: &str, repo: &str, done: usize, total: usize) {
-        if !self.active {
+    pub(crate) fn repository_count(&self, done: usize, total: usize) {
+        if !self.native || total == 0 {
             return;
         }
-        let text = format!(
-            " {done}/{total} repo · {workspace}/{repo} waiting for remote {}s",
-            self.start.elapsed().as_secs()
-        );
-        let mut width = 0;
-        let mut shown = String::new();
-        for ch in text.chars() {
-            if ch.is_control() {
-                continue;
-            }
-            width += ch.width().unwrap_or(0);
-            if width >= self.width {
-                shown.push('…');
-                break;
-            }
-            shown.push(ch);
-        }
-        print!("\r\x1b[2K{shown}");
-        let _ = io::stdout().flush();
-    }
-
-    pub(crate) fn clear(&self) {
-        if self.active {
-            print!("\r\x1b[2K");
+        let percentage = done.min(total) * 100 / total;
+        if self.percentage.replace(Some(percentage)) != Some(percentage) {
+            print!("\x1b]9;4;1;{percentage}\x07");
             let _ = io::stdout().flush();
         }
     }
@@ -145,7 +109,10 @@ impl Progress {
 impl Drop for Progress {
     fn drop(&mut self) {
         if self.active {
-            print!("\r\x1b[2K\x1b[?25h");
+            if self.percentage.get().is_some() {
+                print!("\x1b]9;4;0;0\x07");
+            }
+            print!("\x1b[?25h");
             let _ = io::stdout().flush();
         }
     }

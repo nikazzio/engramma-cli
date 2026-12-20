@@ -429,6 +429,8 @@ pub(crate) fn inspect(
         let message = "not cloned · eng sync clones it";
         audit.notice(Some(name), "problem", message);
         audit.repos.push(Notice {
+            section: None,
+            area: None,
             repo: Some(name.into()),
             status: "error",
             message: message.into(),
@@ -565,6 +567,9 @@ pub(crate) fn inspect(
     }
     include(audit, name, repo, &git, &include_candidates, exclusions)?;
     workspace_environment::compose(audit, notes, name, repo)?;
+    if audit.mode != Mode::Check {
+        return Ok(());
+    }
     let branch = git
         .probe(&["branch", "--show-current"])?
         .unwrap_or_default();
@@ -588,6 +593,8 @@ pub(crate) fn inspect(
         ("warning", format!("{branch} · work only on this computer"))
     };
     audit.repos.push(Notice {
+        section: None,
+        area: None,
         repo: Some(name.into()),
         status: state,
         message: label,

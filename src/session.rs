@@ -262,7 +262,8 @@ pub(crate) fn inspect(
     let entries = storage::read_optional(&archive.join("global/links.txt"))?;
     for line in manifest(&entries) {
         let mut words = line.split_whitespace();
-        let (Some(source), Some("${CLAUDE_HOME}/settings.json")) = (words.next(), words.next())
+        let (Some(source), Some("${CLAUDE_HOME}/settings.json"), Some("merge")) =
+            (words.next(), words.next(), words.next())
         else {
             continue;
         };
@@ -274,8 +275,8 @@ pub(crate) fn inspect(
         if contains {
             audit.notice(
                 None,
-                "warning",
-                format!("global/{source} in the archive still has a session-start hook"),
+                "info",
+                format!("global/{source} in the archive still has a session-start hook: the merge ignores it, each computer chooses with session_start (delete it from that file, then eng save global)"),
             );
         }
     }

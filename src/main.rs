@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod activity;
 mod agent_plugins;
 mod agents;
 mod archive;

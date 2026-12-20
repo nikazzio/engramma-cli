@@ -307,7 +307,9 @@ impl Detacher<'_> {
             ]);
         }
         for (link, target) in links {
-            if fs::read_link(&link).is_ok_and(|actual| actual == target) {
+            if !self.keep.contains(&link)
+                && fs::read_link(&link).is_ok_and(|actual| actual == target)
+            {
                 let message = config::short(&link);
                 if self.audit.mode == Mode::Dry {
                     self.audit
@@ -439,15 +441,51 @@ pub(crate) fn run(
         },
         keep: BTreeSet::new(),
     };
+    let title = if uninstall {
+        "detach all --uninstall".into()
+    } else {
+        format!("detach {name}")
+    };
+    let verbose = crate::report::verbose(config, verbose);
+    let width = crate::report::width(config);
+    crate::report::header(
+        &title,
+        if dry { "--dry-run local preview" } else { "" },
+        Some(&archive),
+        None,
+        config,
+        style,
+        verbose,
+    );
     let mut log = RunLog::start(config);
     let mut receipts = Vec::new();
     if uninstall {
         receipts = uninstall_recorded(&mut tool)?;
+        crate::report::block(
+            "installation",
+            "recorded files",
+            &tool.audit.items,
+            style,
+            width,
+            verbose,
+            !tool.audit.items.is_empty(),
+        );
     }
     if !has_problems(&tool.audit) {
         let paths = config::workspace_paths()?;
         if matches!(name, "all" | "global") {
+            let start = tool.audit.items.len();
             tool.global()?;
+            let items = &tool.audit.items[start..];
+            crate::report::block(
+                "global",
+                "skills and configuration",
+                items,
+                style,
+                width,
+                verbose,
+                !items.is_empty(),
+            );
         }
         if name != "global" {
             let names = if name == "all" {
@@ -479,11 +517,34 @@ pub(crate) fn run(
                 if destination::resolve(&workspace.directory)?.starts_with(&archive) {
                     return Err(Error::fail("workspace destination is inside the archive"));
                 }
+                let start = tool.audit.items.len();
                 tool.workspace(&name, &workspace)?;
+                let items = &tool.audit.items[start..];
+                crate::report::block(
+                    &name,
+                    &config::short(&workspace.directory),
+                    items,
+                    style,
+                    width,
+                    verbose,
+                    !items.is_empty(),
+                );
             }
         }
         if name == "all" {
+            let start = tool.audit.items.len();
             tool.previous_memories()?;
+            let items = &tool.audit.items[start..];
+            crate::report::block(
+                "engramma",
+                "memory in the previous locations",
+                items,
+                style,
+                width,
+                verbose,
+                !items.is_empty(),
+            );
+            let start = tool.audit.items.len();
             if !other && !has_problems(&tool.audit) {
                 if !dry {
                     session::detach(style)?;
@@ -530,9 +591,31 @@ pub(crate) fn run(
                     }
                 }
             }
+            let items = &tool.audit.items[start..];
+            if !items.is_empty() {
+                crate::report::block(
+                    "engramma",
+                    "command and archive choice",
+                    items,
+                    style,
+                    width,
+                    verbose,
+                    true,
+                );
+            }
         }
     }
-    let failed = crate::report::audit(&tool.audit, style, &mut log, verbose);
+    let failed = has_problems(&tool.audit);
+    crate::report::log_audit(&tool.audit, &mut log);
+    crate::report::summary_at(
+        std::slice::from_ref(&tool.audit),
+        style,
+        &mut log,
+        dry,
+        verbose,
+        failed,
+        width,
+    );
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }
 
@@ -632,11 +715,8 @@ fn remove_recorded(tool: &mut Detacher<'_>, receipt: &Path) -> Result<bool> {
         return Ok(false);
     }
     if tool.audit.mode == Mode::Dry {
-        tool.audit.notice(
-            None,
-            "planned",
-            format!("would remove {shown} (rimuoverei)"),
-        );
+        tool.audit
+            .notice(None, "planned", format!("would remove {shown}"));
         return Ok(false);
     }
     let stage = tempfile::Builder::new()

@@ -74,8 +74,6 @@ pub(crate) fn run(
         }
     };
     let dir = directory.as_path();
-    let progress = crate::project_progress::Progress::start(config, style, json_output);
-    progress.line("check", "archive", 0, 1);
     let profile = ComputerProfile::load(dir, config, style)?;
     let available = archive::workspaces(dir)?;
     if names.contains(&"global") && names.len() != 1 {
@@ -99,26 +97,55 @@ pub(crate) fn run(
             ));
         }
     }
-    let paths = if names == ["global"] {
-        config::WorkspacePaths::new()
-    } else {
-        config::workspace_paths()?
-    };
-    if names.is_empty() {
-        for name in &available {
-            let manifest = dir.join("workspaces").join(name);
-            if config::Workspace::directory(&manifest, name, config, &paths)?.is_dir() {
-                names.push(name);
+    let verbose = crate::report::verbose(
+        config,
+        args.iter().any(|arg| matches!(*arg, "-v" | "--verbose")),
+    );
+    let width = crate::report::width(config);
+    if !json_output {
+        crate::report::header(
+            "check",
+            if refresh {
+                "check with remote refresh"
+            } else {
+                "local check"
+            },
+            Some(dir),
+            Some(&profile),
+            config,
+            style,
+            verbose,
+        );
+    }
+    let progress = crate::activity::Activity::new(config, style, json_output);
+    let mut groups = Vec::new();
+    let paths = progress.during("destinations", |detail| -> Result<_> {
+        detail("Looking up workspace directories");
+        let paths = if names == ["global"] {
+            config::WorkspacePaths::new()
+        } else {
+            config::workspace_paths()?
+        };
+        if names.is_empty() {
+            for name in &available {
+                let manifest = dir.join("workspaces").join(name);
+                if config::Workspace::directory(&manifest, name, config, &paths)?.is_dir() {
+                    names.push(name);
+                }
             }
         }
-    }
-    let mut groups = Vec::new();
-    if !names.is_empty() && names != ["global"] {
-        let problems =
-            project_destinations::validate(dir, &names, config, &paths, &profile.agents)?;
-        if !problems.is_empty() {
-            groups.push(("destinations", problems));
+        if !names.is_empty() && names != ["global"] {
+            detail("Checking for conflicting paths");
+            let problems =
+                project_destinations::validate(dir, &names, config, &paths, &profile.agents)?;
+            if !problems.is_empty() {
+                groups.push(("destinations", problems));
+            }
         }
+        Ok(paths)
+    })?;
+    if !json_output && names != ["global"] && !names.is_empty() && groups.is_empty() {
+        crate::report::block("destinations", "", &[], style, width, verbose, false);
     }
     let destinations_ok = groups.iter().all(|(name, _)| *name != "destinations");
     let mut audits = Vec::new();
@@ -128,20 +155,64 @@ pub(crate) fn run(
         None
     };
     if destinations_ok && (check_computer || refresh) {
-        audits.push(archive_state(dir, config, refresh, check_computer)?);
-        if check_computer {
-            let mut audit = crate::workstation::inspect(
-                dir,
-                config,
-                &profile,
-                workspace_checks::Mode::Check,
-                false,
-            )?;
-            if crate::project_destinations::agent(&profile.agents, "claude") {
-                crate::session::inspect(&mut audit, dir, &config.get("session_start"))?;
+        if !json_output && check_computer {
+            crate::report::section("THIS COMPUTER", style, width);
+            if names == ["global"] {
+                println!(" global files");
             }
-            crate::removed_links::check(dir, &mut audit)?;
-            audits.push(audit);
+        }
+        let archive_audit = progress.during(
+            if refresh {
+                "Refreshing archive references"
+            } else {
+                "archive"
+            },
+            |detail| {
+                detail("Comparing the saved archive and Git references");
+                archive_state(dir, config, refresh, check_computer)
+            },
+        )?;
+        if !json_output && !check_computer {
+            crate::report::block(
+                "archive",
+                &config::short(&archive_audit.directory),
+                &archive_audit.items,
+                style,
+                width,
+                verbose,
+                true,
+            );
+        }
+        if check_computer {
+            let inspection =
+                progress.during("Checking this computer", |activity| -> Result<_> {
+                    let mut inspection = crate::workstation::inspect(
+                        dir,
+                        config,
+                        &profile,
+                        workspace_checks::Mode::Check,
+                        false,
+                        activity,
+                    )?;
+                    if crate::project_destinations::agent(&profile.agents, "claude") {
+                        let start = inspection.audit.items.len();
+                        crate::session::inspect(
+                            &mut inspection.audit,
+                            dir,
+                            &config.get("session_start"),
+                        )?;
+                        inspection.audit.mark_area(start, "claude code");
+                    }
+                    crate::removed_links::check(dir, &mut inspection.audit)?;
+                    Ok(inspection)
+                })?;
+            if !json_output {
+                inspection.display(&archive_audit, style, width, verbose, false);
+            }
+            audits.push(archive_audit);
+            audits.push(inspection.audit);
+        } else {
+            audits.push(archive_audit);
         }
     }
     if destinations_ok && names != ["global"] {
@@ -153,7 +224,16 @@ pub(crate) fn run(
                 )?);
             }
         }
-        let probes = SshProbes::run(repos.iter());
+        if !json_output && !names.is_empty() {
+            crate::report::section("WORKSPACE", style, width);
+        }
+        let probes = if refresh {
+            progress.during("Checking repository remote access", |_| {
+                SshProbes::run(repos.iter())
+            })
+        } else {
+            SshProbes::default()
+        };
         let inspector = workspace_checks::Inspector {
             archive: dir,
             config,
@@ -164,7 +244,13 @@ pub(crate) fn run(
             review: None,
         };
         for &name in &names {
-            audits.push(inspector.workspace(name, None)?);
+            let audit = progress.workspace(name, |activity| {
+                inspector.workspace_with_activity(name, None, activity)
+            })?;
+            if !json_output {
+                crate::report::check_workspace(&audit, style, width, verbose, !check_computer);
+            }
+            audits.push(audit);
         }
     }
     let problem_count = groups
@@ -191,21 +277,12 @@ pub(crate) fn run(
         }
     }
     for audit in &audits {
-        log.line(&format!(
-            "{} · {}",
-            audit.name,
-            config::short(&audit.directory)
-        ));
-        for notice in &audit.items {
-            let message = notice.safe_message.as_deref().unwrap_or(&notice.message);
-            log.line(&format!("   {} · {message}", notice.status));
-        }
+        crate::report::log_audit(audit, &mut log);
     }
     if pending {
         log.line(incomplete);
     }
     let failed = problem_count > 0 || pending;
-    progress.clear();
     if json_output {
         let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
             json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
@@ -237,27 +314,6 @@ pub(crate) fn run(
             })
         );
     } else {
-        let verbose = crate::report::verbose(
-            config,
-            args.iter().any(|arg| matches!(*arg, "-v" | "--verbose")),
-        );
-        crate::report::header(
-            "check",
-            if refresh {
-                "check with remote refresh"
-            } else {
-                "local check"
-            },
-            Some(dir),
-            Some(&profile),
-            config,
-            style,
-            verbose,
-        );
-        let width = crate::report::width(config);
-        if check_computer {
-            println!(" THIS COMPUTER");
-        }
         for (section, problems) in groups {
             let mut item = Audit {
                 mode: workspace_checks::Mode::Check,
@@ -271,89 +327,8 @@ pub(crate) fn run(
             for problem in problems {
                 item.notice(None, "problem", problem);
             }
+            crate::report::block(&item.name, "", &item.items, style, width, verbose, false);
             audits.push(item);
-        }
-        if names == ["global"] {
-            println!(" global files");
-        }
-        let mut project_heading = false;
-        for audit in &audits {
-            if audit.name == "configuration" {
-                println!(" AGENTS");
-            }
-            if available.contains(&audit.name) && !project_heading {
-                println!(" WORKSPACE");
-                project_heading = true;
-            }
-            let problems = audit
-                .items
-                .iter()
-                .filter(|item| item.status == "problem")
-                .count();
-            let warnings = audit
-                .items
-                .iter()
-                .filter(|item| matches!(item.status, "warning" | "local"))
-                .count();
-            let path = config::short(&audit.directory);
-            let outcome = if problems > 0 {
-                let detail = format!("  · {problems} to fix ");
-                let padding = width
-                    .saturating_sub(
-                        unicode_width::UnicodeWidthStr::width(path.as_str())
-                            + audit.name.len()
-                            + detail.len()
-                            + 13,
-                    )
-                    .max(1);
-                format!("{detail}{} [ FAIL ]", "·".repeat(padding))
-            } else if warnings > 0 {
-                format!(
-                    "  · {warnings} warning{}",
-                    if warnings == 1 { "" } else { "s" }
-                )
-            } else {
-                String::new()
-            };
-            let header =
-                if !verbose && problems == 0 && warnings == 0 && available.contains(&audit.name) {
-                    let checks = audit
-                        .items
-                        .iter()
-                        .filter(|item| item.status == "fine")
-                        .count();
-                    format!(
-                        " {} {} {checks} checks ok  {}",
-                        style.ok_icon(),
-                        audit.name,
-                        path
-                    )
-                } else {
-                    format!(" {}  {}{outcome}", audit.name, path)
-                };
-            println!("{}", style.title(&header));
-            if !verbose && check_computer {
-                for notice in &audit.items {
-                    if notice.status == "info"
-                        || (notice.status == "fine" && notice.message.contains("missing, optional"))
-                    {
-                        println!("   {}", style.message(&notice.message));
-                    }
-                }
-            }
-            if verbose || !check_computer {
-                for notice in &audit.items {
-                    if notice.status == "problem" && !verbose {
-                        continue;
-                    }
-                    let label = notice
-                        .repo
-                        .as_ref()
-                        .map_or_else(String::new, |repo| format!("{repo}: "));
-                    let text = format!("     {label}{}", style.message(&notice.message));
-                    println!("{}", crate::report::badge(&text, notice.status, width));
-                }
-            }
         }
         if check_computer && !args.contains(&"global") {
             let missing = available
@@ -361,16 +336,41 @@ pub(crate) fn run(
                 .filter(|name| !audits.iter().any(|audit| &audit.name == *name))
                 .collect::<Vec<_>>();
             if !missing.is_empty() {
-                println!(" not yet on this computer");
+                println!(
+                    "\n {} {}",
+                    style.info(),
+                    style.title("not yet on this computer")
+                );
                 for name in missing {
-                    println!("   {name}  {} eng sync {name}", style.arrow());
+                    println!(
+                        "     {}  {} {}",
+                        style.repo(name),
+                        style.arrow(),
+                        style.command(&format!("eng sync {name}"))
+                    );
                 }
             }
         }
         if pending {
             eprintln!("{incomplete}");
         }
-        crate::report::summary_at(&audits, style, &mut log, false, verbose, failed, width);
+        crate::report::summary_details(&audits, style, verbose, width);
+        let mut memory = crate::memory_report::MemoryReport::default();
+        memory.verbose(verbose);
+        for observation in audits.iter().flat_map(|audit| &audit.memory) {
+            memory.observe(observation, &mut log);
+        }
+        memory.finish(&mut log);
+        crate::report::summary_outcome(
+            &audits,
+            style,
+            &mut log,
+            false,
+            failed,
+            Some(progress.elapsed()),
+            verbose,
+            width,
+        );
     }
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }
@@ -397,11 +397,7 @@ pub(crate) fn archive_state(
     workspace_checks::report_lock(&mut audit, None, dir);
     let upstream = git.has_upstream()?;
     if !upstream {
-        audit.notice(
-            None,
-            "info",
-            "no remote branch configured for engramma: automatic update not available",
-        );
+        audit.items.push(workspace_checks::Notice::no_upstream());
     } else {
         let fetched =
             refresh && git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30));
@@ -441,6 +437,7 @@ pub(crate) fn archive_state(
                     plural(changed, "uncommitted file")
                 ),
             );
+            let mut suggested = false;
             let names = archive::workspaces(dir)?;
             for name in names {
                 if git
@@ -453,8 +450,23 @@ pub(crate) fn archive_state(
                     .is_some_and(|changed| !changed.is_empty())
                 {
                     audit.suggest(format!("eng save {name}"));
+                    suggested = true;
                     break;
                 }
+            }
+            if !suggested
+                && git
+                    .probe(&[
+                        "status",
+                        "--porcelain",
+                        "--",
+                        "global",
+                        "skills",
+                        "skills-ignore.txt",
+                    ])?
+                    .is_some_and(|changed| !changed.is_empty())
+            {
+                audit.suggest("eng save global");
             }
         }
         if upstream {
