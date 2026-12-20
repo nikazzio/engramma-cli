@@ -642,7 +642,7 @@ fn sync(
         )
     {
         cancel.check()?;
-        let mut item = crate::check::archive_state(archive, config, false, true)?;
+        let mut item = crate::check::archive_state(archive, config, None, true)?;
         item.name = "archive".into();
         item.notice(None, "problem", error.message);
         failures |= crate::report::audit(&item, style, log, args.verbose);

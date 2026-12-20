@@ -120,6 +120,8 @@ pub(crate) fn run(
         );
     }
     let progress = crate::activity::Activity::new(config, style, json_output);
+    let cancel = crate::project_progress::Cancellation::new()?;
+    let _cursor = crate::project_progress::Progress::start(progress.enabled());
     let mut groups = Vec::new();
     let paths = progress.during("destinations", |detail| -> Result<_> {
         detail("Looking up workspace directories");
@@ -156,6 +158,7 @@ pub(crate) fn run(
     } else {
         None
     };
+    cancel.check()?;
     if destinations_ok && (check_computer || refresh) {
         if !json_output && check_computer {
             crate::report::section("THIS COMPUTER", style, width);
@@ -171,7 +174,7 @@ pub(crate) fn run(
             },
             |detail| {
                 detail("Comparing the saved archive and Git references");
-                archive_state(dir, config, refresh, check_computer)
+                archive_state(dir, config, refresh.then_some(&cancel), check_computer)
             },
         )?;
         if !json_output && !check_computer {
@@ -246,6 +249,7 @@ pub(crate) fn run(
             review: None,
         };
         for &name in &names {
+            cancel.check()?;
             let audit = progress.workspace(name, |activity| {
                 inspector.workspace_with_activity(name, None, activity)
             })?;
@@ -255,6 +259,7 @@ pub(crate) fn run(
             audits.push(audit);
         }
     }
+    cancel.check()?;
     let problem_count = groups
         .iter()
         .map(|(_, problems)| problems.len())
@@ -376,13 +381,14 @@ pub(crate) fn run(
             width,
         );
     }
+    cancel.check()?;
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }
 
 pub(crate) fn archive_state(
     dir: &Path,
     config: &Config,
-    refresh: bool,
+    refresh: Option<&crate::project_progress::Cancellation>,
     unsaved: bool,
 ) -> Result<Audit> {
     let git = Repository::new(dir);
@@ -403,12 +409,13 @@ pub(crate) fn archive_state(
     if !upstream {
         audit.items.push(workspace_checks::Notice::no_upstream());
     } else {
-        let fetched = refresh
-            && git.fetch_archive(
-                config.get("fetch_timeout").parse().unwrap_or(30),
-                &crate::project_progress::Cancellation::new()?,
-            )?;
-        if refresh && !fetched {
+        let fetched = match refresh {
+            Some(cancel) => {
+                git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)?
+            }
+            None => false,
+        };
+        if refresh.is_some() && !fetched {
             audit.notice(None, "warning", "git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)");
         } else {
             let behind = git.commit_count("HEAD..@{upstream}")?;

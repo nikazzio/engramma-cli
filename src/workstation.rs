@@ -586,7 +586,7 @@ fn execute(
     }
     crate::report::section("THIS COMPUTER", style, width);
 
-    let archive_info = crate::check::archive_state(&archive, config, false, true)?;
+    let archive_info = crate::check::archive_state(&archive, config, None, true)?;
     crate::report::log_audit(&archive_info, &mut log);
     let mut inspection = inspect(&archive, config, &profile, mode, interactive, &|_| {})?;
 

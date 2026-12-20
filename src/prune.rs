@@ -187,11 +187,11 @@ pub(crate) fn apply(
         let reference = format!("refs/heads/{}", choice.name);
         if !published(&git, &reference)? {
             audit.notice(
-                Some(&choice.repo),
+                None,
                 "warning",
                 format!(
-                    "branch {} left, its commits are not on the remote",
-                    choice.name
+                    "{}: branch {} left, its commits are not on the remote",
+                    choice.repo, choice.name
                 ),
             );
         } else if git
@@ -202,17 +202,17 @@ pub(crate) fn apply(
             .is_ok_and(|status| status.success())
         {
             audit.notice(
-                Some(&choice.repo),
+                None,
                 "done",
-                format!("local branch {} deleted", choice.name),
+                format!("{}: local branch {} deleted", choice.repo, choice.name),
             );
         } else {
             audit.notice(
-                Some(&choice.repo),
+                None,
                 "warning",
                 format!(
-                    "git branch -D {} failed (checked out in another worktree?)",
-                    choice.name
+                    "{} git branch -D {} failed (checked out in another worktree?)",
+                    choice.repo, choice.name
                 ),
             );
         }
