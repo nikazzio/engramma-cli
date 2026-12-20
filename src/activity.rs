@@ -115,7 +115,9 @@ impl<'a> Activity<'a> {
         let mut rule = String::new();
         let mut update = String::new();
         let mut previous: Vec<String> = Vec::new();
+        let mut pending = false;
         loop {
+            let mut finished = false;
             match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok((task, detail, done)) => {
                     completed = done.min(total);
@@ -133,10 +135,14 @@ impl<'a> Activity<'a> {
                         }
                         trail.push_back(detail);
                     }
+                    pending = true;
                     if Instant::now() < deadline {
                         continue;
                     }
                 }
+                // Flush the last activity on an existing display. Fast operations
+                // that never opened the live zone should not flash one on exit.
+                Err(RecvTimeoutError::Disconnected) if drawn > 0 && pending => finished = true,
                 Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -153,8 +159,9 @@ impl<'a> Activity<'a> {
                     suffix = format!(" {}{}{suffix}", "━".repeat(filled), "─".repeat(8 - filled));
                 }
             }
+            // Reserve the entire prefix and leave the last column free to avoid wrapping.
             let room =
-                width.saturating_sub(3 + unicode_width::UnicodeWidthStr::width(suffix.as_str()));
+                width.saturating_sub(5 + unicode_width::UnicodeWidthStr::width(suffix.as_str()));
             let shown = report::fit(&title, room);
             let available_rows = rustix::termios::tcgetwinsize(io::stdout())
                 .ok()
@@ -176,7 +183,7 @@ impl<'a> Activity<'a> {
                     "    {} {}",
                     self.style.rule("│"),
                     self.style
-                        .dim(&report::fit(detail, width.saturating_sub(6)))
+                        .dim(&report::fit(detail, width.saturating_sub(7)))
                 ));
             }
             update.clear();
@@ -209,6 +216,10 @@ impl<'a> Activity<'a> {
                 }
             }
             paint_frame(&update);
+            if finished {
+                break;
+            }
+            pending = false;
             previous = rows;
             frame = (frame + 1) % frames.len();
             deadline = Instant::now() + FRAME_INTERVAL;
