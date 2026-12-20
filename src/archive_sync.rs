@@ -5,7 +5,6 @@ use crate::{
     hooks,
     log::RunLog,
     memory_report::{MemoryReport, Transfer},
-    profile::ComputerProfile,
 };
 use std::{path::Path, process::Stdio};
 
@@ -15,6 +14,7 @@ pub(crate) fn receive(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
+    cancel: &crate::project_progress::Cancellation,
 ) -> Result<bool> {
     let git = Repository::new(archive);
     if crate::save::remove_stale_index_lock(archive) {
@@ -28,8 +28,8 @@ pub(crate) fn receive(
     }
     if !activity.during("archive", |detail| {
         detail("git fetch");
-        git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30))
-    }) {
+        git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)
+    })? {
         println!(
             " git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)"
         );
@@ -80,12 +80,16 @@ pub(crate) fn receive(
     Ok(true)
 }
 
+pub(crate) struct Selection<'a> {
+    pub(crate) workspaces: &'a [&'a str],
+    pub(crate) repo: Option<&'a str>,
+    pub(crate) claude_memory: bool,
+}
+
 pub(crate) fn send(
     archive: &Path,
-    names: &[&str],
-    selected: Option<&str>,
+    selection: Selection<'_>,
     fetched: bool,
-    profile: &ComputerProfile,
     log: &mut RunLog,
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
@@ -95,8 +99,9 @@ pub(crate) fn send(
         return Ok(());
     }
     let mut paths = Vec::new();
-    for name in names {
-        if !profile.agents.claude_memory && memory.excluded_worktree(log, archive, name, selected) {
+    let selected = selection.repo;
+    for name in selection.workspaces {
+        if !selection.claude_memory && memory.excluded_worktree(log, archive, name, selected) {
             println!(
                 " Claude memory excluded from the save of {name}{}",
                 selected.map_or_else(String::new, |repo| format!("/{repo}"))
@@ -111,7 +116,7 @@ pub(crate) fn send(
                 format!("{base}/memory/{repo}"),
             ]
             .into_iter()
-            .take(if profile.agents.claude_memory { 4 } else { 3 })
+            .take(if selection.claude_memory { 4 } else { 3 })
             {
                 let spec = format!(":(top,literal){path}");
                 if !git
@@ -123,7 +128,7 @@ pub(crate) fn send(
             }
         } else {
             paths.push(base.clone());
-            if !profile.agents.claude_memory {
+            if !selection.claude_memory {
                 paths.push(format!(":(exclude,literal){base}/memory"));
             }
         }

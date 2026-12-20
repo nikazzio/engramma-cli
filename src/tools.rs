@@ -80,7 +80,7 @@ fn inspect(
         let tools = mise.list(&area.config, &area.directory).map_err(|_| {
             Error::fail(format!(
                 " {} {}: cannot read the mise programs for {}",
-                style.error("✗"),
+                style.error(style.error_icon()),
                 area.name,
                 style.file(&config::short(&area.config))
             ))
@@ -224,15 +224,10 @@ pub(crate) fn run(dir: &Path, args: &[&str], config: &Config, style: &Style) -> 
     let names = if install { &args[1..] } else { args };
     let profile = ComputerProfile::load(dir, config, style)?;
     let areas = areas(dir, names, config)?;
-    crate::report::command_title(
-        if install { "tools install" } else { "tools" },
-        &config::short(dir),
-        style,
-    );
     let Some(mise) = Mise::load() else {
         eprintln!(
             " {} mise not installed: it is needed for the programs and versions of each workspace",
-            style.error("✗")
+            style.error(style.error_icon())
         );
         println!(
             "   {} {}",
@@ -291,13 +286,13 @@ pub(crate) fn run(dir: &Path, args: &[&str], config: &Config, style: &Style) -> 
         if mise.install(directory, versions).is_ok() {
             println!(
                 " {} installed with mise: {}",
-                style.ok("✓"),
+                style.ok(style.ok_icon()),
                 versions.join(" ")
             );
         } else {
             eprintln!(
                 " {} mise install {} failed",
-                style.error("✗"),
+                style.error(style.error_icon()),
                 versions.join(" ")
             );
             failed = true;

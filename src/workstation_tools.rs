@@ -6,6 +6,7 @@ use crate::{
     terminal_prompt,
     workspace_checks::{Audit, Mode},
 };
+pub(crate) const OTHER_COMMANDS: &str = "other commands";
 use std::{
     collections::BTreeSet,
     env,
@@ -107,7 +108,7 @@ pub(crate) fn report(
         }
     }
     if !missing.is_empty() {
-        audit.private(None, "info", "other commands".into(), None);
+        let start = audit.items.len();
         for (index, (hint, names)) in missing.into_iter().enumerate() {
             let remedy = if hint.is_empty() {
                 format!(
@@ -118,6 +119,9 @@ pub(crate) fn report(
                 format!("{hint} (install {})", names.join(", "))
             };
             audit.private(None, "info", format!("{}. {remedy}", index + 1), None);
+        }
+        for item in &mut audit.items[start..] {
+            item.section = Some(OTHER_COMMANDS);
         }
     }
     Ok(())

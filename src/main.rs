@@ -391,7 +391,7 @@ impl<'a> Options<'a> {
                 if command == "diff" {
                     review::diff(&dir, workspace, &profile.agents, &style)
                 } else {
-                    review::changes(&dir, &profile.archive_key, workspace)
+                    review::changes(&dir, &profile.archive_key, workspace, &style)
                 }
             }
             "search" => search::run(self.directory, args, self.json),

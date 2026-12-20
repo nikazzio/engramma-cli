@@ -20,7 +20,7 @@ pub(crate) fn validate_workspace(dir: &Path, command: &str, name: &str) -> Resul
     Ok(())
 }
 
-pub(crate) fn changes(dir: &Path, archive_key: &str, workspace: &str) -> Result<()> {
+pub(crate) fn changes(dir: &Path, archive_key: &str, workspace: &str, style: &Style) -> Result<()> {
     let git = Repository::new(dir);
     let head = git.read(&["rev-parse", "--verify", "HEAD"])?;
     let checkpoint = config::directory("XDG_STATE_HOME", ".local/state")
@@ -50,7 +50,10 @@ pub(crate) fn changes(dir: &Path, archive_key: &str, workspace: &str) -> Result<
         ])?;
         io::stdout().lock().write_all(&changes)?;
     } else {
-        println!("Tracking committed changes in {workspace} from this review.");
+        println!(
+            " {} Tracking committed changes in {workspace} from this review",
+            style.ok(style.ok_icon())
+        );
     }
     if let Some(parent) = checkpoint.parent() {
         use std::{fs::DirBuilder, os::unix::fs::DirBuilderExt};

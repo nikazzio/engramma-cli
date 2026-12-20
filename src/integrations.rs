@@ -174,7 +174,11 @@ pub(crate) fn report(
             Some((name, hint.trim_start()))
         })
         .collect();
-    crate::report::command_title("agent integrations", &config::short(&file), style);
+    println!(
+        "\n {}  {}",
+        style.title("agent integrations"),
+        style.dim(&config::short(&file))
+    );
     if entries.is_empty() {
         println!("   {}", style.dim("no active integrations"));
     } else {
@@ -235,7 +239,11 @@ pub(crate) fn report(
         style.ok(style.present()),
         style.dim("ok   "),
         style.error(style.absent()),
-        style.dim("missing   – not applicable or agent not installed")
+        style.dim(if style.ascii_icons() {
+            "missing   - not applicable or agent not installed"
+        } else {
+            "missing   – not applicable or agent not installed"
+        })
     );
     if incomplete {
         Err(Error::fail(""))

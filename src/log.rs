@@ -107,6 +107,13 @@ impl RunLog {
     pub(crate) fn line(&mut self, line: &str) {
         static URL: OnceLock<Option<regex::Regex>> = OnceLock::new();
         if let Some(file) = &mut self.0 {
+            static ANSI: OnceLock<regex::Regex> = OnceLock::new();
+            let plain = ANSI
+                .get_or_init(|| {
+                    regex::Regex::new(r"\x1b\[[0-9;]*m").expect("constant color pattern")
+                })
+                .replace_all(line, "");
+            let line = plain.as_ref();
             let safe = URL
                 .get_or_init(|| regex::Regex::new(r"[a-zA-Z]+://[^\s\x00-\x1f\x7f]+").ok())
                 .as_ref()

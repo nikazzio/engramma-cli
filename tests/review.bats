@@ -96,3 +96,15 @@ HOOK
 	run "$SYNC" diff demo
 	[[ "$output" != *$'\e'* ]]
 }
+
+@test "setup reports unsaved archive changes in preview and after applying" {
+	unset ENGRAMMA_VERBOSE
+	echo local >>"$NOTES/docs/guide.md"
+	run "$SYNC" setup --non-interactive --dry-run
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"1 uncommitted file"*"eng save demo"* ]]
+	run "$SYNC" setup --non-interactive
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"eng save demo"*"done with warnings"* ]]
+	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+}

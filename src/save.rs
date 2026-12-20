@@ -209,7 +209,7 @@ fn save(
         let lock = style.file(&config::short(&dir.join(".git/index.lock")));
         println!(
             " {} git lock left by an interrupted operation: removed ({lock})",
-            style.ok("✓")
+            style.ok(style.ok_icon())
         );
     }
     if area != "global"
@@ -261,7 +261,7 @@ fn save(
         let head = String::from_utf8_lossy(&head);
         println!(
             " {} {changed} file{} in one commit {} {}",
-            style.ok("✓"),
+            style.ok(style.ok_icon()),
             if changed == 1 { "" } else { "s" },
             style.reference(head.trim_end()),
             style.dim(&format!("· {message}"))
@@ -305,7 +305,7 @@ fn save(
     if pushed.success && (!args.require_push || pushed.confirmed) {
         println!(
             " {} pushed: the other computers receive it with {}",
-            style.ok("✓"),
+            style.ok(style.ok_icon()),
             style.command("eng sync")
         );
         return Ok(());

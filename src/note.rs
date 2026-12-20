@@ -92,8 +92,8 @@ pub(crate) fn append(
         ))
     })?;
     println!(
-        " {} Note added to {shown}. Send it with eng save {workspace}.",
-        style.ok("✓")
+        " {} Note added to {shown}\n   send: eng save {workspace}",
+        style.ok(style.ok_icon())
     );
     Ok(())
 }

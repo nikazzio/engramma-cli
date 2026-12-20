@@ -103,7 +103,7 @@ pub(crate) fn lock_settings(file: &Path) -> Result<File> {
     )?)
 }
 
-fn change(mode: &str) -> Result<bool> {
+pub(crate) fn change(mode: &str) -> Result<bool> {
     let dir = directory("ENGRAMMA_CLAUDE_HOME", ".claude").canonicalize()?;
     let file = dir.join("settings.json");
     if mode == "manual" {
@@ -159,7 +159,7 @@ pub(crate) fn apply(mode: &str, style: &Style) -> Result<()> {
         } else {
             println!(
                 " {} session-start hook {} {path}",
-                style.ok("✓"),
+                style.ok(style.ok_icon()),
                 if mode == "off" {
                     "removed from"
                 } else {
@@ -177,7 +177,7 @@ pub(crate) fn detach(style: &Style) -> Result<()> {
     if file.is_file() && !file.is_symlink() && change("manual")? && change("off")? {
         println!(
             " {} removed the session-start hook from {}",
-            style.ok("✓"),
+            style.ok(style.ok_icon()),
             short(&file)
         );
     }

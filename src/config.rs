@@ -342,6 +342,43 @@ impl Config {
         errors
     }
 
+    pub(crate) fn save_session(mode: &str, style: &Style) -> Result<String> {
+        let setting = SETTINGS
+            .iter()
+            .find(|setting| setting.key == "session_start")
+            .expect("session setting");
+        Self::persist(setting, Some(mode), style)
+    }
+
+    fn persist(s: &Setting, value: Option<&str>, style: &Style) -> Result<String> {
+        let key = s.key;
+        let path = root().join("config");
+        let shown = short(&path);
+        if let Some(v) = value
+            && !s.accepts(v)
+        {
+            return Err(Error::usage(
+                "config",
+                format!("Invalid value for {key}: '{v}' (expected {})", s.expected),
+            ));
+        }
+        fs::create_dir_all(root())?;
+        let _lock = storage::lock(fs::File::open(root())?, 5)?;
+        let original = storage::Snapshot::read(&path)?;
+        let updated = match original.text()? {
+            Some(text) => rewrite(text, s, value),
+            None => rewrite(&template(), s, value),
+        };
+        original
+            .publish(updated.as_bytes())
+            .map_err(|_| Error::fail(format!(" {} cannot write {shown}", style.error("✗"))))?;
+        let message = match value {
+            Some(v) => format!("{key} = {v} in {shown}"),
+            None => format!("{key} removed from {shown}: default {}", s.default),
+        };
+        Ok(message)
+    }
+
     pub(crate) fn command(&self, args: &[&str], style: &Style) -> Result<()> {
         let path = root().join("config");
         let shown = short(&path);
@@ -393,7 +430,7 @@ impl Config {
                 if !print_problems(&Self::load()?) {
                     return Err(Error::fail(""));
                 }
-                println!(" {} settings checked: {shown}", style.ok("✓"));
+                println!(" {} settings checked: {shown}", style.ok(style.ok_icon()));
                 return Ok(());
             }
             ["get", k] => (*k, None),
@@ -419,29 +456,8 @@ impl Config {
             println!("{}", self.resolve(s).0);
             return Ok(());
         };
-        if let Some(v) = value
-            && !s.accepts(v)
-        {
-            return Err(Error::usage(
-                "config",
-                format!("Invalid value for {key}: '{v}' (expected {})", s.expected),
-            ));
-        }
-        fs::create_dir_all(root())?;
-        let _lock = storage::lock(fs::File::open(root())?, 5)?;
-        let original = storage::Snapshot::read(&path)?;
-        let updated = match original.text()? {
-            Some(text) => rewrite(text, s, value),
-            None => rewrite(&template(), s, value),
-        };
-        original
-            .publish(updated.as_bytes())
-            .map_err(|_| Error::fail(format!(" {} cannot write {shown}", style.error("✗"))))?;
-        let message = match value {
-            Some(v) => format!("{key} = {v} in {shown}"),
-            None => format!("{key} removed from {shown}: default {}", s.default),
-        };
-        println!(" {} {message}", style.ok("✓"));
+        let message = Self::persist(s, value, style)?;
+        println!(" {} {message}", style.ok(style.ok_icon()));
         if key == "session_start" {
             session::apply(&Self::load()?.get(key), style)?;
         }

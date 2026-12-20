@@ -52,14 +52,11 @@ pub(crate) fn report(
         );
     }
     if profile.claude_memory {
-        println!("  Claude memory: synced for managed workspaces");
+        println!("   Claude memory: synced for managed workspaces");
     } else {
-        println!("  Claude memory: sync disabled");
+        println!("   Claude memory: sync disabled");
     }
-    println!("  Codex memory: not synced");
-    println!("  Copilot memory: managed by GitHub");
-    println!(
-        "  Change the selection with eng setup --agents claude,codex,copilot --claude-memory off"
-    );
+    println!("   Codex memory: not synced · Copilot memory: managed by GitHub");
+    println!("   change: eng setup --agents claude,codex,copilot --claude-memory off");
     Ok(())
 }

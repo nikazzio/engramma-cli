@@ -44,9 +44,22 @@ pub(crate) fn run(
     if !problems.is_empty() {
         return Err(Error::fail(problems.join("\n")));
     }
-    crate::report::command_title(&format!("resolve {name}"), &config::short(&archive), style);
+    let started = std::time::Instant::now();
+    let width = crate::report::width(config);
+    let verbose = crate::report::verbose(config, false);
     let mut log = RunLog::start(config);
-    log.line(&format!("Engramma · resolve {name}"));
+    crate::report::header(
+        &mut log,
+        "resolve",
+        "local check",
+        Some(&archive),
+        Some(&profile),
+        config,
+        style,
+        verbose,
+    );
+    crate::report::block("destinations", "", &[], style, width, verbose, false);
+    crate::report::section("WORKSPACE", style, width);
     let inspector = Inspector {
         archive: &archive,
         config,
@@ -58,11 +71,28 @@ pub(crate) fn run(
             .then_some(*style),
     };
     let audit = inspector.workspace(name, None)?;
-    if crate::report::audit(&audit, style, &mut log, true) {
-        Err(Error::fail(""))
-    } else {
-        Ok(())
+    crate::report::check_workspace(&audit, style, width, verbose, true);
+    crate::report::log_audit(&audit, &mut log);
+    let failed = audit.items.iter().any(|item| item.status == "problem");
+    let audits = std::slice::from_ref(&audit);
+    crate::report::summary_details(audits, style, verbose, width, &mut log);
+    let mut memory = crate::memory_report::MemoryReport::default();
+    memory.verbose(verbose);
+    for observation in &audit.memory {
+        memory.observe(observation, &mut log);
     }
+    memory.finish(&mut log);
+    crate::report::summary_outcome(
+        audits,
+        style,
+        &mut log,
+        false,
+        failed,
+        Some(started.elapsed()),
+        verbose,
+        width,
+    );
+    if failed { Err(Error::fail("")) } else { Ok(()) }
 }
 
 pub(crate) fn conflict(archive: &Path, local: &Path, style: &Style) -> bool {

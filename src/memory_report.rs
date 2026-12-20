@@ -304,6 +304,7 @@ impl MemoryReport {
             let mut out = std::io::stdout().lock();
             let title = " Claude memory · inventory";
             let _ = writeln!(out, "{title}");
+            log.line("");
             log.line(title);
             for line in lines {
                 let _ = writeln!(out, "{line}");

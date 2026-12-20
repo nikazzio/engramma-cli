@@ -52,6 +52,7 @@ pub(crate) fn run(
                 return Err(Error::fail(""));
             }
             crate::report::header(
+                &mut log,
                 "check",
                 "local check",
                 None,
@@ -104,6 +105,7 @@ pub(crate) fn run(
     let width = crate::report::width(config);
     if !json_output {
         crate::report::header(
+            &mut log,
             "check",
             if refresh {
                 "check with remote refresh"
@@ -269,7 +271,9 @@ pub(crate) fn run(
             .iter()
             .any(|notice| notice.status == "incomplete")
     });
-    log.line("Engramma · check");
+    if json_output {
+        log.line("Engramma · check");
+    }
     for (name, problems) in &groups {
         log.line(name);
         for problem in problems {
@@ -354,7 +358,7 @@ pub(crate) fn run(
         if pending {
             eprintln!("{incomplete}");
         }
-        crate::report::summary_details(&audits, style, verbose, width);
+        crate::report::summary_details(&audits, style, verbose, width, &mut log);
         let mut memory = crate::memory_report::MemoryReport::default();
         memory.verbose(verbose);
         for observation in audits.iter().flat_map(|audit| &audit.memory) {
@@ -399,8 +403,11 @@ pub(crate) fn archive_state(
     if !upstream {
         audit.items.push(workspace_checks::Notice::no_upstream());
     } else {
-        let fetched =
-            refresh && git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30));
+        let fetched = refresh
+            && git.fetch_archive(
+                config.get("fetch_timeout").parse().unwrap_or(30),
+                &crate::project_progress::Cancellation::new()?,
+            )?;
         if refresh && !fetched {
             audit.notice(None, "warning", "git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)");
         } else {
@@ -437,7 +444,7 @@ pub(crate) fn archive_state(
                     plural(changed, "uncommitted file")
                 ),
             );
-            let mut suggested = false;
+            let mut suggestions = Vec::new();
             let names = archive::workspaces(dir)?;
             for name in names {
                 if git
@@ -449,24 +456,24 @@ pub(crate) fn archive_state(
                     ])?
                     .is_some_and(|changed| !changed.is_empty())
                 {
-                    audit.suggest(format!("eng save {name}"));
-                    suggested = true;
-                    break;
+                    suggestions.push(format!("eng save {name}"));
                 }
             }
-            if !suggested
-                && git
-                    .probe(&[
-                        "status",
-                        "--porcelain",
-                        "--",
-                        "global",
-                        "skills",
-                        "skills-ignore.txt",
-                    ])?
-                    .is_some_and(|changed| !changed.is_empty())
+            if git
+                .probe(&[
+                    "status",
+                    "--porcelain",
+                    "--",
+                    "global",
+                    "skills",
+                    "skills-ignore.txt",
+                ])?
+                .is_some_and(|changed| !changed.is_empty())
             {
-                audit.suggest("eng save global");
+                suggestions.push("eng save global".to_owned());
+            }
+            if !suggestions.is_empty() {
+                audit.suggest(suggestions.join(" · "));
             }
         }
         if upstream {

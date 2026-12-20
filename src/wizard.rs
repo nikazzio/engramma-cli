@@ -46,7 +46,7 @@ impl Prompt {
     }
 
     pub(crate) fn ask(&mut self, prompt: &str) -> Result<Option<String>> {
-        write!(self.0.get_mut(), "   {prompt}: ")?;
+        write!(self.0.get_mut(), "\n  > {prompt} ")?;
         self.0.get_mut().flush()?;
         let mut line = String::new();
         let size = self.0.read_line(&mut line)?;
@@ -66,7 +66,10 @@ pub(crate) fn run(
     let mut prompt = Prompt::open().map_err(|_| {
         crate::Error::usage("setup", "the guided setup needs an interactive terminal")
     })?;
-    println!("\n  Engramma guided setup\n  Enter accepts the default. Type q to cancel.");
+    println!(
+        "\n  {}  Engramma guided setup\n  Enter accepts the default. Type q to cancel.",
+        style.brand()
+    );
     if !guide(&mut prompt, explicit, config, style, plain, dry, forced)? {
         println!("Setup cancelled.");
     }
@@ -134,7 +137,9 @@ fn guide(
         };
         identity(&choice.directory)?;
         'agents: loop {
-            println!("\n2. Agents\n   Select the agents that should receive your project context.");
+            println!(
+                "\n  2. Agents\n  Select the agents that should receive your project context.\n"
+            );
             for agent in ["claude", "codex", "copilot"] {
                 println!(
                     "   {agent:<8} {}",
@@ -145,6 +150,7 @@ fn guide(
                     }
                 );
             }
+            println!("   Write the names separated by commas, or none.");
             let Some(answer) =
                 prompt.ask(&format!("Agents [{}, b back, q cancel]", choice.agents))?
             else {
@@ -172,7 +178,7 @@ fn guide(
             let claude = choice.agents.split(',').any(|agent| agent == "claude");
             if claude {
                 println!(
-                    "\n3. Claude memory\n   Choose whether project memories travel with your archive."
+                    "\n  3. Claude memory\n  Choose whether project memories travel with your archive.\n\n   You can keep in the private archive the memories Claude writes for your projects."
                 );
                 loop {
                     let default = if choice.memory { "Y" } else { "N" };
@@ -197,7 +203,7 @@ fn guide(
                     }
                 }
                 println!(
-                    "\n4. Session start\n   Choose what Engramma does when a Claude Code session starts on this computer."
+                    "\n  4. Session start\n  Choose what Engramma does when a Claude Code session starts on this computer.\n\n   check   fetch the archive and tell Claude what is new or unsaved, without changing files\n   update  also download the archive and apply the shared settings\n   off     nothing: eng sync receives the archive when you run it\n   Only this computer: eng config set session_start <mode> changes it later."
                 );
                 loop {
                     let Some(answer) = prompt.ask(&format!(
@@ -228,7 +234,7 @@ fn guide(
                     .collect::<Vec<_>>();
                 if !names.is_empty() {
                     println!(
-                        "\n5. Integrations\n   Select the integrations you use on this computer.\n   In the archive: {}",
+                        "\n  5. Integrations\n  Select the integrations you use on this computer.\n   In the archive: {}",
                         names.join(" ")
                     );
                     let default = if choice.integrations.is_empty() {
@@ -269,7 +275,7 @@ fn guide(
             let directory = choice.directory.to_string_lossy();
             let memory = if choice.memory { "on" } else { "off" };
             println!(
-                "\n6. Preview\n   Review the destination and the choices below before applying.\n   Archive: {}\n   Agents: {}\n   Claude memory: {memory}",
+                "\n  6. Preview\n  Review the destination and the choices below before applying.\n\n   Archive: {}\n   Agents: {}\n   Claude memory: {memory}",
                 config::short(&choice.directory),
                 choice.agents
             );
@@ -286,11 +292,18 @@ fn guide(
                         "   Then I would link the eng command, check Git and mise, and prepare the chosen agents."
                     );
                 }
-                Source::Remote(source) => println!(
-                    "   would clone {source} into {}",
-                    config::short(&choice.directory)
-                ),
-                _ => println!("   dry run finished."),
+                _ => {
+                    if matches!(choice.source, Source::Remote(_)) {
+                        println!(
+                            "   After the clone Engramma can check the archive and computer files."
+                        );
+                    }
+                    if let Err(error) = configure(&choice, config, style, true)
+                        && (dry || error.code > 1 || !error.message.is_empty())
+                    {
+                        return Err(error);
+                    }
+                }
             }
             if dry {
                 return Ok(true);
@@ -305,7 +318,7 @@ fn guide(
                     "e" | "edit" => continue 'agents,
                     "y" | "yes" => {
                         apply(&choice, config, style, appearance)?;
-                        next_steps(prompt, &choice.directory, config, style)?;
+                        next_steps(prompt, &choice, config, style, plain)?;
                         return Ok(true);
                     }
                     "" | "n" | "no" => return Ok(false),
@@ -361,23 +374,23 @@ fn choose_source(
 ) -> Result<Option<Choice>> {
     let selected = archive::select(explicit).ok();
     let default = config::home().join("engramma-data");
-    println!("\n1. Archive\n   Where should this computer keep your private context?");
+    println!("\n  1. Archive\n  Where should this computer keep your private context?\n");
     let locked = selected.is_some() && archive_config::saved()?.is_some();
     if let Some(path) = &selected {
         println!(
-            "   Selected archive: {}\n   [1] Use this archive",
+            "   Selected archive: {}\n   [1]  Use this archive",
             config::short(path)
         );
         if locked {
             println!("   To link another one, detach the saved archive with eng detach all.");
         }
     } else {
-        println!("   [1] Create an empty archive");
+        println!("   [1]  Create an empty archive");
     }
     if !locked {
-        println!("   [2] Link an existing directory\n   [3] Clone a private repository");
+        println!("   [2]  Link an existing directory\n   [3]  Clone a private repository");
         if selected.is_some() {
-            println!("   [4] Create an empty archive");
+            println!("   [4]  Create an empty archive");
         }
     }
     loop {
@@ -631,8 +644,17 @@ fn remote_access(
 fn apply(choice: &Choice, config: &Config, style: &Style, appearance: Option<&str>) -> Result<()> {
     let directory = choice.directory.to_string_lossy();
     if matches!(choice.source, Source::New) {
-        init::run(&[&directory], style)?;
+        init::run(&[&directory], &Style::new(config, false, None))?;
     }
+    configure(choice, config, style, false)?;
+    if let Some(appearance) = appearance {
+        config.command(&["set", "icons", appearance], style)?;
+    }
+    Ok(())
+}
+
+fn configure(choice: &Choice, config: &Config, style: &Style, preview: bool) -> Result<()> {
+    let directory = choice.directory.to_string_lossy();
     let mut args = vec![
         "--agents",
         &choice.agents,
@@ -657,31 +679,57 @@ fn apply(choice: &Choice, config: &Config, style: &Style, appearance: Option<&st
         }
         _ => {}
     }
+    if preview {
+        return workstation::preview(explicit, &args, config, style);
+    }
     crate::archive_push::using_socket(choice.ssh.as_ref().map(|agent| agent.socket()), || {
         workstation::apply(explicit, &args, config, style, true)
-    })?;
-    if let Some(appearance) = appearance {
-        config.command(&["set", "icons", appearance], style)?;
-    }
-    Ok(())
+    })
 }
 
-fn next_steps(prompt: &mut Prompt, archive: &Path, config: &Config, style: &Style) -> Result<()> {
+fn next_steps(
+    prompt: &mut Prompt,
+    choice: &Choice,
+    config: &Config,
+    style: &Style,
+    plain: bool,
+) -> Result<()> {
+    let archive = &choice.directory;
     let names = archive::workspaces(archive)?;
-    if !names.is_empty() {
-        println!("\n7. First workspace\n   Available: {}", names.join(" "));
-        if let Some(name) = prompt.ask("Workspace [enter to skip]")?
-            && names.contains(&name)
-        {
-            project_sync::run(archive.to_str(), &[&name], config, style, false)?;
+    if !matches!(choice.source, Source::New) && !names.is_empty() {
+        println!(
+            "\n  7. First workspace\n  Pick a workspace to bring onto this computer.\n\n   Available: {}",
+            names.join(" ")
+        );
+        println!(
+            "   Sync can clone or update the repos and push notes and memory to the archive remote."
+        );
+        if !plain {
+            println!("   Type ? to search workspaces with the keyboard.");
+        }
+        while let Some(mut name) = prompt.ask("Workspace to sync [enter to skip]")? {
+            if name == "?" && !plain {
+                let Some(index) = crate::picker::select("Workspace", &names)? else {
+                    continue;
+                };
+                name.clone_from(&names[index]);
+            }
+            if name.is_empty() {
+                break;
+            }
+            if names.contains(&name) {
+                project_sync::run(archive.to_str(), &[&name], config, style, false)?;
+                break;
+            }
+            println!("   Choose a workspace from the list.");
         }
     }
     println!(
-        "\nNext steps\n   eng check                  what is left to fix on this computer\n   eng tools install global   the programs of the archive, through mise"
+        "\nNext steps\n   eng check                    what is left to fix on this computer\n   eng tools install global     the programs of the archive, through mise"
     );
     if !names.is_empty() {
         println!(
-            "   eng sync <workspace>       clone and link a workspace: {}",
+            "   eng sync <workspace>         clone and link a workspace: {}",
             names.join(" ")
         );
     }

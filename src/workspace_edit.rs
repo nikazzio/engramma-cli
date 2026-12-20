@@ -95,7 +95,7 @@ pub(crate) fn create(archive: &Path, args: &[&str], config: &Config, style: &Sty
     }
     println!(
         " {} workspace {} created in {}",
-        style.ok("✓"),
+        style.ok(style.ok_icon()),
         style.repo(name),
         style.file(&short(&dir))
     );
@@ -212,7 +212,7 @@ pub(crate) fn add(archive: &Path, args: &[&str], style: &Style) -> Result<()> {
         .map_err(|_| failure(style, "writing the repo list failed"))?;
     println!(
         " {} {} added to {}",
-        style.ok("✓"),
+        style.ok(style.ok_icon()),
         style.text(folder),
         style.file(&short(&file))
     );

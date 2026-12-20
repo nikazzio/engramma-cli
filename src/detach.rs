@@ -168,9 +168,14 @@ impl Detacher<'_> {
         let notes = self.archive.join("workspaces").join(name);
         let root = &workspace.directory;
         let claude = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
+        let notes_start = self.audit.items.len();
         for entry in RESERVED_REPO_FOLDERS {
             self.link(&root.join(entry), entry, Some(&notes.join(entry)), None)?;
         }
+        for item in &mut self.audit.items[notes_start..] {
+            item.section = Some("notes");
+        }
+        let memory_start = self.audit.items.len();
         self.memory(
             &memory_link(&claude, root),
             Some(&notes.join("memory/_workspace")),
@@ -186,6 +191,7 @@ impl Detacher<'_> {
             if !path.join(".git").exists() {
                 continue;
             }
+            let repo_start = self.audit.items.len();
             self.note(&path, &notes, &repo.folder)?;
             for (file, label) in [
                 (".engramma-notes.md", "personal note for agents"),
@@ -221,6 +227,27 @@ impl Detacher<'_> {
                     )?;
                 }
             }
+            for item in &mut self.audit.items[repo_start..] {
+                item.repo = Some(repo.folder.clone());
+            }
+            let changes = &self.audit.items[repo_start..];
+            let status = if changes.iter().any(|item| item.status == "problem") {
+                "error"
+            } else if self.audit.mode == Mode::Dry && !changes.is_empty() {
+                "planned"
+            } else {
+                "fine"
+            };
+            self.audit.repos.push(crate::workspace_checks::Notice::new(
+                Some(&repo.folder),
+                status,
+                "",
+            ));
+        }
+        for item in &mut self.audit.items[memory_start..] {
+            if item.repo.is_none() {
+                item.section = Some("Claude memory");
+            }
         }
         Ok(())
     }
@@ -255,8 +282,12 @@ impl Detacher<'_> {
     fn previous_memories(&mut self) -> Result<()> {
         let claude = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
         let workspaces = self.archive.join("workspaces");
-        for project in files(&claude.join("projects")) {
-            let memory = project.join("memory");
+        let mut memories: Vec<_> = files(&claude.join("projects"))
+            .into_iter()
+            .map(|project| project.join("memory"))
+            .collect();
+        memories.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+        for memory in memories {
             let managed = fs::read_link(&memory).is_ok_and(|target| {
                 target.strip_prefix(&workspaces).is_ok_and(|relative| {
                     let mut fields = relative.components();
@@ -382,6 +413,7 @@ pub(crate) fn run(
     config: &Config,
     style: &Style,
 ) -> Result<()> {
+    let started = std::time::Instant::now();
     let mut dry = false;
     let mut uninstall = false;
     let mut verbose = false;
@@ -448,7 +480,9 @@ pub(crate) fn run(
     };
     let verbose = crate::report::verbose(config, verbose);
     let width = crate::report::width(config);
+    let mut log = RunLog::start(config);
     crate::report::header(
+        &mut log,
         &title,
         if dry { "--dry-run local preview" } else { "" },
         Some(&archive),
@@ -457,8 +491,8 @@ pub(crate) fn run(
         style,
         verbose,
     );
-    let mut log = RunLog::start(config);
     let mut receipts = Vec::new();
+    let mut audits = Vec::new();
     if uninstall {
         receipts = uninstall_recorded(&mut tool)?;
         crate::report::block(
@@ -519,16 +553,17 @@ pub(crate) fn run(
                 }
                 let start = tool.audit.items.len();
                 tool.workspace(&name, &workspace)?;
-                let items = &tool.audit.items[start..];
-                crate::report::block(
-                    &name,
-                    &config::short(&workspace.directory),
-                    items,
-                    style,
-                    width,
-                    verbose,
-                    !items.is_empty(),
-                );
+                let audit = Audit {
+                    name,
+                    directory: workspace.directory,
+                    mode,
+                    review: None,
+                    items: tool.audit.items.split_off(start),
+                    repos: std::mem::take(&mut tool.audit.repos),
+                    memory: Vec::new(),
+                };
+                crate::report::check_workspace(&audit, style, width, verbose, true);
+                audits.push(audit);
             }
         }
         if name == "all" {
@@ -545,7 +580,7 @@ pub(crate) fn run(
                 !items.is_empty(),
             );
             let start = tool.audit.items.len();
-            if !other && !has_problems(&tool.audit) {
+            if !other && !has_problems(&tool.audit) && !audits.iter().any(has_problems) {
                 if !dry {
                     session::detach(style)?;
                 } else if session::configured() {
@@ -605,15 +640,22 @@ pub(crate) fn run(
             }
         }
     }
-    let failed = has_problems(&tool.audit);
-    crate::report::log_audit(&tool.audit, &mut log);
-    crate::report::summary_at(
-        std::slice::from_ref(&tool.audit),
+    if !tool.audit.items.is_empty() {
+        audits.push(tool.audit);
+    }
+    let failed = audits.iter().any(has_problems);
+    for audit in &audits {
+        crate::report::log_audit(audit, &mut log);
+    }
+    crate::report::summary_details(&audits, style, verbose, width, &mut log);
+    crate::report::summary_outcome(
+        &audits,
         style,
         &mut log,
         dry,
-        verbose,
         failed,
+        Some(started.elapsed()),
+        verbose,
         width,
     );
     if failed { Err(Error::fail("")) } else { Ok(()) }
@@ -809,7 +851,7 @@ pub(crate) fn profile_transition(
     requested: &str,
     memory: bool,
     mode: Mode,
-) -> Result<()> {
+) -> Result<Vec<crate::workspace_checks::Notice>> {
     let list = storage::read_optional(&archive.join("global/requires.txt"))?;
     let implicit_codex = previous.selected.is_none()
         && crate::agents::installed("codex")
@@ -827,7 +869,7 @@ pub(crate) fn profile_transition(
         shared || (requested == "claude" && (enabled_before("codex") || enabled_before("copilot")));
     let stop_memory = previous.claude_memory && !memory;
     if disabled.is_empty() && !shared && !context && !stop_memory {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut change = Detacher {
         archive,
@@ -963,10 +1005,14 @@ pub(crate) fn profile_transition(
         change.previous_memories()?;
     }
     let mut quiet_log = RunLog::disabled();
-    if !change.audit.items.is_empty()
-        && crate::report::audit(&change.audit, style, &mut quiet_log, false)
+    if change
+        .audit
+        .items
+        .iter()
+        .any(|item| item.status == "problem")
     {
+        crate::report::audit(&change.audit, style, &mut quiet_log, false);
         return Err(Error::fail("cannot save the agent selection"));
     }
-    Ok(())
+    Ok(change.audit.items)
 }

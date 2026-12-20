@@ -21,7 +21,11 @@ impl<'a> Repository<'a> {
         command
     }
 
-    pub(crate) fn fetch_archive(&self, seconds: u64) -> bool {
+    pub(crate) fn fetch_archive(
+        &self,
+        seconds: u64,
+        cancel: &crate::project_progress::Cancellation,
+    ) -> Result<bool> {
         let mut command = Command::new("timeout");
         command
             .arg(seconds.to_string())
@@ -38,7 +42,11 @@ impl<'a> Repository<'a> {
         if let Some(socket) = crate::archive_push::agent_socket() {
             command.env("SSH_AUTH_SOCK", socket);
         }
-        command.status().is_ok_and(|status| status.success())
+        let success = cancel
+            .run(&mut command)
+            .is_ok_and(|status| status.success());
+        cancel.check()?;
+        Ok(success)
     }
 
     fn read_command(&self, args: &[&str]) -> Command {

@@ -23,7 +23,9 @@ pub(crate) fn command_title(command: &str, detail: &str, style: &Style) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn header(
+    log: &mut RunLog,
     command: &str,
     detail: &str,
     archive: Option<&Path>,
@@ -48,19 +50,24 @@ pub(crate) fn header(
     } else {
         format!("  · {detail}")
     };
-    println!();
+    let mut emit = |line: String| {
+        log.line(&line);
+        println!("{line}");
+    };
+    emit(String::new());
     if logo {
         for row in [
             "┏━╸┏┓╻┏━╸┏━┓┏━┓┏┳┓┏┳┓┏━┓",
             "┣╸ ┃┗┫┃╺┓┣┳┛┣━┫┃┃┃┃┃┃┣━┫",
             "┗━╸╹ ╹┗━┛╹┗╸╹ ╹╹ ╹╹ ╹╹ ╹",
         ] {
-            println!("   {}", style.brand_text(row));
+            emit(format!("   {}", style.brand_text(row)));
         }
-        println!(
+        emit(format!(
             "   {}",
             style.dim("personal context for agents, versioned and projected onto every machine")
-        );
+        ));
+        emit(String::new());
         let revision = archive
             .and_then(|path| {
                 crate::git::Repository::new(path)
@@ -72,22 +79,25 @@ pub(crate) fn header(
                 || "no git".into(),
                 |text| String::from_utf8_lossy(&text).trim().to_owned(),
             );
-        println!(
+        emit(format!(
             " {}  {}{}  · {}",
             style.brand_text("◆"),
             style.title(command),
             style.dim(&mode),
             style.dim(&format!("{host} · {revision}"))
-        );
-        println!("    {}", style.dim(&format!("archive: {location}")));
+        ));
+        emit(format!(
+            "    {}",
+            style.dim(&format!("archive: {location}"))
+        ));
     } else {
-        println!(
+        emit(format!(
             "{}  {}{}  · {}",
             style.brand(),
             style.title(command),
             style.dim(&mode),
             style.dim(&format!("{host} · {location}"))
-        );
+        ));
     }
     let version = include_str!("../VERSION").trim();
     let mut metadata = format!("v{version}");
@@ -120,13 +130,13 @@ pub(crate) fn header(
         }
     }
     let indent = if logo { "    " } else { "  " };
-    println!("{indent}{}", style.dim(&metadata));
+    emit(format!("{indent}{}", style.dim(&metadata)));
     if logo && !verbose {
-        println!(
+        emit(format!(
             "{indent}{}",
             style
                 .dim("one line per section, summary at the end; eng <workspace> or -v for details")
-        );
+        ));
     }
 }
 
@@ -164,18 +174,6 @@ pub(crate) fn fit(line: &str, width: usize) -> String {
     result
 }
 
-pub(crate) fn badge(message: &str, status: &str, width: usize) -> String {
-    let label = match status {
-        "fine" => "[  OK  ]",
-        "done" => "[ DONE ]",
-        "planned" => "[  DRY ]",
-        "warning" | "local" | "problem" => "[ WARN ]",
-        _ => return message.to_owned(),
-    };
-    let spacing = width.saturating_sub(message.width() + label.len()).max(2);
-    format!("{message}{:spacing$}{label}", "")
-}
-
 pub(crate) fn section(title: &str, style: &Style, width: usize) {
     println!(
         "\n {} {}",
@@ -184,15 +182,12 @@ pub(crate) fn section(title: &str, style: &Style, width: usize) {
     );
 }
 
-fn block_heading(
+fn block_status(
     title: &str,
-    detail: &str,
     items: &[Notice],
     style: &Style,
-    width: usize,
-    verbose: bool,
     selected_repo: bool,
-) {
+) -> (String, String, usize, usize) {
     let count = |status| items.iter().filter(|item| item.status == status).count();
     let problems = count("problem");
     let warnings = count("warning") + if selected_repo { 0 } else { count("local") };
@@ -220,7 +215,9 @@ fn block_heading(
         style.error(style.error_icon())
     } else if problems > 0 || warnings > 0 || count("local") > 0 {
         style.warning()
-    } else if count("info") > 0 && checks == 0 && count("done") == 0 && count("planned") == 0 {
+    } else if items.iter().any(Notice::missing_upstream)
+        || (count("info") > 0 && checks == 0 && count("done") == 0 && count("planned") == 0)
+    {
         style.info()
     } else if count("planned") > 0 {
         style.cyan(style.preview())
@@ -229,6 +226,32 @@ fn block_heading(
     } else {
         style.ok(style.ok_icon())
     };
+    (icon, outcome, problems, warnings)
+}
+
+pub(crate) fn log_block(
+    log: &mut RunLog,
+    title: &str,
+    detail: &str,
+    items: &[Notice],
+    style: &Style,
+    selected: bool,
+) {
+    let (icon, outcome, _, _) = block_status(title, items, style, selected);
+    let pad = " ".repeat(14usize.saturating_sub(title.width()));
+    log.line(&format!("\n {icon} {title}{pad} {outcome}  {detail}"));
+}
+
+pub(crate) fn block_heading(
+    title: &str,
+    detail: &str,
+    items: &[Notice],
+    style: &Style,
+    width: usize,
+    verbose: bool,
+    selected_repo: bool,
+) {
+    let (icon, outcome, problems, warnings) = block_status(title, items, style, selected_repo);
     if verbose {
         let detail = if detail.is_empty() {
             String::new()
@@ -286,7 +309,7 @@ pub(crate) fn block(
 ) {
     block_heading(title, detail, items, style, width, verbose, false);
     for notice in items {
-        if !expanded && !verbose && !(title == "engramma" && notice.status == "info") {
+        if !expanded && !verbose {
             continue;
         }
         if notice.status == "problem" && !verbose {
@@ -317,9 +340,10 @@ pub(crate) fn status_line(
 ) {
     let mark = if verbose {
         match status {
-            "problem" | "error" => style.error("[ FAIL ]"),
-            "warning" | "local" => style.warn("[ WARN ]"),
-            "planned" => style.cyan("[  DRY ]"),
+            "error" => style.error("[ FAIL ]"),
+            "skipped" => style.warn("[ SKIP ]"),
+            "problem" | "warning" | "local" => style.warn("[ WARN ]"),
+            "planned" => style.cyan("[ DRY  ]"),
             "done" => style.ok("[ DONE ]"),
             "fine" | "current" => style.ok("[  OK  ]"),
             _ => style.cyan("[ INFO ]"),
@@ -345,14 +369,15 @@ pub(crate) fn status_line(
     }
     let continuation = indent.replace('├', "│").replace(['└', '─'], " ");
     for (index, line) in wrap_lines(
-        &message,
-        available,
+        &format!("{indent}{message}"),
+        available + indent.width(),
         width.saturating_sub(indent.width() + 2),
     )
     .iter()
     .enumerate()
     {
         if index == 0 {
+            let line = line.strip_prefix(indent).unwrap_or(line);
             let pad =
                 " ".repeat((if verbose { 1 } else { 2 }) + available.saturating_sub(line.width()));
             let text = if indent.contains("─ ") {
@@ -362,7 +387,7 @@ pub(crate) fn status_line(
                     style.text(line)
                 }
             } else {
-                line.clone()
+                line.to_owned()
             };
             println!("{}{text}{pad}{mark}", style.rule(indent));
         } else {
@@ -415,12 +440,12 @@ pub(crate) fn check_workspace(
     let missing = audit
         .repos
         .iter()
-        .filter(|row| row.status == "error")
+        .filter(|row| row.status == "error" && !row.message.is_empty())
         .collect::<Vec<_>>();
     let rows = audit
         .repos
         .iter()
-        .filter(|row| row.status != "error")
+        .filter(|row| row.status != "error" || row.message.is_empty())
         .collect::<Vec<_>>();
     let longest = audit
         .repos
@@ -475,20 +500,156 @@ pub(crate) fn check_workspace(
     }
 }
 
+pub(crate) fn log_notice(
+    log: &mut RunLog,
+    item: &Notice,
+    style: &Style,
+    prefix: &str,
+    width: usize,
+) {
+    let safe = item.safe_message.as_deref().unwrap_or(&item.message);
+    if safe.is_empty() {
+        return;
+    }
+    let message = style.message(safe);
+    let mark = match item.status {
+        "fine" | "current" => "[  OK  ]",
+        "done" => style.done_icon(),
+        "planned" => style.preview(),
+        "error" => style.error_icon(),
+        "problem" => &style.warning(),
+        "warning" | "local" => &style.warning(),
+        _ => &style.info(),
+    };
+    let padding = width
+        .saturating_sub(prefix.width() + message.width() + 1)
+        .max(2);
+    log.line(&format!("{prefix}{message}{}{mark}", " ".repeat(padding)));
+    if item.safe_message.is_none()
+        && let Some(hint) = &item.suggestion
+    {
+        log.line(&format!("       > {hint}"));
+    }
+}
+
+fn log_workspace(
+    audit: &Audit,
+    log: &mut RunLog,
+    title: &str,
+    style: &Style,
+    width: usize,
+    selected: bool,
+) {
+    if !log.enabled() {
+        return;
+    }
+    log_block(
+        log,
+        title,
+        &config::short(&audit.directory),
+        &audit.items,
+        style,
+        selected,
+    );
+    let mut section = None;
+    let (hidden, visible): (Vec<_>, Vec<_>) = audit
+        .items
+        .iter()
+        .filter(|n| n.repo.is_none())
+        .partition(|n| n.status == "fine");
+    for item in visible {
+        if section != item.section {
+            section = item.section;
+            if let Some(name) = section {
+                log.line(&format!("   {name}"));
+            }
+        }
+        log_notice(log, item, style, "     ", 0);
+    }
+    let (repos, current) = repo_groups(&audit.items, true);
+    if !repos.is_empty() || !current.is_empty() {
+        log.line("   repo");
+    }
+    let longest = repos
+        .iter()
+        .map(|(name, _)| name.width())
+        .max()
+        .unwrap_or(0)
+        .min(width / 3);
+    for (index, (name, items)) in repos.iter().enumerate() {
+        let last = index + 1 == repos.len() && current.is_empty();
+        let branch = if last { "└─" } else { "├─" };
+        let primary = primary_notice(items);
+        let pad = " ".repeat(longest.saturating_sub(name.width()));
+        log_notice(
+            log,
+            items[primary],
+            style,
+            &format!("   {branch} {name}{pad}  "),
+            width,
+        );
+        for (i, item) in items.iter().enumerate() {
+            if i != primary {
+                log_notice(
+                    log,
+                    item,
+                    style,
+                    if last { "        " } else { "   │    " },
+                    width,
+                );
+            }
+        }
+    }
+    if !current.is_empty() {
+        log.line(&format!(
+            "   └─ {}  already up to date  [  OK  ]",
+            current.join(", ")
+        ));
+    }
+    for item in hidden {
+        log_notice(log, item, style, "     ", 0);
+    }
+}
+
 pub(crate) fn log_audit(audit: &Audit, log: &mut RunLog) {
     log.line(&format!(
-        "{} · {}",
+        "\n {}  {}",
         audit.name,
         config::short(&audit.directory)
     ));
+    let mut section = None;
     for item in &audit.items {
         let safe = item.safe_message.as_deref().unwrap_or(&item.message);
-        if !safe.is_empty() {
-            let repo = item
-                .repo
-                .as_deref()
-                .map_or_else(String::new, |name| format!("{name}: "));
-            log.line(&format!("   {} · {repo}{safe}", item.status));
+        if safe.is_empty() {
+            continue;
+        }
+        let group = if item.repo.is_some() {
+            "repo"
+        } else {
+            item.section.or(item.area).unwrap_or("")
+        };
+        if section != Some(group) && !group.is_empty() {
+            log.line(&format!("   {group}"));
+        }
+        section = Some(group);
+        let repo = item
+            .repo
+            .as_deref()
+            .map_or_else(String::new, |name| format!("{name}  "));
+        let status = match item.status {
+            "fine" | "current" => "OK",
+            "planned" => "DRY",
+            "error" => "FAIL",
+            "problem" => "WARN",
+            "local" | "warning" => "WARN",
+            "done" => "DONE",
+            _ => "INFO",
+        };
+        log.line(&format!("     {repo}{safe}  [{status:^6}]"));
+        if item.safe_message.is_none()
+            && let Some(hint) = &item.suggestion
+        {
+            log.line(&format!("       > {hint}"));
         }
     }
 }
@@ -507,6 +668,49 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
         }
     }
     audit.items.iter().any(|item| item.status == "problem")
+}
+
+type RepoGroup<'a> = (&'a str, Vec<&'a Notice>);
+fn repo_groups(items: &[Notice], verbose: bool) -> (Vec<RepoGroup<'_>>, Vec<&str>) {
+    let mut repos: Vec<RepoGroup<'_>> = Vec::new();
+    let mut current = Vec::new();
+    for item in items {
+        let Some(repo) = item.repo.as_deref() else {
+            continue;
+        };
+        if item.status == "current"
+            && !items.iter().any(|other| {
+                other.repo == item.repo
+                    && other.status != "current"
+                    && (verbose || other.status != "fine")
+            })
+        {
+            current.push(repo);
+        } else if item.status != "fine" || verbose {
+            if let Some((_, notices)) = repos.iter_mut().find(|(name, _)| *name == repo) {
+                notices.push(item);
+            } else {
+                repos.push((repo, vec![item]));
+            }
+        }
+    }
+    (repos, current)
+}
+fn primary_notice(notices: &[&Notice]) -> usize {
+    notices
+        .iter()
+        .position(|item| item.status == "local")
+        .or_else(|| {
+            notices
+                .iter()
+                .position(|item| item.status == "done" && item.message.starts_with("cloned ·"))
+        })
+        .or_else(|| {
+            notices
+                .iter()
+                .position(|item| matches!(item.status, "problem" | "planned" | "current"))
+        })
+        .unwrap_or(0)
 }
 
 pub(crate) fn sync_audit(
@@ -530,7 +734,7 @@ pub(crate) fn sync_audit(
         verbose,
         selected.is_some(),
     );
-    log_audit(audit, log);
+    log_workspace(audit, log, &title, style, width, selected.is_some());
     let failed = audit.items.iter().any(|item| item.status == "problem");
     if !verbose
         && audit
@@ -541,27 +745,7 @@ pub(crate) fn sync_audit(
         return failed;
     }
     workspace_details(audit, style, width, verbose);
-    let mut repos: Vec<(&str, Vec<&Notice>)> = Vec::new();
-    let mut current = Vec::new();
-    for item in &audit.items {
-        if item.status == "current"
-            && !audit.items.iter().any(|other| {
-                other.repo == item.repo
-                    && other.status != "current"
-                    && (verbose || other.status != "fine")
-            })
-        {
-            current.extend(item.repo.as_deref());
-        } else if item.status != "fine" || verbose {
-            if let Some(repo) = item.repo.as_deref() {
-                if let Some((_, notices)) = repos.iter_mut().find(|(name, _)| *name == repo) {
-                    notices.push(item);
-                } else {
-                    repos.push((repo, vec![item]));
-                }
-            }
-        }
-    }
+    let (repos, current) = repo_groups(&audit.items, verbose);
     if !repos.is_empty() || !current.is_empty() {
         println!("   {}", style.dim("repo"));
     }
@@ -575,20 +759,7 @@ pub(crate) fn sync_audit(
         let last = index + 1 == repos.len() && current.is_empty();
         let branch = if last { "└─" } else { "├─" };
         let rail = if last { "      " } else { "   │  " };
-        let primary = notices
-            .iter()
-            .position(|item| item.status == "local")
-            .or_else(|| {
-                notices
-                    .iter()
-                    .position(|item| item.status == "done" && item.message.starts_with("cloned ·"))
-            })
-            .or_else(|| {
-                notices.iter().position(|item| {
-                    matches!(item.status, "problem" | "local" | "planned" | "current")
-                })
-            })
-            .unwrap_or(0);
+        let primary = primary_notice(notices);
         let head = notices[primary];
         status_line(
             &format!("   {branch} "),
@@ -692,11 +863,18 @@ pub(crate) fn summary_at(
     failed: bool,
     width: usize,
 ) {
-    summary_details(audits, style, verbose, width);
+    summary_details(audits, style, verbose, width, log);
     summary_outcome(audits, style, log, dry, failed, None, verbose, width);
 }
 
-pub(crate) fn summary_details(audits: &[Audit], style: &Style, verbose: bool, width: usize) {
+pub(crate) fn summary_details(
+    audits: &[Audit],
+    style: &Style,
+    verbose: bool,
+    width: usize,
+    log: &mut RunLog,
+) {
+    log.line(&format!("\n {}\n", "─".repeat(width.saturating_sub(1))));
     use std::io::{self, IsTerminal};
     println!(
         "\n {}\n",
@@ -735,6 +913,11 @@ pub(crate) fn summary_details(audits: &[Audit], style: &Style, verbose: bool, wi
                 .map(|(name, _)| name.as_str())
                 .collect::<Vec<_>>()
                 .join(" · ");
+            log.line(&format!(
+                " {} changed ({})  {names}",
+                style.ok_icon(),
+                places.len()
+            ));
             let prefix = format!(
                 " {} {} {}  ",
                 icon,
@@ -760,6 +943,7 @@ pub(crate) fn summary_details(audits: &[Audit], style: &Style, verbose: bool, wi
             }
         };
         let count = places.iter().map(|(_, items)| items.len()).sum::<usize>();
+        log.line(&format!(" {label} ({count})"));
         write(&format!(
             " {icon} {} {}",
             style.bold(&match status {
@@ -797,6 +981,18 @@ pub(crate) fn summary_details(audits: &[Audit], style: &Style, verbose: bool, wi
         }
         write("");
     }
+    let mut commands = audits
+        .iter()
+        .flat_map(|audit| &audit.items)
+        .filter(|item| item.section == Some(crate::workstation_tools::OTHER_COMMANDS))
+        .peekable();
+    if commands.peek().is_some() {
+        println!(" {}", style.title(crate::workstation_tools::OTHER_COMMANDS));
+        for command in commands {
+            println!("   {}", command.message);
+        }
+        println!();
+    }
 }
 
 fn wrap_words(text: &str, width: usize) -> Vec<String> {
@@ -823,8 +1019,12 @@ fn wrap_lines(text: &str, first: usize, continuation: usize) -> Vec<String> {
                 end = index + ch.len_utf8();
             }
             let split = space.unwrap_or(end);
-            rendered.push(rest[..split].trim_end().to_owned());
-            rest = rest[split..].trim_start();
+            rendered.push(rest[..split].to_owned());
+            rest = if space.is_some() {
+                rest[split..].trim_start()
+            } else {
+                &rest[split..]
+            };
             width = continuation.max(1);
         }
         if !rest.is_empty() {
@@ -888,7 +1088,7 @@ pub(crate) fn summary_outcome(
         let badge = if failed {
             style.error("[ FAIL ]")
         } else if dry {
-            style.cyan("[  DRY ]")
+            style.cyan("[ DRY  ]")
         } else if count(audits, "warning") + count(audits, "local") > 0 {
             style.warn("[ WARN ]")
         } else {
@@ -903,7 +1103,7 @@ pub(crate) fn summary_outcome(
     {
         println!("   {}", style.dim(&format!("log: {}", config::short(path))));
     }
-    log.line(&outcome);
+    log.line(&format!("\n {icon} {outcome}{elapsed}"));
 }
 
 fn count(audits: &[Audit], status: &str) -> usize {

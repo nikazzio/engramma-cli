@@ -150,7 +150,7 @@ impl Work {
         probes: &SshProbes,
         cancel: &crate::project_progress::Cancellation,
         progress: &crate::project_progress::Progress,
-        stage: &dyn Fn(&str, &str),
+        stage: &dyn Fn(&str, &str, usize),
     ) -> Result<Vec<Prepared>> {
         let mut git_results = Vec::with_capacity(self.repos.len());
         progress.repository_count(0, self.repos.len());
@@ -181,7 +181,7 @@ impl Work {
                     .collect::<Vec<_>>();
                 if progress.active() {
                     for ((repo, action), _) in &workers {
-                        stage(repo, &format!("{} › {repo} › {action}", self.name));
+                        stage(repo, &format!("{} › {repo} › {action}", self.name), done);
                     }
                     loop {
                         let waiting = workers.iter().find(|(_, worker)| !worker.is_finished());
@@ -195,15 +195,7 @@ impl Work {
                         let completed = done + finished;
                         let total = self.repos.len();
                         progress.repository_count(completed, total);
-                        let filled = completed * 8 / total;
-                        stage(
-                            &format!(
-                                "{repo} {}{} · {completed}/{total} repo",
-                                "━".repeat(filled),
-                                "─".repeat(8 - filled)
-                            ),
-                            "",
-                        );
+                        stage(repo, "", completed);
                         std::thread::sleep(std::time::Duration::from_millis(40));
                     }
                 }
@@ -332,7 +324,6 @@ pub(crate) fn run(
     let mut log = RunLog::start(config);
     let mut memory = MemoryReport::default();
     memory.verbose(crate::report::verbose(config, args.verbose));
-    log.line("Engramma · sync");
     let outcome = sync(
         &archive,
         &args,
@@ -347,10 +338,9 @@ pub(crate) fn run(
     if outcome.is_err() {
         memory.finish(&mut log);
     }
-    log.line(&format!(
-        "Engramma · sync · result {}",
-        outcome.as_ref().err().map_or(0, |error| error.code)
-    ));
+    if let Err(error) = &outcome {
+        log.line(&format!("Engramma · sync · result {}", error.code));
+    }
     outcome
 }
 
@@ -367,10 +357,12 @@ fn sync(
     non_interactive: bool,
 ) -> Result<()> {
     let activity = crate::activity::Activity::new(config, style, false);
+    let cancel = crate::project_progress::Cancellation::new()?;
     let progress = crate::project_progress::Progress::start(activity.enabled());
     let git = Repository::new(archive);
     let previous = git.probe(&["rev-parse", "HEAD"])?;
-    let fetched = !args.dry && archive_sync::receive(archive, config, log, memory, &activity)?;
+    let fetched =
+        !args.dry && archive_sync::receive(archive, config, log, memory, &activity, &cancel)?;
     let global_received = if let Some(previous) = &previous
         && let Ok(previous) = std::str::from_utf8(previous)
     {
@@ -391,6 +383,7 @@ fn sync(
     crate::removed_links::report(archive, !args.dry, false)?;
     let profile = ComputerProfile::load(archive, config, style)?;
     crate::report::header(
+        log,
         "sync",
         if args.dry {
             "--dry-run local preview"
@@ -422,6 +415,7 @@ fn sync(
         return Err(Error::fail(problems.join("\n")));
     }
     if !jobs.is_empty() {
+        log.line(&format!("\n {} destinations   ok", style.ok_icon()));
         crate::report::block("destinations", "", &[], style, width, verbose, false);
     }
     if let Some(directory) = directory {
@@ -452,6 +446,12 @@ fn sync(
     let mut archive_notes = Vec::new();
     if !git.has_upstream()? {
         archive_notes.push(crate::workspace_checks::Notice::no_upstream());
+    } else if fetched && git.commit_count("HEAD..@{upstream}")? == 0 {
+        archive_notes.push(crate::workspace_checks::Notice::new(
+            None,
+            "fine",
+            "in line with the remote reference",
+        ));
     }
     crate::report::block(
         "archive",
@@ -460,11 +460,26 @@ fn sync(
         style,
         width,
         verbose,
-        true,
+        !fetched,
     );
+    crate::report::log_block(
+        log,
+        "archive",
+        &config::short(archive),
+        &archive_notes,
+        style,
+        !fetched,
+    );
+    for item in &archive_notes {
+        crate::report::log_notice(log, item, style, "     ", 0);
+    }
     let executable = std::env::current_exe()?;
     let installed = config::home().join(".local/bin/eng");
     if installed.canonicalize().as_deref().ok() != Some(&executable) {
+        log.line(&format!(
+            "   set up this computer: {} setup",
+            crate::style::shell_path(&executable)
+        ));
         println!(
             "   {} {}",
             style.dim("set up this computer:"),
@@ -476,6 +491,7 @@ fn sync(
         } else {
             "update the configuration of this computer:"
         };
+        log.line(&format!("   {hint} eng sync global"));
         println!(
             "   {} {}",
             style.dim(hint),
@@ -483,6 +499,10 @@ fn sync(
         );
     }
     if !jobs.is_empty() {
+        log.line(&format!(
+            "\n WORKSPACE {}",
+            "━".repeat(width.saturating_sub(12))
+        ));
         crate::report::section("WORKSPACE", style, width);
     }
     let inspector = workspace_checks::Inspector {
@@ -501,25 +521,18 @@ fn sync(
     let slow_after = config::variable("ENGRAMMA_SLOW_REPO_SECONDS")
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(30);
-    let cancel = crate::project_progress::Cancellation::new()?;
     for job in &jobs {
         let label = args
             .repo
             .map_or_else(|| job.name.clone(), |repo| format!("{}/{repo}", job.name));
-        let (mut audit, branches) = activity.workspace(&label, |stage| -> Result<_> {
+        let count = if args.dry { 0 } else { job.repos.len() };
+        let (mut audit, branches) = activity.repositories(&label, count, |stage| -> Result<_> {
             let git_results = if args.dry {
                 Vec::new()
             } else {
                 job.prepare(threads, &probes, &cancel, &progress, stage)?
             };
-            let total = git_results.len();
-            let stage = &|task: &str, detail: &str| {
-                if total == 0 {
-                    stage(task, detail);
-                } else {
-                    stage(&format!("{task} ━━━━━━━━ · {total}/{total} repo"), detail);
-                }
-            };
+            let stage = &|task: &str, detail: &str| stage(task, detail, count);
             let mut audit = inspector.workspace_with_activity(&job.name, args.repo, stage)?;
             let mut branches = Vec::new();
             for (index, repo) in job.repos.iter().enumerate() {
@@ -600,7 +613,16 @@ fn sync(
     }
     if !args.dry
         && let Err(error) = archive_sync::send(
-            archive, &names, args.repo, fetched, &profile, log, memory, &activity,
+            archive,
+            archive_sync::Selection {
+                workspaces: &names,
+                repo: args.repo,
+                claude_memory: profile.agents.claude_memory,
+            },
+            fetched,
+            log,
+            memory,
+            &activity,
         )
     {
         let mut item = crate::check::archive_state(archive, config, false, true)?;
@@ -609,6 +631,11 @@ fn sync(
         failures |= crate::report::audit(&item, style, log, args.verbose);
         summaries.push(item);
     } else if !args.dry {
+        log.line(&format!(
+            "\n {} archive        ok  {}",
+            style.ok_icon(),
+            config::short(archive)
+        ));
         crate::report::block(
             "archive",
             &config::short(archive),
@@ -619,7 +646,7 @@ fn sync(
             false,
         );
     }
-    crate::report::summary_details(&summaries, style, verbose, width);
+    crate::report::summary_details(&summaries, style, verbose, width, log);
     if !failed_repos.is_empty() {
         println!(
             " {}  {}",

@@ -9,7 +9,7 @@ use crate::{
 use std::{
     fs,
     io::{Read, Seek, SeekFrom},
-    os::unix::{process::CommandExt, process::ExitStatusExt},
+    os::unix::process::ExitStatusExt,
     path::Path,
     process::{Command, Stdio},
 };
@@ -121,8 +121,7 @@ fn network(
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(diagnostic.try_clone().map_err(|_| failure())?)
-        .process_group(0);
+        .stderr(diagnostic.try_clone().map_err(|_| failure())?);
     let ssh = std::env::var_os("GIT_SSH_COMMAND")
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "ssh -o BatchMode=yes -o ConnectTimeout=15".into());
@@ -130,26 +129,7 @@ fn network(
     if let Some(socket) = archive_push::agent_socket() {
         command.env("SSH_AUTH_SOCK", socket);
     }
-    let mut child = command.spawn().map_err(|_| failure())?;
-    let status = loop {
-        let pending = match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => true,
-            Err(_) => false,
-        };
-        if !pending || cancel.stopped() {
-            if let Some(pid) = i32::try_from(child.id())
-                .ok()
-                .and_then(rustix::process::Pid::from_raw)
-            {
-                let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(failure());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
+    let status = cancel.run(&mut command).map_err(|_| failure())?;
     if status.success() {
         return Ok(());
     }

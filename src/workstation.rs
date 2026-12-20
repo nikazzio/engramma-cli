@@ -220,7 +220,8 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
     }
     if args.dry {
         println!(
-            " ◇ would save {} in {}",
+            " {} would save {} in {}",
+            style.preview(),
             config::short(&archive),
             config::short(&archive_config::path())
         );
@@ -262,7 +263,7 @@ fn save_preferences(
     args: &Arguments<'_>,
     config: &Config,
     style: &Style,
-) -> Result<()> {
+) -> Result<Vec<crate::workspace_checks::Notice>> {
     let planned = selected_agents(profile, args);
     let agents = planned.selected.as_deref().unwrap_or("claude");
     let claude = agents.split(',').any(|agent| agent == "claude");
@@ -297,7 +298,7 @@ fn save_preferences(
             )));
         }
     }
-    if args.agents.is_some() || args.memory.is_some() {
+    let changes = if args.agents.is_some() || args.memory.is_some() {
         let mode = if args.dry { Mode::Dry } else { Mode::Apply };
         crate::detach::profile_transition(
             archive,
@@ -307,10 +308,12 @@ fn save_preferences(
             agents,
             memory == "on",
             mode,
-        )?;
-    }
+        )?
+    } else {
+        Vec::new()
+    };
     if args.dry || (args.agents.is_none() && args.memory.is_none() && args.integrations.is_none()) {
-        return Ok(());
+        return Ok(changes);
     }
     let root = config::root();
     fs::create_dir_all(&root)?;
@@ -318,14 +321,12 @@ fn save_preferences(
     if args.agents.is_some() || args.memory.is_some() {
         let file = root.join("agent-profiles").join(&profile.archive_key);
         storage::Snapshot::read(&file)?.publish(format!("{agents} {memory}\n").as_bytes())?;
-        println!(" selection saved for this computer");
     }
     if let Some(request) = args.integrations {
         let file = root.join("integration-profiles").join(&profile.archive_key);
         storage::Snapshot::read(&file)?.publish(format!("{request}\n").as_bytes())?;
-        println!(" selection saved for this computer: {request}");
     }
-    Ok(())
+    Ok(changes)
 }
 
 pub(crate) fn run(
@@ -367,7 +368,7 @@ pub(crate) fn run(
     if args.wizard || (!requested && first && interactive && !args.dry && !explicit_archive) {
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
     }
-    execute(explicit, &args, config, style, interactive)
+    execute(explicit, &args, config, style, interactive, false)
 }
 
 pub(crate) fn apply(
@@ -378,7 +379,7 @@ pub(crate) fn apply(
     interactive: bool,
 ) -> Result<()> {
     let args = Arguments::parse(words)?;
-    execute(explicit, &args, config, style, interactive)
+    execute(explicit, &args, config, style, interactive, false)
 }
 
 pub(crate) fn unavailable(
@@ -422,21 +423,42 @@ pub(crate) fn unavailable(
     Ok(audit)
 }
 
+pub(crate) fn preview(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let mut args = Arguments::parse(words)?;
+    args.dry = true;
+    execute(explicit, &args, config, style, false, true)
+}
+
 fn execute(
     explicit: Option<&str>,
     args: &Arguments<'_>,
     config: &Config,
     style: &Style,
     interactive: bool,
+    wizard_preview: bool,
 ) -> Result<()> {
+    let start_log = || {
+        if wizard_preview {
+            RunLog::disabled()
+        } else {
+            RunLog::start(config)
+        }
+    };
+    let started = std::time::Instant::now();
     let linked = !args.inputs.is_empty() && !args.dry;
     let archive = if args.inputs.is_empty() {
         match archive::select(explicit) {
             Ok(dir) => dir,
             Err(error) => {
                 let mode = if args.dry { Mode::Dry } else { Mode::Apply };
-                let mut log = RunLog::start(config);
+                let mut log = start_log();
                 crate::report::header(
+                    &mut log,
                     "setup",
                     if args.dry { "local preview" } else { "" },
                     None,
@@ -463,9 +485,9 @@ fn execute(
     } else {
         Some(archive::lock(&archive)?)
     };
-    let mut log = RunLog::start(config);
+    let mut log = start_log();
     let profile = ComputerProfile::load(&archive, config, style)?;
-    save_preferences(&archive, &profile, args, config, style)?;
+    let changes = save_preferences(&archive, &profile, args, config, style)?;
     if !args.dry {
         let mut memory = MemoryReport::default();
         archive_sync::receive(
@@ -474,21 +496,14 @@ fn execute(
             &mut log,
             &mut memory,
             &crate::activity::Activity::new(config, style, false),
+            &crate::project_progress::Cancellation::new()?,
         )?;
         memory.finish(&mut log);
     }
     crate::removed_links::report(&archive, !args.dry, false)?;
-    let mut profile = ComputerProfile::load(&archive, config, style)?;
-    if args.dry {
-        if args.agents.is_some() || args.memory.is_some() {
-            profile.agents = selected_agents(&profile, args);
-        }
-        if let Some(request) = args.integrations {
-            profile.integrations = crate::integrations::Selection::requested(request);
-        }
-    }
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     crate::report::header(
+        &mut log,
         "setup",
         if args.dry {
             "--dry-run local preview"
@@ -501,36 +516,66 @@ fn execute(
         style,
         args.verbose,
     );
-    let verbose = crate::report::verbose(config, args.verbose);
-    let width = crate::report::width(config);
+    let mut profile = ComputerProfile::load(&archive, config, style)?;
     if args.dry {
-        let mut selection = Vec::new();
         if args.agents.is_some() || args.memory.is_some() {
-            selection.push("would save the selection for this computer".to_owned());
+            profile.agents = selected_agents(&profile, args);
         }
         if let Some(request) = args.integrations {
-            selection.push(format!(
-                "would save the integration selection for this computer: {request}"
-            ));
-        }
-        if !selection.is_empty() {
-            println!(
-                "\n {} {}  {}",
-                style.cyan(style.preview()),
-                style.title("agent selection"),
-                style.dim("this computer")
-            );
-            for line in selection {
-                println!(
-                    "{}",
-                    crate::report::badge(&format!("     {line}"), "planned", width)
-                );
-            }
+            profile.integrations = crate::integrations::Selection::requested(request);
         }
     }
-    log.line("Engramma · setup");
+    let verbose = crate::report::verbose(config, args.verbose);
+    let width = crate::report::width(config);
+    let mut selection = Audit {
+        name: "agent selection".into(),
+        directory: archive.clone(),
+        mode,
+        review: None,
+        items: changes,
+        repos: Vec::new(),
+        memory: Vec::new(),
+    };
+    if args.agents.is_some() || args.memory.is_some() {
+        if args.dry {
+            selection.notice(
+                None,
+                "planned",
+                "would save the selection for this computer",
+            );
+        } else {
+            selection.notice(None, "done", "selection saved for this computer");
+        }
+    }
+    if let Some(request) = args.integrations {
+        if args.dry {
+            selection.notice(
+                None,
+                "planned",
+                format!("would save the integration selection for this computer: {request}"),
+            );
+        } else {
+            selection.notice(
+                None,
+                "done",
+                format!("selection saved for this computer: {request}"),
+            );
+        }
+    }
+    if !selection.items.is_empty() {
+        crate::report::block(
+            &selection.name,
+            "this computer",
+            &selection.items,
+            style,
+            width,
+            verbose,
+            true,
+        );
+        crate::report::log_audit(&selection, &mut log);
+    }
     crate::report::section("THIS COMPUTER", style, width);
-    println!(" global files");
+
     let archive_info = crate::check::archive_state(&archive, config, false, true)?;
     crate::report::log_audit(&archive_info, &mut log);
     let mut inspection = inspect(&archive, config, &profile, mode, interactive, &|_| {})?;
@@ -543,47 +588,72 @@ fn execute(
             &archive,
             args.session.unwrap_or(&setting),
         )?;
+        if let Some(value) = args.session {
+            if args.dry {
+                inspection.audit.notice(
+                    None,
+                    "planned",
+                    format!("would set session_start = {value}"),
+                );
+            } else {
+                let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
+                if matches!(value, "check" | "update") {
+                    fs::create_dir_all(&settings)?;
+                }
+                let message = Config::save_session(value, style)?;
+                inspection.audit.notice(None, "done", message);
+                let actual = Config::load()?.get("session_start");
+                if actual != value {
+                    inspection.audit.notice(
+                        None,
+                        "warning",
+                        format!("This shell overrides session_start with {actual}"),
+                    );
+                }
+                if settings.is_dir() && session::change(&actual)? && actual != "manual" {
+                    let action = if actual == "off" { "removed" } else { "added" };
+                    inspection.audit.notice(
+                        None,
+                        "done",
+                        format!(
+                            "{action} the session-start hook in {} (session_start = {actual})",
+                            config::short(&settings.join("settings.json"))
+                        ),
+                    );
+                }
+            }
+        }
         inspection.audit.mark_area(start, "claude code");
+        for item in &mut inspection.audit.items[start..] {
+            item.section = Some("session start");
+        }
     }
     inspection.display(&archive_info, style, width, verbose, true);
     let audit = inspection.audit;
     crate::report::log_audit(&audit, &mut log);
-    let failed = audit.items.iter().any(|item| item.status == "problem");
-    if mode == Mode::Apply && project_destinations::agent(&profile.agents, "claude") {
-        let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
-        if let Some(value) = args.session {
-            let had_hook = session::configured();
-            if matches!(value, "check" | "update")
-                && let Some(parent) = settings.parent()
-            {
-                fs::create_dir_all(parent)?;
-            }
-            config.command(&["set", "session_start", value], style)?;
-            if !had_hook && session::configured() {
-                println!(
-                    " {} added the session-start hook in {}",
-                    style.ok("✓"),
-                    config::short(&settings)
-                );
-            }
-        } else {
-            session::apply(&config.get("session_start"), style)?;
-        }
-    } else if args.dry
-        && let Some(value) = args.session
+    let audits = [selection, archive_info, audit];
+    let failed = audits
+        .iter()
+        .flat_map(|audit| &audit.items)
+        .any(|item| item.status == "problem");
+    if mode == Mode::Apply
+        && args.session.is_none()
+        && project_destinations::agent(&profile.agents, "claude")
     {
-        println!(" {} would set session_start = {value}", style.cyan("◇"));
+        session::apply(&config.get("session_start"), style)?;
     }
     if failed && linked {
         eprintln!("archive linked, configuration to complete. Try again with: eng setup");
     }
-    crate::report::summary_at(
-        std::slice::from_ref(&audit),
+    crate::report::summary_details(&audits, style, verbose, width, &mut log);
+    crate::report::summary_outcome(
+        &audits,
         style,
         &mut log,
         args.dry,
-        verbose,
         failed,
+        Some(started.elapsed()),
+        verbose,
         width,
     );
     if failed { Err(Error::fail("")) } else { Ok(()) }
@@ -610,41 +680,58 @@ impl Inspection {
             self.audit
                 .items
                 .iter()
-                .filter(|item| item.area == area)
+                .filter(|item| {
+                    item.area == area
+                        && item.section != Some(crate::workstation_tools::OTHER_COMMANDS)
+                })
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        let mut archive_items = by_area(Some("engramma"));
-        archive_items.extend(archive.items.iter().cloned());
-        crate::report::block(
+        let display = |area: &str, detail: &str, notices: &[crate::workspace_checks::Notice]| {
+            crate::report::block_heading(area, detail, notices, style, width, verbose, false);
+            let mut section = None;
+            for item in notices {
+                let session = area == "claude code"
+                    && item.status == "info"
+                    && item.message.contains("session");
+                let visible = expanded && matches!(item.status, "done" | "planned" | "warning");
+                if !verbose && !session && !visible && !item.missing_upstream() {
+                    continue;
+                }
+                let group = item.section.or(if session {
+                    Some("session start")
+                } else if area == "configuration" {
+                    Some("global files")
+                } else {
+                    None
+                });
+                if group != section {
+                    if let Some(title) = group {
+                        println!("   {}", style.dim(title));
+                    }
+                    section = group;
+                }
+                crate::report::status_line(
+                    "     ",
+                    &item.message,
+                    item.status,
+                    style,
+                    width,
+                    verbose,
+                );
+            }
+        };
+        let mut archive_items = archive.items.clone();
+        archive_items.extend(by_area(Some("engramma")));
+        display(
             "engramma",
             &config::short(&archive.directory),
             &archive_items,
-            style,
-            width,
-            verbose,
-            expanded,
         );
         let tools = by_area(Some("tools"));
         let configuration = by_area(None);
-        crate::report::block(
-            "tools",
-            "mise · global/requires.txt",
-            &tools,
-            style,
-            width,
-            verbose,
-            expanded,
-        );
-        crate::report::block(
-            "configuration",
-            "global/ · skills/",
-            &configuration,
-            style,
-            width,
-            verbose,
-            expanded,
-        );
+        display("tools", "mise · global/requires.txt", &tools);
+        display("configuration", "global/ · skills/", &configuration);
         crate::report::section("AGENTS", style, width);
         let mut found = false;
         for (area, enabled, detail) in [
@@ -663,35 +750,23 @@ impl Inspection {
             let notices = by_area(Some(area));
             if enabled || !notices.is_empty() {
                 found = true;
-                crate::report::block(area, detail, &notices, style, width, verbose, expanded);
-                if area == "claude code" && !expanded && !verbose {
-                    for item in notices
-                        .iter()
-                        .filter(|item| item.status == "info" && item.message.contains("session"))
-                    {
-                        println!("   {}", style.dim("session start"));
-                        crate::report::status_line(
-                            "     ",
-                            &item.message,
-                            item.status,
-                            style,
-                            width,
-                            verbose,
-                        );
-                    }
-                }
+                display(area, detail, &notices);
             }
         }
         if !found {
-            println!(
-                "\n {} {}  {}",
-                style.info(),
-                style.title("agents"),
-                style.dim("none selected")
+            let choice = crate::workspace_checks::Notice::new(
+                None,
+                "info",
+                "Choose with eng setup --agents claude,codex,copilot",
             );
-            println!(
-                "     {}",
-                style.dim("Choose with eng setup --agents claude,codex,copilot")
+            crate::report::block(
+                "agents",
+                "none selected",
+                &[choice],
+                style,
+                width,
+                verbose,
+                true,
             );
         }
     }
@@ -714,6 +789,10 @@ pub(crate) fn inspect(
         repos: Vec::new(),
         memory: Vec::new(),
     };
+    let commands_start = audit.items.len();
+    activity("Engramma commands and completions");
+    command_links(&mut audit, archive, Some(profile))?;
+    workstation_checks::commands(&mut audit, config)?;
     let settings = config::root().join("config");
     if mode == Mode::Apply && !settings.exists() {
         match storage::create_if_missing(&settings, config::template().as_bytes()) {
@@ -735,10 +814,6 @@ pub(crate) fn inspect(
             ),
         }
     }
-    activity("Engramma commands and completions");
-    let commands_start = audit.items.len();
-    command_links(&mut audit, archive, Some(profile))?;
-    workstation_checks::commands(&mut audit, config)?;
     audit.mark_area(commands_start, "engramma");
     activity("mise and global program requirements");
     let tools_start = audit.items.len();
@@ -856,9 +931,8 @@ pub(crate) fn inspect(
             }
         }
     }
-    let claude_start = audit.items.len();
     workstation_checks::claude_settings(&mut audit, archive, profile, merge_ok)?;
-    audit.mark_area(claude_start, "claude code");
+
     crate::workstation_agents::run(&mut audit, archive, profile, interactive, activity)?;
     Ok(Inspection {
         audit,

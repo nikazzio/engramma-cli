@@ -6,6 +6,8 @@ use signal_hook::{
 use std::{
     cell::Cell,
     io::{self, Write},
+    os::unix::process::CommandExt,
+    process::{Command, ExitStatus},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicUsize, Ordering},
@@ -44,6 +46,32 @@ impl Cancellation {
 
     pub(crate) fn stopped(&self) -> bool {
         self.code.load(Ordering::Relaxed) != 0
+    }
+
+    pub(crate) fn run(&self, command: &mut Command) -> io::Result<ExitStatus> {
+        if self.stopped() {
+            return Err(io::Error::other("Git command interrupted"));
+        }
+        let mut child = command.process_group(0).spawn()?;
+        loop {
+            let pending = match child.try_wait() {
+                Ok(Some(status)) => return Ok(status),
+                Ok(None) => true,
+                Err(_) => false,
+            };
+            if !pending || self.stopped() {
+                if let Some(pid) = i32::try_from(child.id())
+                    .ok()
+                    .and_then(rustix::process::Pid::from_raw)
+                {
+                    let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(io::Error::other("Git command interrupted"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     pub(crate) fn check(&self) -> Result<()> {

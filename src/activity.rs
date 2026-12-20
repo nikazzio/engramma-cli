@@ -44,7 +44,9 @@ impl<'a> Activity<'a> {
     }
 
     pub(crate) fn during<T>(&self, label: &str, operation: impl FnOnce(&dyn Fn(&str)) -> T) -> T {
-        self.run(label, None, |send| operation(&|detail| send("", detail)))
+        self.run(label, None, 0, |send| {
+            operation(&|detail| send("", detail, 0))
+        })
     }
 
     pub(crate) fn workspace<T>(
@@ -52,28 +54,40 @@ impl<'a> Activity<'a> {
         name: &str,
         operation: impl FnOnce(&dyn Fn(&str, &str)) -> T,
     ) -> T {
-        self.run(name, Some(name), operation)
+        self.run(name, Some(name), 0, |send| {
+            operation(&|task, detail| send(task, detail, 0))
+        })
+    }
+
+    pub(crate) fn repositories<T>(
+        &self,
+        name: &str,
+        total: usize,
+        operation: impl FnOnce(&dyn Fn(&str, &str, usize)) -> T,
+    ) -> T {
+        self.run(name, Some(name), total, operation)
     }
 
     fn run<T>(
         &self,
         label: &str,
         workspace: Option<&str>,
-        operation: impl FnOnce(&dyn Fn(&str, &str)) -> T,
+        total: usize,
+        operation: impl FnOnce(&dyn Fn(&str, &str, usize)) -> T,
     ) -> T {
         if !self.enabled {
-            return operation(&|_, _| {});
+            return operation(&|_, _, _| {});
         }
         std::thread::scope(|scope| {
             let (send, receive) = mpsc::channel();
-            scope.spawn(move || self.render(label, workspace, receive));
-            operation(&move |task, detail| {
+            scope.spawn(move || self.render(label, workspace, total, receive));
+            operation(&move |task, detail, done| {
                 let clean = |text: &str| {
                     text.chars()
                         .filter(|ch| !ch.is_control())
                         .collect::<String>()
                 };
-                let _ = send.send((clean(task), clean(detail)));
+                let _ = send.send((clean(task), clean(detail), done));
             })
         })
     }
@@ -82,7 +96,8 @@ impl<'a> Activity<'a> {
         &self,
         label: &str,
         workspace: Option<&str>,
-        receive: mpsc::Receiver<(String, String)>,
+        total: usize,
+        receive: mpsc::Receiver<(String, String, usize)>,
     ) {
         const FRAME_INTERVAL: Duration = Duration::from_millis(80);
         let frames: &[char] = if self.style.ascii_icons() {
@@ -91,6 +106,7 @@ impl<'a> Activity<'a> {
             &['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
         };
         let mut title = label.to_owned();
+        let mut completed = 0;
         let mut trail = VecDeque::<String>::new();
         let mut deadline = Instant::now() + Duration::from_millis(16);
         let mut drawn = 0;
@@ -102,7 +118,8 @@ impl<'a> Activity<'a> {
         let mut pending = false;
         loop {
             match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok((task, detail)) => {
+                Ok((task, detail, done)) => {
+                    completed = done.min(total);
                     if let Some(name) = workspace {
                         title = format!("{name} › {task}");
                     }
@@ -127,20 +144,17 @@ impl<'a> Activity<'a> {
                 width = current_width;
                 rule = self.style.brand_text(&"─".repeat(width.saturating_sub(1)));
             }
-            let suffix = format!(" · {}s", self.elapsed().as_secs());
-            let room = width.saturating_sub(4 + suffix.len());
-            let shown = if width < 60
-                && let Some((label, count)) = title.rsplit_once(" · ")
-                && count.ends_with(" repo")
-            {
-                let task = label.rsplit_once(' ').map_or(label, |(task, _)| task);
-                format!(
-                    "{} · {count}",
-                    report::fit(task, room.saturating_sub(count.len() + 3))
-                )
-            } else {
-                report::fit(&title, room)
-            };
+            let mut suffix = format!(" · {}s", self.elapsed().as_secs());
+            if total > 0 {
+                suffix = format!(" · {completed}/{total} repo{suffix}");
+                if width >= 60 {
+                    let filled = completed * 8 / total;
+                    suffix = format!(" {}{}{suffix}", "━".repeat(filled), "─".repeat(8 - filled));
+                }
+            }
+            let room =
+                width.saturating_sub(3 + unicode_width::UnicodeWidthStr::width(suffix.as_str()));
+            let shown = report::fit(&title, room);
             prepare_frame(&mut update, drawn);
             let _ = write!(
                 update,

@@ -26,17 +26,30 @@ pub(crate) struct Notice {
 }
 
 impl Notice {
-    pub(crate) fn no_upstream() -> Self {
+    pub(crate) fn new(
+        repo: Option<&str>,
+        status: &'static str,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
             section: None,
             area: None,
-            repo: None,
-            status: "info",
-            message: "no remote branch configured for engramma: automatic update not available"
-                .into(),
+            repo: repo.map(str::to_owned),
+            status,
+            message: message.into(),
             safe_message: None,
             suggestion: None,
         }
+    }
+
+    const NO_UPSTREAM: &'static str =
+        "no remote branch configured for engramma: automatic update not available";
+    pub(crate) fn no_upstream() -> Self {
+        Self::new(None, "info", Self::NO_UPSTREAM)
+    }
+
+    pub(crate) fn missing_upstream(&self) -> bool {
+        self.status == "info" && self.message == Self::NO_UPSTREAM
     }
 }
 
@@ -64,15 +77,7 @@ impl Audit {
         status: &'static str,
         message: impl Into<String>,
     ) {
-        self.items.push(Notice {
-            section: None,
-            area: None,
-            repo: repo.map(str::to_owned),
-            status,
-            message: message.into(),
-            safe_message: None,
-            suggestion: None,
-        });
+        self.items.push(Notice::new(repo, status, message));
     }
 
     pub(crate) fn mark_area(&mut self, start: usize, area: &'static str) {
@@ -98,15 +103,9 @@ impl Audit {
         message: String,
         safe: Option<String>,
     ) {
-        self.items.push(Notice {
-            section: None,
-            area: None,
-            repo: repo.map(str::to_owned),
-            status,
-            message,
-            safe_message: Some(safe.unwrap_or_default()),
-            suggestion: None,
-        });
+        let mut item = Notice::new(repo, status, message);
+        item.safe_message = Some(safe.unwrap_or_default());
+        self.items.push(item);
     }
 
     pub(crate) fn link(
@@ -165,7 +164,14 @@ impl Audit {
                         Ok(()) => self.notice(
                             repo,
                             "done",
-                            format!("{label} → symlink created ({})", config::short(target)),
+                            format!(
+                                "{label} → symlink created ({})",
+                                config::short(if target.starts_with(archive.join("global")) {
+                                    link
+                                } else {
+                                    target
+                                })
+                            ),
                         ),
                         Err(error) => self.notice(
                             repo,

@@ -135,7 +135,11 @@ pub(crate) fn run(args: &[&str], style: &Style) -> Result<()> {
     } else {
         fs::rename(staging.path(), &dir).map_err(|_| cannot_create())?;
     }
-    println!(" {} archive created in {}", style.ok("✓"), show_path(&dir));
+    println!(
+        " {} archive created in {}",
+        style.ok(style.ok_icon()),
+        show_path(&dir)
+    );
     let path = shell_path(&dir);
     let executable = env::current_exe()
         .map(|path| shell_path(&path))
@@ -151,7 +155,7 @@ pub(crate) fn run(args: &[&str], style: &Style) -> Result<()> {
     }
     println!(
         " {} path saved in {}",
-        style.ok("✓"),
+        style.ok(style.ok_icon()),
         show_path(&config_file)
     );
     println!(

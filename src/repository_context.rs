@@ -428,15 +428,7 @@ pub(crate) fn inspect(
         }
         let message = "not cloned · eng sync clones it";
         audit.notice(Some(name), "problem", message);
-        audit.repos.push(Notice {
-            section: None,
-            area: None,
-            repo: Some(name.into()),
-            status: "error",
-            message: message.into(),
-            safe_message: None,
-            suggestion: None,
-        });
+        audit.repos.push(Notice::new(Some(name), "error", message));
         return Ok(());
     }
     let git = Repository::new(repo);
@@ -592,15 +584,7 @@ pub(crate) fn inspect(
         }
         ("warning", format!("{branch} · work only on this computer"))
     };
-    audit.repos.push(Notice {
-        section: None,
-        area: None,
-        repo: Some(name.into()),
-        status: state,
-        message: label,
-        safe_message: None,
-        suggestion: None,
-    });
+    audit.repos.push(Notice::new(Some(name), state, label));
     Ok(())
 }
 

@@ -88,6 +88,9 @@ pub(crate) fn run(
     config: &config::Config,
     style: &Style,
 ) -> Result<()> {
+    if let Some(flag) = words.iter().find(|word| word.starts_with('-')) {
+        return Err(Error::usage("update", format!("Unknown option: {flag}")));
+    }
     if !words.is_empty() {
         return Err(Error::usage(
             "update",
@@ -164,6 +167,7 @@ fn run_update(explicit: Option<&str>, config: &config::Config, style: &Style) ->
         }
     }
 
+    println!();
     let original = temporary.path().join("original");
     fs::create_dir(&original)?;
     release_package::unpack(&current, true, &original)?;
