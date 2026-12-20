@@ -28,10 +28,11 @@ jobs:
       - name: Identify documentation-only changes
         if: github.event_name == 'pull_request'
         id: scope
+        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          # The checkout is the merge commit. Treat both ends of a rename as changes.
+          # The checkout is the PR merge commit. Include both sides of renames.
           changed="$RUNNER_TEMP/engramma-changed-files"
           git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$changed"
           docs_only=false
@@ -99,6 +100,8 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
+      - if: env.RUN_CLI_TESTS == 'true' && matrix.os == 'ubuntu-22.04'
+        run: make test-python
       - name: Build and verify the distribution
         if: env.RUN_CLI_TESTS == 'true'
         run: |
