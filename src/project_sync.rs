@@ -128,7 +128,7 @@ fn remember(name: &str, directory: &Path) -> Result<()> {
         next.push('\n');
     }
     next.push_str(&format!("{name} {}\n", directory.display()));
-    previous.publish_with_mv(next.as_bytes())?;
+    previous.publish(next.as_bytes())?;
     Ok(())
 }
 
@@ -148,7 +148,7 @@ impl Work {
         &self,
         threads: usize,
         probes: &SshProbes,
-        cancel: &crate::project_progress::Cancellation,
+        cancel: &crate::cancellation::Cancellation,
         progress: &crate::project_progress::Progress,
         stage: &dyn Fn(&str, &str, usize),
     ) -> Result<Vec<Prepared>> {
@@ -368,7 +368,7 @@ fn sync(
     non_interactive: bool,
 ) -> Result<()> {
     let activity = crate::activity::Activity::new(config, style, false);
-    let cancel = crate::project_progress::Cancellation::new()?;
+    let cancel = crate::cancellation::Cancellation::new()?;
     let progress = crate::project_progress::Progress::start(activity.enabled());
     let git = Repository::new(archive);
     let previous = git.probe(&["rev-parse", "HEAD"])?;

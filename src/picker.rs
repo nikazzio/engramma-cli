@@ -270,6 +270,7 @@ fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Opti
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
     let mut terminal = Terminal::open()?;
+    let mut previous: Vec<String> = Vec::new();
     let folded: Vec<_> = labels.iter().map(|label| label.to_lowercase()).collect();
     let mut query = String::new();
     let mut cursor = 0usize;
@@ -290,15 +291,10 @@ fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Opti
             .collect();
         cursor = cursor.min(matching.len().saturating_sub(1));
         let start = (cursor + 1).saturating_sub(page);
-        let mut frame = String::from("\x1b[2J\x1b[H");
+        let mut rows = vec![String::new(); height];
         let mut row = |number, style: &str, text: &str| {
-            use std::fmt::Write as _;
-            if number <= height && width > 1 {
-                let _ = write!(
-                    frame,
-                    "\x1b[{number};1H{style}{}\x1b[0m",
-                    fit(text, width - 1)
-                );
+            if number > 0 && number <= height && width > 1 {
+                rows[number - 1] = format!("{style}{}\x1b[0m", fit(text, width - 1));
             }
         };
         row(
@@ -342,7 +338,15 @@ fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Opti
                 "Up/Down  Enter select  Esc cancel  ? help"
             },
         );
+        let mut frame = String::new();
+        for (index, line) in rows.iter().enumerate() {
+            if previous.get(index) != Some(line) {
+                use std::fmt::Write as _;
+                let _ = write!(frame, "\x1b[{};1H{line}\x1b[K", index + 1);
+            }
+        }
         terminal.file.write_all(frame.as_bytes())?;
+        previous = rows;
         let key = loop {
             match terminal.key()? {
                 Key::Idle if terminal.size() == (height, width) => {}

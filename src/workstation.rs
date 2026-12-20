@@ -1,9 +1,9 @@
+mod display;
+mod links;
 use crate::{
     Error, Result, archive, archive_config, archive_push, archive_sync,
     config::{self, Config},
-    destination,
-    global_settings::{self, Homes},
-    installation,
+    destination, global_settings,
     json_merge::{Kind, Mode as MergeMode},
     log::RunLog,
     memory_report::MemoryReport,
@@ -14,10 +14,11 @@ use crate::{
     workspace_checks::{Audit, Mode},
     workstation_checks,
 };
+use links::{command_links, global_links};
 use std::{
     collections::BTreeSet,
     fs,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -506,7 +507,7 @@ fn execute(
             &mut log,
             &mut memory,
             &crate::activity::Activity::new(config, style, false),
-            &crate::project_progress::Cancellation::new()?,
+            &crate::cancellation::Cancellation::new()?,
         )?;
         memory.finish(&mut log);
     }
@@ -675,111 +676,6 @@ pub(crate) struct Inspection {
     claude_memory: bool,
     codex: bool,
     copilot: bool,
-}
-
-impl Inspection {
-    pub(crate) fn display(
-        &self,
-        archive: &Audit,
-        style: &Style,
-        width: usize,
-        verbose: bool,
-        expanded: bool,
-    ) {
-        let by_area = |area| {
-            self.audit
-                .items
-                .iter()
-                .filter(|item| {
-                    item.area == area
-                        && item.section != Some(crate::workstation_tools::OTHER_COMMANDS)
-                })
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        let display = |area: &str, detail: &str, notices: &[crate::workspace_checks::Notice]| {
-            crate::report::block_heading(area, detail, notices, style, width, verbose, false);
-            let mut section = None;
-            for item in notices {
-                let session = area == "claude code"
-                    && item.status == "info"
-                    && item.message.contains("session");
-                let visible = expanded && matches!(item.status, "done" | "planned" | "warning");
-                if !verbose && !session && !visible && !item.missing_upstream() {
-                    continue;
-                }
-                let group = item.section.or(if session {
-                    Some("session start")
-                } else if area == "configuration" {
-                    Some("global files")
-                } else {
-                    None
-                });
-                if group != section {
-                    if let Some(title) = group {
-                        println!("   {}", style.dim(title));
-                    }
-                    section = group;
-                }
-                crate::report::status_line(
-                    "     ",
-                    &item.message,
-                    item.status,
-                    style,
-                    width,
-                    verbose,
-                );
-            }
-        };
-        let mut archive_items = archive.items.clone();
-        archive_items.extend(by_area(Some("engramma")));
-        display(
-            "engramma",
-            &config::short(&archive.directory),
-            &archive_items,
-        );
-        let tools = by_area(Some("tools"));
-        let configuration = by_area(None);
-        display("tools", "mise · global/requires.txt", &tools);
-        display("configuration", "global/ · skills/", &configuration);
-        crate::report::section("AGENTS", style, width);
-        let mut found = false;
-        for (area, enabled, detail) in [
-            (
-                "claude code",
-                self.claude,
-                if self.claude_memory {
-                    "memory: on"
-                } else {
-                    "memory: off"
-                },
-            ),
-            ("codex", self.codex, "~/.codex · ~/.agents"),
-            ("copilot", self.copilot, "~/.copilot · memory on GitHub"),
-        ] {
-            let notices = by_area(Some(area));
-            if enabled || !notices.is_empty() {
-                found = true;
-                display(area, detail, &notices);
-            }
-        }
-        if !found {
-            let choice = crate::workspace_checks::Notice::new(
-                None,
-                "info",
-                "Choose with eng setup --agents claude,codex,copilot",
-            );
-            crate::report::block(
-                "agents",
-                "none selected",
-                &[choice],
-                style,
-                width,
-                verbose,
-                true,
-            );
-        }
-    }
 }
 
 pub(crate) fn inspect(
@@ -953,253 +849,4 @@ pub(crate) fn inspect(
             || crate::agents::implicit_codex(archive, &profile.agents)?,
         copilot: project_destinations::agent(&profile.agents, "copilot"),
     })
-}
-
-fn recorded_link(
-    audit: &mut Audit,
-    archive: &Path,
-    profile: &ComputerProfile,
-    source: &Path,
-    destination: &Path,
-    label: &str,
-) {
-    let fresh = destination
-        .symlink_metadata()
-        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
-    audit.link(archive, source, destination, None, label, false);
-    if fresh
-        && audit.mode == Mode::Apply
-        && fs::read_link(destination).is_ok_and(|path| path == source)
-        && installation::record(destination, archive, &profile.archive_key, None).is_err()
-    {
-        audit.notice(
-            None,
-            "warning",
-            format!(
-                "cannot record {} for the uninstall",
-                config::short(destination)
-            ),
-        );
-    }
-}
-
-fn command_links(
-    audit: &mut Audit,
-    archive: &Path,
-    profile: Option<&ComputerProfile>,
-) -> Result<()> {
-    let executable = std::env::current_exe()?;
-    let bin = config::home().join(".local/bin");
-    let mut elsewhere = Vec::new();
-    for name in ["engramma", "eng"] {
-        let link = bin.join(name);
-        let label = format!("{name} command");
-        if let Ok(old) = fs::read_link(&link)
-            && old != executable
-        {
-            if link.exists() {
-                elsewhere.push((link, old, executable.clone()));
-            } else {
-                let previous = config::short(&old);
-                match audit.mode {
-                    Mode::Check => audit.notice(
-                        None,
-                        "problem",
-                        format!("{label}: points to {previous}, which no longer exists"),
-                    ),
-                    Mode::Dry => audit.notice(
-                        None,
-                        "planned",
-                        format!(
-                            "{label}: {previous} no longer exists, would point to {}",
-                            config::short(&executable)
-                        ),
-                    ),
-                    Mode::Apply => {
-                        if crate::link_install::relink_broken(&executable, &link, &old).is_ok() {
-                            audit.notice(
-                                None,
-                                "done",
-                                format!(
-                                    "{label}: {previous} no longer exists, now points to {}",
-                                    config::short(&executable)
-                                ),
-                            );
-                        } else {
-                            audit.notice(
-                                None,
-                                "problem",
-                                format!(
-                                    "{label}: cannot point it to {}",
-                                    config::short(&executable)
-                                ),
-                            );
-                        }
-                    }
-                }
-            }
-        } else {
-            audit.link(archive, &executable, &link, None, &label, false);
-        }
-    }
-    let program = executable
-        .ancestors()
-        .skip(1)
-        .find(|path| path.join("completions/eng.bash").is_file());
-    if let Some(program) = program {
-        let data = config::directory("XDG_DATA_HOME", ".local/share");
-        for (source, target) in [
-            ("eng.bash", "bash-completion/completions/eng"),
-            ("eng.bash", "bash-completion/completions/engramma"),
-            ("_eng", "zsh/site-functions/_eng"),
-        ] {
-            let source = program.join("completions").join(source);
-            let destination = data.join(target);
-            if let Ok(old) = fs::read_link(&destination)
-                && old != source
-                && !destination.exists()
-            {
-                let message = format!(
-                    "{target}: points to {}, which no longer exists",
-                    config::short(&old)
-                );
-                match audit.mode {
-                    Mode::Check => audit.notice(None, "problem", message),
-                    Mode::Dry => audit.notice(
-                        None,
-                        "planned",
-                        format!("{message}; would point to {}", config::short(&source)),
-                    ),
-                    Mode::Apply => {
-                        match crate::link_install::relink_broken(&source, &destination, &old) {
-                            Ok(()) => audit.notice(
-                                None,
-                                "done",
-                                format!("{target}: now points to {}", config::short(&source)),
-                            ),
-                            Err(error) => audit.notice(
-                                None,
-                                "problem",
-                                format!("{target}: cannot replace the broken link ({error})"),
-                            ),
-                        }
-                    }
-                }
-                continue;
-            }
-            if let Ok(old) = fs::read_link(&destination)
-                && old != source
-            {
-                elsewhere.push((destination, old, source));
-                continue;
-            }
-            let label = format!(
-                "completion {}",
-                destination
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-            );
-            if let Some(profile) = profile {
-                recorded_link(audit, archive, profile, &source, &destination, &label);
-            } else {
-                audit.link(archive, &source, &destination, None, &label, false);
-            }
-        }
-    }
-    if let Some((_, first, _)) = elsewhere.first() {
-        let place = first.parent().and_then(Path::parent).unwrap_or(first);
-        audit.notice(
-            None,
-            "problem",
-            format!(
-                "eng and engramma point to another copy of the program: {} (left untouched)",
-                config::short(place)
-            ),
-        );
-        audit.suggest(
-            elsewhere
-                .iter()
-                .map(|(link, _, target)| {
-                    format!("ln -sfn {} {}", shell_path(target), shell_path(link))
-                })
-                .collect::<Vec<_>>()
-                .join(" && "),
-        );
-    }
-    Ok(())
-}
-
-fn global_links(
-    audit: &mut Audit,
-    archive: &Path,
-    profile: &ComputerProfile,
-    interactive: bool,
-) -> Result<()> {
-    let global = archive.join("global");
-    let homes = Homes::load();
-    let mut skipped = BTreeSet::new();
-    for line in storage::read_optional(&global.join("links.txt"))?.lines() {
-        let mut fields = line
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .split_whitespace();
-        let (Some(source), Some(target)) = (fields.next(), fields.next()) else {
-            continue;
-        };
-        let Some(target) = homes.expand(target).filter(|path| path.is_absolute()) else {
-            audit.notice(None, "problem", format!("{source}: placeholder not allowed in the destination (use the documented paths)"));
-            continue;
-        };
-        let tokens = fields.collect::<Vec<_>>();
-        let inactive_integration = tokens
-            .iter()
-            .filter_map(|word| word.strip_prefix('@'))
-            .find(|name| !profile.integration_active(name));
-        let disabled = inactive_integration.is_some()
-            || (profile.agents.selected.is_some()
-                && homes
-                    .agent(source, &target)
-                    .is_some_and(|agent| !project_destinations::agent(&profile.agents, agent)));
-        let source_path = Path::new(source);
-        if !source_path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
-        {
-            audit.notice(None, "problem", format!("{source}: invalid global source"));
-            continue;
-        }
-        let file = global.join(source);
-        if disabled {
-            skipped.insert(file.clone());
-            crate::detach::release_integration(
-                audit,
-                archive,
-                &target,
-                &file,
-                source,
-                inactive_integration,
-            )?;
-            continue;
-        }
-        if !file.is_file() {
-            audit.notice(
-                None,
-                "problem",
-                format!("{source}: listed in global/links.txt but missing from global/"),
-            );
-        } else if tokens.first() != Some(&"merge") {
-            if target.is_file() && !target.is_symlink() && !crate::links::same_bytes(&target, &file)
-            {
-                crate::global_conflict::report(audit, &target, &file, source, interactive)?;
-            } else {
-                recorded_link(audit, archive, profile, &file, &target, source);
-            }
-        } else {
-            skipped.insert(file);
-        }
-    }
-    crate::portability::report(audit, archive, &[global, archive.join("skills")], &skipped)?;
-    Ok(())
 }

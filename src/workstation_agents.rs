@@ -307,7 +307,7 @@ fn generated(
         ),
         Mode::Apply => {
             let before = installation::fingerprint(file)?;
-            if snapshot.publish_with_mv(text.as_bytes()).is_ok() {
+            if snapshot.publish(text.as_bytes()).is_ok() {
                 audit.notice(
                     None,
                     "done",
@@ -480,7 +480,7 @@ fn codex_config(
                     next.push('\n');
                 }
                 if !inserted { next.push_str(declaration); next.push('\n'); }
-                if original.publish_with_mv(next.as_bytes()).is_ok() {
+                if original.publish(next.as_bytes()).is_ok() {
                     audit.notice(None, "done", format!("{declaration}: Codex reads the CLAUDE.md of repos"));
                 } else {
                     audit.notice(None, "problem", format!("cannot update project_doc_fallback_filenames in {}", config::short(file)));

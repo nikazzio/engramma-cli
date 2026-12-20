@@ -14,7 +14,7 @@ pub(crate) fn receive(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
-    cancel: &crate::project_progress::Cancellation,
+    cancel: &crate::cancellation::Cancellation,
 ) -> Result<bool> {
     let git = Repository::new(archive);
     if crate::save::remove_stale_index_lock(archive) {
@@ -93,7 +93,7 @@ pub(crate) fn send(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
-    cancel: &crate::project_progress::Cancellation,
+    cancel: &crate::cancellation::Cancellation,
 ) -> Result<()> {
     let git = Repository::new(archive);
     if git.root()?.as_deref() != Some(archive) {

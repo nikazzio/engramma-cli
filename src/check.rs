@@ -120,7 +120,7 @@ pub(crate) fn run(
         );
     }
     let progress = crate::activity::Activity::new(config, style, json_output);
-    let cancel = crate::project_progress::Cancellation::new()?;
+    let cancel = crate::cancellation::Cancellation::new()?;
     let _cursor = crate::project_progress::Progress::start(progress.enabled());
     let mut groups = Vec::new();
     let paths = progress.during("destinations", |detail| -> Result<_> {
@@ -388,7 +388,7 @@ pub(crate) fn run(
 pub(crate) fn archive_state(
     dir: &Path,
     config: &Config,
-    refresh: Option<&crate::project_progress::Cancellation>,
+    refresh: Option<&crate::cancellation::Cancellation>,
     unsaved: bool,
 ) -> Result<Audit> {
     let git = Repository::new(dir);

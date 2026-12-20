@@ -179,7 +179,7 @@ pub(crate) fn claude_settings(
             let mut bytes = serde_json::to_vec_pretty(&settings)
                 .map_err(|_| Error::fail("Cannot write Claude Code settings"))?;
             bytes.push(b'\n');
-            snapshot.publish_with_mv(&bytes)?;
+            snapshot.publish(&bytes)?;
         }
         Ok(true)
     };

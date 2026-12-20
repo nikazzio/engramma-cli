@@ -24,7 +24,7 @@ impl<'a> Repository<'a> {
     pub(crate) fn fetch_archive(
         &self,
         seconds: u64,
-        cancel: &crate::project_progress::Cancellation,
+        cancel: &crate::cancellation::Cancellation,
     ) -> Result<bool> {
         let mut command = Command::new("timeout");
         command

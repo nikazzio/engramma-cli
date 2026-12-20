@@ -97,7 +97,7 @@ pub(crate) fn push(
     dir: &Path,
     log: &mut RunLog,
     memory: &mut MemoryReport,
-    cancel: &crate::project_progress::Cancellation,
+    cancel: &crate::cancellation::Cancellation,
 ) -> Result<PushResult> {
     let git = Repository::new(dir);
     let head = git.probe(&["symbolic-ref", "-q", "HEAD"])?;

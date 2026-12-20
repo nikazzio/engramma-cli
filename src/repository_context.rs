@@ -114,7 +114,7 @@ fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Pa
             }
             contents.extend_from_slice(pattern.as_bytes());
             contents.push(b'\n');
-            original.publish_with_mv(&contents)?;
+            original.publish(&contents)?;
         }
         Ok(true)
     };
@@ -242,7 +242,7 @@ fn repo_note(
                 return Ok(());
             }
             expected.push(b'\n');
-            if untracked(git, FILE)? == Some(true) && original.publish_with_mv(&expected).is_ok() {
+            if untracked(git, FILE)? == Some(true) && original.publish(&expected).is_ok() {
                 audit.notice(
                     Some(name),
                     "done",
@@ -373,8 +373,7 @@ fn include(
         );
     } else if audit.mode == Mode::Apply {
         let written = untracked(git, WORKTREE)? == Some(true)
-            && original
-                .is_some_and(|snapshot| snapshot.publish_with_mv(expected.as_bytes()).is_ok());
+            && original.is_some_and(|snapshot| snapshot.publish(expected.as_bytes()).is_ok());
         if written {
             audit.notice(
                 Some(name),

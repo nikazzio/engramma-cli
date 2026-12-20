@@ -1,7 +1,10 @@
 use std::{
-    fs::{self, File, TryLockError},
-    io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    fs::{self, File, OpenOptions, TryLockError},
+    io::{self, Read, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -57,6 +60,15 @@ pub(crate) fn lock(file: File, seconds: u64) -> io::Result<File> {
     }
 }
 
+fn same_revision(first: &fs::Metadata, second: &fs::Metadata) -> bool {
+    first.dev() == second.dev()
+        && first.ino() == second.ino()
+        && first.ctime() == second.ctime()
+        && first.ctime_nsec() == second.ctime_nsec()
+        && first.len() == second.len()
+        && first.mode() == second.mode()
+}
+
 #[derive(PartialEq)]
 struct Original {
     bytes: Vec<u8>,
@@ -82,18 +94,6 @@ impl Snapshot {
         Self::capture(path, None)
     }
 
-    pub(crate) fn read_with_cat(path: &Path) -> io::Result<Self> {
-        let mut snapshot = Self::read(path)?;
-        if let Some(original) = &mut snapshot.original {
-            let contents = Command::new("cat").arg("--").arg(path).output()?;
-            if !contents.status.success() || contents.stdout != original.bytes {
-                return Err(io::Error::other("file changed while reading it"));
-            }
-            original.bytes = contents.stdout;
-        }
-        Ok(snapshot)
-    }
-
     pub(crate) fn read_link_to(path: &Path, target: &Path) -> io::Result<Self> {
         let expected = target.canonicalize()?;
         if !path.is_symlink() || path.canonicalize()? != expected {
@@ -104,12 +104,32 @@ impl Snapshot {
 
     fn capture(path: &Path, expected_link: Option<PathBuf>) -> io::Result<Self> {
         let original = match fs::symlink_metadata(path) {
-            Ok(m) if m.is_file() => Some(Original {
-                bytes: fs::read(path)?,
-                mode: m.mode(),
-                inode: m.ino(),
-                device: m.dev(),
-            }),
+            Ok(m) if m.is_file() && expected_link.is_none() => {
+                let mut file = OpenOptions::new()
+                    .read(true)
+                    .custom_flags(
+                        rustix::fs::OFlags::NOFOLLOW.bits() as i32
+                            | rustix::fs::OFlags::NONBLOCK.bits() as i32,
+                    )
+                    .open(path)?;
+                let opened = file.metadata()?;
+                if !opened.is_file() || !same_revision(&m, &opened) {
+                    return Err(io::Error::other("file changed before reading"));
+                }
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
+                if !same_revision(&opened, &file.metadata()?)
+                    || !same_revision(&opened, &path.symlink_metadata()?)
+                {
+                    return Err(io::Error::other("file changed while reading"));
+                }
+                Some(Original {
+                    bytes,
+                    mode: m.mode(),
+                    inode: m.ino(),
+                    device: m.dev(),
+                })
+            }
             Ok(m) if m.is_symlink() && expected_link.is_some() => {
                 let expected = expected_link
                     .as_deref()
@@ -164,49 +184,8 @@ impl Snapshot {
         fs::remove_file(self.path)
     }
 
-    // A settings reader must always see either the old or the new file.
-    pub(crate) fn replace_settings(self, bytes: &[u8]) -> io::Result<()> {
-        use rustix::fs::{CWD, RenameFlags, renameat_with};
-        let Prepared {
-            snapshot,
-            mut temporary,
-        } = self.prepare(bytes)?;
-        let path = &snapshot.path;
-        temporary.as_file().sync_all()?;
-        if snapshot.original.is_none() {
-            return temporary
-                .persist_noclobber(path)
-                .map(|_| ())
-                .map_err(|e| e.error);
-        }
-        let staged = Snapshot::read(temporary.path())?;
-        if snapshot != Snapshot::read(path)? {
-            return Err(io::Error::other("settings changed during update"));
-        }
-        let exchange = || renameat_with(CWD, temporary.path(), CWD, path, RenameFlags::EXCHANGE);
-        exchange()?;
-        // A concurrent save between validation and exchange must not be discarded.
-        if Snapshot::read(temporary.path()).is_ok_and(|old| snapshot.same_file(&old)) {
-            return Ok(());
-        }
-        if !Snapshot::read(path).is_ok_and(|now| staged.same_file(&now)) || exchange().is_err() {
-            let saved = temporary.path().to_owned();
-            temporary.disable_cleanup(true);
-            return Err(io::Error::other(format!(
-                "concurrent settings preserved in {}",
-                saved.display()
-            )));
-        }
-        Err(io::Error::other("settings changed during update"))
-    }
-
     pub(crate) fn publish(self, bytes: &[u8]) -> io::Result<()> {
         self.prepare(bytes)?.publish()
-    }
-
-    pub(crate) fn publish_with_mv(self, bytes: &[u8]) -> io::Result<()> {
-        let prepared = self.prepare(bytes)?;
-        prepared.publish_using_mv()
     }
 
     pub(crate) fn prepare(self, bytes: &[u8]) -> io::Result<Prepared> {
@@ -224,7 +203,9 @@ impl Snapshot {
             .parent()
             .ok_or_else(|| io::Error::other("missing parent directory"))?;
         fs::create_dir_all(dir)?;
-        let mut temp = NamedTempFile::new_in(dir)?;
+        let mut temp = tempfile::Builder::new()
+            .prefix(".engramma-write-")
+            .tempfile_in(dir)?;
         temp.write_all(bytes)?;
         if let Some(old) = &self.original {
             if old.mode & 0o222 == 0 && !allow_read_only {
@@ -241,101 +222,57 @@ impl Snapshot {
 }
 
 impl Prepared {
-    pub(crate) fn publish_using_mv(self) -> io::Result<()> {
-        self.publish()
-    }
-
     pub(crate) fn publish(self) -> io::Result<()> {
-        let path = &self.snapshot.path;
-        if self.snapshot != Snapshot::capture(path, self.snapshot.expected_link.clone())? {
-            return Err(io::Error::other("file changed during update"));
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+
+        let Self {
+            snapshot,
+            mut temporary,
+        } = self;
+        let path = &snapshot.path;
+        temporary.as_file().sync_all()?;
+        if crate::cancellation::interrupted() {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
         }
-        let Some(original) = &self.snapshot.original else {
-            if run_file_command("mv", &["-Tn", "--"], self.temporary.path(), path)?
-                && !self.temporary.path().exists()
-            {
-                return Ok(());
-            }
-            return Err(io::Error::other("cannot publish prepared file"));
+        if snapshot.original.is_none() {
+            return temporary
+                .persist_noclobber(path)
+                .map(|_| ())
+                .map_err(|e| e.error);
+        }
+
+        // Both names are in the same directory. Relative links still resolve after exchange.
+        let matches_original = |candidate: &Path| {
+            Snapshot::capture(candidate, snapshot.expected_link.clone())
+                .is_ok_and(|current| snapshot.same_file(&current))
         };
-        let parent = path
-            .parent()
-            .ok_or_else(|| io::Error::other("missing parent directory"))?;
-        let aside = tempfile::Builder::new()
-            .prefix(".engramma-displaced-")
-            .tempdir_in(parent)?;
-        let displaced = aside.path().join("original");
-        if !run_file_command("mv", &["-T", "--"], path, &displaced)? {
-            if displaced.symlink_metadata().is_ok() {
-                preserve_displaced(aside, path, &displaced);
-            }
-            return Err(io::Error::other("cannot move the previous file aside"));
+        let staged = Snapshot::read(temporary.path())?;
+        if !matches_original(path) {
+            return Err(io::Error::other("file changed before publication"));
         }
 
-        // Check the inode after the rename, including a save made just before it.
-        // Resolve a displaced relative symlink from its original directory.
-        let same_original = || -> io::Result<bool> {
-            let metadata = displaced.symlink_metadata()?;
-            if metadata.ino() != original.inode || metadata.dev() != original.device {
-                return Ok(false);
-            }
-            let real = if let Some(expected) = &self.snapshot.expected_link {
-                let target = parent.join(fs::read_link(&displaced)?).canonicalize()?;
-                if &target != expected {
-                    return Ok(false);
-                }
-                target
-            } else {
-                if !metadata.is_file() {
-                    return Ok(false);
-                }
-                displaced.clone()
-            };
-            Ok(real.metadata()?.mode() == original.mode && fs::read(real)? == original.bytes)
+        // Neither the forward operation nor rollback leaves the live path empty.
+        let exchange = || renameat_with(CWD, temporary.path(), CWD, path, RenameFlags::EXCHANGE);
+        exchange()?;
+        if matches_original(temporary.path()) {
+            return Ok(());
+        }
+
+        // An editor won the race. Only discard the exact file we staged.
+        let is_staged = |candidate: &Path| {
+            Snapshot::read(candidate).is_ok_and(|current| staged.same_file(&current))
         };
-        let published = same_original().unwrap_or(false)
-            && run_file_command("ln", &["-T", "--"], self.temporary.path(), path).unwrap_or(false);
-        if !published {
-            preserve_displaced(aside, path, &displaced);
-            return Err(io::Error::other(
-                "file changed during update or cannot publish prepared file",
-            ));
+        if is_staged(path) && exchange().is_ok() && is_staged(temporary.path()) {
+            return Err(io::Error::other("file changed during publication"));
         }
-        if !same_original().unwrap_or(false) {
-            keep_displaced(aside, path, &displaced);
-            return Err(io::Error::other(
-                "the displaced file changed while publishing",
-            ));
-        }
-        Ok(())
+        temporary.disable_cleanup(true);
+        let message = format!(
+            "concurrent edit preserved in {}",
+            temporary.path().display()
+        );
+        eprintln!("{message}");
+        Err(io::Error::other("concurrent change during publication"))
     }
-}
-
-fn run_file_command(program: &str, flags: &[&str], from: &Path, to: &Path) -> io::Result<bool> {
-    Ok(Command::new(program)
-        .args(flags)
-        .arg(from)
-        .arg(to)
-        .stderr(Stdio::null())
-        .status()?
-        .success())
-}
-
-fn preserve_displaced(aside: tempfile::TempDir, path: &Path, displaced: &Path) {
-    if !run_file_command("mv", &["-Tn", "--"], displaced, path).unwrap_or(false)
-        || displaced.symlink_metadata().is_ok()
-    {
-        keep_displaced(aside, path, displaced);
-    }
-}
-
-fn keep_displaced(aside: tempfile::TempDir, path: &Path, displaced: &Path) {
-    let _ = aside.keep();
-    eprintln!(
-        "the previous version of {} is kept in {}",
-        path.display(),
-        displaced.display()
-    );
 }
 
 pub(crate) fn create_if_missing(path: &Path, bytes: &[u8]) -> io::Result<()> {

@@ -109,19 +109,22 @@ impl<'a> Activity<'a> {
         let mut completed = 0;
         let mut trail = VecDeque::<String>::new();
         let mut deadline = Instant::now() + Duration::from_millis(16);
-        let mut drawn = 0;
+        let mut drawn = 0usize;
         let mut frame = 0;
         let mut width = 0;
         let mut rule = String::new();
         let mut update = String::new();
-        let mut finished = false;
-        let mut pending = false;
+        let mut previous: Vec<String> = Vec::new();
         loop {
             match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok((task, detail, done)) => {
                     completed = done.min(total);
                     if let Some(name) = workspace {
-                        title = format!("{name} › {task}");
+                        title = if task.is_empty() || task == name {
+                            name.to_string()
+                        } else {
+                            format!("{name} › {task}")
+                        };
                     }
                     let detail = self.style.message(&detail);
                     if !detail.is_empty() && trail.back() != Some(&detail) {
@@ -130,13 +133,11 @@ impl<'a> Activity<'a> {
                         }
                         trail.push_back(detail);
                     }
-                    pending = true;
                     if Instant::now() < deadline {
                         continue;
                     }
                 }
-                Err(RecvTimeoutError::Disconnected) if drawn == 0 || !pending => break,
-                Err(RecvTimeoutError::Disconnected) => finished = true,
+                Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let current_width = report::width(self.config);
@@ -155,44 +156,68 @@ impl<'a> Activity<'a> {
             let room =
                 width.saturating_sub(3 + unicode_width::UnicodeWidthStr::width(suffix.as_str()));
             let shown = report::fit(&title, room);
-            prepare_frame(&mut update, drawn);
-            let _ = write!(
-                update,
-                "{rule}\n  {} {}{}",
-                self.style.cyan(&frames[frame].to_string()),
-                self.style.text(&shown),
-                self.style.dim(&suffix)
-            );
-            for detail in &trail {
-                let _ = write!(
-                    update,
-                    "\n    {} {}",
+            let available_rows = rustix::termios::tcgetwinsize(io::stdout())
+                .ok()
+                .map(|size| usize::from(size.ws_row))
+                .filter(|&n| n > 0)
+                .unwrap_or(24);
+            let details = available_rows.saturating_sub(3).min(trail.len());
+            let mut rows = vec![
+                rule.clone(),
+                format!(
+                    "  {} {}{}",
+                    self.style.cyan(&frames[frame].to_string()),
+                    self.style.text(&shown),
+                    self.style.dim(&suffix)
+                ),
+            ];
+            for detail in trail.iter().skip(trail.len() - details) {
+                rows.push(format!(
+                    "    {} {}",
                     self.style.rule("│"),
                     self.style
                         .dim(&report::fit(detail, width.saturating_sub(6)))
-                );
+                ));
+            }
+            update.clear();
+            if rows.len() < drawn {
+                let _ = write!(update, "\r\x1b[{}A\x1b[J", drawn - 1);
+                drawn = 0;
+                previous.clear();
+            }
+            for (index, line) in rows.iter().enumerate() {
+                if previous.get(index) == Some(line) {
+                    continue;
+                }
+                if index < drawn {
+                    let distance = drawn - 1 - index;
+                    update.push('\r');
+                    if distance > 0 {
+                        let _ = write!(update, "\x1b[{distance}A");
+                    }
+                    let _ = write!(update, "{line}\x1b[K");
+                    if distance > 0 {
+                        let _ = write!(update, "\x1b[{distance}B");
+                    }
+                } else {
+                    if drawn > 0 {
+                        update.push('\n');
+                    }
+                    update.push('\r');
+                    update.push_str(line);
+                    drawn += 1;
+                }
             }
             paint_frame(&update);
-            drawn = 2 + trail.len();
-            if finished {
-                break;
-            }
-            pending = false;
+            previous = rows;
             frame = (frame + 1) % frames.len();
             deadline = Instant::now() + FRAME_INTERVAL;
         }
         if drawn != 0 {
-            prepare_frame(&mut update, drawn);
+            update.clear();
+            let _ = write!(update, "\r\x1b[{}A\x1b[J", drawn - 1);
             paint_frame(&update);
         }
-    }
-}
-
-fn prepare_frame(frame: &mut String, drawn: usize) {
-    frame.clear();
-    frame.push('\r');
-    if drawn > 1 {
-        let _ = write!(frame, "\x1b[{}A\x1b[J", drawn - 1);
     }
 }
 

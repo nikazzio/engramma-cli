@@ -5,7 +5,7 @@ use crate::{
 };
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, IsTerminal, Write},
+    io::{self, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::Command,
@@ -105,25 +105,27 @@ impl RunLog {
     }
 
     pub(crate) fn line(&mut self, line: &str) {
-        static URL: OnceLock<Option<regex::Regex>> = OnceLock::new();
         if let Some(file) = &mut self.0 {
-            static ANSI: OnceLock<regex::Regex> = OnceLock::new();
-            let plain = ANSI
-                .get_or_init(|| {
-                    regex::Regex::new(r"\x1b\[[0-9;]*m").expect("constant color pattern")
-                })
-                .replace_all(line, "");
-            let line = plain.as_ref();
-            let safe = URL
-                .get_or_init(|| regex::Regex::new(r"[a-zA-Z]+://[^\s\x00-\x1f\x7f]+").ok())
-                .as_ref()
-                .map_or_else(
-                    || std::borrow::Cow::Borrowed(line),
-                    |regex| regex.replace_all(line, "[url]"),
-                );
-            let _ = writeln!(file, "{safe}");
+            let _ = writeln!(file, "{}", sanitize(line));
         }
     }
+}
+
+// Strip terminal commands before matching URLs so formatting cannot split a credential.
+fn sanitize(line: &str) -> String {
+    static ESCAPES: OnceLock<regex::Regex> = OnceLock::new();
+    static REMOTES: OnceLock<regex::Regex> = OnceLock::new();
+    let escapes = ESCAPES.get_or_init(|| {
+        regex::Regex::new(
+        r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?)|[\x00-\x08\x0b-\x1f\x7f-\x9f]"
+    ).expect("terminal escape pattern")
+    });
+    let remotes = REMOTES.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:[a-z][a-z0-9+.-]*://|[\w.-]+@[\w.-]+:)[^\s]+")
+            .expect("remote URL pattern")
+    });
+    let plain = escapes.replace_all(line, "");
+    remotes.replace_all(&plain, "[url]").into_owned()
 }
 
 pub(crate) fn show(non_interactive: bool, style: &Style) -> Result<()> {
@@ -135,7 +137,7 @@ pub(crate) fn show(non_interactive: bool, style: &Style) -> Result<()> {
             style.file(&config::short(&dir))
         ))
     })?;
-    if !non_interactive && io::stdout().is_terminal() {
+    if crate::terminal_prompt::interactive(non_interactive) {
         let pager = config::variable("PAGER").unwrap_or_else(|| "less".into());
         let mut words = pager.split_whitespace();
         let program = words.next().unwrap_or("less");

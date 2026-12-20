@@ -83,7 +83,8 @@ fn publish_link(target: &Path, link: &Path, matches: impl FnOnce(&Path) -> bool)
         return Ok(());
     }
     let restored = fs::read_link(link).is_ok_and(|current| current == target)
-        && renameat_with(CWD, &original, CWD, link, RenameFlags::EXCHANGE).is_ok();
+        && renameat_with(CWD, &original, CWD, link, RenameFlags::EXCHANGE).is_ok()
+        && fs::read_link(&original).is_ok_and(|current| current == target);
     if restored {
         Err(io::Error::other(
             "the local file changed before replacement",
@@ -178,13 +179,12 @@ fn adopt_directory(archive: &Path, target: &Path, link: &Path) -> io::Result<()>
     {
         return Err(io::Error::other("cannot determine the backup timestamp"));
     }
-    let run = data.join(stamp);
-    fs::create_dir_all(&run)?;
-    let backup = run.join(project_destinations::claude_key(link));
-    let backup_stage = tempfile::Builder::new()
-        .prefix(".engramma-backup-")
-        .tempdir_in(&run)?;
-    let copy = backup_stage.path().join("copy");
+    // A retry can start in the same second as the interrupted adoption.
+    let run = tempfile::Builder::new()
+        .prefix(&format!("{stamp}-"))
+        .tempdir_in(&data)?;
+    let backup = run.path().join(project_destinations::claude_key(link));
+    let copy = run.path().join(".copy");
     let backup_failed = || {
         io::Error::other("backup failed or differs from the original; local directory untouched")
     };
@@ -194,6 +194,7 @@ fn adopt_directory(archive: &Path, target: &Path, link: &Path) -> io::Result<()>
     }
     checked("diff", &["-qr", "--no-dereference"], &[link, &copy]).map_err(|_| backup_failed())?;
     renameat_with(CWD, &copy, CWD, &backup, RenameFlags::NOREPLACE)?;
+    let _ = run.keep();
     let install = || -> io::Result<()> {
         publish_files(archive, &backup, target)?;
         checked("diff", &["-qr", "--no-dereference"], &[link, &backup])?;
@@ -203,34 +204,33 @@ fn adopt_directory(archive: &Path, target: &Path, link: &Path) -> io::Result<()>
         let stage = tempfile::Builder::new()
             .prefix(prefix)
             .tempdir_in(parent(link)?)?;
-        let original = stage.path().join("original");
-        renameat_with(CWD, link, CWD, &original, RenameFlags::NOREPLACE)?;
-        // Keep the staging directory until the link is published or the original is restored.
-        let stage = stage.keep();
-        let same = !original.is_symlink()
-            && checked("diff", &["-qr", "--no-dereference"], &[&original, &backup]).is_ok();
-        if !same || checked("ln", &["-sT"], &[target, link]).is_err() {
-            if crate::project_progress::interrupted() {
-                return Err(io::Error::other(format!(
-                    "adoption interrupted; original directory kept in {}",
-                    config::short(&original)
-                )));
+        let candidate = stage.path().join(link.file_name().unwrap_or_default());
+        checked("ln", &["-sT"], &[target, &candidate])
+            .map_err(|_| io::Error::other("link not created; local directory untouched"))?;
+        if crate::cancellation::interrupted() {
+            return Err(io::Error::other(
+                "adoption interrupted; local directory untouched",
+            ));
+        }
+        // Keep the live directory available until its verified link is ready.
+        renameat_with(CWD, &candidate, CWD, link, RenameFlags::EXCHANGE)?;
+        let agrees = !candidate.is_symlink()
+            && checked("diff", &["-qr", "--no-dereference"], &[&candidate, &backup]).is_ok();
+        if !agrees {
+            if fs::read_link(link).is_ok_and(|current| current == target)
+                && renameat_with(CWD, &candidate, CWD, link, RenameFlags::EXCHANGE).is_ok()
+                && fs::read_link(&candidate).is_ok_and(|current| current == target)
+            {
+                return Err(io::Error::other(
+                    "the local directory changed during the copy; local directory restored",
+                ));
             }
-            if renameat_with(CWD, &original, CWD, link, RenameFlags::NOREPLACE).is_ok() {
-                let _ = fs::remove_dir(&stage);
-                return Err(io::Error::other(if same {
-                    "link not created; local directory restored"
-                } else {
-                    "the local directory changed during the copy; local directory restored"
-                }));
-            }
+            let _ = stage.keep();
             return Err(io::Error::other(format!(
-                "link not created; original directory in {}",
-                config::short(&original)
+                "concurrent change preserved in {}",
+                config::short(&candidate)
             )));
         }
-        // On interruption the displaced original remains discoverable beside the link.
-        fs::remove_dir_all(&stage)?;
         Ok(())
     };
     install()

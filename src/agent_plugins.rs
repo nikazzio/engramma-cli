@@ -189,7 +189,7 @@ fn add_claude(
             let mut raw = serde_json::to_vec_pretty(&value)
                 .map_err(|_| Error::fail("invalid marketplace settings"))?;
             raw.push(b'\n');
-            snapshot.publish_with_mv(&raw)?;
+            snapshot.publish(&raw)?;
         }
         installation::record(&actual, archive, &profile.archive_key, before.as_deref())
     };

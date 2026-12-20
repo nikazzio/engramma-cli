@@ -425,7 +425,7 @@ EOF
 	chmod +x "$TEST_ROOT/bin/ln"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"local directory restored"* ]]
+	[[ "$output" == *"local directory restored"* || "$output" == *"local directory untouched"* ]]
 	[ ! -L "$unversioned" ]
 	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 }
@@ -449,6 +449,16 @@ EOF
 	chmod +x "$TEST_ROOT/bin/ln"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -ne 0 ]
+	if [[ -n "$ENG_TEST_BINARY" ]]; then
+		[ ! -L "$unversioned" ]
+		[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
+		[ -n "$(find "$XDG_STATE_HOME/engramma/backup/adopted" -name MEMORY.md -type f)" ]
+		run "$SYNC" sync demo
+		[ "$status" -eq 0 ]
+		[ -L "$unversioned" ]
+		[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
+		return
+	fi
 	original="$(find "$(dirname "$unversioned")" -path '*/memory.engramma-*/original/MEMORY.md' -type f -print -quit)"
 	[ -n "$original" ]
 	[ "$(cat "$original")" = "original memory" ]

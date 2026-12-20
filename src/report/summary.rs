@@ -1,0 +1,240 @@
+use super::{Audit, Notice, RunLog, Style, config, wrap_words};
+use std::time::Duration;
+use unicode_width::UnicodeWidthStr;
+
+pub(crate) fn summary(
+    audits: &[Audit],
+    style: &Style,
+    log: &mut RunLog,
+    dry: bool,
+    verbose: bool,
+    failed: bool,
+) {
+    let width = 80;
+    summary_details(audits, style, verbose, width, log);
+    summary_outcome(audits, style, log, dry, failed, None, verbose, width);
+}
+
+fn group_notices<'a>(audits: &'a [Audit], status: &str) -> Vec<(String, Vec<&'a Notice>)> {
+    let place = |audit: &Audit, item: &Notice| {
+        let area = item.area.unwrap_or(&audit.name);
+        match &item.repo {
+            Some(repo) => format!("{area}/{repo}"),
+            None => area.to_owned(),
+        }
+    };
+    let mut places: Vec<(String, Vec<&Notice>)> = Vec::new();
+    for audit in audits {
+        for item in audit.items.iter().filter(|item| item.status == status) {
+            let name = place(audit, item);
+            if let Some((_, items)) = places.iter_mut().find(|(where_, _)| where_ == &name) {
+                items.push(item);
+            } else {
+                places.push((name, vec![item]));
+            }
+        }
+    }
+    places
+}
+
+pub(crate) fn summary_details(
+    audits: &[Audit],
+    style: &Style,
+    verbose: bool,
+    width: usize,
+    log: &mut RunLog,
+) {
+    log.line(&format!("\n {}\n", "─".repeat(width.saturating_sub(1))));
+    use std::io::{self, IsTerminal};
+    println!(
+        "\n {}\n",
+        style.brand_text(&"─".repeat(width.saturating_sub(1)))
+    );
+    for (status, label, icon) in [
+        ("done", "changed", style.ok(style.ok_icon())),
+        ("problem", "to fix", style.error(style.error_icon())),
+        ("local", "local changes and outdated repos", style.warning()),
+        ("warning", "warnings", style.info()),
+    ] {
+        let places = group_notices(audits, status);
+        if places.is_empty() {
+            continue;
+        }
+        if status == "done" {
+            let names = places
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            log.line(&format!(
+                " {} changed ({})  {names}",
+                style.ok_icon(),
+                places.len()
+            ));
+            let prefix = format!(
+                " {} {} {}  ",
+                icon,
+                style.ok("changed"),
+                style.dim(&format!("({})", places.len()))
+            );
+            let indent = " ".repeat(format!(" {label} ({})  ", places.len()).width() + 2);
+            for (index, line) in wrap_words(&names, width.saturating_sub(indent.len()))
+                .into_iter()
+                .enumerate()
+            {
+                println!("{}{line}", if index == 0 { &prefix } else { &indent });
+            }
+            println!();
+            continue;
+        }
+        let terminal_error = status == "problem" && !io::stdout().is_terminal();
+        let write = |line: &str| {
+            if terminal_error {
+                eprintln!("{line}");
+            } else {
+                println!("{line}");
+            }
+        };
+        let count = places.iter().map(|(_, items)| items.len()).sum::<usize>();
+        log.line(&format!(" {label} ({count})"));
+        write(&format!(
+            " {}{} {}",
+            if verbose {
+                String::new()
+            } else {
+                format!("{icon} ")
+            },
+            style.bold(&match status {
+                "problem" => style.error(label),
+                "local" => style.warn(label),
+                _ => style.cyan(label),
+            }),
+            style.dim(&format!("({count})"))
+        ));
+        let longest = places
+            .iter()
+            .map(|(name, _)| name.width())
+            .max()
+            .unwrap_or_default();
+        for (name, items) in places {
+            if verbose && status == "problem" {
+                let padding = " ".repeat(longest.saturating_sub(name.width()));
+                for item in &items {
+                    write(&format!(
+                        "   {}{padding}  {}",
+                        style.repo(&name),
+                        style.message(&item.message)
+                    ));
+                    if let Some(hint) = &item.suggestion {
+                        write(&format!(
+                            "       {} {}",
+                            style.dim(style.suggestion()),
+                            style.command(hint)
+                        ));
+                    }
+                }
+                continue;
+            }
+            for part in wrap_words(&name, width.saturating_sub(3)) {
+                write(&format!("   {}", style.repo(&part)));
+            }
+            for item in items {
+                for line in wrap_words(&style.message(&item.message), width.saturating_sub(5)) {
+                    write(&format!("     {}", style.text(&line)));
+                }
+                if let Some(suggestion) = &item.suggestion {
+                    // Align wrapped command lines under the command rather than the marker.
+                    for (index, line) in wrap_words(suggestion, width.saturating_sub(9))
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let marker = if index == 0 {
+                            style.dim(style.suggestion())
+                        } else {
+                            " ".into()
+                        };
+                        write(&format!("       {marker} {}", style.command(&line)));
+                    }
+                }
+            }
+        }
+        write("");
+    }
+    let mut commands = audits
+        .iter()
+        .flat_map(|audit| &audit.items)
+        .filter(|item| item.section == Some(crate::workstation_tools::OTHER_COMMANDS))
+        .peekable();
+    if commands.peek().is_some() {
+        println!(" {}", style.title(crate::workstation_tools::OTHER_COMMANDS));
+        for command in commands {
+            println!("   {}", command.message);
+        }
+        println!();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn summary_outcome(
+    audits: &[Audit],
+    style: &Style,
+    log: &mut RunLog,
+    dry: bool,
+    failed: bool,
+    elapsed: Option<Duration>,
+    verbose: bool,
+    width: usize,
+) {
+    let problems = count(audits, "problem");
+    let (outcome, icon) = if failed {
+        (
+            format!(
+                "{} problem{} to solve",
+                problems.max(1),
+                if problems > 1 { "s" } else { "" }
+            ),
+            style.warning(),
+        )
+    } else if dry {
+        ("dry run finished".into(), style.cyan(style.preview()))
+    } else if count(audits, "warning") + count(audits, "local") > 0 {
+        ("done with warnings".into(), style.warning())
+    } else {
+        ("all in place".into(), style.ok(style.ok_icon()))
+    };
+    let elapsed = elapsed.map_or_else(String::new, |time| format!("  · {}s", time.as_secs()));
+    if verbose {
+        let prefix = if failed { "done: " } else { "" };
+        let row = format!(" {prefix}{outcome}{elapsed}");
+        let dots = "·".repeat(width.saturating_sub(row.width() + 10));
+        let badge = if failed {
+            style.warn("[ WARN ]")
+        } else if dry {
+            style.cyan("[ DRY  ]")
+        } else if count(audits, "warning") + count(audits, "local") > 0 {
+            style.warn("[ WARN ]")
+        } else {
+            style.ok("[  OK  ]")
+        };
+        println!("{} {dots} {badge}", style.title(&row));
+    } else {
+        println!(" {icon} {}{}", style.title(&outcome), style.dim(&elapsed));
+    }
+    if (failed || verbose)
+        && let Some(path) = log.path()
+    {
+        println!(
+            "\n   {}",
+            style.dim(&format!("log: {}", config::short(path)))
+        );
+    }
+    log.line(&format!("\n {icon} {outcome}{elapsed}"));
+}
+
+fn count(audits: &[Audit], status: &str) -> usize {
+    audits
+        .iter()
+        .flat_map(|audit| &audit.items)
+        .filter(|notice| notice.status == status)
+        .count()
+}

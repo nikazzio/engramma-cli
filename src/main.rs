@@ -7,6 +7,7 @@ mod archive;
 mod archive_config;
 mod archive_push;
 mod archive_sync;
+mod cancellation;
 mod check;
 mod checkout;
 mod config;

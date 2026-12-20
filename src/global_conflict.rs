@@ -102,7 +102,7 @@ pub(crate) fn report(
     }
     if keep_local
         && archive_file
-            .publish_with_mv(local_file.bytes().unwrap_or_default())
+            .publish(local_file.bytes().unwrap_or_default())
             .is_err()
     {
         audit.notice(

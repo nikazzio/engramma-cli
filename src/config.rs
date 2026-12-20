@@ -369,14 +369,12 @@ impl Config {
             Some(text) => rewrite(text, s, value),
             None => rewrite(&template(), s, value),
         };
-        original
-            .replace_settings(updated.as_bytes())
-            .map_err(|error| {
-                Error::fail(format!(
-                    " {} cannot write {shown}: {error}",
-                    style.error("✗")
-                ))
-            })?;
+        original.publish(updated.as_bytes()).map_err(|error| {
+            Error::fail(format!(
+                " {} cannot write {shown}: {error}",
+                style.error("✗")
+            ))
+        })?;
         let message = match value {
             Some(v) => format!("{key} = {v} in {shown}"),
             None => format!("{key} removed from {shown}: default {}", s.default),

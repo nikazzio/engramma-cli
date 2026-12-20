@@ -208,7 +208,7 @@ pub(crate) fn add(archive: &Path, args: &[&str], style: &Style) -> Result<()> {
     }
     contents.push(b'\n');
     snapshot
-        .publish_with_mv(&contents)
+        .publish(&contents)
         .map_err(|_| failure(style, "writing the repo list failed"))?;
     println!(
         " {} {} added to {}",

@@ -1,8 +1,8 @@
 use crate::{
     Result, archive_push,
+    cancellation::Cancellation,
     config::ProjectRepository,
     git::Repository,
-    project_progress::Cancellation,
     workspace_checks::{Audit, Mode},
     workspace_environment::SshProbes,
 };

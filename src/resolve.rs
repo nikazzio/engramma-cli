@@ -10,7 +10,6 @@ use crate::{
     workspace_checks::{Inspector, Mode},
     workspace_environment::SshProbes,
 };
-use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
     fs,
     io::{self, BufRead, IsTerminal, Write},
@@ -227,6 +226,7 @@ fn review(archive: &Path, local: &Path, style: &Style) -> Result<bool> {
         let mut file = fs::File::create_new(folder.path().join(name))?;
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
         file.write_all(value)?;
+        file.sync_all()?;
     }
     let backup = folder.keep();
     writeln!(
@@ -247,26 +247,29 @@ fn review(archive: &Path, local: &Path, style: &Style) -> Result<bool> {
     }
 
     let target = physical[1 - chosen];
-    let parent = target
-        .parent()
-        .ok_or_else(|| Error::fail("missing destination parent"))?;
+    // Retain the old inode for editors holding an open descriptor. Linking before
+    // publication also leaves the destination intact if the backup cannot be made.
     let previous = backup.join("displaced");
-    let mut replacement = tempfile::Builder::new()
-        .prefix(".engramma-resolve-")
-        .tempfile_in(parent)?;
-    replacement.write_all(bytes[chosen])?;
-    replacement
-        .as_file()
-        .set_permissions(fs::metadata(target)?.permissions())?;
-    renameat_with(CWD, target, CWD, &previous, RenameFlags::NOREPLACE).map_err(io::Error::from)?;
-    let agrees = Snapshot::read(&previous)
-        .is_ok_and(|displaced| displaced.same_file(&originals[1 - chosen]));
-    if !agrees || fs::hard_link(replacement.path(), target).is_err() {
-        let _ = renameat_with(CWD, &previous, CWD, target, RenameFlags::NOREPLACE);
-        return Err(Error::fail(format!(
-            "The destination changed; review it again. Copies preserved in {}",
-            config::short(&backup)
-        )));
+    fs::hard_link(target, &previous)?;
+    let [archive_copy, computer_copy] = originals;
+    let (source, destination) = if chosen == 0 {
+        (archive_copy, computer_copy)
+    } else {
+        (computer_copy, archive_copy)
+    };
+    if !Snapshot::read(&previous)?.same_file(&destination) {
+        return Err(Error::fail(
+            "Files changed during review. Run resolve again.",
+        ));
     }
+    let contents = source
+        .bytes()
+        .ok_or_else(|| Error::fail("Missing source file"))?;
+    destination.publish(contents).map_err(|error| {
+        Error::fail(format!(
+            "Cannot replace the reviewed file ({error}). Copies preserved in {}",
+            config::short(&backup)
+        ))
+    })?;
     Ok(true)
 }
