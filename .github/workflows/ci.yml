@@ -58,12 +58,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
-      RUN_CLI_TESTS: ${{ github.event_name != 'pull_request' || (matrix.os == 'ubuntu-24.04' && needs.lint-and-unit.outputs.docs-only != 'true') }}
-      TARGET: x86_64-unknown-linux-musl
+      RUN_CLI_TESTS: ${{ github.event_name != 'pull_request' || (matrix.os != 'ubuntu-22.04' && needs.lint-and-unit.outputs.docs-only != 'true') }}
+      TARGET: ${{ matrix.os == 'ubuntu-24.04-arm' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
     steps:
       # Preserve the named, required status checks on every pull request.
       - name: Require lint and Python unit tests
@@ -113,7 +113,9 @@ jobs:
           binary="$PWD/dist/$archive/bin/eng"
           test "$("$binary" --version)" = "Engramma $version"
           bash scripts/check-distribution.sh "$TARGET"
-          ENG_TEST_BINARY="$PWD/target/$TARGET/release/eng" make test-bats
+      - name: Run CLI acceptance tests
+        if: env.RUN_CLI_TESTS == 'true' && matrix.os != 'ubuntu-24.04-arm'
+        run: ENG_TEST_BINARY="$PWD/target/$TARGET/release/eng" make test-bats
 
   contracts:
     name: Contracts and repository checks
