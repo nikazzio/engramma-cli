@@ -30,8 +30,18 @@ teardown() {
 	echo draft >"$WORKSPACE/beta/new.txt"
 	run_in_terminal 100 'beta\n\033\033' 'timeout 6 "$SYNC" check demo --browse --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Check diagnostics"*"1/2 visible"*"Next step"*"demo/beta status --short"*"Check diagnostics"*"1/2 visible"* ]]
+	[[ "$output" == *"Check diagnostics"*"2/4 visible"*"Checkout at check time"*"main · work only on this computer"*"Next step"*"demo/beta status --short"*"Check diagnostics"*"2/4 visible"* ]]
+	[[ "$output" == *"2 local"*"2 repos"* ]]
 	[[ "$output" == *$'\e[?25h\e[?1049l'* ]]
+}
+
+@test "check browse colors problems and keeps a clean repository inspectable" {
+	unlink "$WORKSPACE/docs"
+	run_in_terminal 110 'beta\n\033\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *$'\e[38;2;164;38;62m'*"To fix"* ]]
+	[[ "$output" == *$'\e[38;2;35;100;48m'*"Repository · demo/beta"* ]]
+	[[ "$output" == *"Checkout at check time"*"No diagnostics for this repository."* ]]
 }
 
 @test "check browse rejects redirected output and JSON" {

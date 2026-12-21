@@ -13,7 +13,7 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 | `eng`, `eng check` | Check the workstation and workspaces already present on it. |
 | `eng <ws>`, `eng check <ws>` | Check one workspace. |
 | `eng global`, `eng check global` | Check workstation configuration. |
-| `eng check [workspace] --browse` | Run the usual check, then open its diagnostics in an interactive terminal. Filter by repository or problem, press Enter to inspect a diagnosis and Esc to return or exit. |
+| `eng check [workspace] --browse` | Run the usual check, then open its diagnoses and checkout details in an interactive terminal. Filter by repository, status or problem. |
 | `eng check --refresh` | Fetch archive references and check SSH access to the repositories. |
 | `eng list [ws...]` | Show workspace paths and checkout status, including linked Git worktrees. |
 | <code>eng tools [ws &#124; global]</code> | List installed and missing tools. |
@@ -131,7 +131,7 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 Run `eng check studio` for the outcome and the workspaces and repositories inspected. The summary groups repeated diagnostics and shows the next step beside the message. Use `eng check studio -v` for successful checks, individual locations and their next steps.
 
-Run `eng check studio --browse` in an interactive terminal to review the same diagnostics by repository. Type to filter by location, problem or status, use the arrows to select a result and press Enter to open it. Use the arrows or Page Up and Page Down to scroll a detail. Esc returns to the filtered list with the same selection, then closes the list. Ctrl-U clears the filter. The command keeps the check's exit status when you close the view. For scripts, use `eng check studio --json`.
+Run `eng check studio --browse` in an interactive terminal to review the same diagnostics by repository. Type to filter by location, problem or status, use the arrows to select a result and press Enter to open it. Labels identify errors, local work and warnings. Details show the location, checkout state and next step when one is available. The list also includes checked repositories without diagnoses. Use the arrows or Page Up and Page Down to scroll a detail. Esc returns to the filtered list with the same selection, then closes the list. Ctrl-U clears the filter. The command keeps the check's exit status when you close the view. For scripts, use `eng check studio --json`.
 
 ### Follow a sync
 

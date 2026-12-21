@@ -271,19 +271,36 @@ pub(crate) fn multi(
     menu(title, labels, Menu::Multi(chosen), style)
 }
 
-pub(crate) fn inspect(title: &str, entries: &[(String, String)], style: &Style) -> Result<()> {
+pub(crate) type TextStyle = fn(&Style, &str) -> String;
+
+pub(crate) struct InspectEntry {
+    pub(crate) label: String,
+    pub(crate) title: String,
+    pub(crate) tone: TextStyle,
+    pub(crate) lines: Vec<(TextStyle, String)>,
+}
+
+pub(crate) fn inspect(
+    title: &str,
+    overview: &str,
+    entries: &[InspectEntry],
+    style: &Style,
+) -> Result<()> {
     let labels = entries
         .iter()
-        .map(|(label, _)| label.clone())
+        .map(|entry| entry.label.clone())
         .collect::<Vec<_>>();
-    menu(title, &labels, Menu::Inspect(entries), style)?;
+    menu(title, &labels, Menu::Inspect { entries, overview }, style)?;
     Ok(())
 }
 
 enum Menu<'a> {
     Select,
     Multi(&'a [usize]),
-    Inspect(&'a [(String, String)]),
+    Inspect {
+        entries: &'a [InspectEntry],
+        overview: &'a str,
+    },
 }
 
 fn draw(terminal: &mut Terminal, previous: &mut Vec<String>, rows: Vec<String>) -> io::Result<()> {
@@ -308,7 +325,7 @@ fn wait_for_key(terminal: &mut Terminal, size: (usize, usize)) -> Result<Key> {
     }
 }
 
-fn detail(terminal: &mut Terminal, title: &str, body: &str, style: &Style) -> Result<()> {
+fn detail(terminal: &mut Terminal, entry: &InspectEntry, style: &Style) -> Result<()> {
     let mut previous = Vec::new();
     let mut offset = 0usize;
     let mut last_width = 0;
@@ -318,14 +335,18 @@ fn detail(terminal: &mut Terminal, title: &str, body: &str, style: &Style) -> Re
         let columns = width.saturating_sub(1);
         if width != last_width {
             last_width = width;
-            lines = body
-                .lines()
-                .flat_map(|line| {
-                    if line.is_empty() {
+            lines = entry
+                .lines
+                .iter()
+                .flat_map(|(tone, text)| {
+                    let wrapped = if text.is_empty() {
                         vec![String::new()]
                     } else {
-                        report::wrap_words(line, columns)
-                    }
+                        text.lines()
+                            .flat_map(|line| report::wrap_words(line, columns))
+                            .collect()
+                    };
+                    wrapped.into_iter().map(|line| (*tone, line))
                 })
                 .collect();
         }
@@ -333,14 +354,14 @@ fn detail(terminal: &mut Terminal, title: &str, body: &str, style: &Style) -> Re
         let last = lines.len().saturating_sub(page);
         offset = offset.min(last);
         let mut rows = vec![String::new(); height];
-        rows[0] = style.title(&fit(title, columns));
-        for (row, line) in rows
+        rows[0] = (entry.tone)(style, &fit(&entry.title, columns));
+        for (row, (tone, line)) in rows
             .iter_mut()
             .skip(1)
             .take(page)
             .zip(lines.iter().skip(offset))
         {
-            *row = fit(line, columns);
+            *row = tone(style, &fit(line, columns));
         }
         if height > 1 {
             let shown = lines.len().min(offset + page);
@@ -390,7 +411,12 @@ fn menu(
     let mut help = false;
     loop {
         let (height, width) = terminal.size();
-        let page = height.saturating_sub(4).max(1);
+        let overview = match mode {
+            Menu::Inspect { overview, .. } if height >= 6 => Some(overview),
+            _ => None,
+        };
+        let first = if overview.is_some() { 4 } else { 3 };
+        let page = height.saturating_sub(first + 1).max(1);
         let needle = query.to_lowercase();
         let matching: Vec<_> = folded
             .iter()
@@ -418,12 +444,20 @@ fn menu(
             Style::title,
             &format!("{title}   {}/{} visible", matching.len(), labels.len()),
         );
-        row(2, plain, &format!("Type to filter: {query}"));
+        if let Some(overview) = overview {
+            row(2, Style::dim, overview);
+        }
+        row(first - 1, plain, &format!("Type to filter: {query}"));
         for (index, &label) in matching.iter().enumerate().skip(start).take(page) {
             let selected = index == cursor;
+            let tone = match mode {
+                Menu::Inspect { entries, .. } => entries[label].tone,
+                _ if selected => selected_row,
+                _ => plain,
+            };
             row(
-                index - start + 3,
-                if selected { selected_row } else { plain },
+                index - start + first,
+                tone,
                 &format!(
                     "{} {}{}",
                     if selected { ">" } else { " " },
@@ -441,7 +475,11 @@ fn menu(
             );
         }
         if matching.is_empty() {
-            row(3, plain, "No matches. Press Ctrl-U to clear the filter.");
+            row(
+                first,
+                plain,
+                "No matches. Press Ctrl-U to clear the filter.",
+            );
         }
         row(
             height,
@@ -460,9 +498,8 @@ fn menu(
             Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),
             Key::Enter if !matching.is_empty() => {
                 let index = matching[cursor];
-                if let Menu::Inspect(entries) = mode {
-                    let (title, body) = &entries[index];
-                    detail(&mut terminal, title, body, style)?;
+                if let Menu::Inspect { entries, .. } = mode {
+                    detail(&mut terminal, &entries[index], style)?;
                     previous.clear();
                 } else {
                     return Ok(Some(vec![index]));
