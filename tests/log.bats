@@ -23,7 +23,7 @@ teardown() {
 }
 
 @test "log opens the latest report and restores the terminal on Escape" {
-	run_in_terminal 100 '\e' '"$SYNC" log'
+	run_in_terminal 100 '\e' 'timeout 6 "$SYNC" log'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Latest log"*"check · studio · done with warnings"* ]]
 	[[ "$output" == *"Latest details"* ]]

@@ -77,3 +77,54 @@ teardown() {
 	[[ "$output" == *"Review sync selection"*"Apply sync to demo/alpha"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
+
+@test "an implicit terminal report falls back without a controlling terminal" {
+	run_in_terminal 110 '' 'timeout 6 setsid --wait "$SYNC" sync demo --dry-run'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"dry run finished"* && "$output" != *$'\e[?1049h'* ]]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "sync report counts deleted branches separately from checkout changes" {
+	"$SYNC" sync demo >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/finished
+	run_in_terminal 120 '\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" sync demo --prune'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"0 changed repos"*"1 local branch deleted"* ]]
+	[[ "$output" == *"alpha: local branch issue/finished deleted"* ]]
+	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
+}
+
+@test "Ctrl+C in the completed sync report closes it without changing the saved outcome" {
+	export TEST_ROOT
+	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
+		{ for ((i=0; i<100; i++)); do
+			if test -f "$TEST_ROOT/sync-terminal" && grep -q "visible" "$TEST_ROOT/sync-terminal"; then
+				printf "\003"
+				break
+			fi
+			sleep 0.05
+		done; } | timeout 8 script -qefc "\"$SYNC\" sync demo" "$TEST_ROOT/sync-terminal"
+	'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *$'\e[?1049l'*"all in place"* ]]
+	run "$SYNC" log
+	[[ "$output" == *"all in place"* && "$output" != *"result 130"* ]]
+}
+
+@test "an external SIGINT after sync completes preserves the operation outcome" {
+	export TEST_ROOT
+	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
+		{ for ((i=0; i<100; i++)); do
+			if test -f "$TEST_ROOT/sync-terminal" && grep -q "visible" "$TEST_ROOT/sync-terminal"; then
+				kill -INT "$(cat "$TEST_ROOT/eng.pid")"
+				break
+			fi
+			sleep 0.05
+		done; } | timeout 8 script -qefc '"'"'echo $$ >"$TEST_ROOT/eng.pid"; exec env --default-signal=INT "$SYNC" sync demo'"'"' "$TEST_ROOT/sync-terminal"
+	'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *$'\e[?1049l'*"all in place"* ]]
+	run "$SYNC" log
+	[[ "$output" == *"all in place"* && "$output" != *"result 130"* ]]
+}

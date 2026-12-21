@@ -133,9 +133,9 @@ pub(crate) fn apply(
     config: &Config,
     requested: bool,
     non_interactive: bool,
-) -> Result<()> {
+) -> Result<usize> {
     if audit.stopped() {
-        return Ok(());
+        return Ok(0);
     }
     let mut candidates: BTreeMap<&str, Vec<&Branch>> = BTreeMap::new();
     for branch in branches {
@@ -150,7 +150,7 @@ pub(crate) fn apply(
         }
     }
     if candidates.is_empty() || audit.stopped() {
-        return Ok(());
+        return Ok(0);
     }
     let interactive = can_prompt(config, non_interactive);
     let choices = if requested {
@@ -176,7 +176,7 @@ pub(crate) fn apply(
                 let mut selected = Vec::new();
                 for (repo, branches) in candidates {
                     if audit.stopped() {
-                        return Ok(());
+                        return Ok(0);
                     }
                     if matches!(answer(&mut tty, &format!("{repo}: delete the local branches {}? [y/N]", names(&branches)))?.as_str(), "y" | "yes") {
                         selected.extend(branches);
@@ -201,8 +201,9 @@ pub(crate) fn apply(
                 audit.name
             ),
         );
-        return Ok(());
+        return Ok(0);
     };
+    let mut deleted = 0;
     for choice in choices {
         if audit.stopped() {
             break;
@@ -228,6 +229,7 @@ pub(crate) fn apply(
             .status()
             .is_ok_and(|status| status.success())
         {
+            deleted += 1;
             audit.notice(
                 None,
                 "done",
@@ -244,7 +246,7 @@ pub(crate) fn apply(
             );
         }
     }
-    Ok(())
+    Ok(deleted)
 }
 
 fn names(branches: &[&Branch]) -> String {

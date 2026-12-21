@@ -329,11 +329,7 @@ impl<'a> Options<'a> {
             ),
             "save" => save::run(self.directory, args, &config, &style, self.plain),
             "status" => {
-                use std::io::{self, IsTerminal};
-                let interactive = !self.plain
-                    && !self.non_interactive
-                    && io::stdin().is_terminal()
-                    && io::stdout().is_terminal()
+                let interactive = terminal_prompt::interactive(self.non_interactive || self.plain)
                     && config::variable("TERM").is_some_and(|term| term != "dumb");
                 let mode = status::mode(args, interactive)?;
                 status::report(&archive::select(self.directory)?, &config, &style, mode)

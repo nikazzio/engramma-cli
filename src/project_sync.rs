@@ -176,6 +176,7 @@ struct SyncRun {
     completed: HashSet<String>,
     changed: Vec<String>,
     verify: Vec<String>,
+    finished: bool,
     delivery: archive_sync::SendProgress,
 }
 
@@ -505,15 +506,16 @@ pub(crate) fn run(
         directory.as_deref(),
         &mut log,
         &mut memory,
-        non_interactive,
+        !interactive,
         &cancel,
         &mut run,
         guard,
     );
-    if outcome.is_err() || cancel.stopped() {
+    let cancellation = if run.finished { Ok(()) } else { cancel.check() };
+    if outcome.is_err() || cancellation.is_err() {
         memory.finish(&mut log);
     }
-    let outcome = if let Err(error) = cancel.check() {
+    let outcome = if let Err(error) = cancellation {
         run.interrupted(&mut log);
         log.line(&format!(
             " Sync elapsed · {:.3}s",
@@ -523,7 +525,9 @@ pub(crate) fn run(
     } else {
         outcome
     };
-    if let Err(error) = &outcome {
+    if let Err(error) = &outcome
+        && (!run.finished || error.code == 1)
+    {
         log.line(&format!("Engramma · sync · result {}", error.code));
     }
     outcome
@@ -736,7 +740,9 @@ fn sync(
     } else {
         None
     };
-    let mut preview = args.screen.then(|| preview::Preview::new(args.dry));
+    let mut preview = args
+        .screen
+        .then(|| preview::Preview::new(args.dry, verbose));
     let inspector = workspace_checks::Inspector {
         archive,
         config,
@@ -991,7 +997,7 @@ fn sync(
             }
             result
         } else {
-            Ok(())
+            Ok(0)
         };
         for notice in &audit.items {
             if notice.status == "done" && !notice.message.starts_with("cloned ·") {
@@ -1009,12 +1015,12 @@ fn sync(
             memory.excluded_worktree(log, archive, &job.name, args.repo);
         }
         cancel.check()?;
-        prune?;
+        let deleted_branches = prune?;
         if asks_prune && args.screen && job_index + 1 < jobs.len() {
             browser = Some(open_browser()?);
         }
         if let Some(preview) = &mut preview {
-            preview.workspace(&audit, count > 0);
+            preview.workspace(&audit, count > 0, deleted_branches);
         } else {
             failures |=
                 crate::report::sync_audit(&audit, style, log, width, verbose, args.repo, true);
@@ -1087,6 +1093,8 @@ fn sync(
             ));
         }
     }
+    cancel.check()?;
+    run.finished = true;
     drop(guard);
     let elapsed = activity.elapsed();
     let mut browse_result = Ok(());

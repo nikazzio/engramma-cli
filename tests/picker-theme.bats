@@ -162,3 +162,9 @@ teardown() {
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"--browse requires an interactive terminal"* ]]
 }
+
+@test "verbose check details show checks that passed inside the interactive report" {
+	run_in_terminal 110 '\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo -v'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Workspace diagnostics"*"Passed"*"localhost.demo.test in the hosts file"* ]]
+}

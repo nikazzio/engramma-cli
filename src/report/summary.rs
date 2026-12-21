@@ -125,6 +125,7 @@ fn browse_entry(
     audit: &Audit,
     repo: Option<&str>,
     checkout: Option<&Notice>,
+    verbose: bool,
     style: &Style,
 ) -> InspectEntry {
     let (mut counts, mut lines, mut tone) =
@@ -148,6 +149,20 @@ fn browse_entry(
     let attention = counts.iter().any(|&count| count > 0);
     if !attention {
         lines.push((Style::ok, "No diagnostics for this selection.".into()));
+    }
+    if verbose {
+        for item in audit
+            .items
+            .iter()
+            .filter(|item| item.repo.as_deref() == repo)
+        {
+            let (heading, tone): (&str, TextStyle) = match item.status {
+                "fine" | "done" | "current" => ("Passed", Style::ok),
+                "info" => ("Info", Style::dim),
+                _ => continue,
+            };
+            append_diagnosis(&mut lines, item, heading, tone, style);
+        }
     }
     if repo.is_some() && checkout.is_none() {
         lines.extend(location_lines(audit, repo, None, style));
@@ -199,6 +214,7 @@ pub(crate) fn browse_findings(
     scope: &str,
     missing: &[&str],
     workspaces: &[&str],
+    verbose: bool,
     style: &Style,
 ) -> crate::Result<()> {
     let mut entries = Vec::new();
@@ -209,7 +225,7 @@ pub(crate) fn browse_findings(
         for (total, count) in counts.iter_mut().zip(own_counts) {
             *total += count;
         }
-        let mut entry = browse_entry(audit, None, None, style);
+        let mut entry = browse_entry(audit, None, None, verbose, style);
         let mut names = audit
             .repos
             .iter()
@@ -220,8 +236,8 @@ pub(crate) fn browse_findings(
         names.dedup();
         repositories += names.len();
         if !names.is_empty() {
-            if entry.attention {
-                let mut workspace = browse_entry(audit, None, None, style);
+            if entry.attention || verbose {
+                let mut workspace = browse_entry(audit, None, None, verbose, style);
                 workspace.label = "Workspace diagnostics".into();
                 workspace.title = workspace.label.clone();
                 entry.children.push(workspace);
@@ -231,7 +247,7 @@ pub(crate) fn browse_findings(
                     .repos
                     .iter()
                     .find(|item| item.repo.as_deref() == Some(name));
-                let mut repository = browse_entry(audit, Some(name), checkout, style);
+                let mut repository = browse_entry(audit, Some(name), checkout, verbose, style);
                 repository.title = name.to_owned();
                 entry.children.push(repository);
             }

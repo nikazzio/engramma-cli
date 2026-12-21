@@ -145,6 +145,7 @@ pub(crate) fn run(
                     "Archive unavailable",
                     &[],
                     &[],
+                    verbose,
                     style,
                 )?;
                 crate::report::summary_outcome(
@@ -534,12 +535,14 @@ pub(crate) fn run(
     } else {
         audits.extend(group_audits);
         if let Some(browser) = browser {
+            cancel.check()?;
             let browse_result = crate::report::browse_findings(
                 browser,
                 &audits,
                 &format!("{source} · {scope}"),
                 &missing,
                 &names,
+                verbose,
                 style,
             );
             let mut memory = crate::memory_report::MemoryReport::default();
@@ -558,7 +561,6 @@ pub(crate) fn run(
                 false,
                 width,
             );
-            cancel.check()?;
             return if failed { Err(Error::fail("")) } else { Ok(()) };
         }
         if !verbose {

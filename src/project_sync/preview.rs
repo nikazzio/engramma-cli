@@ -104,20 +104,24 @@ impl Action {
 
 pub(super) struct Preview {
     dry: bool,
+    verbose: bool,
     workspace_repos: Vec<(Action, InspectEntry)>,
     entries: Vec<InspectEntry>,
     totals: BTreeMap<Action, usize>,
     workspaces: usize,
+    deleted_branches: usize,
 }
 
 impl Preview {
-    pub(super) fn new(dry: bool) -> Self {
+    pub(super) fn new(dry: bool, verbose: bool) -> Self {
         Self {
             dry,
+            verbose,
             workspace_repos: Vec::new(),
             entries: Vec::new(),
             totals: BTreeMap::new(),
             workspaces: 0,
+            deleted_branches: 0,
         }
     }
 
@@ -166,11 +170,11 @@ impl Preview {
             ));
         }
         for item in context() {
-            attention |= append_notice(&mut lines, item);
+            attention |= append_notice(&mut lines, item, self.verbose);
         }
         if !clone {
             for item in git_items {
-                attention |= append_notice(&mut lines, item);
+                attention |= append_notice(&mut lines, item, self.verbose);
             }
         }
         let entry = InspectEntry {
@@ -184,15 +188,27 @@ impl Preview {
         self.workspace_repos.push((action, entry));
     }
 
-    pub(super) fn workspace(&mut self, audit: &Audit, has_repositories: bool) {
+    pub(super) fn workspace(
+        &mut self,
+        audit: &Audit,
+        has_repositories: bool,
+        deleted_branches: usize,
+    ) {
         self.workspaces += 1;
+        self.deleted_branches += deleted_branches;
         let mut lines: Vec<(TextStyle, String)> = vec![(
             Style::file,
             format!("Path   {}", config::short(&audit.directory)),
         )];
+        let mut notices = audit
+            .items
+            .iter()
+            .filter(|item| item.repo.is_none())
+            .collect::<Vec<_>>();
+        notices.sort_by_key(|notice| matches!(notice.status, "fine" | "info"));
         let mut attention = false;
-        for item in audit.items.iter().filter(|item| item.repo.is_none()) {
-            attention |= append_notice(&mut lines, item);
+        for item in notices {
+            attention |= append_notice(&mut lines, item, self.verbose || item.status == "info");
         }
         let mut repos = std::mem::take(&mut self.workspace_repos);
         repos.sort_by_key(|(action, _)| *action);
@@ -201,13 +217,13 @@ impl Preview {
             .map(|(_, entry)| entry)
             .collect::<Vec<_>>();
         let count = children.len();
-        if attention && !children.is_empty() {
+        if lines.len() > 1 && !children.is_empty() {
             children.insert(
                 0,
                 InspectEntry {
-                    label: "Workspace diagnostics".into(),
-                    title: "Workspace diagnostics".into(),
-                    tone: Style::warn,
+                    label: "Workspace details".into(),
+                    title: "Workspace details".into(),
+                    tone: if attention { Style::warn } else { Style::text },
                     attention,
                     lines: lines.clone(),
                     children: Vec::new(),
@@ -253,7 +269,7 @@ impl Preview {
         let mut attention = push_started && !push_confirmed;
         if let Some(audit) = audit {
             for item in &audit.items {
-                attention |= append_notice(&mut lines, item);
+                attention |= append_notice(&mut lines, item, self.verbose);
             }
         }
         self.entries.push(InspectEntry {
@@ -269,13 +285,25 @@ impl Preview {
     pub(super) fn overview(&self) -> String {
         let count = |action| self.totals.get(&action).copied().unwrap_or_default();
         if !self.dry {
-            return format!(
-                "{} blocked · {} skipped · {} changed · {} up to date",
+            let mut overview = format!(
+                "{} blocked · {} skipped · {} changed repos · {} up to date",
                 count(Action::Blocked),
                 count(Action::Skipped),
                 count(Action::Changed),
                 count(Action::Unchanged)
             );
+            if self.deleted_branches > 0 {
+                let noun = if self.deleted_branches == 1 {
+                    "branch"
+                } else {
+                    "branches"
+                };
+                overview.push_str(&format!(
+                    " · {} local {noun} deleted",
+                    self.deleted_branches
+                ));
+            }
+            return overview;
         }
         format!(
             "{} blocked · {} skipped · {} clone · {} update · {} remote check",
@@ -303,7 +331,7 @@ impl Preview {
     }
 }
 
-fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice) -> bool {
+fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose: bool) -> bool {
     let (heading, tone): (&str, TextStyle) = match notice.status {
         "planned" => ("Planned", Style::cyan),
         "done" => ("Changed", Style::ok),
@@ -311,6 +339,8 @@ fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice) -> bool 
         "problem" => ("To fix", Style::error),
         "local" | "skipped" => ("Skipped", Style::warn),
         "warning" | "incomplete" => ("Warning", Style::warn),
+        "fine" if verbose => ("Passed", Style::ok),
+        "info" if verbose && notice.safe_message.is_none() => ("Info", Style::dim),
         _ => return false,
     };
     lines.extend([
@@ -324,5 +354,5 @@ fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice) -> bool 
             (Style::command, hint.clone()),
         ]);
     }
-    notice.status != "current"
+    !matches!(notice.status, "current" | "fine" | "info")
 }

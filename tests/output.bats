@@ -126,22 +126,22 @@ for row in rows:
 	[[ "$output" =~ "symlink missing  [ WARN ]" ]] || [[ "$output" =~ "symlink missing "\ +"[ WARN ]" ]]
 }
 
-@test "in a tall terminal results are printed only once" {
-	command -v script >/dev/null || skip "script not installed"
-	run env -u CI -u NO_COLOR TERM=xterm-256color script -qec "stty rows 40 cols 100; \"$SYNC\" sync demo" /dev/null
+@test "in a tall terminal results stay in one screen and the preamble is printed once" {
+	run_in_terminal 100 '\033[C\033[D\033' 'stty rows 40; timeout 6 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
 	[ "$(grep -o 'WORKSPACE' <<<"$output" | wc -l)" -eq 1 ]
 	[ "$(grep -o 'set up this computer' <<<"$output" | wc -l)" -eq 1 ]
+	local opening=$'\e[?1049h'
+	[[ "${output#*"$opening"}" != *"$opening"* ]]
 	[[ "$output" == *"archive"*"demo"*"alpha"*"all in place"* ]]
 }
 
-@test "in a short terminal the header scrolls with the rest" {
-	command -v script >/dev/null || skip "script not installed"
-	run env -u CI -u NO_COLOR TERM=xterm-256color script -qec "stty rows 14 cols 100; \"$SYNC\" sync demo" /dev/null
+@test "in a short terminal sync keeps the summary and restores the terminal" {
+	run_in_terminal 100 '\033' 'stty rows 14; timeout 6 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
-	[[ "$output" == *"all in place"* ]]
+	[[ "$output" == *"Workspace sync · 1 workspace · 2 repos"*$'\e[?1049l'*"all in place"* ]]
 }
 
 @test "compact check puts the outcome before the diagnostics" {
