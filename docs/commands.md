@@ -127,15 +127,25 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 ## Output and logs
 
-The check summary starts with the outcome and the workspaces and repositories inspected. The standard report groups repeated diagnostics and shows the next step beside the message. Use `eng check --browse` to inspect the exact diagnosis and remedy for each location. Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. `FORCE_COLOR` or `CLICOLOR_FORCE` keeps colors in a pipe. The `color`, `density`, `width` and `progress` settings change the default output, see [Configuration](configuration.md). Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
+### Review diagnostics
 
-Sync progress counts repositories once their checkout work reaches an outcome. During parallel fetches and clones, the progress display shows the number of active operations by type and identifies the longest active operation. The log records the start, duration and outcome of each repository operation and the total duration. Operation durations can overlap.
+Run `eng check studio` for the outcome and the workspaces and repositories inspected. The summary groups repeated diagnostics and shows the next step beside the message. Use `eng check studio -v` for successful checks, individual locations and their next steps.
 
-Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, repository work still pending and any unconfirmed archive push. An unconfirmed push may have reached the remote.
+Run `eng check studio --browse` in an interactive terminal to review the same diagnostics by repository. Type to filter by location, problem or status, use the arrows to select a result and press Enter to open it. Use the arrows or Page Up and Page Down to scroll a detail. Esc returns to the filtered list with the same selection, then closes the list. Ctrl-U clears the filter. The command keeps the check's exit status when you close the view. For scripts, use `eng check studio --json`.
 
-A dry run uses the last known local Git references. It shows changes it can determine from those references and identifies checks the real sync performs against the remote.
+### Follow a sync
 
-Interactive file comparisons, installer commands, and raw Git and installer output stay out of the log. The log records operation results and omits URLs. Review paths and names before sharing a log.
+Run `eng sync studio --dry-run` to preview changes using the last known local Git references. The preview shows the changes those references imply and identifies checks the real sync performs against the remote.
+
+During a real sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. Use `--plain` or `--color=never` for a static report. The summary stays visible after the progress display closes.
+
+Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, pending repository work and any unconfirmed archive push. An unconfirmed push may have reached the remote. Run `eng check --refresh` to update the archive references before deciding what to retry.
+
+### Read the log
+
+Check, setup, sync, save and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Run `eng log` to open the latest one. The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap.
+
+Recent logs are readable by their owner. The log omits URLs, interactive comparisons, installer commands and raw Git or installer output. Review paths and names before sharing a log. The `color`, `density`, `width` and `progress` settings control the display. See [Configuration](configuration.md).
 
 ### JSON output
 

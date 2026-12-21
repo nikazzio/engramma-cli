@@ -38,8 +38,15 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 |---|---|
 | SSH authentication failed | Load the appropriate key with `ssh-add`, then retry. |
 | A repository is skipped | Check for uncommitted files, an active branch, or detached HEAD. |
+| A sync was interrupted | Read the changed and pending items in the summary. If archive delivery is unconfirmed, run `eng check --refresh` before retrying. |
 | The default branch is wrong | Add the correct branch as the third field in `repos.txt`. |
 | A hostname is missing | Add the suggested entry to the hosts file. On WSL, this can be the Windows hosts file. |
 | mise is missing or inactive | Install and activate [mise](tools.md#set-up-mise) in your shell. |
 | A plugin or marketplace is missing | Check the declaration and run `eng setup` for the selected agent. |
 | A shared skill is unversioned | Move it into the archive or list it in `skills-ignore.txt`. |
+
+### Node checks
+
+If a repository declares Node in its `.nvmrc`, open that repository before checking the version. Run `mise ls node` if it uses mise, or `node --version` to check the Node executable on your current PATH. Compare the result with the major version reported by Engramma.
+
+Engramma runs the mise probe offline with automatic installation disabled. If the diagnostic reports a startup error, check that the named executable is available. If mise or Node reports an execution error, resolve that message in the affected repository and rerun `eng check`. Use the installation steps in [Tools](tools.md) when the required version is missing.
