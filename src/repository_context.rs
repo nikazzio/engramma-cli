@@ -598,8 +598,10 @@ pub(crate) fn inspect(
         });
         (if problem { "warning" } else { "fine" }, branch.to_owned())
     } else {
+        let path = crate::style::shell_path(repo);
         for item in details {
-            audit.notice(Some(name), "local", item);
+            audit.notice(Some(name), "local", item.message);
+            audit.suggest(format!("git -C {path} {}", item.git_command));
         }
         ("warning", format!("{branch} · work only on this computer"))
     };

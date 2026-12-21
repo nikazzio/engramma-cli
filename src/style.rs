@@ -41,9 +41,16 @@ pub(crate) fn shell_quote(value: &str) -> String {
 pub(crate) struct Style {
     enabled: bool,
     pub(crate) plain: bool,
-    mocha: bool,
+    palette: Palette,
     warning: &'static str,
     icons: Icons,
+}
+
+#[derive(Clone, Copy)]
+enum Palette {
+    Basic,
+    Mocha,
+    Light,
 }
 
 #[derive(Clone, Copy)]
@@ -113,21 +120,27 @@ impl Style {
         Self {
             enabled,
             plain,
-            mocha,
+            palette: if theme == "light" {
+                Palette::Light
+            } else if mocha {
+                Palette::Mocha
+            } else {
+                Palette::Basic
+            },
             warning,
             icons,
         }
     }
 
-    fn paint(&self, text: &str, basic: &str, rgb: &str, bold: bool) -> String {
+    fn paint(&self, text: &str, basic: &str, dark: &str, light: &str, bold: bool) -> String {
         if !self.enabled {
             return text.into();
         }
         let prefix = if bold { "\x1b[1m" } else { "" };
-        let code = if self.mocha {
-            format!("38;2;{rgb}")
-        } else {
-            basic.into()
+        let code = match self.palette {
+            Palette::Basic => basic.to_owned(),
+            Palette::Mocha => format!("38;2;{dark}"),
+            Palette::Light => format!("38;2;{light}"),
         };
         format!("{prefix}\x1b[{code}m{text}\x1b[0m")
     }
@@ -160,34 +173,34 @@ impl Style {
         self.warn(self.warning)
     }
     pub(crate) fn ok(&self, text: &str) -> String {
-        self.paint(text, "92", "166;227;161", false)
+        self.paint(text, "92", "166;227;161", "35;100;48", false)
     }
     pub(crate) fn rule(&self, text: &str) -> String {
-        self.paint(text, "90", "88;91;112", false)
+        self.paint(text, "90", "88;91;112", "105;113;127", false)
     }
     pub(crate) fn changed(&self, text: &str) -> String {
-        self.paint(text, "36", "148;226;213", false)
+        self.paint(text, "36", "148;226;213", "14;105;98", false)
     }
     pub(crate) fn dim(&self, text: &str) -> String {
-        self.paint(text, "37", "127;132;156", false)
+        self.paint(text, "37", "127;132;156", "88;96;111", false)
     }
     pub(crate) fn text(&self, text: &str) -> String {
-        self.paint(text, "39", "205;214;244", false)
+        self.paint(text, "39", "205;214;244", "39;46;62", false)
     }
     pub(crate) fn title(&self, text: &str) -> String {
-        self.paint(text, "97", "180;190;254", true)
+        self.paint(text, "97", "180;190;254", "52;65;158", true)
     }
     pub(crate) fn reference(&self, text: &str) -> String {
-        self.paint(text, "95", "245;194;231", false)
+        self.paint(text, "95", "245;194;231", "135;49;106", false)
     }
     pub(crate) fn warn(&self, text: &str) -> String {
-        self.paint(text, "93", "249;226;175", false)
+        self.paint(text, "93", "249;226;175", "121;81;4", false)
     }
     pub(crate) fn cyan(&self, text: &str) -> String {
-        self.paint(text, "96", "137;220;235", false)
+        self.paint(text, "96", "137;220;235", "17;102;126", false)
     }
     pub(crate) fn command(&self, text: &str) -> String {
-        self.paint(text, "96", "148;226;213", false)
+        self.paint(text, "96", "148;226;213", "14;105;98", false)
     }
     pub(crate) fn bold(&self, text: &str) -> String {
         if self.enabled {
@@ -196,6 +209,9 @@ impl Style {
             text.to_owned()
         }
     }
+    pub(crate) fn uses_color(&self) -> bool {
+        self.enabled
+    }
     pub(crate) fn brand(&self) -> String {
         self.brand_text("engramma")
     }
@@ -203,8 +219,9 @@ impl Style {
         if !self.enabled {
             return text.to_owned();
         }
-        let colors = if self.mocha {
-            [
+        let colors = match self.palette {
+            Palette::Light => return self.title(text),
+            Palette::Mocha => [
                 "255;60;200",
                 "255;90;230",
                 "225;120;255",
@@ -213,11 +230,10 @@ impl Style {
                 "80;210;255",
                 "40;235;255",
                 "60;255;220",
-            ]
-        } else {
-            [
+            ],
+            Palette::Basic => [
                 "1;95", "1;95", "1;95", "1;95", "1;94", "1;94", "1;96", "1;96",
-            ]
+            ],
         };
         let mut brand = String::from("\x1b[1m");
         let width = text.chars().count();
@@ -225,7 +241,11 @@ impl Style {
         for (index, letter) in text.chars().enumerate() {
             let color = colors[index * colors.len() / width];
             if color != previous {
-                brand.push_str(if self.mocha { "\x1b[38;2;" } else { "\x1b[" });
+                brand.push_str(if matches!(self.palette, Palette::Mocha) {
+                    "\x1b[38;2;"
+                } else {
+                    "\x1b["
+                });
                 brand.push_str(color);
                 brand.push('m');
                 previous = color;
@@ -282,12 +302,12 @@ impl Style {
         }
     }
     pub(crate) fn repo(&self, text: &str) -> String {
-        self.paint(text, "95", "203;166;247", true)
+        self.paint(text, "95", "203;166;247", "97;55;153", true)
     }
     pub(crate) fn file(&self, text: &str) -> String {
-        self.paint(text, "93", "250;179;135", false)
+        self.paint(text, "93", "250;179;135", "139;62;22", false)
     }
     pub(crate) fn error(&self, text: &str) -> String {
-        self.paint(text, "91", "243;139;168", false)
+        self.paint(text, "91", "243;139;168", "164;38;62", false)
     }
 }

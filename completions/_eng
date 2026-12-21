@@ -15,18 +15,20 @@ workspaces=()
 [[ -n $dir ]] && workspaces=($dir/workspaces/*(N/:t))
 option_list=('--version:program version' '--plain:static output' '--color:auto, always or never' '--non-interactive:skip the questions' '-h:help' '--help:help')
 if (( CURRENT == offset )); then
-	option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed' '--refresh:update the remote state' '--json:result as JSON')
+	option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed' '--refresh:update the remote state' '--browse:inspect check results' '--json:result as JSON')
 	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
 else
 	case $words[offset] in
+		config) option_list+=('--all:show effective workstation configuration') ;;
 		save) option_list+=('--require-push:require confirmation from the remote') ;;
 		status) option_list+=('--browse:inspect project details' '-v:compare projects with remote' '--verbose:compare projects with remote' '--short:one line for a status line') ;;
 		init) option_list+=('-n:show without running' '--dry-run:show without running') ;;
-		sync|setup|detach) option_list+=('-n:show without running' '--dry-run:show without running') ;&
+		sync) option_list+=('--browse:inspect the local sync preview with --dry-run') ;&
+		setup|detach) option_list+=('-n:show without running' '--dry-run:show without running') ;&
 		check) option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed') ;;
 	esac
 	if [[ $words[offset] == (check|global) ]]; then
-		option_list+=('--refresh:update the remote state' '--json:result as JSON')
+		option_list+=('--refresh:update the remote state' '--browse:inspect check results' '--json:result as JSON')
 	elif [[ $words[offset] == list ]]; then
 		option_list+=('--json:result as JSON')
 	elif [[ $words[offset] == search ]]; then
@@ -79,22 +81,16 @@ elif [[ $words[offset] == (save|sync|check) ]]; then
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/
 elif [[ $words[offset] == config ]]; then
-	# Configuration keys and settings with a fixed set of values.
-	local -a keys=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep context_budget_bytes)
+	local -a candidates
 	case "$(( CURRENT - offset )):$words[offset+1]" in
-		1:*) compadd path get set unset edit ;;
-		2:get | 2:set | 2:unset) compadd $keys ;;
+		1:*) compadd -- path get set unset edit --all ;;
+		2:get | 2:set | 2:unset)
+			candidates=("${(@f)$("${commands[$service]}" --config-candidates 2>/dev/null)}")
+			(( ${#candidates} )) && compadd -- "${candidates[@]}"
+			;;
 		3:set)
-			case $words[offset+2] in
-				parallel | courier) compadd true false ;;
-				icons) compadd auto nerd unicode ascii ;;
-				theme) compadd auto mocha basic ;;
-				color) compadd auto always never ;;
-				density) compadd compact detailed ;;
-				progress) compadd live plain ;;
-				prune) compadd ask never ;;
-				session_start) compadd manual off check update ;;
-			esac
+			candidates=("${(@f)$("${commands[$service]}" --config-candidates "$words[offset+2]" 2>/dev/null)}")
+			(( ${#candidates} )) && compadd -- "${candidates[@]}"
 			;;
 	esac
 elif [[ $words[offset] == (new|log|status|integrations|agents|help) ]] || { [[ $words[offset] == add ]] && (( CURRENT > offset + 1 )); }; then

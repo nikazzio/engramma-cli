@@ -3,55 +3,49 @@ and links them to your projects, on every computer.
 
 Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
 
-Commands
-  check [ws | global]      checks the local state: links, missing repos, changes to
-                           save or to push. It is the default command: eng alone
-                           checks this computer and the workspaces present, eng <ws>
-                           only that workspace, eng global only this computer
-  diff <ws>                preview archive files to save, push and receive
-  resolve <ws>             review conflicting local and archive copies
+Daily commands
+  check [ws | global]      checks this computer and its workspaces for problems.
+                           This is the default command. Use --browse for details.
+  sync [ws | global]       receive the archive, update repos and link workspace context.
+                           Use sync global to apply this computer's configuration.
+  save <ws | global>       save and push archive changes without updating repos
   note <ws> [repo] <text>  append a personal note to the archive
-  changes <ws>             show files changed since your last review
-  update                   upgrade the program to a verified release
-  sync [ws | global]       receives the archive, updates the repos and links the context,
-                           then saves and pushes the notes and memory of the workspaces.
-                           Without a name it works on the workspaces already present.
-                           Use sync global to apply the configuration of this computer.
-  init [directory]         creates a new archive (default ~/engramma-data): Git, first
-                           commit and remembered path. Then link a private repository
-  setup [archive]          first run on a new computer: same as sync global. With the
-                           Git address or directory of an existing archive it links
-                           it (an address is cloned into ~/engramma-data)
-  save <ws | global>       saves and pushes the changes of a workspace or of global right
-                           away, in a dedicated commit, without downloading or touching repos
-  list [ws]                the workspaces of the archive, with directory and repos
-  search <query>           search instructions, notes and memory in the archive
+
+Inspect and review
+  status                   summarize Git state and what still needs to be sent
+                           -v for project details, --browse to inspect a project,
+                           --short for a prompt or status line
+  diff <ws>                show which archive files would be saved, sent or received
+  resolve <ws>             review conflicting local and archive copies
+  changes <ws>             show files changed since the last review
+  list [ws]                list workspaces, directories and repositories
+  search <query>           search instructions, notes and memory
+  log                      show the log of the last run
+
+Workspaces and archive
+  init [directory]         create and select a private archive
+  new <ws> [directory]     add a workspace to the archive
+  add <ws> <url> [branch]  add a repository to a workspace
+  detach <ws|global|all>   replace Engramma links with independent copies
+
+Configuration and maintenance
+  setup [archive]          choose an archive and prepare this computer
+  config [--all]           show settings and their sources; --all adds workstation state
+  config get|set|unset     read, change or reset one setting
+  config path|edit         show the settings file or open it in your editor
+  agents                   show the selected agents and the memory state
+  integrations             show which agent integrations are active and what is missing
+  tools [install] [scope]  list or install tools for this computer or a workspace
   session-start            run the configured Claude Code session-start action
+  update                   upgrade the program to a verified release
   help [command]           show general or command-specific help
-  tools [ws | global]      the mise and requires.txt tools: installed and missing
-  tools install [ws|global]  mise installs the missing tools, at the requested version
-  agents                   shows the selected agents and the memory state
-  integrations             the agent integrations enabled in global/integrations.txt
-                           (boost, caveman, code-review-graph, repomix) and what is missing
-  new <ws> [directory]     creates an empty workspace; directory under the workspaces root
-                           (workspaces_root, default ~/workspace; default: the name)
-  add <ws> <url> [branch]  adds a repo to the workspace; eng sync clones it
-  log                      shows the log of the last run
-  config                   the settings of this computer: value, origin and meaning
-  config get|set|unset     read, change or reset one setting (config set threads 6)
-  config path|edit         where the settings file is, or open it in $VISUAL/$EDITOR
-  status                   archive summary and suggested actions
-    -v, --verbose          compare each project with its last known remote state
-    --browse               select a project and inspect branches and local commits
-    --short                prompt counts for files to save and commits to push
-  detach <ws|global|all>   replaces the links with independent copies;
-                           after detach all the archive can be deleted
 
 Options
   --data-dir <dir>     before the command: use another archive for this run only
   -h, --help           general help or help for a single command
   --version            program version, without reading the archive
   --refresh            with check: update the remote state and verify SSH
+  --browse             open interactive details for check, status or workspace sync --dry-run
   --wizard             with setup: open the guided configuration in the terminal
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync

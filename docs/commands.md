@@ -13,6 +13,7 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 | `eng`, `eng check` | Check the workstation and workspaces already present on it. |
 | `eng <ws>`, `eng check <ws>` | Check one workspace. |
 | `eng global`, `eng check global` | Check workstation configuration. |
+| `eng check [workspace] --browse` | Run the usual check, then open its diagnoses and checkout details in an interactive terminal. Filter by repository, status or problem. |
 | `eng check --refresh` | Fetch archive references and check SSH access to the repositories. |
 | `eng list [ws...]` | Show workspace paths and checkout status, including linked Git worktrees. |
 | <code>eng tools [ws &#124; global]</code> | List installed and missing tools. |
@@ -20,6 +21,7 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
 | `eng config` | Show every setting of this computer with its value, origin and meaning. |
+| `eng config --all` | Include the selected archive, local workspace paths, agents and integrations. |
 | `eng config set <key> <value>`, `eng config unset <key>`, `eng config get <key>` | Change, reset or read one setting. See [Change the settings](configuration.md#change-the-settings). |
 | `eng config edit`, `eng config path` | Open the settings file in the editor and check it, or print where it is. |
 | `eng status` | Summarize archive changes, workspace and repo counts, and the last fetch. Suggest commands when action is needed. |
@@ -125,15 +127,27 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 ## Output and logs
 
-The standard report puts problems, local work and warnings in the summary, next to any available remedy. Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. `FORCE_COLOR` or `CLICOLOR_FORCE` keeps colors in a pipe. The `color`, `density`, `width` and `progress` settings change the default output, see [Configuration](configuration.md). Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
+### Review diagnostics
 
-Sync progress counts repositories once their checkout work reaches an outcome. During parallel fetches and clones, the progress display shows the number of active operations by type. The log records the start, duration and outcome of each repository operation and the total duration. Operation durations can overlap.
+Run `eng check studio` for the outcome and the workspaces and repositories inspected. The summary groups repeated diagnostics and shows the next step beside the message. Use `eng check studio -v` for successful checks, individual locations and their next steps.
 
-Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, repository work still pending and any unconfirmed archive push. An unconfirmed push may have reached the remote.
+Run `eng check studio --browse` in an interactive terminal to scan and review diagnostics in one screen. Progress and results use the same space below the scope and counts. The final summary remains in the terminal history after you close the browser. Type to filter by location, problem or status, move with Up and Down, and open a result with Right or Enter. The breadcrumb shows the workspace and repository. Details show the path, checkout state and next step when available. Problem and warning text uses the terminal's severity colors when enabled. The list also includes checked repositories without diagnoses. Tab switches between all results and items that need attention. Use Up, Down, Page Up or Page Down to scroll a detail. Left or Esc returns to the same filtered selection, and Esc closes the list. Ctrl-U clears the filter. The command keeps the check's exit status when you close the view. For scripts, use `eng check studio --json`.
 
-A dry run uses the last known local Git references. It shows changes it can determine from those references and identifies checks the real sync performs against the remote.
+### Follow a sync
 
-Interactive file comparisons, installer commands, and raw Git and installer output stay out of the log. The log records operation results and omits URLs. Review paths and names before sharing a log.
+Run `eng sync studio --dry-run` to preview changes using the last known local Git references. The preview shows the changes those references imply and identifies checks the real sync performs against the remote.
+
+Add `--browse` in an interactive terminal to review the plan by repository. The overview counts clones, checkout updates, skips, problems and repositories that need a remote check. Select a row with Up or Down and open it with Right or Enter to see the local path, the planned action, the reason and any available next step. Type to filter, press Tab to focus on planned actions and diagnostics, and use Left or Esc to go back. The terminal keeps a summary when you close the browser. Use `--repo <folder>` to preview a single checkout. The preview uses local references and writes the usual diagnostic log. A real sync checks the remote before applying changes.
+
+During a real sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. Use `--plain` or `--color=never` for a static report. The summary stays visible after the progress display closes.
+
+Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, pending repository work and any unconfirmed archive push. An unconfirmed push may have reached the remote. Run `eng check --refresh` to update the archive references before deciding what to retry.
+
+### Read the log
+
+Check, setup, sync, save and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Run `eng log` to open the latest one. The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap.
+
+Recent logs are readable by their owner. The log omits URLs, interactive comparisons, installer commands and raw Git or installer output. Review paths and names before sharing a log. The `color`, `density`, `width` and `progress` settings control the display. See [Configuration](configuration.md).
 
 ### JSON output
 

@@ -39,7 +39,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "theme",
         default: "auto",
-        expected: "auto, mocha or basic",
+        expected: "auto, mocha, light or basic",
         description: "colors; auto: mocha on truecolor terminals, basic elsewhere",
     },
     Setting {
@@ -99,7 +99,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "workspaces_root",
         default: "~/workspace",
-        expected: "an absolute path or one starting with ~/, without spaces",
+        expected: "an absolute path or one starting with ~/",
         description: "where the directories of the workspaces are created",
     },
     Setting {
@@ -117,6 +117,20 @@ const SETTINGS: &[Setting] = &[
 ];
 
 impl Setting {
+    fn choices(&self) -> &'static [&'static str] {
+        match self.key {
+            "parallel" | "courier" => &["true", "false"],
+            "icons" => &["auto", "nerd", "unicode", "ascii"],
+            "theme" => &["auto", "mocha", "light", "basic"],
+            "color" => &["auto", "always", "never"],
+            "density" => &["compact", "detailed"],
+            "progress" => &["live", "plain"],
+            "prune" => &["ask", "never"],
+            "session_start" => &["manual", "off", "check", "update"],
+            _ => &[],
+        }
+    }
+
     fn accepts(&self, value: &str) -> bool {
         match self.key {
             "threads" | "logs_keep" | "fetch_timeout" | "context_budget_bytes" => positive(value),
@@ -126,18 +140,11 @@ impl Setting {
             "workspaces_root" => {
                 (value.starts_with('/') || value.starts_with("~/"))
                     && !value.contains('#')
-                    && !value.contains(char::is_whitespace)
+                    && value == value.trim()
+                    && !value.contains(char::is_control)
             }
             "default_agents" => matches!(value, "archive" | "none") || valid_agents(value),
-            "parallel" | "courier" => matches!(value, "true" | "false"),
-            "icons" => matches!(value, "auto" | "nerd" | "unicode" | "ascii"),
-            "theme" => matches!(value, "auto" | "mocha" | "basic"),
-            "color" => matches!(value, "auto" | "always" | "never"),
-            "density" => matches!(value, "compact" | "detailed"),
-            "progress" => matches!(value, "live" | "plain"),
-            "prune" => matches!(value, "ask" | "never"),
-            "session_start" => matches!(value, "manual" | "off" | "check" | "update"),
-            _ => false,
+            _ => self.choices().contains(&value),
         }
     }
 
@@ -199,7 +206,7 @@ fn assignment(line: &str) -> Option<(&str, &str)> {
     if key.is_empty() || key.contains(char::is_whitespace) {
         return None;
     }
-    Some((key, value.split_whitespace().next().unwrap_or_default()))
+    Some((key, value.trim()))
 }
 
 pub(crate) struct Config {
@@ -382,7 +389,63 @@ impl Config {
         Ok(message)
     }
 
-    pub(crate) fn command(&self, args: &[&str], style: &Style) -> Result<()> {
+    fn show_selection(&self, archive: Option<&str>, style: &Style) -> Result<()> {
+        let title = style.title("workstation");
+        let archive = match crate::archive::select(archive) {
+            Ok(archive) => archive,
+            Err(error) => {
+                println!(" {title}");
+                println!("   archive       {}", error.message);
+                return Ok(());
+            }
+        };
+        let profile = crate::profile::ComputerProfile::load(&archive, self, style)?;
+        let agents = match profile.agents.selected.as_deref() {
+            Some(agents) => agents,
+            None if crate::agents::implicit_codex(&archive, &profile.agents)? => "claude,codex",
+            None => "claude",
+        };
+        let integrations = profile.active_integrations().collect::<Vec<_>>().join(", ");
+        let memory = if profile.agents.claude_memory {
+            "on"
+        } else {
+            "off"
+        };
+        println!(" {title}");
+        println!("   archive       {}", short(&archive));
+        println!("   agents        {agents}");
+        println!("   Claude memory {memory}");
+        println!(
+            "   integrations  {}",
+            if integrations.is_empty() {
+                "none"
+            } else {
+                &integrations
+            }
+        );
+        let workspaces = crate::archive::workspaces(&archive)?;
+        let paths = workspace_paths()?;
+        println!(" {}", style.title("workspace path overrides"));
+        let mut found = false;
+        for (workspace, path) in paths
+            .iter()
+            .filter(|(workspace, _)| workspaces.contains(workspace))
+        {
+            found = true;
+            println!("   {workspace}  {}", short(path));
+        }
+        if !found {
+            println!("   none");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn command(
+        &self,
+        args: &[&str],
+        style: &Style,
+        archive: Option<&str>,
+    ) -> Result<()> {
         let path = root().join("config");
         let shown = short(&path);
         let print_problems = |c: &Config| {
@@ -393,7 +456,11 @@ impl Config {
             errors.is_empty()
         };
         let (key, change) = match args {
-            [] => {
+            [] | ["--all"] => {
+                if args == ["--all"] {
+                    self.show_selection(archive, style)?;
+                    println!();
+                }
                 println!(" {}  {}", style.title("configuration"), style.dim(&shown));
                 for s in SETTINGS {
                     let (value, source) = self.resolve(s);
@@ -442,7 +509,7 @@ impl Config {
             _ => {
                 return Err(Error::usage(
                     "config",
-                    "Usage: eng config [path | get <key> | set <key> <value> | unset <key> | edit]",
+                    "Usage: eng config [--all | path | get <key> | set <key> <value> | unset <key> | edit]",
                 ));
             }
         };
@@ -473,6 +540,25 @@ impl Config {
         }
         Ok(())
     }
+}
+
+pub(crate) fn completion_candidates(args: &[&str]) -> Result<()> {
+    match args {
+        [] => {
+            for setting in SETTINGS {
+                println!("{}", setting.key);
+            }
+        }
+        [key] => {
+            if let Some(setting) = SETTINGS.iter().find(|setting| setting.key == *key) {
+                for choice in setting.choices() {
+                    println!("{choice}");
+                }
+            }
+        }
+        _ => return Err(Error::invalid("Usage: eng --config-candidates [key]")),
+    }
+    Ok(())
 }
 
 pub(crate) fn template() -> String {

@@ -848,7 +848,7 @@ setup_full_workspace() {
 	ENGRAMMA_VERBOSE= run "$SYNC" check
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"symlink ok"* ]]
-	[[ "$output" =~ " o demo "+[0-9]+" checks ok  ~/workspace/demo" ]]
+	[[ "$output" == *"Checked this computer · 1 workspace · 2 repositories"* ]]
 	[[ "$output" == *"all in place"* ]]
 
 	ENGRAMMA_VERBOSE= run "$SYNC" check -v

@@ -392,27 +392,47 @@ complete_eng() {
 		printf "%s\n" "${COMPREPLY[@]}"' _ "$BATS_TEST_DIRNAME/../completions/eng.bash" eng "$@"
 }
 
+complete_eng_zsh() {
+	mkdir -p "$TEST_ROOT/bin"
+	ln -sf "$SYNC" "$TEST_ROOT/bin/eng"
+	PATH="$TEST_ROOT/bin:$PATH" zsh -f -c '
+		script=$1
+		shift
+		service=eng
+		words=(eng "$@")
+		CURRENT=${#words}
+		compadd() {
+			[[ $1 != -- ]] || shift
+			printf "%s\n" "$@"
+		}
+		source "$script"
+	' _ "$BATS_TEST_DIRNAME/../completions/_eng" "$@"
+}
+
 @test "bash and zsh complete the Rust configuration keys and choices" {
 	[ "$(complete_eng config un)" = "unset" ]
 	[ "$(complete_eng config set th | sort | tr '\n' ' ')" = "theme threads " ]
 	[ "$(complete_eng config set icons n)" = "nerd" ]
 	[ "$(complete_eng config get logs)" = "logs_keep" ]
+	[ "$(complete_eng config --a)" = "--all" ]
+	[ "$(complete_eng check demo --br)" = "--browse" ]
 
 	local keys
 	keys="$("$SYNC" config | awk 'NR > 1 && NF {print $1}' | sort)"
 	[ "$(complete_eng config set "" | sort)" = "$keys" ]
-	[ "$(sed -n 's/^[[:space:]]*local -a keys=(\(.*\))$/\1/p' "$BATS_TEST_DIRNAME/../completions/_eng" | tr ' ' '\n' | sort)" = "$keys" ]
+	[ "$(complete_eng_zsh config set "" | sort)" = "$keys" ]
 
 	local key values value
 	for key in parallel courier icons theme color density progress prune session_start; do
 		values="$(complete_eng config set "$key" "" | paste -sd ' ' -)"
 		[ -n "$values" ]
-		grep -Eq "^[[:space:]]*[^)]*\\b$key\\b[^)]*\\) compadd $values ;;" "$BATS_TEST_DIRNAME/../completions/_eng"
+		[ "$(complete_eng_zsh config set "$key" "" | paste -sd ' ' -)" = "$values" ]
 		for value in $values; do
 			run "$SYNC" config set "$key" "$value"
 			[ "$status" -eq 0 ]
 		done
 	done
+	[ "$(complete_eng config set theme l)" = "light" ]
 }
 
 @test "bash completes commands, workspaces of engramma and options" {
@@ -565,8 +585,13 @@ complete_eng() {
 	run "$SYNC" --help
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"check"*"checks"* ]]
+	[[ "$output" == *"Daily commands"*"Inspect and review"*"Workspaces and archive"*"Configuration and maintenance"* ]]
 	[[ "$output" == *"global"* ]]
 	[[ "$output" != *"drift"* && "$output" != *"projected"* ]]
+	run "$SYNC" check --help
+	[[ "$output" == *"--browse"* ]]
+	run "$SYNC" config --help
+	[[ "$output" == *"--all"* ]]
 
 	run "$SYNC" --session-start
 	[ "$status" -eq 2 ]

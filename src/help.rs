@@ -2,12 +2,12 @@ use crate::{Error, Result};
 
 const COMMANDS: &[(&str, &str)] = &[
     (
-        "check [workspace ... | global] [--refresh] [-v] [--json]",
+        "check [workspace ... | global] [--refresh] [-v] [--browse | --json]",
         "eng check demo --json",
     ),
     (
-        "sync [workspace ... | global] [-n] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]",
-        "eng sync demo --dry-run",
+        "sync [workspace ... | global] [-n [--browse]] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]",
+        "eng sync demo --dry-run --browse",
     ),
     (
         "setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [--session-start <mode>] [--integrations <list>] [-n] [-v] or setup --wizard [-n]",
@@ -48,7 +48,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("log", "eng log"),
     (
-        "config [path | get <key> | set <key> <value> | unset <key> | edit]",
+        "config [--all | path | get <key> | set <key> <value> | unset <key> | edit]",
         "eng config set threads 6",
     ),
     (

@@ -25,7 +25,7 @@ The archive path cannot live in the archive: Engramma reads it to find the archi
 threads = 3                    # repos cloned or updated at the same time
 parallel = true                # false updates one repo at a time
 icons = auto                   # auto, nerd, unicode or ascii
-theme = auto                   # auto, mocha or basic
+theme = auto                   # auto, mocha, light or basic
 color = auto                   # auto, always or never
 density = compact              # compact or detailed (as -v)
 width = 100                    # maximum width of the output lines
@@ -46,7 +46,7 @@ context_budget_bytes = 32768   # warning threshold for combined agent instructio
 | `parallel` | `true` | `true`, `false` | `false` updates one repository at a time. |
 | `icons` | `auto` | `auto`, `nerd`, `unicode`, `ascii` | Result symbols. `auto` uses `unicode` in a terminal and `ascii` in pipes and logs. `nerd` needs a Nerd Font. |
 | `courier` | `false` | `true`, `false` | Animate a small courier during an interactive archive push. It reports delivery when Git confirms the branch. Plain output, pipes and non-animated terminals omit it. |
-| `theme` | `auto` | `auto`, `mocha`, `basic` | Colors. `auto` uses `mocha` on truecolor terminals and `basic` elsewhere. |
+| `theme` | `auto` | `auto`, `mocha`, `light`, `basic` | Colors. `auto` uses `mocha` on truecolor terminals and `basic` elsewhere. Use `light` for a light terminal background. |
 | `color` | `auto` | `auto`, `always`, `never` | Colors. `auto` uses them only in a terminal. `--color` for one run wins, then `ENGRAMMA_COLOR`, then `FORCE_COLOR` or `CLICOLOR_FORCE` (always) and `NO_COLOR` (never), then this setting. `--plain` and `--json` mean `never` unless `--color` is given. |
 | `density` | `compact` | `compact`, `detailed` | `detailed` shows every check and the labelled results, as `-v` does on every run. |
 | `width` | `100` | a number from 40 to 999 | Maximum width of the output lines. A narrower terminal still sets the width. |
@@ -55,7 +55,7 @@ context_budget_bytes = 32768   # warning threshold for combined agent instructio
 | `fetch_timeout` | `20` | seconds, from 1 | How long to wait for the archive remote. At the start of a Claude session the wait is at most 8 seconds. |
 | `default_agents` | `archive` | `archive`, `none`, or `claude`, `codex`, `copilot` separated by commas | Agents of a computer without its own choice (`eng setup --agents`), proposed by the wizard too. `archive` uses `global/agents-defaults.txt`. Claude memory sync follows the archive defaults when Claude is in the list. |
 | `session_start` | `manual` | `manual`, `off`, `check`, `update` | The Claude Code hook that runs when a session starts or resumes on this computer. `check` fetches the archive and tells Claude what is new or unsaved, without changing files. `update` also fast-forwards the archive and merges the shared settings. `off` removes the hook. `manual` leaves the hook as it is, and a hook added by hand works as `update`. `eng config set` adds or removes the hook at once. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start). |
-| `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/`, without spaces | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
+| `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/` | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
 | `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |
 | `context_budget_bytes` | `32768` | bytes, from 1 | Warning threshold in `eng check` for combined global, workspace, and repository instructions per enabled agent, imported files included (Codex uses `project_doc_max_bytes` from `~/.codex/config.toml`). |
 
@@ -77,7 +77,9 @@ Engramma prepares local settings and notes in a temporary file beside the destin
 
 ## Check the settings
 
-`eng config` lists every key with the value in use, where it comes from, and what it does. It works before an archive exists.
+`eng config` lists every key with the value in use, where it comes from, and what it does. It works before an archive exists. Add `--all` to see the selected archive, active agents and integrations, and saved workspace paths for that archive. The command only reads the configuration.
+
+Paths may contain spaces. Keep the whole value on one line in the settings file and quote it when passing it to the shell, for example `eng config set workspaces_root "~/Project Files"`. The settings file keeps the text after `#` as a comment.
 
 ```text
  configuration  ~/.config/engramma/config

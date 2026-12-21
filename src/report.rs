@@ -7,7 +7,9 @@ use crate::{
 };
 use std::path::Path;
 mod summary;
-pub(crate) use summary::{json_problems, summary, summary_details, summary_outcome};
+pub(crate) use summary::{
+    browse_findings, json_problems, summary, summary_details, summary_outcome,
+};
 use unicode_width::UnicodeWidthStr;
 
 pub(crate) fn verbose(config: &Config, requested: bool) -> bool {
@@ -532,44 +534,6 @@ pub(crate) fn check_workspace(
     }
 }
 
-pub(crate) fn compact_check_workspace(audit: &Audit, style: &Style, width: usize) {
-    let mut detail = config::short(&audit.directory);
-    let count = audit.repos.len();
-    if count > 0 {
-        let noun = if count == 1 {
-            "repository"
-        } else {
-            "repositories"
-        };
-        detail.push_str(&format!(" · {count} {noun} checked"));
-    }
-    block_heading(
-        &audit.name,
-        &detail,
-        &audit.items,
-        style,
-        width,
-        false,
-        false,
-    );
-    for item in audit.items.iter().filter(|item| {
-        !summary_status(item.status) && !matches!(item.status, "fine" | "incomplete")
-    }) {
-        let prefix = item
-            .repo
-            .as_ref()
-            .map_or_else(String::new, |repo| format!("{repo}: "));
-        status_line(
-            "     ",
-            &format!("{prefix}{}", item.message),
-            item.status,
-            style,
-            width,
-            false,
-        );
-    }
-}
-
 pub(crate) fn log_notice(
     log: &mut RunLog,
     item: &Notice,
@@ -808,11 +772,17 @@ pub(crate) fn sync_audit(
     width: usize,
     verbose: bool,
     selected: Option<&str>,
+    render: bool,
 ) -> bool {
     let title = selected.map_or_else(
         || audit.name.clone(),
         |repo| format!("{}/{repo}", audit.name),
     );
+    log_workspace(audit, log, &title, style, width, selected.is_some());
+    let failed = audit.items.iter().any(|item| item.status == "problem");
+    if !render {
+        return failed;
+    }
     block_heading(
         &title,
         &config::short(&audit.directory),
@@ -822,8 +792,6 @@ pub(crate) fn sync_audit(
         verbose,
         selected.is_some(),
     );
-    log_workspace(audit, log, &title, style, width, selected.is_some());
-    let failed = audit.items.iter().any(|item| item.status == "problem");
     let visible = |item: &&Notice| {
         verbose
             || (!summary_status(item.status)

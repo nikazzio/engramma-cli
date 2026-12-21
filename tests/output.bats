@@ -26,10 +26,23 @@ log_files() {
 	[[ "${output##*$'\e[?25h'}" != *"repo · "* ]]
 }
 
-@test "the lines of the live zone are cut to the width of the terminal" {
+@test "the repository progress stays within the width of a narrow terminal" {
+	"$SYNC" sync demo >/dev/null
+	use_slow_fetch 1
 	run_in_terminal 40 "" '"$SYNC" sync demo'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"…"* ]]
+	"$PYTHON" -c '
+import re
+import sys
+import unicodedata
+
+plain = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*\x07)", "", sys.argv[1])
+rows = [line for line in plain.splitlines() if "0/2 repo" in line]
+assert rows, plain
+for row in rows:
+    width = sum(2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1 for char in row)
+    assert width < 40, (width, row)
+' "$output"
 }
 
 @test "outside a terminal the output has no control codes, even with colors allowed" {
@@ -135,14 +148,14 @@ log_files() {
 	[[ "$output" == *"all in place"* ]]
 }
 
-@test "without -v a block with only warnings is one line, and the summary lists them" {
+@test "compact check puts the outcome before the diagnostics" {
 	"$SYNC" sync demo >/dev/null
 	echo new >"$WORKSPACE/alpha/new.txt"
 
 	run "$SYNC" check
 	body="${output%%────*}"
-	[[ "$body" == *"THIS COMPUTER"*"AGENTS"*"WORKSPACE"* ]]
-	[[ "$body" == *"demo"*"1 warning"* ]]
+	[[ "$body" == *"Checked this computer · 1 workspace · 2 repositories"* ]]
+	[[ "$body" != *"THIS COMPUTER"* && "$body" != *"WORKSPACE"* ]]
 	[[ "$body" != *"1 uncommitted file"* ]]
 	[[ "$output" == *"demo/alpha"*"1 uncommitted file"* ]]
 }
@@ -155,6 +168,17 @@ log_files() {
 	[ "$status" -eq 0 ]
 	[[ "${output%%────*}" != *"1 uncommitted file"* ]]
 	[[ "$output" == *"demo/alpha"*"1 uncommitted file"* ]]
+	[ "$(grep -c '1 uncommitted file' <<<"$output")" -eq 1 ]
+}
+
+@test "compact check groups identical diagnoses and keeps a next step" {
+	"$SYNC" sync demo >/dev/null
+	echo draft >"$WORKSPACE/alpha/new.txt"
+	echo draft >"$WORKSPACE/beta/new.txt"
+
+	run "$SYNC" check demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"demo/alpha · demo/beta"*"1 uncommitted file"*"Example for demo/alpha"*"status --short"* ]]
 	[ "$(grep -c '1 uncommitted file' <<<"$output")" -eq 1 ]
 }
 
@@ -290,6 +314,7 @@ log_files() {
 	run_in_terminal 110 '' '"$SYNC" sync demo'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"fetch 2"*"0/2 repo"* ]]
+	[[ "$output" =~ Longest\ active:\ fetch\ (alpha|beta).*1s ]]
 	run "$SYNC" log
 	[[ "$output" == *"demo/alpha · fetch · done"* ]]
 	[[ "$output" == *"demo/beta · fetch · done"* ]]

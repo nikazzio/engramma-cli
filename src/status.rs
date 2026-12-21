@@ -186,7 +186,7 @@ fn browse(labels: &[String], paths: &[PathBuf], style: &Style) -> Result<()> {
         return Ok(());
     }
     let mut answer = String::new();
-    while let Some(index) = picker::select("Project details", labels)? {
+    while let Some(index) = picker::select("Project details", labels, style)? {
         let (Some(label), Some(dir)) = (labels.get(index), paths.get(index)) else {
             return Err(Error::fail("Invalid project selection"));
         };
@@ -298,7 +298,7 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             project_work.extend(
                 details
                     .into_iter()
-                    .map(|detail| format!("{label}  {detail}")),
+                    .map(|detail| format!("{label}  {}", detail.message)),
             );
             if browse_mode {
                 project_labels.push(label.clone());

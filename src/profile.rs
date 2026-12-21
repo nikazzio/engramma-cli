@@ -37,6 +37,13 @@ impl ComputerProfile {
             declared_integrations,
         })
     }
+    pub(crate) fn active_integrations(&self) -> impl Iterator<Item = &str> {
+        self.declared_integrations
+            .iter()
+            .filter(|name| self.integrations.includes(name))
+            .map(String::as_str)
+    }
+
     pub(crate) fn integration_active(&self, name: &str) -> bool {
         self.declared_integrations.contains(name) && self.integrations.includes(name)
     }
