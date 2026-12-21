@@ -26,10 +26,23 @@ log_files() {
 	[[ "${output##*$'\e[?25h'}" != *"repo · "* ]]
 }
 
-@test "the lines of the live zone are cut to the width of the terminal" {
+@test "the repository progress stays within the width of a narrow terminal" {
+	"$SYNC" sync demo >/dev/null
+	use_slow_fetch 1
 	run_in_terminal 40 "" '"$SYNC" sync demo'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"…"* ]]
+	"$PYTHON" -c '
+import re
+import sys
+import unicodedata
+
+plain = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*\x07)", "", sys.argv[1])
+rows = [line for line in plain.splitlines() if "0/2 repo" in line]
+assert rows, plain
+for row in rows:
+    width = sum(2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1 for char in row)
+    assert width < 40, (width, row)
+' "$output"
 }
 
 @test "outside a terminal the output has no control codes, even with colors allowed" {

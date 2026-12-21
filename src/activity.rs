@@ -174,7 +174,7 @@ impl<'a> Activity<'a> {
             }
             // Reserve the spinner and count first. A very narrow terminal may
             // have room only for the count, so trim it too before drawing.
-            let room = width.saturating_sub(3);
+            let room = width.saturating_sub(5);
             let suffix_width = unicode_width::UnicodeWidthStr::width(suffix.as_str());
             let (shown, suffix) = if suffix_width >= room {
                 let count = if total > 0 {
