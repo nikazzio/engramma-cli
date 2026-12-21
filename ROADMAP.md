@@ -23,7 +23,7 @@
 - `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
 - Archive commits scan for private keys and common provider credentials. `eng update` verifies release packages.
 - `eng search` finds context across workspaces. The MCP plugin can search and read that context.
-- `eng check` flags oversized memory and instructions, broken references, and missing instruction imports.
+- `eng check` flags oversized memory and instructions, broken references, and missing instruction imports. Use `eng check --browse` to inspect diagnostics and their next steps by repository.
 - `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
 - The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.
 - Sync lists personal files in `.worktreeinclude`, so new worktrees created by Claude Code receive them.
@@ -36,11 +36,14 @@
 
 ## Next work
 
-1. **Verify native Claude Code behavior.** Use an isolated profile to check repository skill loading, worktree memory, and `autoMemoryDirectory` before changing how Engramma distributes context. [#58](https://github.com/nikazzio/engramma-cli/issues/58)
-2. **Define TOML, then link workspace context.** Settle the format and the shape of shared settings first. Provide a one-time conversion with preview and backup. Then add workspace relationships, an index, workspace summaries, and `eng prepare`, reusing cross-workspace search and existing team instruction imports. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
-3. **Share settings, then refine the CLI.** Define how archive settings and computer-specific overrides interact. Once that behavior is stable, improve command help, the light theme, and interactive screens. [#43](https://github.com/nikazzio/engramma-cli/issues/43), [#60](https://github.com/nikazzio/engramma-cli/issues/60)
-4. **Audit memory, then automate session handoffs.** First surface stale, duplicated, or unlinked memories. Then add optional session-end saving and a session-start summary. [#54](https://github.com/nikazzio/engramma-cli/issues/54), [#53](https://github.com/nikazzio/engramma-cli/issues/53)
-5. **Expand coverage.** In order, track external skill provenance, share MCP server definitions, add agents and macOS support, then encrypt selected archive files. [#55](https://github.com/nikazzio/engramma-cli/issues/55), [#51](https://github.com/nikazzio/engramma-cli/issues/51), [#59](https://github.com/nikazzio/engramma-cli/issues/59), [#56](https://github.com/nikazzio/engramma-cli/issues/56)
+1. **Verify native Claude Code behavior and streamline compatibility checks.** Use an isolated profile to check repository skill loading, worktree memory, and `autoMemoryDirectory`. In parallel, pass the x86-64 package built on Ubuntu 24.04 to Ubuntu 22.04 and verify installation, setup and one workspace sync there. [#58](https://github.com/nikazzio/engramma-cli/issues/58) · [#71](https://github.com/nikazzio/engramma-cli/issues/71)
+2. **Finish Rust release acceptance.** Once two Rust versions are published, verify upgrade and recovery using their release packages. Retire the installer options for the one-time Bash migration after the compatibility checks. [#29](https://github.com/nikazzio/engramma-cli/issues/29) · [#71](https://github.com/nikazzio/engramma-cli/issues/71)
+3. **Move archive configuration to TOML and add shared settings.** Define the workspace and global schema, validate it in `eng check` and provide a one-time conversion with preview and backup. Define which settings belong in the archive and show when a workstation overrides a shared value. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
+4. **Connect workspace context.** Use the new metadata to describe workspace relationships and point to relevant notes. Generate a short index and per-workspace summaries, extend search and add `eng prepare --dry-run` for existing workspaces. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
+5. **Audit memory, then automate session handoffs.** Report stale, duplicate and unlinked memory and broken references in a read-only audit. Add a scoped session-start change summary, then verify the timing and recovery behavior of optional session-end saving. [#54](https://github.com/nikazzio/engramma-cli/issues/54) · [#53](https://github.com/nikazzio/engramma-cli/issues/53)
+6. **Declare MCP servers and track skill provenance.** Apply one server declaration to supported agents while preserving workstation choices and manual entries. Record external skill origins, versions and content hashes, and report differences in `eng check`. [#51](https://github.com/nikazzio/engramma-cli/issues/51) · [#55](https://github.com/nikazzio/engramma-cli/issues/55)
+7. **Extend agents and platforms.** Verify the build, installer and system commands on macOS. Verify native instruction and skill loading before adding the OpenCode and Gemini CLI adapters. [#59](https://github.com/nikazzio/engramma-cli/issues/59)
+8. **Encrypt selected archive files.** Define key management and the behavior of diff and search. Integrate `age` with check, sync and save, and verify that missing keys preserve originals and prevent plaintext commits. [#56](https://github.com/nikazzio/engramma-cli/issues/56)
 
 ## Future exploration
 
