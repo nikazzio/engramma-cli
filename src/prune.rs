@@ -111,6 +111,22 @@ fn published(git: &Repository<'_>, name: &str) -> Result<bool> {
     .is_some_and(|text| !text.is_empty()))
 }
 
+fn can_prompt(config: &Config, non_interactive: bool) -> bool {
+    !non_interactive
+        && config.get("prune") != "never"
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+}
+
+pub(crate) fn needs_prompt(
+    branches: &[Branch],
+    config: &Config,
+    requested: bool,
+    non_interactive: bool,
+) -> bool {
+    !requested && can_prompt(config, non_interactive) && branches.iter().any(|branch| branch.pushed)
+}
+
 pub(crate) fn apply(
     audit: &mut Audit,
     branches: &[Branch],
@@ -136,10 +152,7 @@ pub(crate) fn apply(
     if candidates.is_empty() || audit.stopped() {
         return Ok(());
     }
-    let interactive = !non_interactive
-        && config.get("prune") != "never"
-        && io::stdin().is_terminal()
-        && io::stdout().is_terminal();
+    let interactive = can_prompt(config, non_interactive);
     let choices = if requested {
         candidates.values().flatten().copied().collect::<Vec<_>>()
     } else if interactive {

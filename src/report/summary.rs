@@ -72,13 +72,6 @@ const DIAGNOSTICS: [(&str, &str, TextStyle); 4] = [
     ("incomplete", "Incomplete", Style::warn),
 ];
 
-fn diagnostic_kind(status: &str) -> Option<(&'static str, TextStyle)> {
-    DIAGNOSTICS
-        .iter()
-        .find(|(kind, _, _)| *kind == status)
-        .map(|&(_, heading, tone)| (heading, tone))
-}
-
 fn append_diagnosis(
     lines: &mut Vec<(TextStyle, String)>,
     notice: &Notice,
@@ -128,98 +121,178 @@ fn location_lines(
     lines
 }
 
+fn browse_entry(
+    audit: &Audit,
+    repo: Option<&str>,
+    checkout: Option<&Notice>,
+    style: &Style,
+) -> InspectEntry {
+    let (mut counts, mut lines, mut tone) =
+        ([0; DIAGNOSTICS.len()], Vec::new(), Style::ok as TextStyle);
+    if let Some(checkout) = checkout {
+        lines.extend(location_lines(audit, repo, Some(checkout), style));
+    }
+    for (index, (status, heading, diagnosis_tone)) in DIAGNOSTICS.into_iter().enumerate() {
+        for item in audit
+            .items
+            .iter()
+            .filter(|item| item.status == status && item.repo.as_deref() == repo)
+        {
+            if counts.iter().sum::<usize>() == 0 {
+                tone = diagnosis_tone;
+            }
+            counts[index] += 1;
+            append_diagnosis(&mut lines, item, heading, diagnosis_tone, style);
+        }
+    }
+    let attention = counts.iter().any(|&count| count > 0);
+    if !attention {
+        lines.push((Style::ok, "No diagnostics for this selection.".into()));
+    }
+    if repo.is_some() && checkout.is_none() {
+        lines.extend(location_lines(audit, repo, None, style));
+    }
+    if repo.is_none() && !audit.directory.as_os_str().is_empty() {
+        lines.extend(location_lines(audit, None, None, style));
+    }
+    let repository = repo.map_or_else(|| audit.name.clone(), str::to_owned);
+    let status = browse_counts(counts);
+    InspectEntry {
+        title: repo.map_or_else(
+            || audit.name.clone(),
+            |repo| format!("{} › {repo}", audit.name),
+        ),
+        label: format!("{repository} · {status}"),
+        tone,
+        attention,
+        lines,
+        children: Vec::new(),
+    }
+}
+
+fn browse_counts([problems, local, warnings, incomplete]: [usize; 4]) -> String {
+    let counts = [
+        (problems, "to fix"),
+        (local, "local"),
+        (warnings, "warnings"),
+        (incomplete, "incomplete"),
+    ];
+    let labels: Vec<_> = counts
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, status)| format!("{count} {status}"))
+        .collect();
+    if labels.is_empty() {
+        "Clear".into()
+    } else {
+        labels.join(" · ")
+    }
+}
+
+fn browse_attention(items: &[Notice]) -> [usize; 4] {
+    DIAGNOSTICS.map(|(status, _, _)| items.iter().filter(|item| item.status == status).count())
+}
+
 pub(crate) fn browse_findings(
     browser: ScanBrowser,
     audits: &[Audit],
     scope: &str,
+    missing: &[&str],
+    workspaces: &[&str],
     style: &Style,
 ) -> crate::Result<()> {
     let mut entries = Vec::new();
     let mut counts = [0; DIAGNOSTICS.len()];
-    for (index, (status, heading, tone)) in DIAGNOSTICS.into_iter().enumerate() {
-        for audit in audits {
-            for item in audit.items.iter().filter(|item| item.status == status) {
-                let place = notice_place(audit, item);
-                let message = style.message(&item.message);
-                let repo = item.repo.as_deref();
-                let checkout =
-                    repo.and_then(|_| audit.repos.iter().find(|row| row.repo == item.repo));
-                let mut lines = Vec::new();
-                append_diagnosis(&mut lines, item, heading, tone, style);
-                lines.push((Style::text, String::new()));
-                lines.extend(location_lines(audit, repo, checkout, style));
-                let area = item.area.unwrap_or(&audit.name);
-                let title = repo.map_or_else(|| area.to_owned(), |repo| format!("{area} › {repo}"));
-                entries.push(InspectEntry {
-                    label: format!("{heading} · {place} · {message}"),
-                    title,
-                    tone,
-                    attention: true,
-                    lines,
-                });
-                counts[index] += 1;
-            }
-        }
-    }
     let mut repositories = 0;
     for audit in audits {
-        for checkout in &audit.repos {
-            let Some(repo) = checkout.repo.as_deref() else {
-                continue;
-            };
-            let place = notice_place(audit, checkout);
-            let mut lines = location_lines(audit, Some(repo), Some(checkout), style);
-            let mut diagnoses = audit
-                .items
-                .iter()
-                .filter(|item| item.repo == checkout.repo)
-                .filter_map(|item| diagnostic_kind(item.status).map(|kind| (item, kind)))
-                .collect::<Vec<_>>();
-            diagnoses.sort_by_key(|(item, _)| item.status != "problem");
-            if diagnoses.is_empty() {
-                lines.push((Style::ok, "No diagnostics for this repository.".into()));
-            } else {
-                for (item, (heading, tone)) in diagnoses {
-                    append_diagnosis(&mut lines, item, heading, tone, style);
-                }
+        let own_counts = browse_attention(&audit.items);
+        for (total, count) in counts.iter_mut().zip(own_counts) {
+            *total += count;
+        }
+        let mut entry = browse_entry(audit, None, None, style);
+        let mut names = audit
+            .repos
+            .iter()
+            .chain(&audit.items)
+            .filter_map(|item| item.repo.as_deref())
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        names.dedup();
+        repositories += names.len();
+        if !names.is_empty() {
+            if entry.attention {
+                let mut workspace = browse_entry(audit, None, None, style);
+                workspace.label = "Workspace diagnostics".into();
+                workspace.title = workspace.label.clone();
+                entry.children.push(workspace);
             }
-            entries.push(InspectEntry {
-                label: format!(
-                    "Repository · {place} · {}",
-                    style.message(&checkout.message)
+            for name in names {
+                let checkout = audit
+                    .repos
+                    .iter()
+                    .find(|item| item.repo.as_deref() == Some(name));
+                let mut repository = browse_entry(audit, Some(name), checkout, style);
+                repository.title = name.to_owned();
+                entry.children.push(repository);
+            }
+            entry.children.sort_by_key(|child| !child.attention);
+        }
+        let label = if workspaces.contains(&audit.name.as_str()) {
+            "Workspace · "
+        } else {
+            ""
+        };
+        entry.label = format!("{label}{} · {}", audit.name, browse_counts(own_counts));
+        entry.attention = own_counts.iter().any(|&count| count > 0);
+        if let Some((index, _)) = own_counts.iter().enumerate().find(|(_, count)| **count > 0) {
+            entry.tone = DIAGNOSTICS[index].2;
+        }
+        entries.push(entry);
+    }
+    for name in missing {
+        entries.push(InspectEntry {
+            label: format!("Workspace · {name} · not yet on this computer"),
+            title: (*name).into(),
+            tone: Style::dim,
+            attention: false,
+            lines: vec![
+                (
+                    Style::text,
+                    "This workspace has no local directory yet.".into(),
                 ),
-                title: format!("{} › {repo}", audit.name),
-                tone: match checkout.status {
-                    "error" => Style::error,
-                    "warning" | "local" => Style::warn,
-                    _ => Style::ok,
-                },
-                attention: false,
-                lines,
-            });
-            repositories += 1;
-        }
+                (Style::title, "Next step".into()),
+                (Style::command, format!("eng sync {name}")),
+            ],
+            children: Vec::new(),
+        });
     }
-    if !entries.is_empty() {
-        let [problems, local, warnings, incomplete] = counts;
-        let mut overview = format!(
-            "{problems} to fix · {local} local · {warnings} warnings · {repositories} repos"
-        );
-        if incomplete > 0 {
-            use std::fmt::Write as _;
-            let _ = write!(overview, " · {incomplete} incomplete");
-        }
-        browser.inspect(
-            InspectView {
-                title: "Check diagnostics",
-                scope,
-                overview: &overview,
-                entries: &entries,
-            },
-            style,
-        )?;
+    entries.sort_by_key(|entry| !entry.attention);
+    if entries.is_empty() {
+        entries.push(InspectEntry {
+            label: "No diagnostics".into(),
+            title: "Check complete".into(),
+            tone: Style::ok,
+            attention: false,
+            lines: vec![(Style::ok, "No diagnostics for this selection.".into())],
+            children: Vec::new(),
+        });
     }
-    Ok(())
+    let [problems, local, warnings, incomplete] = counts;
+    let mut overview =
+        format!("{problems} to fix · {local} local · {warnings} warnings · {repositories} repos");
+    if incomplete > 0 {
+        use std::fmt::Write as _;
+        let _ = write!(overview, " · {incomplete} incomplete");
+    }
+    browser.inspect(
+        InspectView {
+            title: "Check diagnostics",
+            scope,
+            overview: &overview,
+            entries: &entries,
+        },
+        style,
+    )
 }
 
 pub(crate) fn json_problems(audits: &[Audit], style: &Style, verbose: bool, width: usize) {

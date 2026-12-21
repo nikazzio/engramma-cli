@@ -15,28 +15,24 @@ log_files() {
 	find "$HOME/.local/state/engramma/logs" -name '*.log' | sort
 }
 
-@test "in a terminal the live zone shows the progress and gives the cursor back" {
-	run_in_terminal 100 "" '"$SYNC" sync demo'
+@test "in a terminal sync leaves its summary after restoring the cursor" {
+	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *$'\e[?25l'* ]]
-	[[ "$output" == *"/2 repo · "* ]]
-	[[ "$output" == *"all in place"* ]]
-	# The zone is erased and the cursor shown again after the last line.
-	[[ "${output##*all in place}" == *$'\e[?25h'* ]]
-	[[ "${output##*$'\e[?25h'}" != *"repo · "* ]]
+	[[ "$output" == *$'\e[?1049h\e[?25l'*"Sync results"*$'\e[?25h\e[?1049l'*"all in place"* ]]
 }
 
 @test "the repository progress stays within the width of a narrow terminal" {
 	"$SYNC" sync demo >/dev/null
 	use_slow_fetch 1
-	run_in_terminal 40 "" '"$SYNC" sync demo'
+	run_in_terminal 40 '\033' 'timeout 8 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
 	"$PYTHON" -c '
 import re
 import sys
 import unicodedata
 
-plain = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*\x07)", "", sys.argv[1])
+frames = re.sub(r"\x1b\[\d+;1H", "\n", sys.argv[1])
+plain = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*\x07)", "", frames)
 rows = [line for line in plain.splitlines() if "0/2 repo" in line]
 assert rows, plain
 for row in rows:
@@ -78,7 +74,7 @@ for row in rows:
 	git -C "$WORKSPACE/beta" switch --quiet main
 	git -C "$(remote_path beta)" branch --quiet -D feat/local
 
-	run_in_terminal 100 'c\nn\ny\n' '"$SYNC" sync demo'
+	run_in_terminal 100 'c\nn\ny\n' 'timeout 6 "$SYNC" sync demo --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"left "*"feat/local"*": commits not on the remote"* ]]
 	git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/feat/local
@@ -91,7 +87,7 @@ for row in rows:
 }
 
 @test "every run leaves a full log without colors, with the lines hidden without -v" {
-	run_in_terminal 100 "" '"$SYNC" sync demo'
+	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
 	local log
 	log="$(log_files | tail -n 1)"
@@ -311,9 +307,9 @@ for row in rows:
 @test "live sync shows concurrent fetches before marking repositories complete" {
 	"$SYNC" sync demo >/dev/null
 	use_slow_fetch 2
-	run_in_terminal 110 '' '"$SYNC" sync demo'
+	run_in_terminal 110 '\033' 'timeout 8 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"fetch 2"*"0/2 repo"* ]]
+	[[ "$output" == *"0/2 repo"*"fetch 2"* ]]
 	[[ "$output" =~ Longest\ active:\ fetch\ (alpha|beta).*1s ]]
 	run "$SYNC" log
 	[[ "$output" == *"demo/alpha · fetch · done"* ]]

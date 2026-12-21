@@ -235,15 +235,15 @@ teardown() {
 }
 
 @test "progress plain keeps the live zone off in a terminal" {
-	run_in_terminal 100 "" '"$SYNC" check'
+	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" check'
 	[[ "$output" == *$'\e[?25l'* ]]
 	echo "progress = plain" >"$CONFIG"
 	run_in_terminal 100 "" '"$SYNC" check'
 	[[ "$output" != *$'\e[?25l'* ]]
 }
 
-@test "color never keeps redirected-style progress in a terminal" {
-	run_in_terminal 100 "" '"$SYNC" sync demo --color=never'
+@test "plain sync with color never keeps redirected-style progress in a terminal" {
+	run_in_terminal 100 "" '"$SYNC" sync demo --color=never --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"all in place"* ]]
 	[[ "$output" != *$'\e'* ]]
@@ -253,7 +253,7 @@ teardown() {
 	"$SYNC" sync demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
 	echo "prune = never" >"$CONFIG"
-	run_in_terminal 100 'y\n' '"$SYNC" sync demo'
+	run_in_terminal 100 'y\n' 'timeout 6 "$SYNC" sync demo --plain'
 	[[ "$output" != *"Delete these local branches"* ]]
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished

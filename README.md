@@ -46,6 +46,8 @@ After installation, run a demo with fake data and local Git remotes in a tempora
 
 ## Common commands
 
+Run `eng` to open the terminal menu. Use direct commands to skip the menu.
+
 ```bash
 eng search "staging" --workspace studio  # Find a note or instruction
 eng diff studio           # Show each file to save, send or receive
@@ -54,6 +56,7 @@ eng sync studio --dry-run  # Preview using local state
 eng sync studio           # Sync the workspace and its repositories
 eng sync studio --repo app  # Sync just one repository
 eng check studio           # Verify local links and checkout status
+eng log browse             # Review recent runs
 eng save studio            # Commit and push workspace changes, or retry an earlier push
 eng sync global            # Apply workstation settings and install declared agent plugins
 ```

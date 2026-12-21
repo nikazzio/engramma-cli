@@ -102,6 +102,19 @@ pub(crate) struct SendProgress {
     pub(crate) staged: bool,
     pub(crate) push_started: bool,
     pub(crate) push_confirmed: bool,
+    pub(crate) defer_output: bool,
+    pub(crate) messages: Vec<String>,
+}
+
+impl SendProgress {
+    fn message(&mut self, message: String, log: &mut RunLog) {
+        log.line(&message);
+        if self.defer_output {
+            self.messages.push(message);
+        } else {
+            println!("{message}");
+        }
+    }
 }
 
 pub(crate) fn send(
@@ -122,9 +135,12 @@ pub(crate) fn send(
     let selected = selection.repo;
     for name in selection.workspaces {
         if !selection.claude_memory && memory.excluded_worktree(log, archive, name, selected) {
-            println!(
-                " Claude memory excluded from the save of {name}{}",
-                selected.map_or_else(String::new, |repo| format!("/{repo}"))
+            progress.message(
+                format!(
+                    " Claude memory excluded from the save of {name}{}",
+                    selected.map_or_else(String::new, |repo| format!("/{repo}"))
+                ),
+                log,
             );
         }
         let base = format!("workspaces/{name}");
@@ -186,7 +202,7 @@ pub(crate) fn send(
             if let Some(previous) = previous {
                 memory.between(log, archive, Transfer::Saved, &[&previous, "HEAD"], "");
             }
-            println!(" Context saved on this computer");
+            progress.message(" Context saved on this computer".into(), log);
         }
     }
     if !git.has_upstream()? {
@@ -220,9 +236,12 @@ pub(crate) fn send(
             ));
         }
         progress.push_confirmed = true;
-        println!(
-            " {ahead} archive commit{} pushed",
-            if ahead == 1 { "" } else { "s" }
+        progress.message(
+            format!(
+                " {ahead} archive commit{} pushed",
+                if ahead == 1 { "" } else { "s" }
+            ),
+            log,
         );
     }
     Ok(())

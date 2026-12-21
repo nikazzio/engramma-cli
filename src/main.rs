@@ -18,6 +18,7 @@ mod git;
 mod global_conflict;
 mod global_settings;
 mod help;
+mod home;
 mod hooks;
 mod init;
 mod installation;
@@ -63,6 +64,7 @@ mod wizard_ssh;
 mod workspace_checks;
 mod workspace_edit;
 mod workspace_environment;
+mod workspace_picker;
 mod workstation;
 mod workstation_agents;
 mod workstation_checks;
@@ -273,6 +275,21 @@ impl<'a> Options<'a> {
         }
         let config = config::Config::load()?;
         let style = style::Style::new(&config, self.plain, self.color);
+        if words.is_empty()
+            && !self.plain
+            && terminal_prompt::interactive(self.non_interactive)
+            && config::variable("TERM").is_some_and(|term| term != "dumb")
+        {
+            return home::run(&style, |command| {
+                Options {
+                    directory: self.directory,
+                    color: self.color,
+                    words: command.to_vec(),
+                    ..Options::default()
+                }
+                .run()
+            });
+        }
         match command {
             "config" => config.command(args, &style, self.directory),
             "session-start" if args.is_empty() => {
@@ -344,8 +361,11 @@ impl<'a> Options<'a> {
                     workspace_edit::add(&dir, args, &style)
                 }
             }
-            "log" if args.is_empty() => log::show(self.non_interactive, &style),
-            "log" => Err(Error::usage(command, "eng log does not accept arguments")),
+            "log" => match args {
+                [] => log::show(self.non_interactive, &style),
+                ["browse"] => log::browse(self.non_interactive, &style),
+                _ => Err(Error::usage(command, "Usage: eng log [browse]")),
+            },
             "agents" | "integrations" if args.is_empty() => {
                 let dir = archive::select(self.directory)?;
                 let profile = profile::ComputerProfile::load(&dir, &config, &style)?;
