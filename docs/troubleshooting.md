@@ -2,6 +2,13 @@
 
 Start with the summary at the end of the run. It lists where the run changed something, then the messages in three groups: to fix, local changes and outdated repos, and warnings. Under each place come its messages, and under a message the command that fixes it. Use `eng log` for earlier details.
 
+## Installation and upgrades
+
+| Message | What to check |
+|---|---|
+| `The installed package has local changes` | Compare your changes with the published package and preserve them separately before reinstalling. |
+| `CLAUDE.local.md already exists` | Review the personal file before changing it. Engramma leaves its contents intact. See [Claude Code](agents.md#claude-code). |
+
 ## Archive
 
 | Message | What to check |

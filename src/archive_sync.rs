@@ -1,0 +1,210 @@
+use crate::{
+    Error, Result, archive_push,
+    config::{self, Config},
+    git::Repository,
+    hooks,
+    log::RunLog,
+    memory_report::{MemoryReport, Transfer},
+};
+use std::{path::Path, process::Stdio};
+
+pub(crate) fn receive(
+    archive: &Path,
+    config: &Config,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    activity: &crate::activity::Activity<'_>,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<bool> {
+    let git = Repository::new(archive);
+    if crate::save::remove_stale_index_lock(archive) {
+        println!(
+            " git lock left by an interrupted operation: removed ({})",
+            config::short(&archive.join(".git/index.lock"))
+        );
+    }
+    if !git.has_upstream()? || config::variable("ENGRAMMA_UPDATED").is_some() {
+        return Ok(false);
+    }
+    if !activity.during("archive", |detail| {
+        detail("git fetch");
+        git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)
+    })? {
+        println!(
+            " git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)"
+        );
+        log.line("   Git · archive fetch failed");
+        return Ok(false);
+    }
+    let pending = git.commit_count("HEAD..@{upstream}")?;
+    if pending == 0 {
+        return Ok(true);
+    }
+    let previous = git.read(&["rev-parse", "HEAD"])?;
+    let previous = String::from_utf8_lossy(&previous);
+    let status = git
+        .command(&[
+            "merge",
+            "--ff-only",
+            "--no-overwrite-ignore",
+            "--quiet",
+            "@{upstream}",
+        ])
+        .stderr(Stdio::null())
+        .status()?;
+    if status.success() {
+        memory.between(
+            log,
+            archive,
+            Transfer::Received,
+            &[previous.trim_end(), "HEAD"],
+            "",
+        );
+        let upstream = git.read(&["rev-parse", "--abbrev-ref", "@{upstream}"])?;
+        println!(
+            " engramma: fast-forward of {pending} commit{} from {}",
+            if pending == 1 { "" } else { "s" },
+            String::from_utf8_lossy(&upstream).trim_end()
+        );
+        println!(
+            " fast-forward of {pending} commit{} from upstream",
+            if pending == 1 { "" } else { "s" }
+        );
+    } else {
+        memory.between(
+            log,
+            archive,
+            Transfer::BlockedReceive,
+            &["HEAD...@{upstream}"],
+            "remote update not applied",
+        );
+        println!(
+            " engramma: {pending} commit{} on the remote not applied; git could not update the local copy",
+            if pending == 1 { "" } else { "s" }
+        );
+    }
+    Ok(true)
+}
+
+pub(crate) struct Selection<'a> {
+    pub(crate) workspaces: &'a [&'a str],
+    pub(crate) repo: Option<&'a str>,
+    pub(crate) claude_memory: bool,
+}
+
+pub(crate) fn send(
+    archive: &Path,
+    selection: Selection<'_>,
+    fetched: bool,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    activity: &crate::activity::Activity<'_>,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<()> {
+    let git = Repository::new(archive);
+    if git.root()?.as_deref() != Some(archive) {
+        return Ok(());
+    }
+    let mut paths = Vec::new();
+    let selected = selection.repo;
+    for name in selection.workspaces {
+        if !selection.claude_memory && memory.excluded_worktree(log, archive, name, selected) {
+            println!(
+                " Claude memory excluded from the save of {name}{}",
+                selected.map_or_else(String::new, |repo| format!("/{repo}"))
+            );
+        }
+        let base = format!("workspaces/{name}");
+        if let Some(repo) = selected {
+            for path in [
+                format!("{base}/repo-notes/{repo}.md"),
+                format!("{base}/repo-files/{repo}"),
+                format!("{base}/skills/{repo}"),
+                format!("{base}/memory/{repo}"),
+            ]
+            .into_iter()
+            .take(if selection.claude_memory { 4 } else { 3 })
+            {
+                let spec = format!(":(top,literal){path}");
+                if !git
+                    .read(&["status", "--porcelain", "--", &spec])?
+                    .is_empty()
+                {
+                    paths.push(spec);
+                }
+            }
+        } else {
+            paths.push(base.clone());
+            if !selection.claude_memory {
+                paths.push(format!(":(exclude,literal){base}/memory"));
+            }
+        }
+    }
+    if !git.read(&["ls-files", "-u"])?.is_empty()
+        || git
+            .probe(&["rev-parse", "-q", "--verify", "MERGE_HEAD"])?
+            .is_some()
+    {
+        return Err(Error::fail(
+            "Pending merge in the archive: complete it before running eng sync again",
+        ));
+    }
+    if !paths.is_empty() {
+        let paths = paths.iter().map(String::as_str).collect::<Vec<_>>();
+        let mut status = vec!["status", "--porcelain", "--"];
+        status.extend_from_slice(&paths);
+        if !git.read(&status)?.is_empty() {
+            let previous = git
+                .probe(&["rev-parse", "--verify", "HEAD"])?
+                .map(|bytes| String::from_utf8_lossy(&bytes).trim_end().to_owned())
+                .or_else(|| archive_push::empty_tree(&git));
+            let mut add = vec!["add", "-A", "--"];
+            add.extend_from_slice(&paths);
+            if git.run(&add).is_err()
+                || hooks::commit(&git, "Update workspace context", &paths).is_err()
+            {
+                return Err(Error::fail(
+                    "Local save failed: check the archive before switching computer",
+                ));
+            }
+            if let Some(previous) = previous {
+                memory.between(log, archive, Transfer::Saved, &[&previous, "HEAD"], "");
+            }
+            println!(" Context saved on this computer");
+        }
+    }
+    if !git.has_upstream()? {
+        return Err(Error::fail(
+            "Local-only archive: configure the remote branch to push the context",
+        ));
+    }
+    if !fetched {
+        return Err(Error::fail(
+            "Archive kept on this computer: receive and push not confirmed. Retry with eng sync",
+        ));
+    }
+    if git.commit_count("HEAD..@{upstream}")? > 0 {
+        return Err(Error::fail(
+            "Remote updates not applied: local context kept, push suspended",
+        ));
+    }
+    let ahead = git.commit_count("@{upstream}..HEAD")?;
+    if ahead > 0 {
+        if !activity
+            .during("archive", |detail| {
+                detail("git push");
+                archive_push::push(archive, log, memory, cancel)
+            })?
+            .success
+        {
+            return Err(Error::fail(
+                "Commits saved on this computer, push failed: retry with eng sync",
+            ));
+        }
+        println!(
+            " {ahead} archive commit{} pushed",
+            if ahead == 1 { "" } else { "s" }
+        );
+    }
+    Ok(())
+}

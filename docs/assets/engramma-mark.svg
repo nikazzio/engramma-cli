@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-labelledby="title">
+  <title id="title">Engramma E</title>
+  <!-- Box-drawing cells and column colors from the CLI banner. -->
+  <rect width="48" height="48" rx="8" fill="#0e100f"/>
+  <path fill="#ff3cc8" d="M12 6h7v4H12Z M12 10h4v6h-4Z M19 6h10v4H19Z M29 6h7v4H29Z M12 22h7v4H12Z M12 16h4v6h-4Z M12 26h4v6h-4Z M19 22h7v4H19Z M12 38h7v4H12Z M12 32h4v6h-4Z M19 38h10v4H19Z M29 38h7v4H29Z"/>
+</svg>

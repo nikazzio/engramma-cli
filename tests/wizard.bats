@@ -176,11 +176,12 @@ teardown() {
 
 @test "the keyboard picker leaves no Python bytecode in the program directory" {
 	local program="$TEST_ROOT/program"
-	mkdir -p "$program"
-	cp -r "$BATS_TEST_DIRNAME/../lib" "$program/"
-	rm -rf "$program/lib/__pycache__"
-	python3 "$program/lib/terminal_picker.py" single Test "" one </dev/null >/dev/null 2>&1 || true
-	[ ! -e "$program/lib/__pycache__" ]
+	mkdir -p "$program/bin"
+	cp "$SYNC" "$program/bin/eng"
+	export PICKER_PROGRAM="$program/bin/eng"
+	run_in_terminal 100 '\n\n\n?\nclaude \n\n\n' 'timeout 12 "$PICKER_PROGRAM" setup --wizard --dry-run'
+	[ "$status" -eq 0 ]
+	[ -z "$(find "$program" -name __pycache__)" ]
 }
 
 @test "a new archive in the wizard proposes default_agents of eng config" {

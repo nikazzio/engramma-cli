@@ -14,19 +14,24 @@ teardown() {
 fail_publish() {
 	export FAILED_DESTINATION="$1"
 	mkdir -p "$TEST_ROOT/bin"
-	# The publication fails: a rename or, over an existing file, the final link.
-	# Putting a displaced original back is still allowed.
+	# Native replacement uses renameat2 instead of spawning mv or ln.
+	if [[ -f "$1" && ! -L "$1" ]]; then
+		chmod a-w "$1"
+		return
+	fi
+	if [[ -L "$1" ]]; then
+		printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/bin/cp"
+		chmod +x "$TEST_ROOT/bin/cp"
+		export PATH="$TEST_ROOT/bin:$PATH"
+		return
+	fi
+	# New paths can still use the external mv helper.
 	cat >"$TEST_ROOT/bin/mv" <<'EOF'
 #!/usr/bin/env bash
 [[ "${!#}" != "$FAILED_DESTINATION" || "${*: -2:1}" == */.engramma-displaced-*/original ]] || exit 1
 exec /bin/mv "$@"
 EOF
-	cat >"$TEST_ROOT/bin/ln" <<'EOF'
-#!/usr/bin/env bash
-[[ " $* " == *" -s"* || "${!#}" != "$FAILED_DESTINATION" ]] || exit 1
-exec /bin/ln "$@"
-EOF
-	chmod +x "$TEST_ROOT/bin/mv" "$TEST_ROOT/bin/ln"
+	chmod +x "$TEST_ROOT/bin/mv"
 	export PATH="$TEST_ROOT/bin:$PATH"
 }
 
@@ -103,17 +108,42 @@ EOF
 	[ -z "$(find "$NOTES/docs" -name 'notes.md.engramma-*')" ]
 }
 
+# A Linux write lease pauses the reader after stat and before open completes.
+# Release it only after the editor has saved in place or replaced the inode.
+concurrent_note_edit() {
+	"$PYTHON" - "$SYNC" "$NOTE" "$1" <<'PYTHON'
+import fcntl
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+program, filename, mode = sys.argv[1:]
+note = Path(filename)
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGIO})
+with note.open("r+") as editor:
+    fcntl.fcntl(editor, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+    with subprocess.Popen([program, "note", "demo", "second"]) as child:
+        try:
+            if signal.sigtimedwait({signal.SIGIO}, 5) is None:
+                raise TimeoutError("note was never opened")
+            if mode == "replace":
+                saved = note.with_suffix(".new")
+                saved.write_text("editor")
+                saved.replace(note)
+            else:
+                editor.write("editor")
+                editor.flush()
+        finally:
+            fcntl.fcntl(editor, fcntl.F_SETLEASE, fcntl.F_UNLCK)
+        sys.exit(child.wait(timeout=5))
+PYTHON
+}
+
 @test "a concurrent editor wins when adding a note" {
 	export NOTE="$NOTES/docs/notes.md"
 	echo 'first' >"$NOTE"
-	mkdir -p "$TEST_ROOT/bin"
-	cat >"$TEST_ROOT/bin/cat" <<'EOF'
-#!/usr/bin/env bash
-/bin/cat "$@" || exit 1
-if [[ "${!#}" == "$NOTE" ]]; then echo 'editor' >"$NOTE"; fi
-EOF
-	chmod +x "$TEST_ROOT/bin/cat"
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" note demo second
+	run concurrent_note_edit in-place
 	[ "$status" -eq 1 ]
 	[ "$(cat "$NOTE")" = editor ]
 }
@@ -217,6 +247,7 @@ EOF
 	[ ! -e "$WORKSPACE/alpha/personal.toml" ]
 	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
 
+	chmod u+w "$FAILED_DESTINATION"
 	export FAILED_DESTINATION=""
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
@@ -238,6 +269,7 @@ EOF
 	[[ "$output" != *"CLAUDE.local.md updated"* ]]
 	cmp "$note" "$NOTES/repo-notes/alpha.md"
 
+	chmod u+w "$FAILED_DESTINATION"
 	export FAILED_DESTINATION=""
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
@@ -268,17 +300,23 @@ EOF
 @test "an editor saving while a note is published keeps its version" {
 	export NOTE="$NOTES/docs/notes.md"
 	echo 'first' >"$NOTE"
-	mkdir -p "$TEST_ROOT/bin"
-	# The editor writes into the file just as engramma renames it aside.
-	cat >"$TEST_ROOT/bin/mv" <<'EOF'
-#!/usr/bin/env bash
-if [[ "${!#}" == */.engramma-displaced-*/original && "${*: -2:1}" == "$NOTE" ]]; then echo 'editor' >"$NOTE"; fi
-exec /bin/mv "$@"
-EOF
-	chmod +x "$TEST_ROOT/bin/mv"
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" note demo second
+	run concurrent_note_edit replace
 	[ "$status" -eq 1 ]
 	[ "$(cat "$NOTE")" = editor ]
 	[ -z "$(find "$NOTES/docs" -name '.engramma-displaced-*')" ]
 	[ -z "$(find "$NOTES/docs" -name 'notes.md.engramma-*')" ]
+}
+
+@test "settings replacement never moves the live configuration out of the way" {
+	"$SYNC" config set threads 4
+	export SETTINGS="$XDG_CONFIG_HOME/engramma/config"
+	mkdir -p "$TEST_ROOT/bin"
+	cat >"$TEST_ROOT/bin/mv" <<'MV'
+#!/usr/bin/env bash
+if [[ "${*: -2:1}" == "$SETTINGS" ]]; then exit 1; fi
+exec /bin/mv "$@"
+MV
+	chmod +x "$TEST_ROOT/bin/mv"
+	PATH="$TEST_ROOT/bin:$PATH" "$SYNC" config set threads 7
+	[ "$("$SYNC" config get threads)" = 7 ]
 }

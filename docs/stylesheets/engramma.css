@@ -202,6 +202,13 @@
   padding: 3.5rem 0 2.5rem;
 }
 
+.md-typeset .eng-hero__logo {
+  display: block;
+  height: auto;
+  margin-bottom: 1rem;
+  width: min(100%, 16rem);
+}
+
 .md-typeset .eng-hero h2 {
   font-size: clamp(2.3rem, 4.4vw, 3.5rem);
   font-weight: 700;
@@ -246,13 +253,15 @@
 }
 
 .md-typeset .eng-install {
-  max-width: 40rem;
+  max-width: 46rem;
 }
 
 .md-typeset .eng-install pre > code {
   background: var(--eng-panel);
   font-size: .72rem;
-  padding: .9rem 1.1rem;
+  padding: .9rem 2.4rem .9rem 1.1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .md-typeset .eng-install pre > code::before {

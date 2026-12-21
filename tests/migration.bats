@@ -18,7 +18,7 @@ teardown() {
 	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json" config="$ENGRAMMA_DIR/global"
 	local command_link="$HOME/.local/bin/eng" hook_path="$HOME/.local/bin/engramma"
 	local old_memory before_status before_head before_stash before_project_git
-	program="$(realpath "$BATS_TEST_DIRNAME/..")"
+	program="$TEST_PROGRAM_ROOT"
 	link_log="$TEST_ROOT/link-register"
 	mkdir -p "$old/bin" "$old/completions" "$config/claude" "$ENGRAMMA_CLAUDE_HOME" "$WORKSPACE"
 	printf '#!/bin/sh\nprintf "legacy demo\\n"\n' >"$old/bin/sync.sh"
@@ -44,8 +44,8 @@ teardown() {
 		"$data_dir/zsh/site-functions/_eng"
 	)
 	new_targets=(
-		"$program/bin/sync.sh"
-		"$program/bin/sync.sh"
+		"$SYNC"
+		"$SYNC"
 		"$program/completions/eng.bash"
 		"$program/completions/eng.bash"
 		"$program/completions/_eng"
@@ -89,6 +89,9 @@ teardown() {
 	local i target
 	for i in "${!destinations[@]}"; do
 		target="$old/${new_targets[i]#"$program"/}"
+		if ((i < 2)); then
+			target="$old/bin/sync.sh"
+		fi
 		mkdir -p "${destinations[i]%/*}"
 		ln -s "$target" "${destinations[i]}"
 	done
@@ -130,7 +133,7 @@ STOP
 	chmod +x "$TEST_ROOT/bin/mv"
 	PATH="$TEST_ROOT/bin:$PATH" STOP_LINK="$hook_path" run switch_links new
 	[ "$status" -eq 1 ]
-	[ "$(readlink "$command_link")" = "$program/bin/sync.sh" ]
+	[ "$(readlink "$command_link")" = "$SYNC" ]
 	[ "$(readlink "$hook_path")" = "$old/bin/sync.sh" ]
 
 	switch_links new

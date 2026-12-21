@@ -1,13 +1,19 @@
-# Engramma
+<h1 align="center">
+  <img src="docs/assets/engramma-logo.svg" width="528" alt="Engramma">
+</h1>
 
-**Take your project context to the next computer.**
+<p align="center"><strong>Take your project context to the next computer.</strong></p>
 
-Engramma keeps agent instructions, notes, and skills in a private Git archive. It links them into your projects and can sync Claude Code’s local memory.
+<p align="center">
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.100.1-b7410e?logo=rust" alt="Rust 1.100.1"></a>
+  <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Linux%20%2F%20WSL-x86--64%20%7C%20ARM64-305e83" alt="Linux and WSL"></a>
+  <a href="https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml"><img src="https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml"><img src="https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml/badge.svg?branch=main" alt="Docs build"></a>
+  <a href="https://github.com/nikazzio/engramma-cli/releases"><img src="https://img.shields.io/github/v/release/nikazzio/engramma-cli?include_prereleases&label=release" alt="GitHub release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/nikazzio/engramma-cli" alt="License"></a>
+</p>
 
-[![CI](https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml)
-[![Docs build](https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml)
-[![GitHub release](https://img.shields.io/github/v/release/nikazzio/engramma-cli?include_prereleases&label=release)](https://github.com/nikazzio/engramma-cli/releases)
-[![License](https://img.shields.io/github/license/nikazzio/engramma-cli)](LICENSE)
+Engramma is a Rust CLI for keeping project instructions, personal notes, skills and optional Claude Code memory in a private Git archive. Preview what will change, sync your checkouts in parallel and see which commits still need to reach the next computer.
 
 [**Read the docs**](https://nikazzio.github.io/engramma-cli/) · [**Quickstart**](docs/getting-started.md)
 
@@ -24,15 +30,15 @@ Engramma keeps agent instructions, notes, and skills in a private Git archive. I
 
 ## Quickstart
 
-**Status:** beta. **Platforms:** Linux and WSL. Requires Bash 5+, Python 3.10+, Git, OpenSSH, `flock`, and `curl`, `tar` and `sha256sum` for the installer. Setup offers to install [mise](https://mise.jdx.dev) when it is missing.
+Each [Rust beta](https://github.com/nikazzio/engramma-cli/releases) ships a static executable for Linux and WSL on x86-64 or ARM64. You can run it without a Rust toolchain. Install Git, OpenSSH for SSH remotes and mise for project tools. The installer requires Bash 5 and Python 3. Keep curl and sha256sum available for installation and updates.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer downloads the latest release, verifies its checksum, installs it in `~/.local/share/engramma/program` and starts the guided setup. The wizard creates a private archive or attaches the one you already have. Later updates: `eng update`. See the [quickstart](docs/getting-started.md).
+The installer downloads the latest release, verifies its checksum, installs it in `~/.local/share/engramma/program` and starts the guided setup. The wizard creates a private archive or attaches the one you already have. After switching to Rust, use `eng update` for subsequent releases. See the [quickstart](docs/getting-started.md).
 
-Try it first with fake data and local remotes. Nothing outside a temporary directory is touched.
+After installation, run a demo with fake data and local Git remotes in a temporary directory.
 
 ```bash
 ~/.local/share/engramma/program/scripts/demo.sh
@@ -41,6 +47,7 @@ Try it first with fake data and local remotes. Nothing outside a temporary direc
 ## Common commands
 
 ```bash
+eng search "staging" --workspace studio  # Find a note or instruction
 eng diff studio           # Show each file to save, send or receive
 eng status --browse       # Search projects and inspect local commits
 eng sync studio --dry-run  # Preview using local state

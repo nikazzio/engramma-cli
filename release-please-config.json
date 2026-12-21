@@ -4,6 +4,10 @@
     ".": {
       "release-type": "simple",
       "version-file": "VERSION",
+      "extra-files": [
+        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value=='engramma')].version" }
+      ],
       "versioning": "prerelease",
       "prerelease-type": "beta",
       "prerelease": true,

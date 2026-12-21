@@ -41,7 +41,7 @@ class DistributionTests(unittest.TestCase):
         return self.root / "dist/engramma-0.1.0-alpha.1.tar.gz"
 
     def test_private_data_is_excluded_even_if_tracked(self):
-        for name in ("workspaces/customer/memory.txt", "global/settings.json", "skills/private/note.md", ".env"):
+        for name in ("workspaces/customer/memory.txt", "global/settings.json", "skills/private/note.md", ".env", "bin/sync.sh", "lib/legacy.py"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("private data")
@@ -60,8 +60,8 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual((self.root / "dist/SHA256SUMS").read_text().split()[0], expected)
 
     def test_symlinks_cannot_import_external_contents(self):
-        (self.root / "bin").mkdir()
-        (self.root / "bin/external").symlink_to(ROOT / "VERSION")
+        (self.root / "src").mkdir()
+        (self.root / "src/external").symlink_to(ROOT / "VERSION")
         self.track()
         with self.assertRaises(ValueError):
             self.build()

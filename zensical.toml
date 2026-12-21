@@ -1,6 +1,6 @@
 [project]
 site_name = "Engramma"
-site_description = "Take your project context to the next computer."
+site_description = "A Rust CLI for syncing agent instructions, notes, skills and Claude Code memory across Linux and WSL computers with Git."
 site_url = "https://nikazzio.github.io/engramma-cli/"
 repo_name = "nikazzio/engramma-cli"
 repo_url = "https://github.com/nikazzio/engramma-cli"
@@ -33,7 +33,8 @@ nav = [
 [project.theme]
 language = "en"
 font = false
-icon.logo = "lucide/terminal"
+logo = "assets/engramma-mark.svg"
+favicon = "assets/engramma-mark.svg"
 features = ["navigation.sections", "navigation.top", "navigation.footer", "content.code.copy"]
 
 [[project.theme.palette]]

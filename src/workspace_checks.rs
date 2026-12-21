@@ -1,0 +1,522 @@
+use crate::{
+    Result,
+    config::{self, AgentProfile, Config, Workspace, WorkspacePaths},
+    link_install, links, portability, program,
+    project_destinations::{agent, enabled_file},
+    repository_context, storage,
+    workspace_edit::RESERVED_REPO_FOLDERS,
+    workspace_environment::{self, SshProbes},
+};
+use std::{
+    collections::BTreeSet,
+    env, fs,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone)]
+pub(crate) struct Notice {
+    pub(crate) section: Option<&'static str>,
+    pub(crate) area: Option<&'static str>,
+    pub(crate) repo: Option<String>,
+    pub(crate) status: &'static str,
+    pub(crate) message: String,
+    pub(crate) safe_message: Option<String>,
+    pub(crate) suggestion: Option<String>,
+}
+
+impl Notice {
+    pub(crate) fn new(
+        repo: Option<&str>,
+        status: &'static str,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            section: None,
+            area: None,
+            repo: repo.map(str::to_owned),
+            status,
+            message: message.into(),
+            safe_message: None,
+            suggestion: None,
+        }
+    }
+
+    const NO_UPSTREAM: &'static str =
+        "no remote branch configured for engramma: automatic update not available";
+    pub(crate) fn no_upstream() -> Self {
+        Self::new(None, "info", Self::NO_UPSTREAM)
+    }
+
+    pub(crate) fn missing_upstream(&self) -> bool {
+        self.status == "info" && self.message == Self::NO_UPSTREAM
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Check,
+    Dry,
+    Apply,
+}
+
+pub(crate) struct Audit {
+    pub(crate) mode: Mode,
+    pub(crate) review: Option<crate::style::Style>,
+    pub(crate) name: String,
+    pub(crate) directory: PathBuf,
+    pub(crate) items: Vec<Notice>,
+    pub(crate) repos: Vec<Notice>,
+    pub(crate) memory: Vec<crate::memory_inventory::Observation>,
+}
+
+impl Audit {
+    pub(crate) fn notice(
+        &mut self,
+        repo: Option<&str>,
+        status: &'static str,
+        message: impl Into<String>,
+    ) {
+        self.items.push(Notice::new(repo, status, message));
+    }
+
+    pub(crate) fn mark_area(&mut self, start: usize, area: &'static str) {
+        for notice in &mut self.items[start..] {
+            notice.area = Some(area);
+        }
+    }
+
+    pub(crate) fn suggest(&mut self, suggestion: impl Into<String>) {
+        if let Some(item) = self.items.last_mut() {
+            item.suggestion = Some(suggestion.into());
+        }
+    }
+
+    pub(crate) fn private_problem(&mut self, message: String, safe_message: String) {
+        self.private(None, "problem", message, Some(safe_message));
+    }
+
+    pub(crate) fn private(
+        &mut self,
+        repo: Option<&str>,
+        status: &'static str,
+        message: String,
+        safe: Option<String>,
+    ) {
+        let mut item = Notice::new(repo, status, message);
+        item.safe_message = Some(safe.unwrap_or_default());
+        self.items.push(item);
+    }
+
+    pub(crate) fn link(
+        &mut self,
+        archive: &Path,
+        target: &Path,
+        link: &Path,
+        repo: Option<&str>,
+        label: &str,
+        adopt: bool,
+    ) {
+        match links::inspect(archive, target, link) {
+            Ok(mut state) => {
+                if let Some(style) = self.review
+                    && target.starts_with(archive.join("workspaces").join(&self.name))
+                {
+                    match &mut state {
+                        links::State::Divergent
+                            if crate::resolve::conflict(target, link, &style) =>
+                        {
+                            self.notice(
+                                repo,
+                                "done",
+                                format!("Copies agree: {}", config::short(link)),
+                            );
+                            return;
+                        }
+                        links::State::Directory { different, .. } => {
+                            different.retain(|file| {
+                                let local = link.join(file);
+                                if crate::resolve::conflict(&target.join(file), &local, &style) {
+                                    self.notice(
+                                        repo,
+                                        "done",
+                                        format!("Copies agree: {}", config::short(&local)),
+                                    );
+                                    false
+                                } else {
+                                    true
+                                }
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                let replaceable = match &state {
+                    links::State::Missing | links::State::IdenticalFile => true,
+                    links::State::Directory {
+                        new_files,
+                        different,
+                    } => different.is_empty() && (adopt || *new_files == 0),
+                    _ => false,
+                };
+                if replaceable && self.mode == Mode::Apply {
+                    match link_install::apply(archive, target, link, &state, adopt) {
+                        Ok(()) => self.notice(
+                            repo,
+                            "done",
+                            format!(
+                                "{label} → symlink created ({})",
+                                config::short(if target.starts_with(archive.join("global")) {
+                                    link
+                                } else {
+                                    target
+                                })
+                            ),
+                        ),
+                        Err(error) => self.notice(
+                            repo,
+                            "problem",
+                            format!(
+                                "{label}: cannot create the link {} ({error})",
+                                config::short(link)
+                            ),
+                        ),
+                    }
+                } else if replaceable && self.mode == Mode::Dry {
+                    self.notice(
+                        repo,
+                        "planned",
+                        format!("{label} → symlink to {}", config::short(target)),
+                    );
+                } else {
+                    let suggestion = match &state {
+                        links::State::Checkout(Some(origin)) => link.parent().map(|parent| {
+                            let name = crate::project_destinations::suggested_repo_folder(origin);
+                            format!(
+                                "mv {} {}, then in {} add {name} {origin}",
+                                crate::style::shell_path(link),
+                                crate::style::shell_path(&parent.join(&name)),
+                                config::short(
+                                    &archive
+                                        .join("workspaces")
+                                        .join(&self.name)
+                                        .join("repos.txt")
+                                ),
+                            )
+                        }),
+                        _ => None,
+                    };
+                    let (ok, message) = links::describe(state, label, link, adopt);
+                    self.notice(repo, if ok { "fine" } else { "problem" }, message);
+                    if let Some(suggestion) = suggestion {
+                        self.suggest(suggestion);
+                    }
+                }
+            }
+            Err(_) => self.notice(
+                repo,
+                "problem",
+                format!(
+                    "{label}: cannot read the local destination {}",
+                    config::short(link)
+                ),
+            ),
+        }
+    }
+}
+
+pub(crate) fn files(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut paths = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    // Shell globs enumerate ordinary names first, then hidden ones.
+    let hidden = |path: &Path| {
+        path.file_name()
+            .is_some_and(|name| name.as_bytes().starts_with(b"."))
+    };
+    paths.sort_unstable_by(|a, b| hidden(a).cmp(&hidden(b)).then_with(|| a.cmp(b)));
+    paths
+}
+
+pub(crate) fn manifest(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty())
+}
+
+fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
+    let path = env::var_os("PATH");
+    let requires = storage::read_optional(&notes.join("requires.txt"))?;
+    let mut declared = BTreeSet::new();
+    for line in std::iter::once("git").chain(manifest(&requires)) {
+        let mut words = line.split_whitespace();
+        let Some(command) = words.next().filter(|command| declared.insert(*command)) else {
+            continue;
+        };
+        if program::find(command, path.as_deref()).is_some() {
+            audit.notice(None, "fine", command);
+        } else if words.next() == Some("optional") {
+            audit.notice(None, "fine", format!("{command} missing, optional"));
+        } else {
+            audit.notice(None, "problem", format!("{command} not installed"));
+        }
+    }
+    let hosts = config::variable("ENGRAMMA_HOSTS_FILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let wsl = fs::read_to_string("/proc/version")
+                .is_ok_and(|version| version.to_ascii_lowercase().contains("microsoft"));
+            PathBuf::from(if wsl {
+                "/mnt/c/Windows/System32/drivers/etc/hosts"
+            } else {
+                "/etc/hosts"
+            })
+        });
+    let contents = fs::read_to_string(&hosts).unwrap_or_default();
+    let requirements = storage::read_optional(&notes.join("hosts.txt"))?;
+    for hostname in manifest(&requirements) {
+        let present = contents
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .any(|line| {
+                line.split_whitespace()
+                    .skip(1)
+                    .any(|field| field == hostname)
+            });
+        if present {
+            audit.notice(None, "fine", format!("{hostname} in the hosts file"));
+        } else {
+            audit.notice(None, "problem", format!("{hostname} is not in the hosts file ({}): add 127.0.0.1 {hostname} as administrator", config::short(&hosts)));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn report_lock(audit: &mut Audit, repo: Option<&str>, directory: &Path) {
+    let file = directory.join(".git/index.lock");
+    if !file.is_file() {
+        return;
+    }
+    match (audit.mode, crate::save::stale_index_lock(directory)) {
+        (_, None) => audit.notice(repo, "info", format!("git is working right now ({})", config::short(&file))),
+        (Mode::Check, Some(_)) => audit.notice(repo, "problem", "git lock left by an interrupted operation: commit and checkout fail (eng sync removes it)"),
+        (Mode::Dry, Some(_)) => audit.notice(repo, "planned", format!("git lock left by an interrupted operation: would remove {}", config::short(&file))),
+        (Mode::Apply, Some(_)) => {
+            if crate::save::remove_stale_index_lock(directory) {
+                audit.notice(repo, "done", format!("git lock left by an interrupted operation: removed ({})", config::short(&file)));
+            } else {
+                audit.notice(repo, "problem", format!("cannot remove {}", config::short(&file)));
+            }
+        }
+    }
+}
+
+pub(crate) struct Inspector<'a> {
+    pub(crate) archive: &'a Path,
+    pub(crate) config: &'a Config,
+    pub(crate) paths: &'a WorkspacePaths,
+    pub(crate) agents: &'a AgentProfile,
+    pub(crate) probes: &'a SshProbes,
+    pub(crate) mode: Mode,
+    pub(crate) review: Option<crate::style::Style>,
+}
+
+impl Inspector<'_> {
+    pub(crate) fn workspace(&self, name: &str, selected_repo: Option<&str>) -> Result<Audit> {
+        self.workspace_with_activity(name, selected_repo, &|_, _| {})
+    }
+
+    pub(crate) fn workspace_with_activity(
+        &self,
+        name: &str,
+        selected_repo: Option<&str>,
+        activity: &dyn Fn(&str, &str),
+    ) -> Result<Audit> {
+        let Self {
+            archive,
+            config,
+            paths,
+            agents,
+            probes,
+            mode,
+            review,
+        } = *self;
+        let notes = archive.join("workspaces").join(name);
+        let mut workspace = Workspace::read(&notes, name, config, paths)?;
+        if let Some(folder) = selected_repo {
+            workspace.repos.retain(|entry| entry.folder == folder);
+        }
+        let mut audit = Audit {
+            mode,
+            review,
+            name: name.into(),
+            directory: workspace.directory.clone(),
+            items: Vec::new(),
+            repos: Vec::new(),
+            memory: Vec::new(),
+        };
+        let mut reported = 0;
+        let mut stage = |task: &str, audit: &Audit| {
+            for item in &audit.items[reported..] {
+                let detail = item.safe_message.as_deref().unwrap_or(&item.message);
+                activity(task, detail);
+            }
+            reported = audit.items.len();
+            activity(task, "");
+        };
+        let section = |audit: &mut Audit, start: usize, title| {
+            for item in &mut audit.items[start..] {
+                item.section = Some(title);
+            }
+        };
+        stage("environment", &audit);
+        environment(&mut audit, &notes)?;
+        workspace_environment::node(&mut audit, &workspace.repos)?;
+        probes.report(&mut audit, &workspace.repos);
+        section(&mut audit, 0, "environment");
+        stage("notes", &audit);
+        let notes_start = audit.items.len();
+        if selected_repo.is_none() {
+            if !workspace.directory.is_dir() {
+                let path = config::short(&workspace.directory);
+                match mode {
+                    Mode::Check => audit.notice(None, "problem", format!("{path} does not exist")),
+                    Mode::Dry => audit.notice(None, "planned", format!("mkdir {path}")),
+                    Mode::Apply => match fs::create_dir_all(&workspace.directory) {
+                        Ok(()) => audit.notice(None, "done", format!("mkdir {path}")),
+                        Err(_) => {
+                            audit.notice(None, "problem", format!("cannot create {path}"));
+                            section(&mut audit, notes_start, "notes");
+                            return Ok(audit);
+                        }
+                    },
+                }
+            }
+            for component in RESERVED_REPO_FOLDERS {
+                let target = notes.join(component);
+                if enabled_file(agents, component) && target.exists() {
+                    audit.link(
+                        archive,
+                        &target,
+                        &workspace.directory.join(component),
+                        None,
+                        component,
+                        false,
+                    );
+                }
+            }
+            // Claude can skip relative imports across symlinks. Expose the same
+            // source directly, without copying rules or replacing a personal file.
+            let local = workspace.directory.join("CLAUDE.local.md");
+            let rules = notes.join("AGENTS.md");
+            if crate::project_destinations::workspace_rules_for_claude(agents, &notes) {
+                if local.symlink_metadata().is_ok()
+                    && !fs::read_link(&local).is_ok_and(|p| p == rules)
+                {
+                    audit.notice(None, "problem", "CLAUDE.local.md already exists: left untouched; Claude may miss the workspace rules");
+                } else {
+                    audit.link(
+                        archive,
+                        &rules,
+                        &local,
+                        None,
+                        "workspace Claude rules",
+                        false,
+                    );
+                }
+            } else if fs::read_link(&local).is_ok_and(|p| p == rules) {
+                crate::link_install::retire_workspace_rules(&mut audit, &local, &rules)?;
+            }
+            if agent(agents, "claude")
+                && workspace.directory.join("CLAUDE.md").is_file()
+                && notes.join(".claude/CLAUDE.md").is_file()
+            {
+                audit.notice(None, "problem", "stale CLAUDE.md in the workspace directory: Claude would load the rules twice (delete it by hand)");
+            }
+        }
+        section(&mut audit, notes_start, "notes");
+        stage("Claude memory", &audit);
+        let memory_start = audit.items.len();
+        let memory = notes.join("memory");
+        let choice = storage::read_optional(&notes.join("workspace-memory.txt"))?;
+        if selected_repo.is_none() {
+            if manifest(&choice).next() != Some("off") {
+                crate::memory_inventory::scope(
+                    &mut audit,
+                    archive,
+                    &memory.join("_workspace"),
+                    &workspace.directory,
+                    "_workspace",
+                    agents.claude_memory,
+                );
+            }
+            let registered = std::iter::once("_workspace")
+                .chain(workspace.repos.iter().map(|repo| repo.folder.as_str()))
+                .collect();
+            crate::memory_inventory::unregistered(&mut audit, &memory, &registered);
+        }
+        for repo in &workspace.repos {
+            crate::memory_inventory::scope(
+                &mut audit,
+                archive,
+                &memory.join(&repo.folder),
+                &workspace.directory.join(&repo.folder),
+                &repo.folder,
+                agents.claude_memory,
+            );
+        }
+        section(&mut audit, memory_start, "Claude memory");
+        stage("context health", &audit);
+        let context_start = audit.items.len();
+        let mut codex = portability::CodexLimit::load(agents);
+        if selected_repo.is_none() {
+            portability::report(
+                &mut audit,
+                archive,
+                std::slice::from_ref(&notes),
+                &BTreeSet::new(),
+            )?;
+            codex.report(
+                &mut audit,
+                None,
+                &notes.join("AGENTS.md"),
+                "workspace AGENTS.md",
+            );
+        }
+        for repo in &workspace.repos {
+            stage(&repo.folder, &audit);
+            let checkout = workspace.directory.join(&repo.folder);
+            repository_context::inspect(
+                &mut audit,
+                archive,
+                &notes,
+                &repo.folder,
+                &checkout,
+                agents,
+            )?;
+            if let Some(file) = ["AGENTS.override.md", "AGENTS.md", "CLAUDE.md"]
+                .into_iter()
+                .find(|file| checkout.join(file).is_file())
+            {
+                codex.report(&mut audit, Some(&repo.folder), &checkout.join(file), file);
+            }
+        }
+        stage("context health", &audit);
+        crate::context_health::report(
+            &mut audit,
+            archive,
+            &notes,
+            &workspace.repos,
+            agents,
+            config,
+            selected_repo,
+        );
+        section(&mut audit, context_start, "context health");
+        stage("context health", &audit);
+        Ok(audit)
+    }
+}

@@ -1,6 +1,6 @@
 # Quickstart
 
-You need Linux or WSL with Bash 5+, Python 3.10+, Git, OpenSSH, and `curl`, `tar` and `sha256sum` for the installer. The installer offers to install [mise](https://mise.jdx.dev) when it is missing, and the wizard checks your Git name and email and your SSH access. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
+Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. The wizard checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
 
 ## 1. Install
 
@@ -8,7 +8,7 @@ You need Linux or WSL with Bash 5+, Python 3.10+, Git, OpenSSH, and `curl`, `tar
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer and `eng update` check all release pages for the highest published version, including betas. The installer verifies the download against `SHA256SUMS` and stops on a mismatch. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. If Engramma is already installed there, it changes nothing and points to `eng update`.
+The installer and `eng update` check all release pages for the highest published version, including betas. The installer verifies the download against `SHA256SUMS` and stops on a mismatch. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. An existing installation is left untouched by default.
 
 To read the script before running it:
 
@@ -22,7 +22,7 @@ First, the interactive wizard shows three symbol samples. Pick the row your term
 
 At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The header shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
 
-![Agent selection filtered to matching names, with the current row and selection count visible](assets/agent-picker.png)
+![Agent selection filtered to matching names, with the current row and selected agents visible](assets/agent-picker.png)
 
 The wizard first shows the Git identity the archive commits will use, or the two `git config --global` commands to set it.
 
@@ -37,6 +37,7 @@ The wizard asks for:
 7. **First workspace.** Optionally sync one right away.
 
 Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+
 
 ## 2. Connect the archive to a private remote
 
@@ -84,9 +85,9 @@ The archive does not manage the shell, personal files outside it, or system pack
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash -s -- --no-setup
-~/.local/share/engramma/program/bin/sync.sh init
-~/.local/share/engramma/program/bin/sync.sh setup --agents codex,copilot --dry-run
-~/.local/share/engramma/program/bin/sync.sh setup --agents codex,copilot --non-interactive
+~/.local/share/engramma/program/bin/eng init
+~/.local/share/engramma/program/bin/eng setup --agents codex,copilot --dry-run
+~/.local/share/engramma/program/bin/eng setup --agents codex,copilot --non-interactive
 ```
 
 To attach an existing archive, pass its path or Git URL to `setup`. See [Commands](commands.md) for every option.

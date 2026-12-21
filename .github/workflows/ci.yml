@@ -38,6 +38,7 @@ jobs:
           docs_only=false
           while IFS= read -r -d '' path; do
             case "$path" in
+              examples/archive/*|plugins/*) docs_only=false; break ;;
               docs/*|*.md) docs_only=true ;;
               *) docs_only=false; break ;;
             esac
@@ -57,13 +58,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
-      RUN_CLI_TESTS: ${{ github.event_name != 'pull_request' || (matrix.os == 'ubuntu-24.04' && needs.lint-and-unit.outputs.docs-only != 'true') }}
+      RUN_CLI_TESTS: ${{ github.event_name != 'pull_request' || (matrix.os != 'ubuntu-22.04' && needs.lint-and-unit.outputs.docs-only != 'true') }}
+      TARGET: ${{ matrix.os == 'ubuntu-24.04-arm' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
     steps:
-      # Branch protection requires both named checks on every PR.
+      # Preserve the named, required status checks on every pull request.
       - name: Require lint and Python unit tests
         if: needs.lint-and-unit.result != 'success'
         run: exit 1
@@ -78,21 +80,42 @@ jobs:
         if: env.RUN_CLI_TESTS == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y bats parallel zsh
-      - run: make test-bats
+          sudo apt-get install -y --no-install-recommends bats parallel zsh
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         if: env.RUN_CLI_TESTS == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+      - name: Install the pinned Rust toolchain
+        if: env.RUN_CLI_TESTS == 'true'
+        run: |
+          rust_version="$(sed -nE 's/^rust-version = "(.*)"/\1/p' Cargo.toml)"
+          rustup toolchain install "$rust_version" --profile minimal --component rustfmt --component clippy --target "$TARGET"
+          echo "RUSTUP_TOOLCHAIN=$rust_version" >> "$GITHUB_ENV"
+      - name: Check and test Rust
+        if: env.RUN_CLI_TESTS == 'true' && matrix.os == 'ubuntu-24.04'
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked
       - if: env.RUN_CLI_TESTS == 'true' && matrix.os == 'ubuntu-22.04'
         run: make test-python
-      - name: Verify source distribution
+      - name: Build and verify the distribution
         if: env.RUN_CLI_TESTS == 'true'
         run: |
           make dist
-          cd dist
-          sha256sum --check SHA256SUMS
-          version="$(cat ../VERSION)"
-          tar -xzf "engramma-$version.tar.gz"
-          test "$("./engramma-$version/bin/sync.sh" --version)" = "Engramma $version"
-          bats "engramma-$version/tests/demo.bats"
+          (cd dist && sha256sum --check SHA256SUMS)
+          version="$(cat VERSION)"
+          archive="engramma-$version-$TARGET"
+          tar -xzf "dist/$archive.tar.gz" -C dist
+          binary="$PWD/dist/$archive/bin/eng"
+          test "$("$binary" --version)" = "Engramma $version"
+          bash scripts/check-distribution.sh "$TARGET"
+      - name: Run CLI acceptance tests
+        if: env.RUN_CLI_TESTS == 'true' && matrix.os != 'ubuntu-24.04-arm'
+        run: ENG_TEST_BINARY="$PWD/dist/engramma-$(cat VERSION)-$TARGET/bin/eng" make test-bats
 
   contracts:
     name: Contracts and repository checks

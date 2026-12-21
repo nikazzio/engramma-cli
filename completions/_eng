@@ -29,6 +29,8 @@ else
 		option_list+=('--refresh:update the remote state' '--json:result as JSON')
 	elif [[ $words[offset] == list ]]; then
 		option_list+=('--json:result as JSON')
+	elif [[ $words[offset] == search ]]; then
+		option_list+=('--workspace:limit to one workspace' '--scope:kind of context' '--limit:maximum number of matches' '--json:result as JSON')
 	elif [[ $words[offset] == setup ]]; then
 		option_list+=('--wizard:guided configuration' '--agents:agents to configure' '--claude-memory:Claude memory sync' '--session-start:Claude Code session-start hook' '--integrations:integrations active on this computer')
 	elif [[ $words[offset] == detach && $words[offset+1] == all ]]; then
@@ -49,6 +51,9 @@ case $words[CURRENT-1] in
 		return
 		;;
 	--path | --data-dir) _files -/; return ;;
+	--workspace) compadd $workspaces; return ;;
+	--scope) compadd all instructions notes memory; return ;;
+	--limit) _message 'maximum number of matches'; return ;;
 	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;
 	--session-start) compadd manual off check update; return ;;
@@ -60,7 +65,7 @@ esac
 if [[ $PREFIX == -* ]]; then
 	_describe 'option' option_list
 elif (( CURRENT == offset )); then
-	local -a command_list=('check:check without changing anything' 'sync:download, fix and update the repos' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'tools:installed and missing tools' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'resolve:compare conflicting files' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:last log' 'config:settings of this computer' 'status:the archive at a glance' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
+	local -a command_list=('check:check without changing anything' 'sync:download, fix and update the repos' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'tools:installed and missing tools' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'search:find instructions, notes and memory' 'resolve:compare conflicting files' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:last log' 'config:settings of this computer' 'status:the archive at a glance' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
 	_describe 'command' command_list
 	_describe 'workspace' workspaces
 elif [[ $words[offset] == detach ]]; then
@@ -74,7 +79,7 @@ elif [[ $words[offset] == (save|sync|check) ]]; then
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/
 elif [[ $words[offset] == config ]]; then
-	# The settings of lib/config.sh, and the values of the keys with a fixed set.
+	# Configuration keys and settings with a fixed set of values.
 	local -a keys=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep context_budget_bytes)
 	case "$(( CURRENT - offset )):$words[offset+1]" in
 		1:*) compadd path get set unset edit ;;

@@ -5,7 +5,15 @@
 # touched. Used by scripts/demo.sh and scripts/demo.tape.
 
 # CDPATH would make cd print the directory into the path.
-DEMO_PROGRAM="$(CDPATH="" cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/bin/sync.sh"
+DEMO_ROOT="$(CDPATH="" cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+DEMO_PROGRAM="${ENG_TEST_BINARY:-$DEMO_ROOT/bin/eng}"
+if [[ -z "${ENG_TEST_BINARY:-}" && ! -x "$DEMO_PROGRAM" ]]; then
+	DEMO_PROGRAM="$DEMO_ROOT/target/release/eng"
+fi
+if [[ ! -x "$DEMO_PROGRAM" ]]; then
+	echo "Engramma executable missing: build with cargo build --locked --release" >&2
+	return 1
+fi
 DEMO="$(mktemp -d)"
 export DEMO
 
@@ -16,9 +24,12 @@ export XDG_CACHE_HOME="$DEMO/cache"
 export GIT_CONFIG_GLOBAL="$DEMO/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export ENGRAMMA_CLAUDE_HOME="$DEMO/claude" CODEX_HOME="$DEMO/codex"
 export COPILOT_HOME="$DEMO/copilot" ENGRAMMA_NO_MISE=1
+export ENGRAMMA_MISE="$DEMO/mise"
 unset ENGRAMMA_DIR ENGRAMMA_DATA_DIR ENGRAMMA_UPDATED
 export SHELL=/bin/bash PATH="$HOME/.local/bin:$PATH"
 mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\nexit 0\n' >"$ENGRAMMA_MISE"
+chmod +x "$ENGRAMMA_MISE"
 # shellcheck disable=SC2016 # written literally into the demo .bashrc
 printf '%s\n' 'eval "$(mise activate bash)"' >"$HOME/.bashrc"
 # The header shows the computer name: the demo uses a neutral one.

@@ -1,0 +1,110 @@
+use crate::{Error, Result};
+use std::{
+    ffi::OsStr,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+pub(crate) struct Repository<'a> {
+    directory: &'a Path,
+}
+
+impl<'a> Repository<'a> {
+    pub(crate) fn new(directory: &'a Path) -> Self {
+        Self { directory }
+    }
+
+    pub(crate) fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new("git");
+        command.arg("-C").arg(self.directory).args(args);
+        command
+    }
+
+    pub(crate) fn fetch_archive(
+        &self,
+        seconds: u64,
+        cancel: &crate::cancellation::Cancellation,
+    ) -> Result<bool> {
+        let mut command = Command::new("timeout");
+        command
+            .arg(seconds.to_string())
+            .args(["git", "-C"])
+            .arg(self.directory)
+            .args(["fetch", "--quiet"])
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env(
+                "GIT_SSH_COMMAND",
+                "ssh -o BatchMode=yes -o ConnectTimeout=10",
+            )
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(socket) = crate::archive_push::agent_socket() {
+            command.env("SSH_AUTH_SOCK", socket);
+        }
+        let success = cancel
+            .run(&mut command)
+            .is_ok_and(|status| status.success());
+        cancel.check()?;
+        Ok(success)
+    }
+
+    fn read_command(&self, args: &[&str]) -> Command {
+        let mut command = self.command(args);
+        command.env("GIT_OPTIONAL_LOCKS", "0");
+        command
+    }
+
+    pub(crate) fn probe(&self, args: &[&str]) -> Result<Option<Vec<u8>>> {
+        let output = self.read_command(args).output()?;
+        Ok(output.status.success().then_some(output.stdout))
+    }
+
+    pub(crate) fn read(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let output = self.read_command(args).stderr(Stdio::inherit()).output()?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(Error::fail(""))
+        }
+    }
+
+    pub(crate) fn run(&self, args: &[&str]) -> Result<()> {
+        let status = self.command(args).status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(Error::invalid_status(status))
+        }
+    }
+
+    pub(crate) fn root(&self) -> Result<Option<PathBuf>> {
+        Ok(self
+            .probe(&["rev-parse", "--show-toplevel"])?
+            .map(|output| {
+                let path = output.strip_suffix(b"\n").unwrap_or(&output);
+                PathBuf::from(OsStr::from_bytes(path))
+            }))
+    }
+
+    pub(crate) fn has_upstream(&self) -> Result<bool> {
+        Ok(self
+            .probe(&["rev-parse", "--abbrev-ref", "@{upstream}"])?
+            .is_some())
+    }
+
+    pub(crate) fn changed_files(&self) -> Result<usize> {
+        Ok(self
+            .probe(&["status", "--porcelain", "--untracked-files=all"])?
+            .map_or(0, |status| {
+                status.iter().filter(|&&byte| byte == b'\n').count()
+            }))
+    }
+
+    pub(crate) fn commit_count(&self, range: &str) -> Result<usize> {
+        Ok(self
+            .probe(&["rev-list", "--count", range])?
+            .and_then(|output| std::str::from_utf8(&output).ok()?.trim().parse().ok())
+            .unwrap_or(0))
+    }
+}

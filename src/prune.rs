@@ -1,0 +1,237 @@
+use crate::{
+    Result,
+    config::Config,
+    git::Repository,
+    repository_sync::{finished, git_text},
+    style::{shell_path, shell_quote},
+    workspace_checks::Audit,
+};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, BufRead, IsTerminal, Write},
+    path::{Path, PathBuf},
+    process::Stdio,
+};
+
+pub(crate) struct Branch {
+    repo: String,
+    path: PathBuf,
+    name: String,
+    shown: String,
+    pushed: bool,
+}
+
+pub(crate) fn collect(
+    audit: &mut Audit,
+    repo: &str,
+    path: &Path,
+    default: &str,
+) -> Result<Vec<Branch>> {
+    let git = Repository::new(path);
+    let remote_head = git_text(
+        &git,
+        &["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"],
+    )?;
+    let names = git_text(
+        &git,
+        &[
+            "for-each-ref",
+            "--format=%(refname:lstrip=2)",
+            "refs/heads/",
+        ],
+    )?
+    .unwrap_or_default();
+    let mut list = Vec::new();
+    for branch in names.lines() {
+        if matches!(branch, "main" | "master" | "develop")
+            || branch == default
+            || remote_head
+                .as_deref()
+                .and_then(|head| head.strip_prefix("origin/"))
+                == Some(branch)
+            || !finished(&git, branch, default)?
+        {
+            continue;
+        }
+        let local = format!("refs/heads/{branch}");
+        let merged = git
+            .probe(&[
+                "merge-base",
+                "--is-ancestor",
+                &local,
+                &format!("refs/remotes/origin/{default}"),
+            ])?
+            .is_some();
+        let reason = if merged {
+            format!("merged into {default}")
+        } else {
+            "removed from the remote".into()
+        };
+        let details = git_text(
+            &git,
+            &["log", "-1", "--format=%ad %s", "--date=short", &local],
+        )?
+        .unwrap_or_default();
+        let pushed = published(&git, &local)?;
+        let suffix = if pushed {
+            ""
+        } else {
+            " · commits not on the remote"
+        };
+        audit.notice(
+            Some(repo),
+            "fine",
+            format!("{branch} {details} · {reason}{suffix}"),
+        );
+        list.push(Branch {
+            repo: repo.into(),
+            path: path.to_owned(),
+            name: branch.into(),
+            shown: format!("{branch} {details} · {reason}{suffix}"),
+            pushed,
+        });
+    }
+    Ok(list)
+}
+
+fn published(git: &Repository<'_>, name: &str) -> Result<bool> {
+    Ok(git_text(
+        git,
+        &[
+            "for-each-ref",
+            "--count=1",
+            "--contains",
+            name,
+            "refs/remotes/origin/",
+        ],
+    )?
+    .is_some_and(|text| !text.is_empty()))
+}
+
+pub(crate) fn apply(
+    audit: &mut Audit,
+    branches: &[Branch],
+    config: &Config,
+    requested: bool,
+    non_interactive: bool,
+) -> Result<()> {
+    let mut candidates: BTreeMap<&str, Vec<&Branch>> = BTreeMap::new();
+    for branch in branches {
+        if branch.pushed {
+            candidates.entry(&branch.repo).or_default().push(branch);
+        } else {
+            let name = &branch.name;
+            let path = shell_path(&branch.path);
+            let quoted = shell_quote(name);
+            audit.notice(None, "warning", format!("{} left {name}: commits not on the remote · git -C {path} log --oneline {quoted} --not --remotes=origin lists the commits of {name} that are on no branch of origin", branch.repo));
+            audit.notice(Some(&branch.repo), "info", &branch.shown);
+        }
+    }
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    let interactive = !non_interactive
+        && config.get("prune") != "never"
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal();
+    let choices = if requested {
+        candidates.values().flatten().copied().collect::<Vec<_>>()
+    } else if interactive {
+        for branch in candidates.values().flatten() {
+            println!("   {}: {}", branch.repo, branch.shown);
+        }
+        let list = candidates
+            .iter()
+            .map(|(repo, branches)| format!("{repo}: {}", names(branches)))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let mut tty = io::BufReader::new(
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("/dev/tty")?,
+        );
+        match answer(&mut tty, &format!("Delete these local branches, their commits are on the remote: {list}? [y] yes · [n] no · [c] choose per repo"))?.as_str() {
+            "y" | "yes" => candidates.values().flatten().copied().collect(),
+            "c" => {
+                let mut selected = Vec::new();
+                for (repo, branches) in candidates {
+                    if matches!(answer(&mut tty, &format!("{repo}: delete the local branches {}? [y/N]", names(&branches)))?.as_str(), "y" | "yes") {
+                        selected.extend(branches);
+                    }
+                }
+                selected
+            }
+            _ => Vec::new(),
+        }
+    } else {
+        let count: usize = candidates.values().map(Vec::len).sum();
+        let (noun, pronoun) = if count == 1 {
+            ("branch", "it")
+        } else {
+            ("branches", "them")
+        };
+        audit.notice(
+            None,
+            "info",
+            format!(
+                "{count} {noun} left: eng sync {} --prune deletes {pronoun}",
+                audit.name
+            ),
+        );
+        return Ok(());
+    };
+    for choice in choices {
+        let git = Repository::new(&choice.path);
+        let reference = format!("refs/heads/{}", choice.name);
+        if !published(&git, &reference)? {
+            audit.notice(
+                None,
+                "warning",
+                format!(
+                    "{}: branch {} left, its commits are not on the remote",
+                    choice.repo, choice.name
+                ),
+            );
+        } else if git
+            .command(&["branch", "-D", "--", &choice.name])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+        {
+            audit.notice(
+                None,
+                "done",
+                format!("{}: local branch {} deleted", choice.repo, choice.name),
+            );
+        } else {
+            audit.notice(
+                None,
+                "warning",
+                format!(
+                    "{} git branch -D {} failed (checked out in another worktree?)",
+                    choice.repo, choice.name
+                ),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn names(branches: &[&Branch]) -> String {
+    branches
+        .iter()
+        .map(|branch| branch.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn answer(tty: &mut io::BufReader<fs::File>, prompt: &str) -> io::Result<String> {
+    write!(tty.get_mut(), "   {prompt} ")?;
+    tty.get_mut().flush()?;
+    let mut response = String::new();
+    tty.read_line(&mut response)?;
+    Ok(response.trim().to_ascii_lowercase())
+}

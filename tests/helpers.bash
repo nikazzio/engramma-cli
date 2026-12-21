@@ -2,7 +2,18 @@
 
 PYTHON="$(command -v /usr/bin/python3 || command -v python3)"
 export PYTHON
-export SYNC="$BATS_TEST_DIRNAME/../bin/sync.sh"
+SYNC="${ENG_TEST_BINARY:-$BATS_TEST_DIRNAME/../target/release/eng}"
+if [[ ! -x "$SYNC" ]]; then
+	printf 'Engramma executable missing: %s. Run make rust-cli or set ENG_TEST_BINARY.\n' "$SYNC" >&2
+	return 1
+fi
+SYNC="$(realpath "$SYNC")"
+export SYNC
+export TEST_PROGRAM_ROOT
+TEST_PROGRAM_ROOT="$(realpath "$BATS_TEST_DIRNAME/..")"
+if [[ "$SYNC" == */bin/eng && -d "${SYNC%/bin/eng}/completions" ]]; then
+	TEST_PROGRAM_ROOT="${SYNC%/bin/eng}"
+fi
 # Bats 1.2 provides a run directory but no per-file directory.
 TEST_TEMPLATE="${BATS_FILE_TMPDIR:-${BATS_RUN_TMPDIR:?}/${BATS_TEST_FILENAME##*/}}/template"
 

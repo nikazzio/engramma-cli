@@ -305,31 +305,24 @@ log_files() {
 	[[ "$output" == *"local changes and outdated repos ("*$'\n'"   demo/alpha"$'\n'"     1 uncommitted file"* ]]
 }
 
-@test "the log omits the longer of two overlapping private values, and plain output shows tool output" {
-	run bash -c 'PLAIN=true NON_INTERACTIVE=true JSON_OUTPUT=false LIB_DIR="$1/lib"
-		source "$1/lib/config.sh"; source "$1/lib/ui.sh"
-		exec {LOG_FD}>"$2"
-		keep_off_log "curl https://x.test/i | bash"
-		keep_off_log "curl https://x.test/i | bash -s -- --token SECRET"
-		log_line "run curl https://x.test/i | bash -s -- --token SECRET"
-		show_tool_output "$(printf "first line\nsecond line")"' _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/log"
+@test "sync reports the branch of an unchanged selected repo and workspace" {
+	"$SYNC" sync demo >/dev/null
+	run "$SYNC" sync demo --repo alpha
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"first line"*"second line"* ]]
-	[ "$(cat "$TEST_ROOT/log")" = "run [omitted]" ]
+	[[ "$output" == *"alpha  develop, already up to date"* ]]
+	run "$SYNC" sync demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"alpha  develop, already up to date"*"beta   main, already up to date"* ]]
 }
 
-@test "before the first commit the index alone says whether a path belongs to the team" {
-	git init -q "$TEST_ROOT/empty"
-	local check='problem() { echo "PROBLEM $*"; }; source "$1/lib/links.sh"; repo_path_untracked "$2" CLAUDE.local.md'
-	run bash -c "$check" _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/empty"
-	[ "$status" -eq 0 ]
-	touch "$TEST_ROOT/empty/CLAUDE.local.md"
-	git -C "$TEST_ROOT/empty" add CLAUDE.local.md
-	run bash -c "$check" _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/empty"
+@test "sync global keeps its command title" {
+	run "$SYNC" sync global --plain
+	[[ "$output" == *"sync global  ·"* ]]
+}
+
+@test "verbose check repeats missing links on stderr" {
+	run bash -c '"$1" check demo -v 2>"$2"' _ "$SYNC" "$TEST_ROOT/errors"
 	[ "$status" -eq 1 ]
-	# A branch reference that exists but cannot be read still stops the check.
-	git -C "$TEST_ROOT/empty" commit -qm first
-	echo broken >"$TEST_ROOT/empty/.git/refs/heads/main"
-	run bash -c "$check" _ "$BATS_TEST_DIRNAME/.." "$TEST_ROOT/empty"
-	[ "$status" -eq 2 ]
+	[[ "$output" == *"symlink missing"*"[ WARN ]"* ]]
+	grep -q 'demo .*docs: symlink missing' "$TEST_ROOT/errors"
 }

@@ -1,0 +1,83 @@
+eng: keeps notes, memory and agent configuration in a private Git archive
+and links them to your projects, on every computer.
+
+Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
+
+Commands
+  check [ws | global]      checks the local state: links, missing repos, changes to
+                           save or to push. It is the default command: eng alone
+                           checks this computer and the workspaces present, eng <ws>
+                           only that workspace, eng global only this computer
+  diff <ws>                preview archive files to save, push and receive
+  resolve <ws>             review conflicting local and archive copies
+  note <ws> [repo] <text>  append a personal note to the archive
+  changes <ws>             show files changed since your last review
+  update                   upgrade the program to a verified release
+  sync [ws | global]       receives the archive, updates the repos and links the context,
+                           then saves and pushes the notes and memory of the workspaces.
+                           Without a name it works on the workspaces already present.
+                           Use sync global to apply the configuration of this computer.
+  init [directory]         creates a new archive (default ~/engramma-data): Git, first
+                           commit and remembered path. Then link a private repository
+  setup [archive]          first run on a new computer: same as sync global. With the
+                           Git address or directory of an existing archive it links
+                           it (an address is cloned into ~/engramma-data)
+  save <ws | global>       saves and pushes the changes of a workspace or of global right
+                           away, in a dedicated commit, without downloading or touching repos
+  list [ws]                the workspaces of the archive, with directory and repos
+  search <query>           search instructions, notes and memory in the archive
+  session-start            run the configured Claude Code session-start action
+  help [command]           show general or command-specific help
+  tools [ws | global]      the mise and requires.txt tools: installed and missing
+  tools install [ws|global]  mise installs the missing tools, at the requested version
+  agents                   shows the selected agents and the memory state
+  integrations             the agent integrations enabled in global/integrations.txt
+                           (boost, caveman, code-review-graph, repomix) and what is missing
+  new <ws> [directory]     creates an empty workspace; directory under the workspaces root
+                           (workspaces_root, default ~/workspace; default: the name)
+  add <ws> <url> [branch]  adds a repo to the workspace; eng sync clones it
+  log                      shows the log of the last run
+  config                   the settings of this computer: value, origin and meaning
+  config get|set|unset     read, change or reset one setting (config set threads 6)
+  config path|edit         where the settings file is, or open it in $VISUAL/$EDITOR
+  status                   archive summary and suggested actions
+    -v, --verbose          compare each project with its last known remote state
+    --browse               select a project and inspect branches and local commits
+    --short                prompt counts for files to save and commits to push
+  detach <ws|global|all>   replaces the links with independent copies;
+                           after detach all the archive can be deleted
+
+Options
+  --data-dir <dir>     before the command: use another archive for this run only
+  -h, --help           general help or help for a single command
+  --version            program version, without reading the archive
+  --refresh            with check: update the remote state and verify SSH
+  --wizard             with setup: open the guided configuration in the terminal
+  --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
+  --claude-memory on|off  with setup: enable or disable memory sync
+  --session-start <mode>  with setup: Claude Code hook, manual, off, check or update
+  --integrations <list>   with setup: integrations of the archive active on this
+                       computer (comma-separated), all or none
+  --plain              static output without colours
+  --color <when>       auto, always or never (default: color in eng config)
+  --require-push       with save: report success only after Git confirms the push
+  --json               with check, list and search: JSON output (format version 1)
+  --workspace <ws>     with search: limit results to one workspace
+  --scope <scope>      with search: all, instructions, notes or memory
+  --limit <n>          with search: maximum number of matches (default 30)
+  --non-interactive    avoid interactive questions
+  -n, --dry-run        show what it would do without doing it (init, sync, setup, detach)
+  --uninstall          with detach all: also remove the untouched installation files
+                       that Engramma recorded on this computer
+  -v, --verbose        also show the checks that passed
+  --repo <directory>   with sync of a workspace: update only the given repo
+  --path <dir>         with sync of a single workspace: where its repos live on this
+                       computer (saved in ~/.config/engramma/paths)
+  -j, --jobs <n>       with sync: how many repos to clone or update at once
+                       (default from ~/.config/engramma/config, otherwise 3)
+  --prune              with sync: delete finished branches without asking
+                       when their commits are on the remote
+
+Exit status: 0 for success, 1 for a problem, 2 for usage errors, 130 for Ctrl+C.
+
+Workspaces:

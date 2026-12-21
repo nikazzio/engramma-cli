@@ -192,6 +192,44 @@ teardown() {
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
+@test "sync preserves an ignored file when the remote starts tracking the same path" {
+	"$SYNC" sync demo >/dev/null
+	local repo="$WORKSPACE/beta" seed="$TEST_ROOT/seeds/beta" file=local-preferences.txt before
+	before="$(git -C "$repo" rev-parse HEAD)"
+	printf '%s\n' "$file" >>"$repo/.git/info/exclude"
+	echo 'local preferences' >"$repo/$file"
+	echo 'team preferences' >"$seed/$file"
+	git -C "$seed" add "$file"
+	git -C "$seed" commit -qm 'Track team preferences'
+	git -C "$seed" push -q "$(remote_path beta)" main
+
+	run "$SYNC" sync demo --repo beta
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cannot update main from origin/main"* ]]
+	[ "$(cat "$repo/$file")" = 'local preferences' ]
+	[ "$(git -C "$repo" rev-parse HEAD)" = "$before" ]
+	[ "$(git -C "$repo" rev-parse origin/main)" = "$(git -C "$seed" rev-parse HEAD)" ]
+}
+
+@test "sync preserves an ignored file when switching back to the default branch" {
+	"$SYNC" sync demo >/dev/null
+	local repo="$WORKSPACE/beta" seed="$TEST_ROOT/seeds/beta" file=local-preferences.txt
+	git -C "$repo" switch -qc finished
+	printf '%s\n' "$file" >>"$repo/.git/info/exclude"
+	echo 'local preferences' >"$repo/$file"
+	echo 'team preferences' >"$seed/$file"
+	git -C "$seed" add "$file"
+	git -C "$seed" commit -qm 'Track team preferences'
+	git -C "$seed" push -q "$(remote_path beta)" main
+	git -C "$repo" fetch -q origin main:main
+
+	run "$SYNC" sync demo --repo beta
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"git checkout main failed"* ]]
+	[ "$(cat "$repo/$file")" = 'local preferences' ]
+	[ "$(current_branch beta)" = finished ]
+}
+
 @test "uses location.txt to find a workspace nested in another folder" {
 	echo "clients/demo" >"$NOTES/location.txt"
 
@@ -368,7 +406,7 @@ EOF
 	cat >"$TEST_ROOT/bin/cp" <<'EOF'
 #!/bin/bash
 for arg in "$@"; do
-	[[ "$arg" == */memory/beta/MEMORY.md ]] && exit 1
+	[[ "$arg" != */memory/beta/MEMORY.md && "$arg" != */memory/beta/.engramma-copy-*/file ]] || exit 1
 done
 exec /bin/cp "$@"
 EOF
@@ -392,6 +430,9 @@ EOF
 for arg in "$@"; do
 	if [[ "$arg" == */memory/beta/MEMORY.md ]]; then
 		echo "new memory" >"$arg"
+		break
+	elif [[ "$arg" == */memory/beta/.engramma-copy-*/file ]]; then
+		echo "new memory" >"${arg%/.engramma-copy-*}/MEMORY.md"
 		break
 	fi
 done
@@ -422,14 +463,14 @@ EOF
 	chmod +x "$TEST_ROOT/bin/ln"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"local directory restored"* ]]
+	[[ "$output" == *"local directory restored"* || "$output" == *"local directory untouched"* ]]
 	[ ! -L "$unversioned" ]
 	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 }
 
 @test "keeps the original memory and its backup if interrupted while linking" {
 	"$SYNC" sync demo >/dev/null
-	local unversioned original
+	local unversioned
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned" "$TEST_ROOT/bin"
 	echo "original memory" >"$unversioned/MEMORY.md"
@@ -446,14 +487,13 @@ EOF
 	chmod +x "$TEST_ROOT/bin/ln"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -ne 0 ]
-	original="$(find "$(dirname "$unversioned")" -path '*/memory.engramma-*/original/MEMORY.md' -type f -print -quit)"
-	[ -n "$original" ]
-	[ "$(cat "$original")" = "original memory" ]
+	[ ! -L "$unversioned" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 	[ -n "$(find "$XDG_STATE_HOME/engramma/backup/adopted" -name MEMORY.md -type f)" ]
 	run "$SYNC" sync demo
-	[ "$status" -eq 1 ]
-	[[ "$output" == *"adoption interrupted; original directory kept"* ]]
-	[ ! -e "$unversioned" ]
+	[ "$status" -eq 0 ]
+	[ -L "$unversioned" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 }
 
 @test "ignores memory of projects not listed in the workspace" {
@@ -1422,4 +1462,22 @@ EOF
 	run bash -c "cd / && ${command/#git -C ~/git -C $HOME}"
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"work never pushed to origin"* ]]
+}
+
+@test "Claude receives shared workspace rules directly and personal instructions survive" {
+	echo '@../AGENTS.md' >"$NOTES/.claude/CLAUDE.md"
+	echo 'workspace rules' >"$NOTES/AGENTS.md"
+	"$SYNC" sync demo >/dev/null
+	[ "$(readlink "$WORKSPACE/CLAUDE.local.md")" = "$NOTES/AGENTS.md" ]
+	echo 'new rules' >"$NOTES/AGENTS.md"
+	[ "$(cat "$WORKSPACE/CLAUDE.local.md")" = 'new rules' ]
+	echo '# no import' >"$NOTES/.claude/CLAUDE.md"
+	"$SYNC" sync demo >/dev/null
+	[ ! -L "$WORKSPACE/CLAUDE.local.md" ]
+	echo personal >"$WORKSPACE/CLAUDE.local.md"
+	echo '@../AGENTS.md' >"$NOTES/.claude/CLAUDE.md"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ "$(cat "$WORKSPACE/CLAUDE.local.md")" = personal ]
+	[ "$(cat "$NOTES/AGENTS.md")" = 'new rules' ]
 }

@@ -129,7 +129,7 @@ push_from_other_computer() {
 
 @test "check reports a hook removed by hand and setup puts it back" {
 	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
-	"$PYTHON" "$BATS_TEST_DIRNAME/../lib/session_hook.py" remove "$SETTINGS" >/dev/null
+	"$PYTHON" -c 'import json, sys; from pathlib import Path; path = Path(sys.argv[1]); settings = json.loads(path.read_text()); settings["hooks"].pop("SessionStart"); path.write_text(json.dumps(settings))' "$SETTINGS"
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"session_start = update, but the hook does not match: eng setup will add the session-start hook"* ]]
@@ -201,6 +201,31 @@ push_from_other_computer() {
 	run "$SYNC" session-start
 	[[ "$output" == *"downloaded 1 commit"* ]]
 	[ "$(json_value "$SETTINGS" '["theme"]')" = '"blue"' ]
+}
+
+@test "session start and sync preserve an ignored file when the archive starts tracking it" {
+	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
+	local other="$TEST_ROOT/other" file=local-preferences.txt before
+	before="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	printf '%s\n' "$file" >>"$ENGRAMMA_DIR/.git/info/exclude"
+	echo 'local preferences' >"$ENGRAMMA_DIR/$file"
+	git clone -q "$(remote_path archive)" "$other"
+	echo 'remote preferences' >"$other/$file"
+	git -C "$other" add "$file"
+	git -C "$other" commit -qm 'Track team preferences'
+	git -C "$other" push -q
+
+	run "$SYNC" session-start
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"on the remote not downloaded"* ]]
+	[ "$(cat "$ENGRAMMA_DIR/$file")" = 'local preferences' ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"on the remote not applied"* ]]
+	[ "$(cat "$ENGRAMMA_DIR/$file")" = 'local preferences' ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
 }
 
 @test "settings linked to the archive are fine with manual and reported with a choice" {
