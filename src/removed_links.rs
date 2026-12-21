@@ -102,6 +102,8 @@ pub(crate) fn report(dir: &Path, write: bool, session: bool) -> Result<()> {
             println!(
                 "{source}: removed from engramma, {path} would become an independent copy of its last version"
             );
+        } else if crate::cancellation::interrupted() {
+            return Ok(());
         } else if restore(&git, &relative, &link, &expected).unwrap_or(false) {
             if session {
                 println!(
@@ -150,6 +152,9 @@ fn restore(git: &Repository<'_>, relative: &str, link: &Path, expected: &Path) -
     let Some(bytes) = git.probe(&["show", &format!("{revision}:{relative}")])? else {
         return Ok(false);
     };
+    if crate::cancellation::interrupted() {
+        return Ok(false);
+    }
     let parent = link.parent().unwrap_or(Path::new("."));
     let original = link.symlink_metadata()?;
     if !original.is_symlink() || fs::read_link(link)? != expected {
@@ -169,6 +174,9 @@ fn restore(git: &Repository<'_>, relative: &str, link: &Path, expected: &Path) -
         || fs::read_link(link)? != expected
         || link.exists()
     {
+        return Ok(false);
+    }
+    if crate::cancellation::interrupted() {
         return Ok(false);
     }
     staging.persist(link).map_err(|error| error.error)?;

@@ -6,10 +6,12 @@ use crate::{
     style::{shell_path, shell_quote},
     workspace_checks::Audit,
 };
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     collections::BTreeMap,
     fs,
     io::{self, BufRead, IsTerminal, Write},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::Stdio,
 };
@@ -116,6 +118,9 @@ pub(crate) fn apply(
     requested: bool,
     non_interactive: bool,
 ) -> Result<()> {
+    if audit.stopped() {
+        return Ok(());
+    }
     let mut candidates: BTreeMap<&str, Vec<&Branch>> = BTreeMap::new();
     for branch in branches {
         if branch.pushed {
@@ -128,7 +133,7 @@ pub(crate) fn apply(
             audit.notice(Some(&branch.repo), "info", &branch.shown);
         }
     }
-    if candidates.is_empty() {
+    if candidates.is_empty() || audit.stopped() {
         return Ok(());
     }
     let interactive = !non_interactive
@@ -157,6 +162,9 @@ pub(crate) fn apply(
             "c" => {
                 let mut selected = Vec::new();
                 for (repo, branches) in candidates {
+                    if audit.stopped() {
+                        return Ok(());
+                    }
                     if matches!(answer(&mut tty, &format!("{repo}: delete the local branches {}? [y/N]", names(&branches)))?.as_str(), "y" | "yes") {
                         selected.extend(branches);
                     }
@@ -183,6 +191,9 @@ pub(crate) fn apply(
         return Ok(());
     };
     for choice in choices {
+        if audit.stopped() {
+            break;
+        }
         let git = Repository::new(&choice.path);
         let reference = format!("refs/heads/{}", choice.name);
         if !published(&git, &reference)? {
@@ -194,8 +205,11 @@ pub(crate) fn apply(
                     choice.repo, choice.name
                 ),
             );
+        } else if audit.stopped() {
+            break;
         } else if git
             .command(&["branch", "-D", "--", &choice.name])
+            .process_group(0)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
@@ -231,6 +245,21 @@ fn names(branches: &[&Branch]) -> String {
 fn answer(tty: &mut io::BufReader<fs::File>, prompt: &str) -> io::Result<String> {
     write!(tty.get_mut(), "   {prompt} ")?;
     tty.get_mut().flush()?;
+    while tty.buffer().is_empty() {
+        if crate::cancellation::interrupted() {
+            return Ok(String::new());
+        }
+        let mut fds = [PollFd::new(tty.get_ref(), PollFlags::IN)];
+        let timeout = Timespec {
+            tv_sec: 0,
+            tv_nsec: 100_000_000,
+        };
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+            Ok(_) => break,
+            Err(error) => return Err(error.into()),
+        }
+    }
     let mut response = String::new();
     tty.read_line(&mut response)?;
     Ok(response.trim().to_ascii_lowercase())

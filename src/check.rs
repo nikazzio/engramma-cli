@@ -20,6 +20,10 @@ pub(crate) fn run(
     json_output: bool,
 ) -> Result<()> {
     let refresh = args.contains(&"--refresh");
+    let verbose = crate::report::verbose(
+        config,
+        args.iter().any(|arg| matches!(*arg, "-v" | "--verbose")),
+    );
     let check_computer = args.iter().all(|arg| arg.starts_with('-')) || args.contains(&"global");
     let mut names = Vec::new();
     for &arg in args {
@@ -59,7 +63,7 @@ pub(crate) fn run(
                 None,
                 config,
                 style,
-                args.contains(&"-v"),
+                verbose,
             );
             let mut audit = crate::workstation::unavailable(
                 &error.message,
@@ -68,9 +72,9 @@ pub(crate) fn run(
                 false,
                 workspace_checks::Mode::Check,
             )?;
-            crate::report::audit(&audit, style, &mut log, args.contains(&"-v"));
+            crate::report::audit(&audit, style, &mut log, verbose);
             audit.notice(None, "problem", error.message);
-            crate::report::summary(&[audit], style, &mut log, false, args.contains(&"-v"), true);
+            crate::report::summary(&[audit], style, &mut log, false, verbose, true);
             return Err(Error::fail(""));
         }
     };
@@ -98,10 +102,6 @@ pub(crate) fn run(
             ));
         }
     }
-    let verbose = crate::report::verbose(
-        config,
-        args.iter().any(|arg| matches!(*arg, "-v" | "--verbose")),
-    );
     let width = crate::report::width(config);
     if !json_output {
         crate::report::header(
@@ -254,7 +254,11 @@ pub(crate) fn run(
                 inspector.workspace_with_activity(name, None, activity)
             })?;
             if !json_output {
-                crate::report::check_workspace(&audit, style, width, verbose, !check_computer);
+                if verbose {
+                    crate::report::check_workspace(&audit, style, width, true, true);
+                } else {
+                    crate::report::compact_check_workspace(&audit, style, width);
+                }
             }
             audits.push(audit);
         }

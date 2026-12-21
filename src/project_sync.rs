@@ -14,6 +14,7 @@ use crate::{
     workspace_environment::SshProbes,
 };
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -138,10 +139,67 @@ struct Work {
     repos: Vec<ProjectRepository>,
 }
 
-type Prepared = (
-    std::result::Result<bool, crate::repository_sync::RepoFailure>,
-    Duration,
-);
+struct Prepared {
+    result: std::result::Result<bool, crate::repository_sync::RepoFailure>,
+    action: &'static str,
+    started: Duration,
+    elapsed: Duration,
+    interrupted: bool,
+}
+
+#[derive(Default)]
+struct SyncRun {
+    repositories: Vec<String>,
+    completed: HashSet<String>,
+    changed: Vec<String>,
+    verify: Vec<String>,
+    delivery: archive_sync::SendProgress,
+}
+
+impl SyncRun {
+    fn interrupted(&self, log: &mut RunLog) {
+        let heading = "Sync interrupted. No further changes will be started.";
+        eprintln!("{heading}");
+        log.line(heading);
+        for (label, items) in [
+            (
+                "Changed",
+                self.changed.iter().map(String::as_str).collect::<Vec<_>>(),
+            ),
+            (
+                "Verify before retrying",
+                self.verify.iter().map(String::as_str).collect(),
+            ),
+            (
+                "Repository work remaining",
+                self.repositories
+                    .iter()
+                    .filter(|repo| !self.completed.contains(*repo))
+                    .map(String::as_str)
+                    .collect(),
+            ),
+        ] {
+            if !items.is_empty() {
+                eprintln!(" {label}");
+                log.line(label);
+                for item in items {
+                    eprintln!("   {item}");
+                    log.line(&format!("  {item}"));
+                }
+            }
+        }
+        let delivery = if self.delivery.push_confirmed {
+            "Archive push confirmed."
+        } else if self.delivery.push_started {
+            "Archive push outcome unknown. Check the remote before retrying."
+        } else {
+            "Archive push was not started."
+        };
+        eprintln!(" {delivery}");
+        log.line(delivery);
+        eprintln!(" Details: eng log");
+    }
+}
 
 impl Work {
     fn prepare(
@@ -151,82 +209,87 @@ impl Work {
         cancel: &crate::cancellation::Cancellation,
         progress: &crate::project_progress::Progress,
         stage: &dyn Fn(&str, &str, usize),
-    ) -> Result<Vec<Prepared>> {
-        let mut git_results = Vec::with_capacity(self.repos.len());
-        progress.repository_count(0, self.repos.len());
+        started: Instant,
+    ) -> Vec<Prepared> {
+        let mut results = Vec::with_capacity(self.repos.len());
         for repos in self.repos.chunks(threads.max(1)) {
-            let done = git_results.len();
-            let results = std::thread::scope(|scope| {
+            if cancel.stopped() {
+                break;
+            }
+            results.extend(std::thread::scope(|scope| {
                 let workers = repos
                     .iter()
                     .map(|repo| {
                         let path = self.directory.join(&repo.folder);
-
+                        let action = if path.join(".git").exists() {
+                            "fetch"
+                        } else {
+                            "clone"
+                        };
                         (
-                            (
-                                &repo.folder,
-                                if path.join(".git").exists() {
-                                    "git fetch"
-                                } else {
-                                    "git clone"
-                                },
-                            ),
+                            action,
                             scope.spawn(move || {
                                 let start = Instant::now();
                                 let result = prepare_repo(repo, &path, probes, cancel);
-                                (result, start.elapsed())
+                                Prepared {
+                                    result,
+                                    action,
+                                    started: start.duration_since(started),
+                                    elapsed: start.elapsed(),
+                                    interrupted: cancel.stopped(),
+                                }
                             }),
                         )
                     })
                     .collect::<Vec<_>>();
                 if progress.active() {
-                    let started = Instant::now();
-                    for ((repo, action), _) in &workers {
-                        stage(repo, &format!("{} › {repo} › {action}", self.name), done);
-                    }
+                    let mut previous = (0, 0);
                     loop {
-                        let waiting = workers.iter().find(|(_, worker)| !worker.is_finished());
-                        let Some(((repo, _), _)) = waiting else {
-                            break;
-                        };
-                        let finished = workers
-                            .iter()
-                            .filter(|(_, worker)| worker.is_finished())
-                            .count();
-                        let completed = done + finished;
-                        let total = self.repos.len();
-                        progress.repository_count(completed, total);
-                        let elapsed = started.elapsed().as_secs();
-                        if elapsed > 0 {
-                            stage(
-                                repo,
-                                &format!("{}/{repo} · waiting for remote · {elapsed}s", self.name),
-                                completed,
-                            );
-                        } else {
-                            stage(repo, "", completed);
+                        let (mut fetch, mut clone) = (0, 0);
+                        for (action, worker) in &workers {
+                            if !worker.is_finished() {
+                                if *action == "fetch" {
+                                    fetch += 1;
+                                } else {
+                                    clone += 1;
+                                }
+                            }
                         }
-                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        if cancel.stopped() {
+                            stage("stopping repository jobs", "", 0);
+                            break;
+                        }
+                        if fetch + clone == 0 {
+                            break;
+                        }
+                        if previous != (fetch, clone) {
+                            let active = [(fetch, "fetch"), (clone, "clone")]
+                                .into_iter()
+                                .filter(|(count, _)| *count != 0)
+                                .map(|(count, action)| format!("{action} {count}"))
+                                .collect::<Vec<_>>()
+                                .join(" · ");
+                            stage(&active, "", 0);
+                            previous = (fetch, clone);
+                        }
+                        std::thread::sleep(Duration::from_millis(40));
                     }
                 }
                 workers
                     .into_iter()
-                    .map(|(_, worker)| {
-                        worker.join().unwrap_or_else(|_| {
-                            (
-                                Err("repository job failed".to_owned().into()),
-                                Duration::ZERO,
-                            )
+                    .map(|(action, worker)| {
+                        worker.join().unwrap_or_else(|_| Prepared {
+                            result: Err("repository job failed".to_owned().into()),
+                            action,
+                            started: started.elapsed(),
+                            elapsed: Duration::ZERO,
+                            interrupted: cancel.stopped(),
                         })
                     })
                     .collect::<Vec<_>>()
-            });
-            cancel.check()?;
-            git_results.extend(results);
-            progress.repository_count(git_results.len(), self.repos.len());
+            }));
         }
-
-        Ok(git_results)
+        results
     }
 }
 
@@ -331,7 +394,16 @@ pub(crate) fn run(
             config::short(previous)
         );
     }
-    select(&archive, &args, config, &paths)?;
+    let mut run = SyncRun::default();
+    for job in select(&archive, &args, config, &paths)? {
+        run.repositories.extend(
+            job.repos
+                .iter()
+                .map(|repo| format!("{}/{}", job.name, repo.folder)),
+        );
+    }
+    let cancel = crate::cancellation::Cancellation::new()?;
+    let started = Instant::now();
     let mut log = RunLog::start(config);
     let mut memory = MemoryReport::default();
     memory.verbose(crate::report::verbose(config, args.verbose));
@@ -345,10 +417,22 @@ pub(crate) fn run(
         &mut log,
         &mut memory,
         non_interactive,
+        &cancel,
+        &mut run,
     );
-    if outcome.is_err() {
+    if outcome.is_err() || cancel.stopped() {
         memory.finish(&mut log);
     }
+    let outcome = if let Err(error) = cancel.check() {
+        run.interrupted(&mut log);
+        log.line(&format!(
+            " Sync elapsed · {:.3}s",
+            started.elapsed().as_secs_f64()
+        ));
+        Err(error)
+    } else {
+        outcome
+    };
     if let Err(error) = &outcome {
         log.line(&format!("Engramma · sync · result {}", error.code));
     }
@@ -366,14 +450,32 @@ fn sync(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     non_interactive: bool,
+    cancel: &crate::cancellation::Cancellation,
+    run: &mut SyncRun,
 ) -> Result<()> {
     let activity = crate::activity::Activity::new(config, style, false);
-    let cancel = crate::cancellation::Cancellation::new()?;
+    let started = Instant::now();
     let progress = crate::project_progress::Progress::start(activity.enabled());
     let git = Repository::new(archive);
     let previous = git.probe(&["rev-parse", "HEAD"])?;
-    let fetched =
-        !args.dry && archive_sync::receive(archive, config, log, memory, &activity, &cancel)?;
+    let fetched = if args.dry {
+        false
+    } else {
+        let start = Instant::now();
+        let receive = archive_sync::receive(archive, config, log, memory, &activity, cancel);
+        if git.probe(&["rev-parse", "HEAD"])? != previous {
+            run.changed.push("Archive updated from the remote".into());
+        }
+        let outcome = match &receive {
+            Ok(true) => "checked",
+            Ok(false) => "skipped or unavailable",
+            Err(_) if cancel.stopped() => "interrupted",
+            Err(_) => "failed",
+        };
+        log_operation(log, "archive", "receive", started, start, outcome);
+        receive?
+    };
+    cancel.check()?;
     let global_received = if let Some(previous) = &previous
         && let Ok(previous) = std::str::from_utf8(previous)
     {
@@ -392,6 +494,7 @@ fn sync(
         false
     };
     crate::removed_links::report(archive, !args.dry, false)?;
+    cancel.check()?;
     let profile = ComputerProfile::load(archive, config, style)?;
     crate::report::header(
         log,
@@ -410,6 +513,14 @@ fn sync(
     let verbose = crate::report::verbose(config, args.verbose);
     let width = crate::report::width(config);
     let jobs = select(archive, args, config, paths)?;
+    run.repositories = jobs
+        .iter()
+        .flat_map(|job| {
+            job.repos
+                .iter()
+                .map(|repo| format!("{}/{}", job.name, repo.folder))
+        })
+        .collect();
     let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
     let problems = activity.during("destinations", |detail| {
         detail("Checking for conflicting paths");
@@ -429,6 +540,7 @@ fn sync(
         log.line(&format!("\n {} destinations   ok", style.ok_icon()));
         crate::report::block("destinations", "", &[], style, width, verbose, false);
     }
+    cancel.check()?;
     if let Some(directory) = directory {
         let path = config::short(directory);
         let config_path = config::short(&config::root().join("paths"));
@@ -446,6 +558,7 @@ fn sync(
             SshProbes::run(jobs.iter().flat_map(|job| &job.repos))
         })
     };
+    cancel.check()?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     let threads = args.jobs.unwrap_or_else(|| {
         if config.get("parallel") == "false" {
@@ -496,7 +609,7 @@ fn sync(
             style.dim("set up this computer:"),
             style.command(&format!("{} setup", crate::style::shell_path(&executable)))
         );
-    } else {
+    } else if global_received || verbose {
         let hint = if global_received {
             "global updates received, to apply them:"
         } else {
@@ -532,28 +645,84 @@ fn sync(
     let slow_after = config::variable("ENGRAMMA_SLOW_REPO_SECONDS")
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(30);
+    let total = run.repositories.len();
+    progress.repository_count(0, total);
     for job in &jobs {
+        cancel.check()?;
         let count = job.repos.len();
+        if args.dry
+            && job
+                .repos
+                .iter()
+                .any(|repo| job.directory.join(&repo.folder).join(".git").exists())
+        {
+            println!(
+                " {}: sync would run git fetch origin to check for updates",
+                job.name
+            );
+        }
         let (mut audit, branches) =
             activity.repositories(&job.name, count, |report| -> Result<_> {
                 let git_results = if args.dry {
                     Vec::new()
                 } else {
-                    job.prepare(threads, &probes, &cancel, &progress, report)?
+                    job.prepare(threads, &probes, cancel, &progress, report, started)
                 };
-                let completed = if args.dry { 0 } else { count };
-                let inspect = &|task: &str, detail: &str| report(task, detail, completed);
+                for (repo, prepared) in job.repos.iter().zip(&git_results) {
+                    let name = format!("{}/{}", job.name, repo.folder);
+                    let outcome = match &prepared.result {
+                        Ok(true) => {
+                            run.changed.push(format!("{name}: cloned"));
+                            "done"
+                        }
+                        Ok(false) => "done",
+                        Err(_) if prepared.interrupted => {
+                            run.verify
+                                .push(format!("{name}: {} interrupted", prepared.action));
+                            "interrupted"
+                        }
+                        Err(_) => "failed",
+                    };
+                    log.line(&format!(
+                        " +{:.3}s · {name} · {} · {outcome} · {:.3}s",
+                        prepared.started.as_secs_f64(),
+                        prepared.action,
+                        prepared.elapsed.as_secs_f64(),
+                    ));
+                }
+                cancel.check()?;
+                let inspect =
+                    &|task: &str, detail: &str| report(&format!("check {task}"), detail, 0);
+                let inspection = Instant::now();
                 let mut audit = inspector.workspace_with_activity(&job.name, args.repo, inspect)?;
+                log_operation(
+                    log,
+                    &job.name,
+                    "check context",
+                    started,
+                    inspection,
+                    if cancel.stopped() {
+                        "interrupted"
+                    } else {
+                        "done"
+                    },
+                );
                 let mut branches = Vec::new();
                 for (index, repo) in job.repos.iter().enumerate() {
+                    if cancel.stopped() {
+                        break;
+                    }
                     let path = job.directory.join(&repo.folder);
                     let start = Instant::now();
-                    let done = if args.dry { index } else { count };
-                    let stage = &|task: &str, detail: &str| report(task, detail, done);
+                    let name = format!("{}/{}", job.name, repo.folder);
+                    let stage = &|_: &str, detail: &str| {
+                        report(&format!("update {}", repo.folder), detail, index)
+                    };
                     stage(&repo.folder, "");
                     let git_start = audit.items.len();
                     let job_result = git_results.get(index);
-                    match job_result.map(|(result, _)| result) {
+                    let mut checkout_complete = false;
+                    match job_result.map(|prepared| &prepared.result) {
                         Some(Ok(true)) => {
                             let branch =
                                 current_branch(&Repository::new(&path))?.unwrap_or_default();
@@ -565,15 +734,19 @@ fn sync(
                                     short_head(&Repository::new(&path))?
                                 ),
                             );
+                            checkout_complete = true;
                         }
                         Some(Ok(false)) => {
                             if let Some(default) = align(&mut audit, repo, &path, stage)? {
-                                branches.extend(crate::prune::collect(
-                                    &mut audit,
-                                    &repo.folder,
-                                    &path,
-                                    &default,
-                                )?);
+                                checkout_complete = true;
+                                if !cancel.stopped() {
+                                    branches.extend(crate::prune::collect(
+                                        &mut audit,
+                                        &repo.folder,
+                                        &path,
+                                        &default,
+                                    )?);
+                                }
                             }
                         }
                         Some(Err(error)) => {
@@ -588,11 +761,6 @@ fn sync(
                             }
                         }
                         None if path.join(".git").exists() => {
-                            audit.notice(
-                                Some(&repo.folder),
-                                "planned",
-                                "git fetch origin to check for updates",
-                            );
                             align(&mut audit, repo, &path, stage)?;
                         }
                         None => audit.notice(
@@ -601,26 +769,80 @@ fn sync(
                             format!("git clone {}", repo.url),
                         ),
                     }
-                    if args.dry {
+                    let outcome = if cancel.stopped() && !checkout_complete {
+                        "interrupted"
+                    } else {
+                        run.completed.insert(name.clone());
                         report(&repo.folder, "", index + 1);
+                        progress.repository_count(run.completed.len(), total);
+                        audit.items[git_start..]
+                            .iter()
+                            .rev()
+                            .find(|item| {
+                                matches!(
+                                    item.status,
+                                    "done"
+                                        | "current"
+                                        | "planned"
+                                        | "local"
+                                        | "skipped"
+                                        | "problem"
+                                )
+                            })
+                            .map_or("checked", |item| item.status)
+                    };
+                    if outcome == "problem" {
+                        failed_repos.push(name.clone());
                     }
-                    if audit.items[git_start..]
-                        .iter()
-                        .any(|item| item.status == "problem")
-                    {
-                        failed_repos.push(format!("{}/{}", job.name, repo.folder));
-                    }
-                    if let Some((_, prepare_duration)) = job_result {
-                        let elapsed = (*prepare_duration + start.elapsed()).as_secs();
+                    log_operation(
+                        log,
+                        &name,
+                        if args.dry { "plan update" } else { "checkout" },
+                        started,
+                        start,
+                        outcome,
+                    );
+                    if let Some(prepared) = job_result {
+                        let elapsed = (prepared.elapsed + start.elapsed()).as_secs();
                         if slow_after < 0 || elapsed > slow_after as u64 {
-                            slow.push(format!("{}/{} {elapsed}s", job.name, repo.folder));
+                            slow.push(format!("{name} {elapsed}s"));
                         }
                     }
                 }
                 Ok((audit, branches))
             })?;
-        if !args.dry {
-            crate::prune::apply(&mut audit, &branches, config, args.prune, non_interactive)?;
+        let prune = if !args.dry && !cancel.stopped() {
+            let start = Instant::now();
+            let result =
+                crate::prune::apply(&mut audit, &branches, config, args.prune, non_interactive);
+            if !branches.is_empty() {
+                log_operation(
+                    log,
+                    &job.name,
+                    "branch cleanup",
+                    started,
+                    start,
+                    if cancel.stopped() {
+                        "interrupted"
+                    } else if result.is_ok() {
+                        "checked"
+                    } else {
+                        "failed"
+                    },
+                );
+            }
+            result
+        } else {
+            Ok(())
+        };
+        for notice in &audit.items {
+            if notice.status == "done" && !notice.message.starts_with("cloned ·") {
+                let scope = notice
+                    .repo
+                    .as_ref()
+                    .map_or_else(|| job.name.clone(), |repo| format!("{}/{repo}", job.name));
+                run.changed.push(format!("{scope}: {}", notice.message));
+            }
         }
         for observation in &audit.memory {
             memory.observe(observation, log);
@@ -628,12 +850,17 @@ fn sync(
         if args.dry && !profile.agents.claude_memory {
             memory.excluded_worktree(log, archive, &job.name, args.repo);
         }
+        cancel.check()?;
+        prune?;
         failures |= crate::report::sync_audit(&audit, style, log, width, verbose, args.repo);
         summaries.push(audit);
         cancel.check()?;
     }
-    if !args.dry
-        && let Err(error) = archive_sync::send(
+    if !args.dry {
+        cancel.check()?;
+        let previous = git.probe(&["rev-parse", "HEAD"])?;
+        let start = Instant::now();
+        let sent = archive_sync::send(
             archive,
             archive_sync::Selection {
                 workspaces: &names,
@@ -644,33 +871,50 @@ fn sync(
             log,
             memory,
             &activity,
-            &cancel,
-        )
-    {
-        cancel.check()?;
-        let mut item = crate::check::archive_state(archive, config, None, true)?;
-        item.name = "archive".into();
-        item.notice(None, "problem", error.message);
-        failures |= crate::report::audit(&item, style, log, args.verbose);
-        summaries.push(item);
-    } else if !args.dry {
-        log.line(&format!(
-            "\n {} archive        ok  {}",
-            style.ok_icon(),
-            config::short(archive)
-        ));
-        crate::report::block(
-            "archive",
-            &config::short(archive),
-            &[],
-            style,
-            width,
-            verbose,
-            false,
+            cancel,
+            &mut run.delivery,
         );
+        if git.probe(&["rev-parse", "HEAD"])? != previous {
+            run.changed
+                .push("Archive context committed on this computer".into());
+        }
+        if run.delivery.staged {
+            run.changed.push("Archive changes staged for commit".into());
+        }
+        log_operation(
+            log,
+            "archive",
+            "save and send",
+            started,
+            start,
+            if sent.is_ok() {
+                "done"
+            } else if cancel.stopped() {
+                "interrupted"
+            } else {
+                "failed"
+            },
+        );
+        cancel.check()?;
+        if let Err(error) = sent {
+            let mut item = crate::check::archive_state(archive, config, None, true)?;
+            item.name = "archive".into();
+            item.notice(None, "problem", error.message);
+            failures |= crate::report::audit(&item, style, log, args.verbose);
+            summaries.push(item);
+        } else {
+            log.line(&format!(
+                " archive save and send complete  {}",
+                config::short(archive)
+            ));
+        }
     }
+    log.line(&format!(
+        " Sync elapsed · {:.3}s",
+        started.elapsed().as_secs_f64()
+    ));
     crate::report::summary_details(&summaries, style, verbose, width, log);
-    if !failed_repos.is_empty() {
+    if verbose && !failed_repos.is_empty() {
         println!(
             " {}  {}",
             style.title("failed repos"),
@@ -700,4 +944,19 @@ fn sync(
     } else {
         Ok(())
     }
+}
+
+fn log_operation(
+    log: &mut RunLog,
+    scope: &str,
+    action: &str,
+    started: Instant,
+    start: Instant,
+    outcome: &str,
+) {
+    log.line(&format!(
+        " +{:.3}s · {scope} · {action} · {outcome} · {:.3}s",
+        start.duration_since(started).as_secs_f64(),
+        start.elapsed().as_secs_f64(),
+    ));
 }

@@ -147,12 +147,15 @@ log_files() {
 	[[ "$output" == *"demo/alpha"*"1 uncommitted file"* ]]
 }
 
-@test "a workspace named on the command line shows its details" {
+@test "a named workspace shows local changes once under the repository" {
 	"$SYNC" sync demo >/dev/null
 	echo new >"$WORKSPACE/alpha/new.txt"
 
 	run "$SYNC" check demo
-	[[ "${output%%────*}" == *"1 uncommitted file"* ]]
+	[ "$status" -eq 0 ]
+	[[ "${output%%────*}" != *"1 uncommitted file"* ]]
+	[[ "$output" == *"demo/alpha"*"1 uncommitted file"* ]]
+	[ "$(grep -c '1 uncommitted file' <<<"$output")" -eq 1 ]
 }
 
 @test "the command that fixes a problem is shown under it in the summary" {
@@ -269,29 +272,28 @@ log_files() {
 	[[ "$output" == *"· agents codex"* && "$output" != *"Claude memory sync"* ]]
 }
 
-@test "a group of repos with the same outcome names every repo" {
-	local name
-	for name in repository-one repository-two repository-three repository-four; do
-		make_remote "$name" main
-		echo "$name $(remote_path "$name")" >>"$NOTES/repos.txt"
-	done
+@test "compact sync counts unchanged repositories and verbose sync lists them" {
 	"$SYNC" sync demo >/dev/null
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
-	[[ "$output" != *" +"[0-9]* ]]
-	for name in alpha beta repository-one repository-two repository-three repository-four; do
-		[[ "$output" == *"$name"* ]]
-	done
-	[[ "$output" == *"repository-two,"*"already up to date"*$'\n'*"repository-three, repository-four"* ]]
+	[[ "$output" == *"2 repositories already up to date"* ]]
+	[[ "$output" != *"alpha  develop, already up to date"* ]]
+
+	run "$SYNC" sync demo -v
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"alpha"*"develop, already up to date"*"beta"*"main, already up to date"* ]]
 }
 
-@test "live sync names a repository waiting for the remote and shows its elapsed seconds" {
+@test "live sync shows concurrent fetches before marking repositories complete" {
 	"$SYNC" sync demo >/dev/null
 	use_slow_fetch 2
 	run_in_terminal 110 '' '"$SYNC" sync demo'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"waiting for remote"* ]]
-	[[ "$output" =~ demo/(alpha|beta).*waiting\ for\ remote ]]
+	[[ "$output" == *"fetch 2"*"0/2 repo"* ]]
+	run "$SYNC" log
+	[[ "$output" == *"demo/alpha · fetch · done"* ]]
+	[[ "$output" == *"demo/beta · fetch · done"* ]]
+	[[ "$output" == *"Sync elapsed"* ]]
 }
 
 @test "the summary lists what changed and groups the messages by kind, each place on its own line" {
@@ -305,14 +307,11 @@ log_files() {
 	[[ "$output" == *"local changes and outdated repos ("*$'\n'"   demo/alpha"$'\n'"     1 uncommitted file"* ]]
 }
 
-@test "sync reports the branch of an unchanged selected repo and workspace" {
+@test "sync reports the branch of an unchanged selected repo" {
 	"$SYNC" sync demo >/dev/null
 	run "$SYNC" sync demo --repo alpha
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"alpha  develop, already up to date"* ]]
-	run "$SYNC" sync demo
-	[ "$status" -eq 0 ]
-	[[ "$output" == *"alpha  develop, already up to date"*"beta   main, already up to date"* ]]
 }
 
 @test "sync global keeps its command title" {

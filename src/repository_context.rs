@@ -89,6 +89,9 @@ fn exclusions(git: &Repository<'_>) -> Result<Option<PathBuf>> {
 }
 
 fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Path>) -> bool {
+    if audit.stopped() {
+        return false;
+    }
     let Some(file) = exclusions else {
         audit.notice(
             Some(repo),
@@ -108,6 +111,9 @@ fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Pa
             return Ok(false);
         }
         if audit.mode == Mode::Apply {
+            if audit.stopped() {
+                return Ok(false);
+            }
             let mut contents = bytes.to_vec();
             if !contents.is_empty() && !contents.ends_with(b"\n") {
                 contents.push(b'\n');
@@ -242,7 +248,10 @@ fn repo_note(
                 return Ok(());
             }
             expected.push(b'\n');
-            if untracked(git, FILE)? == Some(true) && original.publish(&expected).is_ok() {
+            if untracked(git, FILE)? == Some(true)
+                && !audit.stopped()
+                && original.publish(&expected).is_ok()
+            {
                 audit.notice(
                     Some(name),
                     "done",
@@ -344,6 +353,7 @@ fn include(
                 ),
                 Mode::Apply => {
                     let removed = untracked(git, WORKTREE)? == Some(true)
+                        && !audit.stopped()
                         && original.is_some_and(|snapshot| snapshot.remove().is_ok());
                     if removed {
                         audit.notice(
@@ -373,6 +383,7 @@ fn include(
         );
     } else if audit.mode == Mode::Apply {
         let written = untracked(git, WORKTREE)? == Some(true)
+            && !audit.stopped()
             && original.is_some_and(|snapshot| snapshot.publish(expected.as_bytes()).is_ok());
         if written {
             audit.notice(
@@ -421,6 +432,9 @@ pub(crate) fn inspect(
     repo: &Path,
     agents: &AgentProfile,
 ) -> Result<()> {
+    if audit.stopped() {
+        return Ok(());
+    }
     if !repo.join(".git").exists() {
         if audit.mode != Mode::Check {
             return Ok(());
@@ -490,6 +504,9 @@ pub(crate) fn inspect(
         }
     }
     for (target, component, label) in links {
+        if audit.stopped() {
+            return Ok(());
+        }
         let skill = component.starts_with(".agents/skills/");
         let shared = matches!(
             component.as_str(),
@@ -555,6 +572,9 @@ pub(crate) fn inspect(
         {
             excluded(audit, name, pattern.trim_start(), exclusions);
         }
+    }
+    if audit.stopped() {
+        return Ok(());
     }
     include(audit, name, repo, &git, &include_candidates, exclusions)?;
     workspace_environment::compose(audit, notes, name, repo)?;
