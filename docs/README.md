@@ -11,7 +11,7 @@ hide:
 
 <section class="eng-hero" markdown="1">
 <div class="eng-hero__title" markdown="1">
-<p class="eng-eyebrow">Agent context, kept in Git</p>
+<img class="eng-hero__logo" src="assets/engramma-logo.svg" width="264" height="60" alt="Engramma">
 <h2>Your context,<br>on every computer.</h2>
 </div>
 <div class="eng-hero__side" markdown="1">

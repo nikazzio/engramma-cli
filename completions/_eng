@@ -79,7 +79,7 @@ elif [[ $words[offset] == (save|sync|check) ]]; then
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/
 elif [[ $words[offset] == config ]]; then
-	# The settings of lib/config.sh, and the values of the keys with a fixed set.
+	# Configuration keys and settings with a fixed set of values.
 	local -a keys=(threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep context_budget_bytes)
 	case "$(( CURRENT - offset )):$words[offset+1]" in
 		1:*) compadd path get set unset edit ;;

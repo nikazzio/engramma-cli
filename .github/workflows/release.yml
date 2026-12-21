@@ -74,7 +74,7 @@ jobs:
           binary="$PWD/dist/$archive/bin/eng"
           test "$("$binary" --version)" = "Engramma $version"
           bash scripts/check-distribution.sh "$TARGET"
-          ENG_TEST_BINARY="$PWD/target/$TARGET/release/eng" make test
+          ENG_TEST_BINARY="$binary" make test
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: eng-${{ matrix.target }}

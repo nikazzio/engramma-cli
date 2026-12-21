@@ -87,6 +87,14 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
         assert local["isError"] and "Nothing sent" in local["content"][0]["text"], local
     assert "Local follow-up." in subprocess.check_output(["git", "-C", archive, "show", "HEAD:workspaces/demo/repo-notes/alpha.md"], text=True)
     assert "Local follow-up." not in subprocess.check_output(read_remote, text=True)
+    (archive / "global").mkdir(exist_ok=True)
+    (archive / "global/AGENTS.md").write_text("Shared team instructions")
+    assert call("read_context", path="global/AGENTS.md") == "Shared team instructions"
+    big = Path(notes) / "docs/large.md"
+    big.write_text("x" * 17000)
+    assert call("read_context", path="workspaces/demo/docs/large.md") == "x" * 16384 + "\n\n[truncated at 16384 bytes]"
+    for path in ("/etc/passwd", "workspaces/demo/docs/../repos.txt", "workspaces/demo/repos.txt", "global/claude/settings.json"):
+        assert send("tools/call", {"name": "read_context", "arguments": {"path": path}})["error"]["code"] == -32602
     # A linked directory inside the archive cannot expose files outside the allowlist.
     (archive / "global/claude").mkdir(parents=True, exist_ok=True)
     (archive / "global/claude/settings.json").write_text('{"token": "hidden"}')

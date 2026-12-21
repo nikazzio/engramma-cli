@@ -328,6 +328,10 @@ mod tests {
         let (matches, truncated) = search(root, "release", Some("app"), "all", 1).unwrap();
         assert!(truncated);
         assert_eq!(matches[0].scope, "notes");
+        let (matches, truncated) = search(root, "release", Some("app"), "memory", 10).unwrap();
+        assert!(!truncated);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].path, "workspaces/app/memory/api/MEMORY.md");
         let (matches, _) = search(root, "STRASSE", Some("app"), "notes", 1).unwrap();
         assert_eq!(matches[0].line, 3);
     }

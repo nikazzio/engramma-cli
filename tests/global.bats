@@ -165,10 +165,12 @@ teardown() {
 @test "interactive diffs and installation commands stay out of the log" {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"theme":"computer-private-value"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
-	echo 'demo-tool # echo installer-private-value && cp /bin/true ~/.local/bin/demo-tool' >"$GLOBAL/requires.txt"
+	echo 'demo-tool # printf "installer-private-value\ninstaller-private-value-long\n" && cp /bin/true ~/.local/bin/demo-tool' >"$GLOBAL/requires.txt"
 	echo 'other-tool # echo other-private-value' >>"$GLOBAL/requires.txt"
 	run_in_terminal 64 'y\nn\nd\ns\n' '"$SYNC" setup --plain'
-	[[ "$output" == *"installer-private-value"*"computer-private-value"* ]]
+	grep -Eq '^[[:space:]]+installer-private-value[[:space:]]+\[' <<<"$output"
+	grep -Eq '^[[:space:]]+installer-private-value-long[[:space:]]*$' <<<"$output"
+	[[ "$output" == *"computer-private-value"* ]]
 	[ -x "$HOME/.local/bin/demo-tool" ]
 	run "$SYNC" log
 	[ "$status" -eq 0 ]

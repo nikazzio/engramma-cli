@@ -94,18 +94,19 @@ teardown() {
 @test "program-only installation sets up and detaches an independent archive" {
 	local program="$TEST_ROOT/program only" root
 	root="$(realpath "$BATS_TEST_DIRNAME/..")"
-	mkdir -p "$program"
-	cp -a "$root/bin" "$root/lib" "$root/completions" "$root/VERSION" "$program/"
+	mkdir -p "$program/bin"
+	cp "$SYNC" "$program/bin/eng"
+	cp -a "$root/completions" "$root/VERSION" "$program/"
 	[ ! -e "$program/workspaces" ]
 	[ ! -e "$program/global" ]
-	run "$program/bin/sync.sh" sync demo
+	run "$program/bin/eng" sync demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"set up this computer: "* ]]
 	[ ! -e "$HOME/.local/bin/eng" ]
 
-	run "$program/bin/sync.sh" setup
+	run "$program/bin/eng" setup
 	[ "$status" -eq 0 ]
-	[ "$(readlink "$HOME/.local/bin/eng")" = "$program/bin/sync.sh" ]
+	[ "$(readlink "$HOME/.local/bin/eng")" = "$program/bin/eng" ]
 	[ "$(readlink "$HOME/.local/share/bash-completion/completions/eng")" = "$program/completions/eng.bash" ]
 	local memory
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
@@ -115,7 +116,7 @@ teardown() {
 	[ ! -L "$memory" ]
 	[ "$(cat "$memory/MEMORY.md")" = "- alpha memory" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
-	[ -f "$program/bin/sync.sh" ]
+	[ -f "$program/bin/eng" ]
 }
 
 @test "zsh completion uses an explicit archive without changing the default" {

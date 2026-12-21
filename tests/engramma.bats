@@ -229,7 +229,7 @@ push_from_other_computer() {
 
 @test "links the completion of the names for bash and zsh, and removes it when detaching" {
 	local data="$HOME/.local/share"
-	local program="$(realpath "$BATS_TEST_DIRNAME/..")"
+	local program="$TEST_PROGRAM_ROOT"
 
 	run "$SYNC" setup
 	[ "$(readlink "$data/bash-completion/completions/eng")" = "$program/completions/eng.bash" ]
@@ -356,33 +356,33 @@ remove_global_profile_on_other_computer() {
 }
 
 @test "the commands pointing to a copy of the program that no longer exists move to this one" {
-	local program="$(realpath "$BATS_TEST_DIRNAME/..")"
+	local program="$TEST_PROGRAM_ROOT"
 	"$SYNC" setup >/dev/null
-	ln -sfn "$TEST_ROOT/deleted-clone/bin/sync.sh" "$HOME/.local/bin/eng"
+	ln -sfn "$TEST_ROOT/deleted-clone/bin/eng" "$HOME/.local/bin/eng"
 	ln -sfn "$TEST_ROOT/deleted-clone/completions/_eng" "$HOME/.local/share/zsh/site-functions/_eng"
 
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"points to $TEST_ROOT/deleted-clone/bin/sync.sh, which no longer exists"* ]]
+	[[ "$output" == *"points to $TEST_ROOT/deleted-clone/bin/eng, which no longer exists"* ]]
 
 	run "$SYNC" setup
-	[[ "$output" == *"no longer exists, now points to ${ENG_TEST_BINARY:-$program/bin/sync.sh}"* ]]
-	[ "$(readlink "$HOME/.local/bin/eng")" = "${ENG_TEST_BINARY:-$program/bin/sync.sh}" ]
+	[[ "$output" == *"no longer exists, now points to $SYNC"* ]]
+	[ "$(readlink "$HOME/.local/bin/eng")" = "$SYNC" ]
 	[ "$(readlink "$HOME/.local/share/zsh/site-functions/_eng")" = "$program/completions/_eng" ]
 
 	# A copy that still exists is never taken over.
 	mkdir -p "$TEST_ROOT/other/bin"
-	touch "$TEST_ROOT/other/bin/sync.sh"
-	ln -sfn "$TEST_ROOT/other/bin/sync.sh" "$HOME/.local/bin/eng"
+	touch "$TEST_ROOT/other/bin/eng"
+	ln -sfn "$TEST_ROOT/other/bin/eng" "$HOME/.local/bin/eng"
 	run "$SYNC" setup
-	[ "$(readlink "$HOME/.local/bin/eng")" = "$TEST_ROOT/other/bin/sync.sh" ]
+	[ "$(readlink "$HOME/.local/bin/eng")" = "$TEST_ROOT/other/bin/eng" ]
 	[[ "$output" == *"point to another copy of the program"* ]]
 }
 
 # What bash would propose after the given words of the command line.
 complete_eng() {
 	mkdir -p "$TEST_ROOT/bin"
-	ln -sf "$BATS_TEST_DIRNAME/../bin/sync.sh" "$TEST_ROOT/bin/eng"
+	ln -sf "$SYNC" "$TEST_ROOT/bin/eng"
 	PATH="$TEST_ROOT/bin:$PATH" bash -c '
 		source "$1"
 		shift
@@ -392,19 +392,26 @@ complete_eng() {
 		printf "%s\n" "${COMPREPLY[@]}"' _ "$BATS_TEST_DIRNAME/../completions/eng.bash" eng "$@"
 }
 
-@test "bash and zsh complete the config actions, keys and values of lib/config.sh" {
+@test "bash and zsh complete the Rust configuration keys and choices" {
 	[ "$(complete_eng config un)" = "unset" ]
 	[ "$(complete_eng config set th | sort | tr '\n' ' ')" = "theme threads " ]
 	[ "$(complete_eng config set icons n)" = "nerd" ]
 	[ "$(complete_eng config get logs)" = "logs_keep" ]
-	# The completion lists must follow the settings: keys and fixed values.
-	local keys values
-	keys="$(bash -c 'source "$1/lib/config.sh"; echo "${CONFIG_KEYS[*]}"' _ "$BATS_TEST_DIRNAME/..")"
-	grep -qF "local keys=\"$keys\"" "$BATS_TEST_DIRNAME/../completions/eng.bash"
-	grep -qF "local -a keys=($keys)" "$BATS_TEST_DIRNAME/../completions/_eng"
-	for key in parallel courier icons theme; do
-		values="$(bash -c 'source "$1/lib/config.sh"; p="${CONFIG_PATTERNS[$2]}"; p="${p#^(}"; echo "${p%)$}" | tr "|" " "' _ "$BATS_TEST_DIRNAME/.." "$key")"
-		[ "$(complete_eng config set "$key" "" | tr '\n' ' ')" = "$values " ]
+
+	local keys
+	keys="$("$SYNC" config | awk 'NR > 1 && NF {print $1}' | sort)"
+	[ "$(complete_eng config set "" | sort)" = "$keys" ]
+	[ "$(sed -n 's/^[[:space:]]*local -a keys=(\(.*\))$/\1/p' "$BATS_TEST_DIRNAME/../completions/_eng" | tr ' ' '\n' | sort)" = "$keys" ]
+
+	local key values value
+	for key in parallel courier icons theme color density progress prune session_start; do
+		values="$(complete_eng config set "$key" "" | paste -sd ' ' -)"
+		[ -n "$values" ]
+		grep -Eq "^[[:space:]]*[^)]*\\b$key\\b[^)]*\\) compadd $values ;;" "$BATS_TEST_DIRNAME/../completions/_eng"
+		for value in $values; do
+			run "$SYNC" config set "$key" "$value"
+			[ "$status" -eq 0 ]
+		done
 	done
 }
 

@@ -15,29 +15,23 @@ fail_publish() {
 	export FAILED_DESTINATION="$1"
 	mkdir -p "$TEST_ROOT/bin"
 	# Native replacement uses renameat2 instead of spawning mv or ln.
-	if [[ -n "$ENG_TEST_BINARY" && -f "$1" && ! -L "$1" ]]; then
+	if [[ -f "$1" && ! -L "$1" ]]; then
 		chmod a-w "$1"
 		return
 	fi
-	if [[ -n "$ENG_TEST_BINARY" && -L "$1" ]]; then
+	if [[ -L "$1" ]]; then
 		printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/bin/cp"
 		chmod +x "$TEST_ROOT/bin/cp"
 		export PATH="$TEST_ROOT/bin:$PATH"
 		return
 	fi
-	# The publication fails: a rename or, over an existing file, the final link.
-	# Putting a displaced original back is still allowed.
+	# New paths can still use the external mv helper.
 	cat >"$TEST_ROOT/bin/mv" <<'EOF'
 #!/usr/bin/env bash
 [[ "${!#}" != "$FAILED_DESTINATION" || "${*: -2:1}" == */.engramma-displaced-*/original ]] || exit 1
 exec /bin/mv "$@"
 EOF
-	cat >"$TEST_ROOT/bin/ln" <<'EOF'
-#!/usr/bin/env bash
-[[ " $* " == *" -s"* || "${!#}" != "$FAILED_DESTINATION" ]] || exit 1
-exec /bin/ln "$@"
-EOF
-	chmod +x "$TEST_ROOT/bin/mv" "$TEST_ROOT/bin/ln"
+	chmod +x "$TEST_ROOT/bin/mv"
 	export PATH="$TEST_ROOT/bin:$PATH"
 }
 
@@ -149,18 +143,7 @@ PYTHON
 @test "a concurrent editor wins when adding a note" {
 	export NOTE="$NOTES/docs/notes.md"
 	echo 'first' >"$NOTE"
-	if [[ -n "$ENG_TEST_BINARY" ]]; then
-		run concurrent_note_edit in-place
-	else
-	mkdir -p "$TEST_ROOT/bin"
-	cat >"$TEST_ROOT/bin/cat" <<'EOF'
-#!/usr/bin/env bash
-/bin/cat "$@" || exit 1
-if [[ "${!#}" == "$NOTE" ]]; then echo 'editor' >"$NOTE"; fi
-EOF
-	chmod +x "$TEST_ROOT/bin/cat"
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" note demo second
-	fi
+	run concurrent_note_edit in-place
 	[ "$status" -eq 1 ]
 	[ "$(cat "$NOTE")" = editor ]
 }
@@ -317,19 +300,7 @@ EOF
 @test "an editor saving while a note is published keeps its version" {
 	export NOTE="$NOTES/docs/notes.md"
 	echo 'first' >"$NOTE"
-	if [[ -n "$ENG_TEST_BINARY" ]]; then
-		run concurrent_note_edit replace
-	else
-	mkdir -p "$TEST_ROOT/bin"
-	# The editor writes into the file just as engramma renames it aside.
-	cat >"$TEST_ROOT/bin/mv" <<'EOF'
-#!/usr/bin/env bash
-if [[ "${!#}" == */.engramma-displaced-*/original && "${*: -2:1}" == "$NOTE" ]]; then echo 'editor' >"$NOTE"; fi
-exec /bin/mv "$@"
-EOF
-	chmod +x "$TEST_ROOT/bin/mv"
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" note demo second
-	fi
+	run concurrent_note_edit replace
 	[ "$status" -eq 1 ]
 	[ "$(cat "$NOTE")" = editor ]
 	[ -z "$(find "$NOTES/docs" -name '.engramma-displaced-*')" ]

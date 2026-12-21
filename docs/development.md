@@ -41,7 +41,7 @@ python3 scripts/devtools.py install
 make check
 ```
 
-To build the distribution, install the musl target and use `make dist`. The source archive and architecture-specific package have separate checksums.
+To build the distribution, install the musl target and use `make dist`. The source archive contains the Rust sources and the scripts needed for installation, development and distribution. The source archive and architecture-specific package have separate checksums.
 
 ```bash
 rustup target add "$(uname -m)-unknown-linux-musl"
@@ -102,6 +102,6 @@ PRs and pushes to `main` run lint and Python unit tests on Ubuntu 24.04, validat
 
 Code PRs build and verify native x86-64 and ARM64 musl packages on Ubuntu 24.04 and run Rust and Bats tests on x86-64. Pushes to `main` also run Bats with the packaged executable on Ubuntu 22.04. Documentation-only PRs keep the required checks and skip the CLI build and package tests. Release CI verifies both architecture packages and publishes their checksums together.
 
-Releases are automated with release-please. Commit messages follow Conventional Commits: `feat`, `fix`, `perf`, and `refactor` appear in the changelog, other types are hidden. After each merge to `main`, release-please updates a release PR that bumps `VERSION` and adds the changelog entry. Versions stay in the `0.1.0-beta.N` series.
+Releases are automated with release-please. Commit messages follow Conventional Commits: `feat`, `fix`, `perf`, and `refactor` appear in the changelog, other types are hidden. After each merge to `main`, release-please updates a release PR that updates `VERSION`, the Cargo package and lockfile, and the release manifest, and adds the changelog entry. Versions stay in the `0.1.0-beta.N` series.
 
 Merging the release PR creates a draft release and its tag. The **Release** workflow checks Rust formatting, Clippy and unit tests, builds the x86-64 and ARM64 musl packages, verifies checksums and installation, runs CLI acceptance on both architectures, attaches both packages and the source archive with their checksums, publishes the release, and deploys the documentation. If a check fails, the release stays a draft.

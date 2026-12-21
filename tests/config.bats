@@ -150,7 +150,7 @@ teardown() {
 
 @test "the commented settings file never replaces a file written meanwhile" {
 	echo "threads = 2" >"$CONFIG"
-	run bash -c 'source "$1/lib/config.sh"; ensure_config_file' _ "$BATS_TEST_DIRNAME/.."
+	VISUAL=/bin/true run "$SYNC" config edit
 	[ "$status" -eq 0 ]
 	[ "$(cat "$CONFIG")" = "threads = 2" ]
 	[ -z "$(find "$(dirname "$CONFIG")" -name 'config.*')" ]

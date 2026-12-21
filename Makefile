@@ -34,11 +34,12 @@ test-python:
 	python3 -B -m unittest discover -s tests -p 'test_*.py'
 
 lint:
-	shellcheck -x install.sh bin/*.sh lib/*.sh tests/*.bash scripts/*.sh completions/eng.bash
+	shellcheck -x install.sh tests/*.bash scripts/*.sh completions/eng.bash
 	zsh -n completions/_eng
-	python3 -c 'import ast, pathlib; root = pathlib.Path("."); files = (p for pattern in ("lib/*.py", "scripts/*.py", "plugins/**/*.py", "tests/test_*.py") for p in root.glob(pattern)); [ast.parse(p.read_bytes(), filename=str(p)) for p in files]'
+	python3 -c 'import ast, pathlib; root = pathlib.Path("."); files = (p for pattern in ("scripts/*.py", "plugins/**/*.py", "tests/test_*.py") for p in root.glob(pattern)); [ast.parse(p.read_bytes(), filename=str(p)) for p in files]'
 
 check-tools:
+	bash scripts/check-release.sh --versions-only
 	.tools/bin/actionlint
 	.tools/bin/gitleaks dir . --redact --no-banner
 

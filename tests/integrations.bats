@@ -104,7 +104,10 @@ teardown() {
 }
 
 @test "Claude integrations are inapplicable when its command is absent" {
-	run bash -c 'GLOBAL_DIR="" && source "$1" && PATH=/nonexistent && integration_part repomix claude' _ "$BATS_TEST_DIRNAME/../lib/integrations.sh"
+	printf 'repomix\n' >"$GLOBAL/integrations.txt"
+	mkdir -p "$TEST_ROOT/without-claude"
+	ln -s "$(command -v sha256sum)" "$TEST_ROOT/without-claude/sha256sum"
+	PATH="$TEST_ROOT/without-claude" ENGRAMMA_ICONS=unicode run "$SYNC" integrations
 	[ "$status" -eq 0 ]
-	[ "$output" = "none" ]
+	[[ "$output" =~ repomix[[:space:]]+–[[:space:]]+–[[:space:]]+– ]]
 }

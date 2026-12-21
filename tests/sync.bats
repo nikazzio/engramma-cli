@@ -432,7 +432,7 @@ EOF
 
 @test "keeps the original memory and its backup if interrupted while linking" {
 	"$SYNC" sync demo >/dev/null
-	local unversioned original
+	local unversioned
 	unversioned="$(memory_dir_for "$WORKSPACE/beta")"
 	mkdir -p "$unversioned" "$TEST_ROOT/bin"
 	echo "original memory" >"$unversioned/MEMORY.md"
@@ -449,24 +449,13 @@ EOF
 	chmod +x "$TEST_ROOT/bin/ln"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
 	[ "$status" -ne 0 ]
-	if [[ -n "$ENG_TEST_BINARY" ]]; then
-		[ ! -L "$unversioned" ]
-		[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
-		[ -n "$(find "$XDG_STATE_HOME/engramma/backup/adopted" -name MEMORY.md -type f)" ]
-		run "$SYNC" sync demo
-		[ "$status" -eq 0 ]
-		[ -L "$unversioned" ]
-		[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
-		return
-	fi
-	original="$(find "$(dirname "$unversioned")" -path '*/memory.engramma-*/original/MEMORY.md' -type f -print -quit)"
-	[ -n "$original" ]
-	[ "$(cat "$original")" = "original memory" ]
+	[ ! -L "$unversioned" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 	[ -n "$(find "$XDG_STATE_HOME/engramma/backup/adopted" -name MEMORY.md -type f)" ]
 	run "$SYNC" sync demo
-	[ "$status" -eq 1 ]
-	[[ "$output" == *"adoption interrupted; original directory kept"* ]]
-	[ ! -e "$unversioned" ]
+	[ "$status" -eq 0 ]
+	[ -L "$unversioned" ]
+	[ "$(cat "$unversioned/MEMORY.md")" = "original memory" ]
 }
 
 @test "ignores memory of projects not listed in the workspace" {
@@ -1438,7 +1427,6 @@ EOF
 }
 
 @test "Claude receives shared workspace rules directly and personal instructions survive" {
-	[[ -n "$ENG_TEST_BINARY" ]] || skip "Rust workspace projection"
 	echo '@../AGENTS.md' >"$NOTES/.claude/CLAUDE.md"
 	echo 'workspace rules' >"$NOTES/AGENTS.md"
 	"$SYNC" sync demo >/dev/null

@@ -11,8 +11,8 @@ import subprocess
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRECTORIES = {"bin", "lib", "completions", "docs", "tests", "scripts", "plugins", "examples", ".github", "src"}
-FILES = {".cargo/config.toml", "Cargo.lock", "Cargo.toml", "mise.toml", "README.md", "install.sh", "LICENSE", "VERSION", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md", "Makefile", "tools.lock.json", "zensical.toml", ".shellcheckrc", ".editorconfig", ".gitattributes", ".gitignore"}
+DIRECTORIES = {"completions", "docs", "tests", "scripts", "plugins", "examples", ".github", "src"}
+FILES = {".cargo/config.toml", "Cargo.lock", "Cargo.toml", "mise.toml", "README.md", "install.sh", "LICENSE", "VERSION", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "ROADMAP.md", "AGENTS.md", "Makefile", "tools.lock.json", "zensical.toml", ".shellcheckrc", ".editorconfig", ".gitattributes", ".gitignore", ".release-please-manifest.json", "release-please-config.json"}
 
 
 TARGETS = ("x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl")

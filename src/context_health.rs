@@ -428,6 +428,50 @@ mod tests {
     use super::*;
     use crate::workspace_checks::Mode;
 
+    fn audit(workspace: &Path) -> Audit {
+        Audit {
+            mode: Mode::Check,
+            review: None,
+            name: "app".into(),
+            directory: workspace.into(),
+            items: Vec::new(),
+            repos: Vec::new(),
+            memory: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn memory_warnings_apply_to_the_selected_repositories() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (name, body) in [
+            ("_workspace", "- entry\n".repeat(205)),
+            ("api", "x".repeat(26 * 1024)),
+        ] {
+            let folder = root.join("memory").join(name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("MEMORY.md"), body).unwrap();
+        }
+        let mut all = audit(root);
+        memory(&mut all, root, None);
+        assert_eq!(all.items.len(), 2);
+        assert!(
+            all.items[0]
+                .message
+                .contains("memory/_workspace/MEMORY.md: 205 lines")
+        );
+        assert!(
+            all.items[1]
+                .message
+                .contains("memory/api/MEMORY.md: 1 lines (26 KB)")
+        );
+
+        let mut api = audit(root);
+        memory(&mut api, root, Some("api"));
+        assert_eq!(api.items.len(), 1);
+        assert_eq!(api.items[0].message, all.items[1].message);
+    }
+
     #[test]
     fn budgets_count_imports_for_claude_and_report_missing_references() {
         let dir = tempfile::tempdir().unwrap();
@@ -455,15 +499,7 @@ mod tests {
             home: root.join("home"),
             codex: root.join("codex"),
         };
-        let mut audit = Audit {
-            mode: Mode::Check,
-            review: None,
-            name: "app".into(),
-            directory: ctx.workspace.clone(),
-            items: Vec::new(),
-            repos: Vec::new(),
-            memory: Vec::new(),
-        };
+        let mut audit = audit(&ctx.workspace);
         ctx.budgets(&mut audit, &["claude", "codex"], 1500);
         ctx.references(&mut audit);
         ctx.precedence(&mut audit, true);
@@ -480,5 +516,109 @@ mod tests {
                 .iter()
                 .all(|finding| finding.suggestion.is_some())
         );
+    }
+
+    #[test]
+    fn instruction_budgets_sum_global_workspace_and_repository_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let global = root.join("archive/global");
+        let notes = root.join("archive/workspaces/app");
+        let workspace = root.join("app");
+        let repo = workspace.join("api");
+        let codex = root.join("codex");
+        for (path, size) in [
+            (global.join("claude/CLAUDE.md"), 12000),
+            (notes.join("AGENTS.md"), 10000),
+            (repo.join("AGENTS.md"), 15000),
+        ] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x".repeat(size)).unwrap();
+        }
+        fs::create_dir(&codex).unwrap();
+        fs::write(codex.join("config.toml"), "project_doc_max_bytes = 65536\n").unwrap();
+        let ctx = Context {
+            global,
+            notes: &notes,
+            workspace,
+            repositories: vec![("api", repo)],
+            home: root.join("home"),
+            codex,
+        };
+        let mut result = audit(&ctx.workspace);
+        ctx.budgets(&mut result, &["claude", "codex"], 32768);
+        assert_eq!(result.items.len(), 1);
+        assert!(
+            result.items[0]
+                .message
+                .starts_with("combined claude instructions for api")
+        );
+    }
+
+    #[test]
+    fn detects_missing_docs_and_conflicting_instruction_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let notes = root.join("archive/workspaces/app");
+        let workspace = root.join("app");
+        let repo = workspace.join("api");
+        fs::create_dir_all(notes.join("docs")).unwrap();
+        fs::create_dir_all(&repo).unwrap();
+        std::os::unix::fs::symlink(notes.join("docs"), workspace.join("docs")).unwrap();
+        fs::write(notes.join("docs/existing.md"), "Shared guide").unwrap();
+        fs::write(
+            repo.join("AGENTS.md"),
+            "\
+@docs/missing-import.md
+@docs/existing.md
+See [guide](docs/missing-guide.md) and `docs/missing-inline.md`.
+Ping @maintainer for review.
+```markdown
+@docs/inside-fence.md
+`docs/also-inside-fence.md`
+```
+",
+        )
+        .unwrap();
+        fs::write(repo.join("CLAUDE.md"), "Different rules").unwrap();
+        fs::write(repo.join("CLAUDE.local.md"), "Local notes").unwrap();
+        let ctx = Context {
+            global: root.join("archive/global"),
+            notes: &notes,
+            workspace,
+            repositories: vec![("api", repo.clone())],
+            home: root.join("home"),
+            codex: root.join("codex"),
+        };
+        let mut references = audit(&ctx.workspace);
+        ctx.references(&mut references);
+        assert_eq!(references.items.len(), 3);
+        for missing in ["missing-import.md", "missing-guide.md", "missing-inline.md"] {
+            assert!(
+                references
+                    .items
+                    .iter()
+                    .any(|item| item.message.contains(missing))
+            );
+        }
+
+        let mut conflicts = audit(&ctx.workspace);
+        ctx.precedence(&mut conflicts, true);
+        assert_eq!(conflicts.items.len(), 2);
+        assert!(
+            conflicts.items[0]
+                .message
+                .contains("both AGENTS.md and CLAUDE.md exist")
+        );
+        assert!(
+            conflicts.items[1]
+                .message
+                .contains("AGENTS.md and CLAUDE.local.md coexist")
+        );
+        fs::write(repo.join("CLAUDE.md"), "@AGENTS.md").unwrap();
+        fs::write(repo.join("CLAUDE.local.md"), "@AGENTS.md").unwrap();
+        conflicts.items.clear();
+        ctx.precedence(&mut conflicts, true);
+        assert!(conflicts.items.is_empty());
     }
 }

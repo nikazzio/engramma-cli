@@ -177,14 +177,8 @@ teardown() {
 @test "the keyboard picker leaves no Python bytecode in the program directory" {
 	local program="$TEST_ROOT/program"
 	mkdir -p "$program/bin"
-	if [[ "$SYNC" == */bin/sync.sh ]]; then
-		cp -r "$BATS_TEST_DIRNAME/../lib" "$program/"
-		cp "$SYNC" "$program/bin/sync.sh"
-		export PICKER_PROGRAM="$program/bin/sync.sh"
-	else
-		cp "$SYNC" "$program/bin/eng"
-		export PICKER_PROGRAM="$program/bin/eng"
-	fi
+	cp "$SYNC" "$program/bin/eng"
+	export PICKER_PROGRAM="$program/bin/eng"
 	run_in_terminal 100 '\n\n\n?\nclaude \n\n\n' 'timeout 12 "$PICKER_PROGRAM" setup --wizard --dry-run'
 	[ "$status" -eq 0 ]
 	[ -z "$(find "$program" -name __pycache__)" ]
