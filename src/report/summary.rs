@@ -1,5 +1,5 @@
 use super::{Audit, Notice, RunLog, Style, config, wrap_words};
-use crate::picker::{InspectEntry, TextStyle};
+use crate::picker::{InspectEntry, InspectView, TextStyle};
 use std::{collections::BTreeMap, time::Duration};
 use unicode_width::UnicodeWidthStr;
 
@@ -72,16 +72,29 @@ const DIAGNOSTICS: [(&str, &str, TextStyle); 4] = [
     ("incomplete", "Incomplete", Style::warn),
 ];
 
-fn append_diagnosis(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, style: &Style) {
+fn diagnostic_kind(status: &str) -> Option<(&'static str, TextStyle)> {
+    DIAGNOSTICS
+        .iter()
+        .find(|(kind, _, _)| *kind == status)
+        .map(|&(_, heading, tone)| (heading, tone))
+}
+
+fn append_diagnosis(
+    lines: &mut Vec<(TextStyle, String)>,
+    notice: &Notice,
+    heading: &str,
+    tone: TextStyle,
+    style: &Style,
+) {
     if !lines.is_empty() {
         lines.push((Style::text, String::new()));
     }
     let heading = notice.section.map_or_else(
-        || "Diagnosis".to_owned(),
-        |section| format!("Diagnosis · {section}"),
+        || heading.to_owned(),
+        |section| format!("{heading} · {section}"),
     );
-    lines.push((Style::title, heading));
-    lines.push((Style::text, style.message(&notice.message)));
+    lines.push((tone, heading));
+    lines.push((tone, style.message(&notice.message)));
     if let Some(next_step) = &notice.suggestion {
         lines.extend([
             (Style::text as TextStyle, String::new()),
@@ -101,21 +114,21 @@ fn location_lines(
         || audit.directory.clone(),
         |repo| audit.directory.join(repo),
     );
-    let mut lines: Vec<(TextStyle, String)> = vec![
-        (Style::title, "Location".into()),
-        (Style::file, config::short(&path)),
-    ];
+    let mut lines: Vec<(TextStyle, String)> =
+        vec![(Style::file, format!("Path   {}", config::short(&path)))];
     if let Some(checkout) = checkout {
-        lines.extend([
-            (Style::text as TextStyle, String::new()),
-            (Style::title, "Checkout at check time".into()),
-            (Style::repo, style.message(&checkout.message)),
-        ]);
+        lines.push((
+            Style::repo,
+            format!(
+                "Checkout at check time   {}",
+                style.message(&checkout.message)
+            ),
+        ));
     }
     lines
 }
 
-pub(crate) fn browse_findings(audits: &[Audit], style: &Style) -> crate::Result<()> {
+pub(crate) fn browse_findings(audits: &[Audit], scope: &str, style: &Style) -> crate::Result<()> {
     let mut entries = Vec::new();
     let mut counts = [0; DIAGNOSTICS.len()];
     for (index, (status, heading, tone)) in DIAGNOSTICS.into_iter().enumerate() {
@@ -127,10 +140,12 @@ pub(crate) fn browse_findings(audits: &[Audit], style: &Style) -> crate::Result<
                 let checkout =
                     repo.and_then(|_| audit.repos.iter().find(|row| row.repo == item.repo));
                 let mut lines = location_lines(audit, repo, checkout, style);
-                append_diagnosis(&mut lines, item, style);
+                append_diagnosis(&mut lines, item, heading, tone, style);
+                let area = item.area.unwrap_or(&audit.name);
+                let title = repo.map_or_else(|| area.to_owned(), |repo| format!("{area} › {repo}"));
                 entries.push(InspectEntry {
                     label: format!("{heading} · {place} · {message}"),
-                    title: format!("{heading} · {place}"),
+                    title,
                     tone,
                     lines,
                 });
@@ -146,25 +161,26 @@ pub(crate) fn browse_findings(audits: &[Audit], style: &Style) -> crate::Result<
             };
             let place = notice_place(audit, checkout);
             let mut lines = location_lines(audit, Some(repo), Some(checkout), style);
-            let mut has_findings = false;
-            for item in audit.items.iter().filter(|item| item.repo == checkout.repo) {
-                if DIAGNOSTICS
-                    .iter()
-                    .any(|(status, _, _)| *status == item.status)
-                {
-                    append_diagnosis(&mut lines, item, style);
-                    has_findings = true;
-                }
-            }
-            if !has_findings {
+            let mut diagnoses = audit
+                .items
+                .iter()
+                .filter(|item| item.repo == checkout.repo)
+                .filter_map(|item| diagnostic_kind(item.status).map(|kind| (item, kind)))
+                .collect::<Vec<_>>();
+            diagnoses.sort_by_key(|(item, _)| item.status != "problem");
+            if diagnoses.is_empty() {
                 lines.push((Style::ok, "No diagnostics for this repository.".into()));
+            } else {
+                for (item, (heading, tone)) in diagnoses {
+                    append_diagnosis(&mut lines, item, heading, tone, style);
+                }
             }
             entries.push(InspectEntry {
                 label: format!(
                     "Repository · {place} · {}",
                     style.message(&checkout.message)
                 ),
-                title: format!("Repository · {place}"),
+                title: format!("{} › {repo}", audit.name),
                 tone: match checkout.status {
                     "error" => Style::error,
                     "warning" | "local" => Style::warn,
@@ -184,7 +200,15 @@ pub(crate) fn browse_findings(audits: &[Audit], style: &Style) -> crate::Result<
             use std::fmt::Write as _;
             let _ = write!(overview, " · {incomplete} incomplete");
         }
-        crate::picker::inspect("Check diagnostics", &overview, &entries, style)?;
+        crate::picker::inspect(
+            InspectView {
+                title: "Check diagnostics",
+                scope,
+                overview: &overview,
+                entries: &entries,
+            },
+            style,
+        )?;
     }
     Ok(())
 }

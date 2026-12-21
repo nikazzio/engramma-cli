@@ -91,7 +91,7 @@ pub(crate) fn run(
             let audits = [audit];
             crate::report::summary(&audits, style, &mut log, false, verbose, true);
             if browse {
-                crate::report::browse_findings(&audits, style)?;
+                crate::report::browse_findings(&audits, "Archive unavailable", style)?;
             }
             return Err(Error::fail(""));
         }
@@ -329,6 +329,25 @@ pub(crate) fn run(
         }
         group_audits.push(item);
     }
+    let repositories: usize = audits.iter().map(|audit| audit.repos.len()).sum();
+    let workspaces = names
+        .iter()
+        .filter(|name| audits.iter().any(|audit| audit.name == **name))
+        .count();
+    let computer = if check_computer && destinations_ok {
+        "this computer · "
+    } else {
+        ""
+    };
+    let repository_label = if repositories == 1 {
+        "repository"
+    } else {
+        "repositories"
+    };
+    let scope = format!(
+        "{computer}{} · {repositories} {repository_label}",
+        plural(workspaces, "workspace")
+    );
     if json_output {
         let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
             json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
@@ -364,25 +383,7 @@ pub(crate) fn run(
     } else {
         audits.extend(group_audits);
         if !verbose {
-            let repositories: usize = audits.iter().map(|audit| audit.repos.len()).sum();
-            let workspaces = names
-                .iter()
-                .filter(|name| audits.iter().any(|audit| audit.name == **name))
-                .count();
-            let computer = if check_computer && destinations_ok {
-                "this computer · "
-            } else {
-                ""
-            };
-            let repository_label = if repositories == 1 {
-                "repository"
-            } else {
-                "repositories"
-            };
-            println!(
-                " Checked {computer}{} · {repositories} {repository_label}",
-                plural(workspaces, "workspace")
-            );
+            println!(" Checked {scope}");
             crate::report::summary_outcome(
                 &audits,
                 style,
@@ -449,7 +450,12 @@ pub(crate) fn run(
     drop(guard);
     drop(cancel);
     if browse {
-        crate::report::browse_findings(&audits, style)?;
+        let source = if refresh {
+            "Remote checks requested"
+        } else {
+            "Local check"
+        };
+        crate::report::browse_findings(&audits, &format!("{source} · {scope}"), style)?;
     }
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }

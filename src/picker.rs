@@ -195,6 +195,8 @@ impl Terminal {
         Ok(match sequence.as_slice() {
             b"A" => Key::Up,
             b"B" => Key::Down,
+            b"C" => Key::Right,
+            b"D" => Key::Left,
             b"H" | b"1~" | b"7~" => Key::Home,
             b"F" | b"4~" | b"8~" => Key::End,
             b"5~" => Key::PageUp,
@@ -219,6 +221,8 @@ enum Key {
     Cancel,
     Up,
     Down,
+    Left,
+    Right,
     Home,
     End,
     PageUp,
@@ -280,27 +284,28 @@ pub(crate) struct InspectEntry {
     pub(crate) lines: Vec<(TextStyle, String)>,
 }
 
-pub(crate) fn inspect(
-    title: &str,
-    overview: &str,
-    entries: &[InspectEntry],
-    style: &Style,
-) -> Result<()> {
-    let labels = entries
+#[derive(Clone, Copy)]
+pub(crate) struct InspectView<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) scope: &'a str,
+    pub(crate) overview: &'a str,
+    pub(crate) entries: &'a [InspectEntry],
+}
+
+pub(crate) fn inspect(view: InspectView<'_>, style: &Style) -> Result<()> {
+    let labels = view
+        .entries
         .iter()
         .map(|entry| entry.label.clone())
         .collect::<Vec<_>>();
-    menu(title, &labels, Menu::Inspect { entries, overview }, style)?;
+    menu(view.title, &labels, Menu::Inspect(view), style)?;
     Ok(())
 }
 
 enum Menu<'a> {
     Select,
     Multi(&'a [usize]),
-    Inspect {
-        entries: &'a [InspectEntry],
-        overview: &'a str,
-    },
+    Inspect(InspectView<'a>),
 }
 
 fn draw(terminal: &mut Terminal, previous: &mut Vec<String>, rows: Vec<String>) -> io::Result<()> {
@@ -325,7 +330,12 @@ fn wait_for_key(terminal: &mut Terminal, size: (usize, usize)) -> Result<Key> {
     }
 }
 
-fn detail(terminal: &mut Terminal, entry: &InspectEntry, style: &Style) -> Result<()> {
+fn detail(
+    terminal: &mut Terminal,
+    view: InspectView<'_>,
+    entry: &InspectEntry,
+    style: &Style,
+) -> Result<()> {
     let mut previous = Vec::new();
     let mut offset = 0usize;
     let mut last_width = 0;
@@ -350,14 +360,20 @@ fn detail(terminal: &mut Terminal, entry: &InspectEntry, style: &Style) -> Resul
                 })
                 .collect();
         }
-        let page = height.saturating_sub(2);
+        let summary_rows = summary_rows(view, height, style, columns);
+        let header_rows = 1 + summary_rows.len();
+        let page = height.saturating_sub(header_rows + 1);
         let last = lines.len().saturating_sub(page);
         offset = offset.min(last);
         let mut rows = vec![String::new(); height];
-        rows[0] = (entry.tone)(style, &fit(&entry.title, columns));
+        let breadcrumb = format!("{} › {}", view.title, entry.title);
+        rows[0] = style.title(&fit(&breadcrumb, columns));
+        for (row, line) in rows.iter_mut().skip(1).zip(summary_rows) {
+            *row = line;
+        }
         for (row, (tone, line)) in rows
             .iter_mut()
-            .skip(1)
+            .skip(header_rows)
             .take(page)
             .zip(lines.iter().skip(offset))
         {
@@ -367,7 +383,7 @@ fn detail(terminal: &mut Terminal, entry: &InspectEntry, style: &Style) -> Resul
             let shown = lines.len().min(offset + page);
             rows[height - 1] = style.dim(&fit(
                 &format!(
-                    "Esc back · Up/Down scroll · PgUp/PgDn page · {shown}/{}",
+                    "←/Esc back · ↑/↓ scroll · PgUp/PgDn · {shown}/{}",
                     lines.len()
                 ),
                 columns,
@@ -375,7 +391,7 @@ fn detail(terminal: &mut Terminal, entry: &InspectEntry, style: &Style) -> Resul
         }
         draw(terminal, &mut previous, rows)?;
         match wait_for_key(terminal, (height, width))? {
-            Key::Cancel => return Ok(()),
+            Key::Cancel | Key::Left => return Ok(()),
             Key::Up => offset = offset.saturating_sub(1),
             Key::Down => offset += 1,
             Key::Home => offset = 0,
@@ -385,6 +401,17 @@ fn detail(terminal: &mut Terminal, entry: &InspectEntry, style: &Style) -> Resul
             _ => {}
         }
     }
+}
+
+fn summary_rows(view: InspectView<'_>, height: usize, style: &Style, width: usize) -> Vec<String> {
+    let mut rows = Vec::new();
+    if height >= 8 {
+        rows.push(style.dim(&fit(view.scope, width)));
+    }
+    if height >= 6 {
+        rows.push(style.text(&fit(view.overview, width)));
+    }
+    rows
 }
 
 fn menu(
@@ -411,11 +438,14 @@ fn menu(
     let mut help = false;
     loop {
         let (height, width) = terminal.size();
-        let overview = match mode {
-            Menu::Inspect { overview, .. } if height >= 6 => Some(overview),
+        let view = match mode {
+            Menu::Inspect(view) => Some(view),
             _ => None,
         };
-        let first = if overview.is_some() { 4 } else { 3 };
+        let summary_rows = view.map_or_else(Vec::new, |view| {
+            summary_rows(view, height, style, width.saturating_sub(1))
+        });
+        let first = 3 + summary_rows.len();
         let page = height.saturating_sub(first + 1).max(1);
         let needle = query.to_lowercase();
         let matching: Vec<_> = folded
@@ -444,14 +474,11 @@ fn menu(
             Style::title,
             &format!("{title}   {}/{} visible", matching.len(), labels.len()),
         );
-        if let Some(overview) = overview {
-            row(2, Style::dim, overview);
-        }
         row(first - 1, plain, &format!("Type to filter: {query}"));
         for (index, &label) in matching.iter().enumerate().skip(start).take(page) {
             let selected = index == cursor;
             let tone = match mode {
-                Menu::Inspect { entries, .. } => entries[label].tone,
+                Menu::Inspect(view) => view.entries[label].tone,
                 _ if selected => selected_row,
                 _ => plain,
             };
@@ -486,22 +513,29 @@ fn menu(
             Style::dim,
             if help {
                 "Home/End first/last  PgUp/PgDn page  Ctrl-U clear  ? close help"
+            } else if view.is_some() {
+                "↑/↓ move · →/Enter inspect · Esc close · ? help"
             } else if multiple {
                 "Up/Down  Space toggle  Enter accept  Esc cancel  ? help"
             } else {
                 "Up/Down  Enter select  Esc cancel  ? help"
             },
         );
+        for (row, line) in rows.iter_mut().skip(1).zip(summary_rows) {
+            *row = line;
+        }
         draw(&mut terminal, &mut previous, rows)?;
         match wait_for_key(&mut terminal, (height, width))? {
             Key::Cancel => return Ok(None),
             Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),
-            Key::Enter if !matching.is_empty() => {
+            key @ (Key::Enter | Key::Right)
+                if !matching.is_empty() && (matches!(key, Key::Enter) || view.is_some()) =>
+            {
                 let index = matching[cursor];
-                if let Menu::Inspect { entries, .. } = mode {
-                    detail(&mut terminal, &entries[index], style)?;
+                if let Some(view) = view {
+                    detail(&mut terminal, view, &view.entries[index], style)?;
                     previous.clear();
-                } else {
+                } else if matches!(mode, Menu::Select) {
                     return Ok(Some(vec![index]));
                 }
             }
@@ -530,7 +564,7 @@ fn menu(
                 query.push(letter);
                 cursor = 0;
             }
-            Key::Enter | Key::Idle => {}
+            Key::Enter | Key::Left | Key::Right | Key::Idle => {}
         }
     }
 }
