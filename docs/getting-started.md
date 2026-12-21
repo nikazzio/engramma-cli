@@ -2,8 +2,6 @@
 
 Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. The wizard checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
 
-**Already have the Bash edition?** Go to [Switch from Bash to Rust](#switch-from-bash-to-rust).
-
 ## 1. Install
 
 ```bash
@@ -93,35 +91,3 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
 ```
 
 To attach an existing archive, pass its path or Git URL to `setup`. See [Commands](commands.md) for every option.
-
-## Switch from Bash to Rust
-
-Use this procedure for an installed Bash release such as `0.1.0-beta.6`. The Bash updater downloads a source archive. **Use the Rust installer for the first switch.** For a Git checkout, see [Switch from a clone](faq.md#switch-from-a-clone-to-the-installed-package).
-
-1. Confirm that the [release](https://github.com/nikazzio/engramma-cli/releases) includes a package ending in `x86_64-unknown-linux-musl.tar.gz` or `aarch64-unknown-linux-musl.tar.gz` for your architecture. Wait for those assets before switching. Close other Engramma sessions.
-2. On the first computer, run `readlink ~/.local/bin/{eng,engramma}`. Both links must point to the installed `program/bin/sync.sh`. Save the installer in a directory you can keep for recovery.
-3. Run the following in that directory.
-
-```bash
-curl -fsSLo install.sh https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh
-less install.sh
-bash install.sh --migrate-bash
-eng --version
-eng check
-```
-
-The installer verifies the checksum and version, exchanges program directories, then checks both commands. If activation fails it reverses the switch. Your archive and workstation preferences stay in place. The previous installation is kept in `program-bash-backup` next to `program`.
-
-Review the check results before syncing. Confirm the expected workspace and agent instructions on the first computer, then repeat on the second. Use `eng update` for later Rust releases.
-
-### Restore Bash offline
-
-Close Engramma and run these commands from the directory containing the saved installer.
-
-```bash
-bash install.sh --restore-bash
-eng --version
-eng check
-```
-
-The installer keeps the displaced Rust package in a separate directory and prints its path. Restoring the program leaves archive commits and local edits intact.

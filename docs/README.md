@@ -19,7 +19,6 @@ hide:
 Engramma is a Rust CLI that links your projects to a private Git archive of instructions, notes, skills and optional Claude Code memory. Preview the changes, then sync your repositories in parallel.
 
 [Get started](getting-started.md){ .eng-btn .eng-btn--primary }
-[Switch from Bash →](getting-started.md#switch-from-bash-to-rust){ .eng-btn }
 
 <p class="eng-meta">Linux &amp; WSL · x86-64 &amp; ARM64<br>Claude Code · Codex · GitHub Copilot CLI</p>
 

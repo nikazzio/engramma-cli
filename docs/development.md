@@ -78,7 +78,7 @@ CI checks the build and links. GitHub Pages uses GitHub Actions as the source. E
 
 ## Compatibility rehearsal
 
-Use two isolated installations and a fake archive. Follow [Switch from Bash to Rust](getting-started.md#switch-from-bash-to-rust) and check the archive selection, both command links, completions and file contents before and after restoring Bash. The migration tests in `tests/install.bats` also cover a failed command switch and a pre-existing backup. The separate `tests/migration.bats` rehearsal covers older mixed program and data directories.
+Installer tests verify switching both command links, restoring offline, and preserving the previous installation when activation fails or a backup already exists. The legacy archive rehearsal uses an isolated workstation and a fake archive to verify that switching the program preserves the archive, Git history and local edits.
 
 ## Optional native memory verification
 

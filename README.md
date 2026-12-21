@@ -30,9 +30,7 @@ Engramma is a Rust CLI for keeping project instructions, personal notes, skills 
 
 ## Quickstart
 
-**Already using Bash?** Keep your existing archive and follow the [migration and rollback guide](docs/getting-started.md#switch-from-bash-to-rust) before running an update.
-
-**New installation.** Each [Rust beta](https://github.com/nikazzio/engramma-cli/releases) ships a static executable for Linux and WSL on x86-64 or ARM64. You can run it without a Rust toolchain. Install Git, OpenSSH for SSH remotes and mise for project tools. The installer requires Bash 5 and Python 3. Keep curl and sha256sum available for installation and updates.
+Each [Rust beta](https://github.com/nikazzio/engramma-cli/releases) ships a static executable for Linux and WSL on x86-64 or ARM64. You can run it without a Rust toolchain. Install Git, OpenSSH for SSH remotes and mise for project tools. The installer requires Bash 5 and Python 3. Keep curl and sha256sum available for installation and updates.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash

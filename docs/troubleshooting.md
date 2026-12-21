@@ -6,8 +6,6 @@ Start with the summary at the end of the run. It lists where the run changed som
 
 | Message | What to check |
 |---|---|
-| `Bash installation found` | Follow [Switch from Bash to Rust](getting-started.md#switch-from-bash-to-rust). The regular installer leaves an existing installation alone. |
-| `Bash backup already exists` | Keep the backup. Check `eng --version` and both links with `readlink ~/.local/bin/{eng,engramma}`. If Rust is active, use `eng update` or [restore Bash offline](getting-started.md#restore-bash-offline). |
 | `The installed package has local changes` | Compare your changes with the published package and preserve them separately before reinstalling. |
 | `CLAUDE.local.md already exists` | Review the personal file before changing it. Engramma leaves its contents intact. See [Claude Code](agents.md#claude-code). |
 

@@ -32,7 +32,6 @@
 ## Rust distribution
 
 - [PR #70](https://github.com/nikazzio/engramma-cli/pull/70) builds static Linux packages for x86-64 and ARM64. [The Bash snapshot](https://github.com/nikazzio/engramma-cli/tree/archive/bash-beta6) preserves the previous implementation.
-- [Migration and offline restore](docs/getting-started.md#switch-from-bash-to-rust) cover the switch from an installed Bash package. The installer checks both command links and rolls back a failed activation.
 - [Release acceptance](https://github.com/nikazzio/engramma-cli/issues/29) includes checking the published assets, rehearsing recovery and confirming an upgrade between two published Rust versions when available.
 
 ## Next work
