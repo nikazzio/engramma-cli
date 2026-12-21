@@ -1,4 +1,4 @@
-use crate::{Error, Result, config};
+use crate::{Error, Result, report, style::Style};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
@@ -66,6 +66,7 @@ impl SignalHandlers {
 struct Terminal {
     file: File,
     original: Termios,
+    pending_escape: bool,
     signals: &'static SignalHandlers,
 }
 
@@ -84,6 +85,7 @@ impl Terminal {
         let mut terminal = Self {
             file,
             original,
+            pending_escape: false,
             signals,
         };
         terminal.file.write_all(b"\x1b[?1049h\x1b[?25l")?;
@@ -129,8 +131,13 @@ impl Terminal {
     }
 
     fn key(&mut self) -> Result<Key> {
-        let Some(byte) = self.byte(150)? else {
-            return Ok(Key::Idle);
+        let byte = if std::mem::take(&mut self.pending_escape) {
+            0x1b
+        } else {
+            let Some(byte) = self.byte(150)? else {
+                return Ok(Key::Idle);
+            };
+            byte
         };
         let key = match byte {
             3 => return Err(Error::invalid_status(ExitStatus::from_raw(SIGINT))),
@@ -168,10 +175,11 @@ impl Terminal {
     }
 
     fn escape(&mut self) -> Result<Key> {
-        let Some(prefix) = self.byte(1000)? else {
+        let Some(prefix) = self.byte(25)? else {
             return Ok(Key::Cancel);
         };
         if !matches!(prefix, b'[' | b'O') {
+            self.pending_escape = prefix == 0x1b;
             return Ok(Key::Cancel);
         }
         let mut sequence = Vec::new();
@@ -250,19 +258,124 @@ fn fit(text: &str, max_width: usize) -> String {
     cells.into_iter().map(|(letter, _)| letter).collect()
 }
 
-pub(crate) fn select(title: &str, labels: &[String]) -> Result<Option<usize>> {
-    Ok(menu(title, labels, None)?.and_then(|items| items.first().copied()))
+pub(crate) fn select(title: &str, labels: &[String], style: &Style) -> Result<Option<usize>> {
+    Ok(menu(title, labels, Menu::Select, style)?.and_then(|items| items.first().copied()))
 }
 
 pub(crate) fn multi(
     title: &str,
     labels: &[String],
     chosen: &[usize],
+    style: &Style,
 ) -> Result<Option<Vec<usize>>> {
-    menu(title, labels, Some(chosen))
+    menu(title, labels, Menu::Multi(chosen), style)
 }
 
-fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Option<Vec<usize>>> {
+pub(crate) fn inspect(title: &str, entries: &[(String, String)], style: &Style) -> Result<()> {
+    let labels = entries
+        .iter()
+        .map(|(label, _)| label.clone())
+        .collect::<Vec<_>>();
+    menu(title, &labels, Menu::Inspect(entries), style)?;
+    Ok(())
+}
+
+enum Menu<'a> {
+    Select,
+    Multi(&'a [usize]),
+    Inspect(&'a [(String, String)]),
+}
+
+fn draw(terminal: &mut Terminal, previous: &mut Vec<String>, rows: Vec<String>) -> io::Result<()> {
+    use std::fmt::Write as _;
+    let mut frame = String::new();
+    for (index, line) in rows.iter().enumerate() {
+        if previous.get(index) != Some(line) {
+            let _ = write!(frame, "\x1b[{};1H{line}\x1b[K", index + 1);
+        }
+    }
+    terminal.file.write_all(frame.as_bytes())?;
+    *previous = rows;
+    Ok(())
+}
+
+fn wait_for_key(terminal: &mut Terminal, size: (usize, usize)) -> Result<Key> {
+    loop {
+        match terminal.key()? {
+            Key::Idle if terminal.size() == size => {}
+            key => return Ok(key),
+        }
+    }
+}
+
+fn detail(terminal: &mut Terminal, title: &str, body: &str, style: &Style) -> Result<()> {
+    let mut previous = Vec::new();
+    let mut offset = 0usize;
+    let mut last_width = 0;
+    let mut lines = Vec::new();
+    loop {
+        let (height, width) = terminal.size();
+        let columns = width.saturating_sub(1);
+        if width != last_width {
+            last_width = width;
+            lines = body
+                .lines()
+                .flat_map(|line| {
+                    if line.is_empty() {
+                        vec![String::new()]
+                    } else {
+                        report::wrap_words(line, columns)
+                    }
+                })
+                .collect();
+        }
+        let page = height.saturating_sub(2);
+        let last = lines.len().saturating_sub(page);
+        offset = offset.min(last);
+        let mut rows = vec![String::new(); height];
+        rows[0] = style.title(&fit(title, columns));
+        for (row, line) in rows
+            .iter_mut()
+            .skip(1)
+            .take(page)
+            .zip(lines.iter().skip(offset))
+        {
+            *row = fit(line, columns);
+        }
+        if height > 1 {
+            let shown = lines.len().min(offset + page);
+            rows[height - 1] = style.dim(&fit(
+                &format!(
+                    "Esc back · Up/Down scroll · PgUp/PgDn page · {shown}/{}",
+                    lines.len()
+                ),
+                columns,
+            ));
+        }
+        draw(terminal, &mut previous, rows)?;
+        match wait_for_key(terminal, (height, width))? {
+            Key::Cancel => return Ok(()),
+            Key::Up => offset = offset.saturating_sub(1),
+            Key::Down => offset += 1,
+            Key::Home => offset = 0,
+            Key::End => offset = last,
+            Key::PageUp => offset = offset.saturating_sub(page),
+            Key::PageDown => offset += page,
+            _ => {}
+        }
+    }
+}
+
+fn menu(
+    title: &str,
+    labels: &[String],
+    mode: Menu<'_>,
+    style: &Style,
+) -> Result<Option<Vec<usize>>> {
+    let chosen = match mode {
+        Menu::Multi(chosen) => Some(chosen),
+        _ => None,
+    };
     let multiple = chosen.is_some();
     let mut checked = chosen
         .unwrap_or_default()
@@ -275,11 +388,6 @@ fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Opti
     let mut query = String::new();
     let mut cursor = 0usize;
     let mut help = false;
-    let accent = if config::variable("NO_COLOR").is_none() {
-        "\x1b[1;36m"
-    } else {
-        "\x1b[1m"
-    };
     loop {
         let (height, width) = terminal.size();
         let page = height.saturating_sub(4).max(1);
@@ -292,22 +400,30 @@ fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Opti
         cursor = cursor.min(matching.len().saturating_sub(1));
         let start = (cursor + 1).saturating_sub(page);
         let mut rows = vec![String::new(); height];
-        let mut row = |number, style: &str, text: &str| {
+        let mut row = |number, tone: fn(&Style, &str) -> String, text: &str| {
             if number > 0 && number <= height && width > 1 {
-                rows[number - 1] = format!("{style}{}\x1b[0m", fit(text, width - 1));
+                rows[number - 1] = tone(style, &fit(text, width - 1));
+            }
+        };
+        let plain = |_: &Style, text: &str| text.to_owned();
+        let selected_row = |style: &Style, text: &str| {
+            if style.uses_color() {
+                format!("\x1b[7m{text}\x1b[0m")
+            } else {
+                text.to_owned()
             }
         };
         row(
             1,
-            accent,
+            Style::title,
             &format!("{title}   {}/{} visible", matching.len(), labels.len()),
         );
-        row(2, "", &format!("Type to filter: {query}"));
+        row(2, plain, &format!("Type to filter: {query}"));
         for (index, &label) in matching.iter().enumerate().skip(start).take(page) {
             let selected = index == cursor;
             row(
                 index - start + 3,
-                if selected { "\x1b[7m" } else { "" },
+                if selected { selected_row } else { plain },
                 &format!(
                     "{} {}{}",
                     if selected { ">" } else { " " },
@@ -325,11 +441,11 @@ fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Opti
             );
         }
         if matching.is_empty() {
-            row(3, "", "No matches. Press Ctrl-U to clear the filter.");
+            row(3, plain, "No matches. Press Ctrl-U to clear the filter.");
         }
         row(
             height,
-            "\x1b[2m",
+            Style::dim,
             if help {
                 "Home/End first/last  PgUp/PgDn page  Ctrl-U clear  ? close help"
             } else if multiple {
@@ -338,25 +454,20 @@ fn menu(title: &str, labels: &[String], chosen: Option<&[usize]>) -> Result<Opti
                 "Up/Down  Enter select  Esc cancel  ? help"
             },
         );
-        let mut frame = String::new();
-        for (index, line) in rows.iter().enumerate() {
-            if previous.get(index) != Some(line) {
-                use std::fmt::Write as _;
-                let _ = write!(frame, "\x1b[{};1H{line}\x1b[K", index + 1);
-            }
-        }
-        terminal.file.write_all(frame.as_bytes())?;
-        previous = rows;
-        let key = loop {
-            match terminal.key()? {
-                Key::Idle if terminal.size() == (height, width) => {}
-                key => break key,
-            }
-        };
-        match key {
+        draw(&mut terminal, &mut previous, rows)?;
+        match wait_for_key(&mut terminal, (height, width))? {
             Key::Cancel => return Ok(None),
             Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),
-            Key::Enter if !matching.is_empty() => return Ok(Some(vec![matching[cursor]])),
+            Key::Enter if !matching.is_empty() => {
+                let index = matching[cursor];
+                if let Menu::Inspect(entries) = mode {
+                    let (title, body) = &entries[index];
+                    detail(&mut terminal, title, body, style)?;
+                    previous.clear();
+                } else {
+                    return Ok(Some(vec![index]));
+                }
+            }
             Key::Text(' ') if multiple && !matching.is_empty() => {
                 let item = matching[cursor];
                 if !checked.remove(&item) {

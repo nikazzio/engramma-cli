@@ -71,7 +71,7 @@ _eng() {
 	if [[ "$current" == -* ]]; then
 		words="--version --plain --color --non-interactive -h --help"
 		if ((COMP_CWORD == offset)); then
-			words+=" -v --verbose --refresh --json"
+			words+=" -v --verbose --refresh --browse --json"
 			((offset == 1)) && words+=" --data-dir"
 		else
 			case "${COMP_WORDS[offset]}" in
@@ -83,10 +83,11 @@ _eng() {
 					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
 					;;
 				init) words+=" -n --dry-run" ;;
-				check | global) words+=" -v --verbose --refresh --json" ;;
+				check | global) words+=" -v --verbose --refresh --browse --json" ;;
 				list) words+=" --json" ;;
 				search) words+=" --workspace --scope --limit --json" ;;
 				status) words+=" --browse --short -v --verbose" ;;
+				config) words+=" --all" ;;
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
@@ -102,24 +103,10 @@ _eng() {
 		mapfile -t COMPREPLY < <(compgen -d -- "$current")
 		return 0
 	elif [[ "${COMP_WORDS[offset]}" == config ]]; then
-		# Configuration keys and settings with a fixed set of values.
-		local keys="threads parallel icons theme color density width progress courier prune fetch_timeout default_agents session_start workspaces_root logs_keep context_budget_bytes"
 		case "$((COMP_CWORD - offset)):${COMP_WORDS[offset + 1]}" in
-			1:*) words="path get set unset edit" ;;
-			2:get | 2:set | 2:unset) words="$keys" ;;
-			3:set)
-				case "${COMP_WORDS[offset + 2]}" in
-					parallel | courier) words="true false" ;;
-					icons) words="auto nerd unicode ascii" ;;
-					theme) words="auto mocha basic" ;;
-					color) words="auto always never" ;;
-					density) words="compact detailed" ;;
-					progress) words="live plain" ;;
-					prune) words="ask never" ;;
-					session_start) words="manual off check update" ;;
-					*) return 0 ;;
-				esac
-				;;
+			1:*) words="path get set unset edit --all" ;;
+			2:get | 2:set | 2:unset) words="$("$command" --config-candidates 2>/dev/null)" ;;
+			3:set) words="$("$command" --config-candidates "${COMP_WORDS[offset + 2]}" 2>/dev/null)" ;;
 			*) return 0 ;;
 		esac
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(new|log|status|integrations|agents|help)$ ]] || { [[ "${COMP_WORDS[offset]}" == add ]] && ((COMP_CWORD > offset + 1)); }; then

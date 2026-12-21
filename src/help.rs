@@ -2,7 +2,7 @@ use crate::{Error, Result};
 
 const COMMANDS: &[(&str, &str)] = &[
     (
-        "check [workspace ... | global] [--refresh] [-v] [--json]",
+        "check [workspace ... | global] [--refresh] [-v] [--browse | --json]",
         "eng check demo --json",
     ),
     (
@@ -48,7 +48,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("log", "eng log"),
     (
-        "config [path | get <key> | set <key> <value> | unset <key> | edit]",
+        "config [--all | path | get <key> | set <key> <value> | unset <key> | edit]",
         "eng config set threads 6",
     ),
     (

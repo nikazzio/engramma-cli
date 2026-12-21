@@ -33,6 +33,43 @@ teardown() {
 	[[ "$output" == *"icons"*"nerd"*"ENGRAMMA_ICONS"* ]]
 }
 
+@test "config preserves workspace root paths with spaces and comments" {
+	printf 'workspaces_root = ~/Project Files  # keep this comment\n' >"$CONFIG"
+	run "$SYNC" config get workspaces_root
+	[ "$status" -eq 0 ]
+	[ "$output" = "~/Project Files" ]
+	run "$SYNC" config set workspaces_root "$HOME/Other Projects"
+	[ "$status" -eq 0 ]
+	[ "$(tr -s ' ' <"$CONFIG")" = "workspaces_root = $HOME/Other Projects # keep this comment" ]
+	run "$SYNC" config get workspaces_root
+	[ "$output" = "$HOME/Other Projects" ]
+	run "$SYNC" list demo --json
+	[[ "$output" == *"$HOME/Other Projects/demo"* ]]
+}
+
+@test "config all reports the selected archive and current workstation without writing" {
+	local selected="$TEST_ROOT/selected archive"
+	mkdir -p "$selected/workspaces/one" "$selected/global"
+	git init -q "$selected"
+	printf 'codex off\n' >"$selected/global/agents-defaults.txt"
+	printf 'boost\nrepomix\n' >"$selected/global/integrations.txt"
+	printf 'one %s\ndemo %s\n' "$HOME/one" "$HOME/unrelated" >"$(dirname "$CONFIG")/paths"
+	run "$SYNC" --data-dir "$selected" config --all
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"$selected"*"agents        codex"*"Claude memory off"*"integrations  boost, repomix"* ]]
+	[[ "$output" == *"one  ~/one"* ]]
+	[[ "$output" != *"unrelated"* ]]
+	[ ! -e "$CONFIG" ]
+	[ ! -e "$(dirname "$CONFIG")/archive" ]
+}
+
+@test "config all retains the settings table before an archive is selected" {
+	run env -u ENGRAMMA_DIR -u ENGRAMMA_DATA_DIR "$SYNC" config --all
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Archive not configured"*"threads"*"default"* ]]
+	[ ! -e "$CONFIG" ]
+}
+
 @test "invalid values and unknown keys fall back to the default and are reported" {
 	printf 'threads = many\nlog_keep = 5\n' >"$CONFIG"
 	run "$SYNC" config
@@ -203,6 +240,13 @@ teardown() {
 	echo "progress = plain" >"$CONFIG"
 	run_in_terminal 100 "" '"$SYNC" check'
 	[[ "$output" != *$'\e[?25l'* ]]
+}
+
+@test "color never keeps redirected-style progress in a terminal" {
+	run_in_terminal 100 "" '"$SYNC" sync demo --color=never'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"all in place"* ]]
+	[[ "$output" != *$'\e'* ]]
 }
 
 @test "prune never lists the finished branches without asking, --prune still deletes them" {

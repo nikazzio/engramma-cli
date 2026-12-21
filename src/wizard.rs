@@ -161,7 +161,7 @@ fn guide(
             }
             let names = if answer == "?" && !plain {
                 let labels = ["claude", "codex", "copilot"];
-                let Some(answer) = multi("Agents", &labels, &choice.agents)? else {
+                let Some(answer) = multi("Agents", &labels, &choice.agents, style)? else {
                     continue;
                 };
                 answer
@@ -252,7 +252,8 @@ fn guide(
                             continue 'agents;
                         }
                         let selected = if answer == "?" && !plain {
-                            let Some(answer) = multi("Integrations", &names, default)? else {
+                            let Some(answer) = multi("Integrations", &names, default, style)?
+                            else {
                                 continue;
                             };
                             answer
@@ -329,7 +330,7 @@ fn guide(
     }
 }
 
-fn multi(title: &str, labels: &[&str], default: &str) -> Result<Option<String>> {
+fn multi(title: &str, labels: &[&str], default: &str, style: &Style) -> Result<Option<String>> {
     let indices = labels
         .iter()
         .enumerate()
@@ -342,7 +343,7 @@ fn multi(title: &str, labels: &[&str], default: &str) -> Result<Option<String>> 
         .map(|label| (*label).to_owned())
         .collect::<Vec<_>>();
     Ok(
-        crate::picker::multi(title, &choices, &indices)?.map(|chosen| {
+        crate::picker::multi(title, &choices, &indices, style)?.map(|chosen| {
             if chosen.is_empty() {
                 "none".into()
             } else {
@@ -415,7 +416,7 @@ fn choose_source(
                 ]
             };
             let options = options.into_iter().map(str::to_owned).collect::<Vec<_>>();
-            let Some(chosen) = crate::picker::select("Archive", &options)? else {
+            let Some(chosen) = crate::picker::select("Archive", &options, style)? else {
                 continue;
             };
             (chosen + 1).to_string()
@@ -648,7 +649,7 @@ fn apply(choice: &Choice, config: &Config, style: &Style, appearance: Option<&st
     }
     configure(choice, config, style, false)?;
     if let Some(appearance) = appearance {
-        config.command(&["set", "icons", appearance], style)?;
+        config.command(&["set", "icons", appearance], style, None)?;
     }
     Ok(())
 }
@@ -723,7 +724,7 @@ fn next_steps(
         }
         while let Some(mut name) = prompt.ask("Workspace to sync [enter to skip]")? {
             if name == "?" && !plain {
-                let Some(index) = crate::picker::select("Workspace", &names)? else {
+                let Some(index) = crate::picker::select("Workspace", &names, style)? else {
                     continue;
                 };
                 name.clone_from(&names[index]);

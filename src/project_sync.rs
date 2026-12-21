@@ -216,10 +216,15 @@ impl Work {
             if cancel.stopped() {
                 break;
             }
+            let starts = repos
+                .iter()
+                .map(|_| std::sync::OnceLock::new())
+                .collect::<Vec<_>>();
             results.extend(std::thread::scope(|scope| {
                 let workers = repos
                     .iter()
-                    .map(|repo| {
+                    .zip(&starts)
+                    .map(|(repo, operation_start)| {
                         let path = self.directory.join(&repo.folder);
                         let action = if path.join(".git").exists() {
                             "fetch"
@@ -227,9 +232,12 @@ impl Work {
                             "clone"
                         };
                         (
+                            repo,
                             action,
+                            operation_start,
                             scope.spawn(move || {
                                 let start = Instant::now();
+                                let _ = operation_start.set(start);
                                 let result = prepare_repo(repo, &path, probes, cancel);
                                 Prepared {
                                     result,
@@ -243,41 +251,55 @@ impl Work {
                     })
                     .collect::<Vec<_>>();
                 if progress.active() {
-                    let mut previous = (0, 0);
+                    let mut previous = None;
                     loop {
-                        let (mut fetch, mut clone) = (0, 0);
-                        for (action, worker) in &workers {
-                            if !worker.is_finished() {
-                                if *action == "fetch" {
-                                    fetch += 1;
-                                } else {
-                                    clone += 1;
-                                }
-                            }
-                        }
                         if cancel.stopped() {
                             stage("stopping repository jobs", "", 0);
                             break;
                         }
+                        let (mut fetch, mut clone) = (0, 0);
+                        let mut longest = None;
+                        for (repo, action, operation_start, worker) in &workers {
+                            if worker.is_finished() {
+                                continue;
+                            }
+                            if *action == "fetch" {
+                                fetch += 1;
+                            } else {
+                                clone += 1;
+                            }
+                            if let Some(&start) = operation_start.get()
+                                && longest.is_none_or(|(earliest, _, _)| start < earliest)
+                            {
+                                longest = Some((start, *action, repo.folder.as_str()));
+                            }
+                        }
                         if fetch + clone == 0 {
                             break;
                         }
-                        if previous != (fetch, clone) {
+                        let longest = longest
+                            .map(|(start, action, repo)| (start.elapsed().as_secs(), action, repo));
+                        let current = (fetch, clone, longest);
+                        if previous != Some(current) {
                             let active = [(fetch, "fetch"), (clone, "clone")]
                                 .into_iter()
                                 .filter(|(count, _)| *count != 0)
                                 .map(|(count, action)| format!("{action} {count}"))
                                 .collect::<Vec<_>>()
                                 .join(" · ");
-                            stage(&active, "", 0);
-                            previous = (fetch, clone);
+                            let detail =
+                                longest.map_or_else(String::new, |(seconds, action, repo)| {
+                                    format!("Longest active: {action} {repo} · {seconds}s")
+                                });
+                            stage(&active, &detail, 0);
+                            previous = Some(current);
                         }
                         std::thread::sleep(Duration::from_millis(40));
                     }
                 }
                 workers
                     .into_iter()
-                    .map(|(action, worker)| {
+                    .map(|(_, action, _, worker)| {
                         worker.join().unwrap_or_else(|_| Prepared {
                             result: Err("repository job failed".to_owned().into()),
                             action,

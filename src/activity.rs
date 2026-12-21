@@ -22,9 +22,9 @@ impl<'a> Activity<'a> {
     pub(crate) fn new(config: &'a Config, style: &'a Style, disabled: bool) -> Self {
         let enabled = !disabled
             && !style.plain
+            && style.uses_color()
             && config.get("progress") == "live"
             && config::variable("CI").is_none()
-            && config::variable("NO_COLOR").is_none()
             && config::variable("TERM").is_some_and(|term| term != "dumb")
             && io::stdout().is_terminal();
         Self {
@@ -105,6 +105,7 @@ impl<'a> Activity<'a> {
         } else {
             &['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
         };
+        let phase_started = Instant::now();
         let mut title = label.to_owned();
         let mut completed = 0;
         let mut trail = VecDeque::<String>::new();
@@ -124,12 +125,19 @@ impl<'a> Activity<'a> {
                     if let Some(name) = workspace {
                         title = if task.is_empty() || task == name {
                             name.to_string()
+                        } else if total > 0 {
+                            format!("{task} › {name}")
                         } else {
                             format!("{name} › {task}")
                         };
                     }
                     let detail = self.style.message(&detail);
-                    if !detail.is_empty() && trail.back() != Some(&detail) {
+                    if total > 0 {
+                        trail.clear();
+                        if !detail.is_empty() {
+                            trail.push_back(detail);
+                        }
+                    } else if !detail.is_empty() && trail.back() != Some(&detail) {
                         if trail.len() == 5 {
                             trail.pop_front();
                         }
@@ -149,36 +157,62 @@ impl<'a> Activity<'a> {
             let current_width = report::width(self.config);
             if width != current_width {
                 width = current_width;
-                rule = self.style.brand_text(&"─".repeat(width.saturating_sub(1)));
+                if total == 0 {
+                    rule = self.style.brand_text(&"─".repeat(width.saturating_sub(1)));
+                }
             }
-            let mut suffix = format!(" · {}s", self.elapsed().as_secs());
+            let mut suffix = format!(" · {}s", phase_started.elapsed().as_secs());
             if total > 0 {
-                suffix = format!(" · {completed}/{total} repo{suffix}");
+                suffix = format!(
+                    " · {completed}/{total} repo · run {}s",
+                    self.elapsed().as_secs()
+                );
                 if width >= 60 {
                     let filled = completed * 8 / total;
                     suffix = format!(" {}{}{suffix}", "━".repeat(filled), "─".repeat(8 - filled));
                 }
             }
-            // Reserve the entire prefix and leave the last column free to avoid wrapping.
-            let room =
-                width.saturating_sub(5 + unicode_width::UnicodeWidthStr::width(suffix.as_str()));
-            let shown = report::fit(&title, room);
+            // Reserve the spinner and count first. A very narrow terminal may
+            // have room only for the count, so trim it too before drawing.
+            let room = width.saturating_sub(3);
+            let suffix_width = unicode_width::UnicodeWidthStr::width(suffix.as_str());
+            let (shown, suffix) = if suffix_width >= room {
+                let count = if total > 0 {
+                    format!("{completed}/{total} repo")
+                } else {
+                    suffix.trim_start_matches(" · ").to_owned()
+                };
+                (String::new(), report::fit(&count, room))
+            } else {
+                (report::fit(&title, room - suffix_width), suffix)
+            };
             let available_rows = rustix::termios::tcgetwinsize(io::stdout())
                 .ok()
                 .map(|size| usize::from(size.ws_row))
                 .filter(|&n| n > 0)
                 .unwrap_or(24);
-            let details = available_rows.saturating_sub(3).min(trail.len());
-            let mut rows = vec![
-                rule.clone(),
+            let mut rows = Vec::new();
+            if total == 0 && available_rows >= 3 {
+                rows.push(rule.clone());
+            }
+            rows.push(if width <= 3 {
+                self.style.cyan(&frames[frame].to_string())
+            } else {
                 format!(
                     "  {} {}{}",
                     self.style.cyan(&frames[frame].to_string()),
                     self.style.text(&shown),
                     self.style.dim(&suffix)
-                ),
-            ];
-            for detail in trail.iter().skip(trail.len() - details) {
+                )
+            });
+            let details = available_rows
+                .saturating_sub(rows.len() + 1)
+                .min(trail.len());
+            for detail in trail
+                .iter()
+                .skip(trail.len() - details)
+                .filter(|_| width > 7)
+            {
                 rows.push(format!(
                     "    {} {}",
                     self.style.rule("│"),
@@ -188,7 +222,7 @@ impl<'a> Activity<'a> {
             }
             update.clear();
             if rows.len() < drawn {
-                let _ = write!(update, "\r\x1b[{}A\x1b[J", drawn - 1);
+                erase_frame(&mut update, drawn);
                 drawn = 0;
                 previous.clear();
             }
@@ -226,10 +260,18 @@ impl<'a> Activity<'a> {
         }
         if drawn != 0 {
             update.clear();
-            let _ = write!(update, "\r\x1b[{}A\x1b[J", drawn - 1);
+            erase_frame(&mut update, drawn);
             paint_frame(&update);
         }
     }
+}
+
+fn erase_frame(update: &mut String, drawn: usize) {
+    update.push('\r');
+    if drawn > 1 {
+        let _ = write!(update, "\x1b[{}A", drawn - 1);
+    }
+    update.push_str("\x1b[J");
 }
 
 fn paint_frame(frame: &str) {

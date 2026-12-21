@@ -1,5 +1,5 @@
 use super::{Audit, Notice, RunLog, Style, config, wrap_words};
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 use unicode_width::UnicodeWidthStr;
 
 pub(crate) fn summary(
@@ -16,17 +16,10 @@ pub(crate) fn summary(
 }
 
 fn group_notices<'a>(audits: &'a [Audit], status: &str) -> Vec<(String, Vec<&'a Notice>)> {
-    let place = |audit: &Audit, item: &Notice| {
-        let area = item.area.unwrap_or(&audit.name);
-        match &item.repo {
-            Some(repo) => format!("{area}/{repo}"),
-            None => area.to_owned(),
-        }
-    };
     let mut places: Vec<(String, Vec<&Notice>)> = Vec::new();
     for audit in audits {
         for item in audit.items.iter().filter(|item| item.status == status) {
-            let name = place(audit, item);
+            let name = notice_place(audit, item);
             if let Some((_, items)) = places.iter_mut().find(|(where_, _)| where_ == &name) {
                 items.push(item);
             } else {
@@ -35,6 +28,68 @@ fn group_notices<'a>(audits: &'a [Audit], status: &str) -> Vec<(String, Vec<&'a 
         }
     }
     places
+}
+
+fn notice_place(audit: &Audit, item: &Notice) -> String {
+    let area = item.area.unwrap_or(&audit.name);
+    match &item.repo {
+        Some(repo) => format!("{area}/{repo}"),
+        None => area.to_owned(),
+    }
+}
+
+struct Finding<'a> {
+    message: &'a str,
+    locations: Vec<(String, Option<&'a str>)>,
+}
+
+fn findings<'a>(audits: &'a [Audit], status: &str) -> Vec<Finding<'a>> {
+    let mut results = Vec::<Finding<'a>>::new();
+    let mut by_message = BTreeMap::new();
+    for audit in audits {
+        for item in audit.items.iter().filter(|item| item.status == status) {
+            let index = *by_message.entry(item.message.as_str()).or_insert_with(|| {
+                results.push(Finding {
+                    message: &item.message,
+                    locations: Vec::new(),
+                });
+                results.len() - 1
+            });
+            let location = (notice_place(audit, item), item.suggestion.as_deref());
+            if !results[index].locations.contains(&location) {
+                results[index].locations.push(location);
+            }
+        }
+    }
+    results
+}
+
+pub(crate) fn browse_findings(audits: &[Audit], style: &Style) -> crate::Result<()> {
+    let mut entries = Vec::new();
+    for (status, heading) in [
+        ("problem", "To fix"),
+        ("local", "Local work"),
+        ("warning", "Warning"),
+        ("incomplete", "Incomplete"),
+    ] {
+        for finding in findings(audits, status) {
+            for (place, suggestion) in finding.locations {
+                let message = style.message(finding.message);
+                let label = format!("{heading} · {place} · {message}");
+                let detail = match suggestion {
+                    Some(command) => {
+                        format!("{heading} · {place}\n\n{message}\n\nNext step\n{command}")
+                    }
+                    None => format!("{heading} · {place}\n\n{message}"),
+                };
+                entries.push((label, detail));
+            }
+        }
+    }
+    if !entries.is_empty() {
+        crate::picker::inspect("Check diagnostics", &entries, style)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn json_problems(audits: &[Audit], style: &Style, verbose: bool, width: usize) {
@@ -140,6 +195,87 @@ fn write_group(
     write("");
 }
 
+fn write_compact_findings(
+    findings: &[Finding<'_>],
+    label: &str,
+    icon: &str,
+    style: &Style,
+    width: usize,
+    problem: bool,
+) {
+    use std::io::{self, IsTerminal};
+    let write = |line: &str| {
+        if problem && !io::stdout().is_terminal() {
+            eprintln!("{line}");
+        } else {
+            println!("{line}");
+        }
+    };
+    let count: usize = findings.iter().map(|finding| finding.locations.len()).sum();
+    write(&format!(
+        " {icon} {} {}",
+        style.bold(label),
+        style.dim(&format!("({count})"))
+    ));
+    let mut more = false;
+    for finding in findings {
+        let places = finding
+            .locations
+            .iter()
+            .map(|(place, _)| place.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if finding.locations.len() > 1 && places.width() > width.saturating_sub(3) {
+            write(&format!(
+                "   {}",
+                style.repo(&format!("{} locations", finding.locations.len()))
+            ));
+            more = true;
+        } else {
+            for part in wrap_words(&places, width.saturating_sub(3)) {
+                write(&format!("   {}", style.repo(&part)));
+            }
+        }
+        for line in wrap_words(&style.message(finding.message), width.saturating_sub(5)) {
+            write(&format!("     {}", style.text(&line)));
+        }
+        let hint = finding.locations[0].1;
+        let shared = finding
+            .locations
+            .iter()
+            .all(|(_, suggestion)| *suggestion == hint);
+        let example = if shared {
+            hint
+        } else {
+            more = true;
+            finding.locations.iter().find_map(|(place, hint)| {
+                let hint = (*hint)?;
+                for line in wrap_words(&format!("Example for {place}"), width.saturating_sub(5)) {
+                    write(&format!("     {}", style.dim(&line)));
+                }
+                Some(hint)
+            })
+        };
+        if let Some(hint) = example {
+            for (index, line) in wrap_words(hint, width.saturating_sub(9))
+                .into_iter()
+                .enumerate()
+            {
+                let marker = if index == 0 {
+                    style.dim(style.suggestion())
+                } else {
+                    " ".into()
+                };
+                write(&format!("       {marker} {}", style.command(&line)));
+            }
+        }
+    }
+    if more {
+        write("   Use -v for all locations and next steps.");
+    }
+    write("");
+}
+
 pub(crate) fn summary_details(
     audits: &[Audit],
     style: &Style,
@@ -159,6 +295,20 @@ pub(crate) fn summary_details(
         ("local", "local changes and outdated repos", style.warning()),
         ("warning", "warnings", style.info()),
     ] {
+        if !verbose && status != "done" {
+            let issues = findings(audits, status);
+            if !issues.is_empty() {
+                let count: usize = issues.iter().map(|finding| finding.locations.len()).sum();
+                log.line(&format!(" {label} ({count})"));
+                let heading = match status {
+                    "problem" => style.error(label),
+                    "local" => style.warn(label),
+                    _ => style.cyan(label),
+                };
+                write_compact_findings(&issues, &heading, &icon, style, width, status == "problem");
+            }
+            continue;
+        }
         let places = group_notices(audits, status);
         if places.is_empty() {
             continue;

@@ -193,6 +193,7 @@ impl<'a> Options<'a> {
     fn run(&self) -> Result<()> {
         let words = self.words.as_slice();
         match words {
+            ["--config-candidates", rest @ ..] => return config::completion_candidates(rest),
             ["--print-data-dir", rest @ ..] => {
                 let dir = archive::select(self.directory)?;
                 if !rest.is_empty() {
@@ -254,6 +255,7 @@ impl<'a> Options<'a> {
             for &arg in args {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
+                    "--all" if command == "config" => {}
                     "--short" => {
                         return Err(Error::usage(command, "--short only works with status"));
                     }
@@ -272,7 +274,7 @@ impl<'a> Options<'a> {
         let config = config::Config::load()?;
         let style = style::Style::new(&config, self.plain, self.color);
         match command {
-            "config" => config.command(args, &style),
+            "config" => config.command(args, &style, self.directory),
             "session-start" if args.is_empty() => {
                 session_start::run(&archive::select(self.directory)?, &config, &style)
             }
@@ -280,7 +282,14 @@ impl<'a> Options<'a> {
                 command,
                 "eng session-start does not accept arguments",
             )),
-            "check" | "" => check::run(self.directory, args, &config, &style, self.json),
+            "check" | "" => check::run(
+                self.directory,
+                args,
+                &config,
+                &style,
+                self.json,
+                self.non_interactive,
+            ),
             "sync" => {
                 project_sync::run(self.directory, args, &config, &style, self.non_interactive)
             }
