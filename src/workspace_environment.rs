@@ -183,27 +183,6 @@ fn node_version(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{os::unix::process::ExitStatusExt, process::ExitStatus};
-
-    #[test]
-    fn node_probe_reports_failure_even_with_version_on_stdout() {
-        let failure = node_version(
-            "mise exec -- node --version",
-            Ok(Output {
-                status: ExitStatus::from_raw(1 << 8),
-                stdout: b"v22.1.0\n".to_vec(),
-                stderr: b"\nmise ERROR Node 22 is not installed\n".to_vec(),
-            }),
-        )
-        .unwrap_err();
-        assert!(failure.reason.contains("exit status: 1"));
-        assert_eq!(failure.detail, "mise ERROR Node 22 is not installed");
-    }
-}
-
 pub(crate) fn node(audit: &mut Audit, repos: &[ProjectRepository]) -> Result<()> {
     let mise = config::variable("ENGRAMMA_NO_MISE")
         .is_none()
@@ -373,4 +352,25 @@ pub(crate) fn compose(audit: &mut Audit, notes: &Path, name: &str, repo: &Path) 
         audit.notice(Some(name), "problem", message);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{os::unix::process::ExitStatusExt, process::ExitStatus};
+
+    #[test]
+    fn node_probe_reports_failure_even_with_version_on_stdout() {
+        let failure = node_version(
+            "mise exec -- node --version",
+            Ok(Output {
+                status: ExitStatus::from_raw(1 << 8),
+                stdout: b"v22.1.0\n".to_vec(),
+                stderr: b"\nmise ERROR Node 22 is not installed\n".to_vec(),
+            }),
+        )
+        .unwrap_err();
+        assert!(failure.reason.contains("exit status: 1"));
+        assert_eq!(failure.detail, "mise ERROR Node 22 is not installed");
+    }
 }
