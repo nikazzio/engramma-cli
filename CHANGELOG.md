@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.1.0-beta.7](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.6...v0.1.0-beta.7) (2026-12-21)
+
+
+### ✨ Features
+
+* add cross-workspace search and MCP context tools ([aa9a8f9](https://github.com/nikazzio/engramma-cli/commit/aa9a8f91a737cf48c8d07a8b5573c5d16d0fa8ca))
+* add cross-workspace search and MCP context tools ([353e46c](https://github.com/nikazzio/engramma-cli/commit/353e46c5d966ec856a3182dd353583d624aafaf6))
+* bring the Rust CLI to current Engramma behavior ([aab23a2](https://github.com/nikazzio/engramma-cli/commit/aab23a24d1495827d0623a759edd1d4539899e22))
+* browse project status in the Rust terminal picker ([8975ccb](https://github.com/nikazzio/engramma-cli/commit/8975ccb880307cd36c89874c580bf105b7823ab2))
+* context health checks in eng check ([88575f9](https://github.com/nikazzio/engramma-cli/commit/88575f99dc40d594b67aedd3740fcddbaa3d90c3))
+* context health checks in eng check ([b9f69bc](https://github.com/nikazzio/engramma-cli/commit/b9f69bc0735c74ccae437858c39ac052a8fd7e55)), closes [#52](https://github.com/nikazzio/engramma-cli/issues/52)
+* expand pre-commit secret scanner coverage ([9a40a9b](https://github.com/nikazzio/engramma-cli/commit/9a40a9bcff41ba607121a6d02d65e4fa4c69571d))
+* expand pre-commit secret scanner coverage ([d827445](https://github.com/nikazzio/engramma-cli/commit/d827445f3f09fd4be09bd218a3882b921478d251))
+* finish the Rust migration and bring the CLI logo to the docs ([942db5e](https://github.com/nikazzio/engramma-cli/commit/942db5e92a58bd3be5083c1cc3e160c28421a355))
+* inspect workspace links and local repository work in Rust ([cf5c3f2](https://github.com/nikazzio/engramma-cli/commit/cf5c3f251f0414bea3f32d2e2fb4d0e7f87cd929))
+* merge archive settings and refresh them at session start in Rust ([d32ada9](https://github.com/nikazzio/engramma-cli/commit/d32ada903711e85a83f318161d715e9837896a0e))
+* migrate Bash packages to Rust with automatic rollback and offline restore ([e85b611](https://github.com/nikazzio/engramma-cli/commit/e85b611b24d51e6b22a21fb15c7742e0f9f6d796))
+* one visual style for every command, with the logo for sync ([906d9b7](https://github.com/nikazzio/engramma-cli/commit/906d9b7dafc1162943f63adefc2846bd81d6f285))
+* one visual style for every command, with the logo for sync ([68f0b72](https://github.com/nikazzio/engramma-cli/commit/68f0b72bf6be011c7a1a2be9e8c234657f39add0))
+* package standalone Engramma executables for Linux ([b4c014a](https://github.com/nikazzio/engramma-cli/commit/b4c014a5c51b1c8f9d176000128a1676cbc2dd7c))
+* port archive initialization and workspace editing to Rust ([50ded80](https://github.com/nikazzio/engramma-cli/commit/50ded805d5ec1b1a3aa67a6872f8c06a3a02c1dc))
+* port archive preview, review checkpoints, notes and logs to Rust ([2976b1e](https://github.com/nikazzio/engramma-cli/commit/2976b1ee998c77de2f967ada36fdb6629e5492f6))
+* port archive status and local project handoff to Rust ([d424f72](https://github.com/nikazzio/engramma-cli/commit/d424f72652a339b6bbf55ac897fa0a16ed56cae3))
+* port tool inventory and mise installation to Rust ([693094b](https://github.com/nikazzio/engramma-cli/commit/693094b74ea012f8ac8e2bf2635f29a637d2144b))
+* port workstation setup, detach and sync progress to Rust ([031f15d](https://github.com/nikazzio/engramma-cli/commit/031f15de0b7b124b0cc2860fb0d6fbd707ee205d))
+* report active agent profiles in the Rust CLI ([f38c431](https://github.com/nikazzio/engramma-cli/commit/f38c43161df8d880c71d7cf45e48deb14e356331))
+* report integration status with shared workstation profiles ([67ee68a](https://github.com/nikazzio/engramma-cli/commit/67ee68a7e307707cc8de4526a527c6421909463d))
+* resolve conflicting personal files with recoverable backups ([60e147d](https://github.com/nikazzio/engramma-cli/commit/60e147d7d70d70392c560918dea4ba827f0aac5e))
+* save and push selected archive changes in Rust ([aad9415](https://github.com/nikazzio/engramma-cli/commit/aad9415060f029931993aed3b3efbd996f9a2204))
+* share workspace checks and safe sync and setup writes in Rust ([21a66f0](https://github.com/nikazzio/engramma-cli/commit/21a66f0f0e72038dbde9222162ba5c0c1425ebd0))
+* the arrow in messages follows the icons setting ([ccb0a9a](https://github.com/nikazzio/engramma-cli/commit/ccb0a9ad055905ad8e9a132660b674a6fe35f34b))
+* validate workspace destinations and checkout origins in Rust ([7e18edb](https://github.com/nikazzio/engramma-cli/commit/7e18edb8dbeb5410574f01977ed1ca5fbac86d3f))
+* verify and switch release executables in Rust ([f7fb9ab](https://github.com/nikazzio/engramma-cli/commit/f7fb9ab369fa1b369a35bbf36f852caf298758fd))
+
+
+### 🐛 Bug Fixes
+
+* align Rust check and sync progress and reports with Bash ([895db27](https://github.com/nikazzio/engramma-cli/commit/895db27d15fae1458eeee7c1bb81a98f835b66c2))
+* align workstation setup, sync progress and command reports with Bash ([8a47516](https://github.com/nikazzio/engramma-cli/commit/8a475167c74ab00aa2ac25cc9951cc88a5bcb3fe))
+* catch secrets ending in a hyphen, password-only URLs and literal dollar signs ([821cd48](https://github.com/nikazzio/engramma-cli/commit/821cd480aff524185482d1ef4284d9ee6d9f3358))
+* context budget counts imported files and tests cover agents without Claude ([68ca790](https://github.com/nikazzio/engramma-cli/commit/68ca790bc2d664231125c0eab9ab492a3d98cfed))
+* exchange settings atomically and propagate interrupted archive pushes ([b167d63](https://github.com/nikazzio/engramma-cli/commit/b167d6310b22a46b2c88731e5085c3c2df55b6a8))
+* expose workspace rules to Claude and align check and sync reports with Bash ([e558813](https://github.com/nikazzio/engramma-cli/commit/e558813356e068f5a6a25cab04568938b8c2548c))
+* flush pending sync details and keep live rows within terminal width ([eca2787](https://github.com/nikazzio/engramma-cli/commit/eca2787514ed2f6362863c123f7b7548889a5332))
+* keep live files available during replacement and interrupted sync ([7a336cb](https://github.com/nikazzio/engramma-cli/commit/7a336cba2a9e518eb850e51a38cb42ca84343e25))
+* keep redirected headers and command suggestions intact ([e8247b8](https://github.com/nikazzio/engramma-cli/commit/e8247b84b014921ef173e12f0b68ef3960f176b0))
+* keep setup exit codes for invalid agent options ([f27d813](https://github.com/nikazzio/engramma-cli/commit/f27d81393d95acafe3198067d0d7abffc4e66e15))
+* preserve ignored local files during synchronization ([1231d55](https://github.com/nikazzio/engramma-cli/commit/1231d555a65ac39343ab5608bc7df7c757b03285))
+* preserve literal notes and report sync branches, global operations and check details ([65ba770](https://github.com/nikazzio/engramma-cli/commit/65ba770e137d5e11bf6e35d54e36c6a8d8039a67))
+* preserve reference behavior in workstation and repository sync ([1e6dd90](https://github.com/nikazzio/engramma-cli/commit/1e6dd90992c9f5ec6268f2c7b5d24b5d8c3f4cb2))
+* preserve sync scope and workstation state on update failures ([198d633](https://github.com/nikazzio/engramma-cli/commit/198d633139de60ee0050e021d6c8f85cec51d2a3))
+* preserve the output contract of workspace review commands ([ef6c7ed](https://github.com/nikazzio/engramma-cli/commit/ef6c7ed391f4cd4ef57792bbb5313baba946cc4f))
+* restore live check cursor handling and identify pruned branches by repository ([2cba659](https://github.com/nikazzio/engramma-cli/commit/2cba659ad4ff96aeb72555ecfdc3009c971bb9e5))
+* search and read_context check the real file against the allowlist and bound reads ([b027878](https://github.com/nikazzio/engramma-cli/commit/b0278785308d51aa4bed34f18c6e78008a73e37f))
+* show usage errors with the failure icon and the help command under it ([fd56925](https://github.com/nikazzio/engramma-cli/commit/fd56925fbc18918feea5b84c0dec81a4b5d056be))
+* show usage errors with the failure icon and the help command under it ([476e395](https://github.com/nikazzio/engramma-cli/commit/476e3959147fc3c1cc426d6ff0d2934a4d1bcca7))
+* the personal note imports a team AGENTS.md so Claude Code keeps reading it ([178a935](https://github.com/nikazzio/engramma-cli/commit/178a935bb81b0d9f55062b57cb2296fd4d10ac46))
+* validate Linux packages before publishing or installing ([bd1e1d0](https://github.com/nikazzio/engramma-cli/commit/bd1e1d083a17091441322a5b5380f48e7ef66dee))
+
+
+### ♻️ Refactoring
+
+* share Git operations across the Rust commands ([bb3dace](https://github.com/nikazzio/engramma-cli/commit/bb3dace0bda0900feff68a68807f08e422e1b2d9))
+
 ## [0.1.0-beta.6](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.5...v0.1.0-beta.6) (2026-12-18)
 
 
