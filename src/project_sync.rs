@@ -861,8 +861,8 @@ fn sync(
         let previous = git.probe(&["rev-parse", "HEAD"])?;
         let start = Instant::now();
         let sent = archive_sync::send(
-            archive,
             archive_sync::Selection {
+                archive,
                 workspaces: &names,
                 repo: args.repo,
                 claude_memory: profile.agents.claude_memory,

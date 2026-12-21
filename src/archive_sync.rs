@@ -91,6 +91,7 @@ pub(crate) fn receive(
 }
 
 pub(crate) struct Selection<'a> {
+    pub(crate) archive: &'a Path,
     pub(crate) workspaces: &'a [&'a str],
     pub(crate) repo: Option<&'a str>,
     pub(crate) claude_memory: bool,
@@ -104,7 +105,6 @@ pub(crate) struct SendProgress {
 }
 
 pub(crate) fn send(
-    archive: &Path,
     selection: Selection<'_>,
     fetched: bool,
     log: &mut RunLog,
@@ -113,6 +113,7 @@ pub(crate) fn send(
     cancel: &crate::cancellation::Cancellation,
     progress: &mut SendProgress,
 ) -> Result<()> {
+    let archive = selection.archive;
     let git = Repository::new(archive);
     if git.root()?.as_deref() != Some(archive) {
         return Ok(());
