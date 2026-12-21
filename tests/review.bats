@@ -127,6 +127,7 @@ GIT
 	export PATH="$TEST_ROOT/slow:$PATH"
 	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/pushing" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" sync demo"; echo "exit $?"'
 	[[ "$output" == *"exit 130"* ]]
+	[[ "$output" == *"Archive context committed on this computer"*"Archive push outcome unknown"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" -eq 1 ]
 	git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/docs/guide.md | grep -q pending
 	! pgrep -f "$TEST_ROOT/slow/git" >/dev/null

@@ -1208,6 +1208,60 @@ EOF
 	[ "$(sed -n 2,\$p "$WORKSPACE/beta/.worktreeinclude")" = .prettierrc.json ]
 }
 
+@test "interrupting parallel cloning reports the checkout already published" {
+	export TEST_ROOT WORKSPACE
+	mkdir -p "$TEST_ROOT/bin"
+	export REAL_GIT
+	REAL_GIT="$(command -v git)"
+	cat >"$TEST_ROOT/bin/git" <<'GIT'
+#!/bin/sh
+if [ "$1" = clone ] && [ "$4" = "$TEST_ROOT/remotes/beta.git" ]; then
+	touch "$TEST_ROOT/cloning-beta"
+	sleep 10
+fi
+exec "$REAL_GIT" "$@"
+GIT
+	chmod +x "$TEST_ROOT/bin/git"
+	export PATH="$TEST_ROOT/bin:$PATH"
+	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/cloning-beta" ] && [ -d "$WORKSPACE/alpha/.git" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" sync demo"; echo "exit $?"'
+	[[ "$output" == *"Changed"*"demo/alpha: cloned"*"Repository work remaining"*"demo/beta"* ]]
+	[[ "$output" == *"exit 130"* ]]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	[ ! -d "$WORKSPACE/beta/.git" ]
+}
+
+@test "interrupting between repository updates reports the change and leaves the next checkout alone" {
+	"$SYNC" sync demo >/dev/null
+	local before expected
+	before="$(git -C "$WORKSPACE/beta" rev-parse HEAD)"
+	push_to_remote alpha develop "update alpha"
+	push_to_remote beta main "update beta"
+	expected="$(git -C "$(remote_path alpha)" rev-parse develop)"
+	export TEST_ROOT WORKSPACE
+	mkdir -p "$TEST_ROOT/bin"
+	export REAL_GIT
+	REAL_GIT="$(command -v git)"
+	cat >"$TEST_ROOT/bin/git" <<'GIT'
+#!/bin/sh
+if [ "$2" = "$WORKSPACE/alpha" ] && [ "$3" = merge ]; then
+	"$REAL_GIT" "$@" || exit $?
+	kill -INT "$(cat "$TEST_ROOT/eng.pid")"
+	exit 0
+fi
+exec "$REAL_GIT" "$@"
+GIT
+	chmod +x "$TEST_ROOT/bin/git"
+	run env PATH="$TEST_ROOT/bin:$PATH" bash -c 'echo "$$" >"$TEST_ROOT/eng.pid"; exec env --default-signal=INT "$SYNC" sync demo'
+	[ "$status" -eq 130 ]
+	[[ "$output" == *"Changed"*"demo/alpha: develop"*"Repository work remaining"*"demo/beta"* ]]
+	[[ "${output#*Repository work remaining}" != *"demo/alpha"* ]]
+	[[ "$output" == *"Archive push was not started"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$expected" ]
+	[ "$(git -C "$WORKSPACE/beta" rev-parse HEAD)" = "$before" ]
+	"$SYNC" sync demo >/dev/null
+	[ "$(git -C "$WORKSPACE/beta" rev-parse HEAD)" != "$before" ]
+}
+
 @test "dry run leaves existing repo refs untouched even if origin has changed" {
 	"$SYNC" sync demo >/dev/null
 	local before
@@ -1216,7 +1270,13 @@ EOF
 	run "$SYNC" sync demo --dry-run
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"git fetch origin to check for updates"* ]]
+	[[ "$output" != *"would fast-forward develop"* ]]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse origin/develop)" = "$before" ]
+	git -C "$WORKSPACE/alpha" fetch --quiet origin
+	run "$SYNC" sync demo --dry-run
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"would fast-forward develop"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$before" ]
 }
 
 @test "a wrong origin blocks sync before project changes, with or without a workspace name" {

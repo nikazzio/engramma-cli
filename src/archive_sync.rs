@@ -6,7 +6,7 @@ use crate::{
     log::RunLog,
     memory_report::{MemoryReport, Transfer},
 };
-use std::{path::Path, process::Stdio};
+use std::{os::unix::process::CommandExt, path::Path, process::Stdio};
 
 pub(crate) fn receive(
     archive: &Path,
@@ -17,6 +17,7 @@ pub(crate) fn receive(
     cancel: &crate::cancellation::Cancellation,
 ) -> Result<bool> {
     let git = Repository::new(archive);
+    cancel.check()?;
     if crate::save::remove_stale_index_lock(archive) {
         println!(
             " git lock left by an interrupted operation: removed ({})",
@@ -36,12 +37,14 @@ pub(crate) fn receive(
         log.line("   Git · archive fetch failed");
         return Ok(false);
     }
+    cancel.check()?;
     let pending = git.commit_count("HEAD..@{upstream}")?;
     if pending == 0 {
         return Ok(true);
     }
     let previous = git.read(&["rev-parse", "HEAD"])?;
     let previous = String::from_utf8_lossy(&previous);
+    cancel.check()?;
     let status = git
         .command(&[
             "merge",
@@ -50,6 +53,7 @@ pub(crate) fn receive(
             "--quiet",
             "@{upstream}",
         ])
+        .process_group(0)
         .stderr(Stdio::null())
         .status()?;
     if status.success() {
@@ -87,20 +91,29 @@ pub(crate) fn receive(
 }
 
 pub(crate) struct Selection<'a> {
+    pub(crate) archive: &'a Path,
     pub(crate) workspaces: &'a [&'a str],
     pub(crate) repo: Option<&'a str>,
     pub(crate) claude_memory: bool,
 }
 
+#[derive(Default)]
+pub(crate) struct SendProgress {
+    pub(crate) staged: bool,
+    pub(crate) push_started: bool,
+    pub(crate) push_confirmed: bool,
+}
+
 pub(crate) fn send(
-    archive: &Path,
     selection: Selection<'_>,
     fetched: bool,
     log: &mut RunLog,
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
     cancel: &crate::cancellation::Cancellation,
+    progress: &mut SendProgress,
 ) -> Result<()> {
+    let archive = selection.archive;
     let git = Repository::new(archive);
     if git.root()?.as_deref() != Some(archive) {
         return Ok(());
@@ -160,13 +173,16 @@ pub(crate) fn send(
                 .or_else(|| archive_push::empty_tree(&git));
             let mut add = vec!["add", "-A", "--"];
             add.extend_from_slice(&paths);
-            if git.run(&add).is_err()
-                || hooks::commit(&git, "Update workspace context", &paths).is_err()
-            {
-                return Err(Error::fail(
-                    "Local save failed: check the archive before switching computer",
-                ));
-            }
+            cancel.check()?;
+            git.run(&add).map_err(|_| {
+                Error::fail("Cannot stage workspace context: check the archive status")
+            })?;
+            progress.staged = true;
+            cancel.check()?;
+            hooks::commit(&git, "Update workspace context", &paths).map_err(|_| {
+                Error::fail("Cannot commit workspace context: check the archive status")
+            })?;
+            progress.staged = false;
             if let Some(previous) = previous {
                 memory.between(log, archive, Transfer::Saved, &[&previous, "HEAD"], "");
             }
@@ -190,6 +206,8 @@ pub(crate) fn send(
     }
     let ahead = git.commit_count("@{upstream}..HEAD")?;
     if ahead > 0 {
+        cancel.check()?;
+        progress.push_started = true;
         if !activity
             .during("archive", |detail| {
                 detail("git push");
@@ -201,6 +219,7 @@ pub(crate) fn send(
                 "Commits saved on this computer, push failed: retry with eng sync",
             ));
         }
+        progress.push_confirmed = true;
         println!(
             " {ahead} archive commit{} pushed",
             if ahead == 1 { "" } else { "s" }

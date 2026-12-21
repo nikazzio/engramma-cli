@@ -125,7 +125,13 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 ## Output and logs
 
-Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. `FORCE_COLOR` or `CLICOLOR_FORCE` keeps colors in a pipe. The `color`, `density`, `width` and `progress` settings change the default output, see [Configuration](configuration.md). Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
+The standard report puts problems, local work and warnings in the summary, next to any available remedy. Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. `FORCE_COLOR` or `CLICOLOR_FORCE` keeps colors in a pipe. The `color`, `density`, `width` and `progress` settings change the default output, see [Configuration](configuration.md). Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
+
+Sync progress counts repositories once their checkout work reaches an outcome. During parallel fetches and clones, the progress display shows the number of active operations by type. The log records the start, duration and outcome of each repository operation and the total duration. Operation durations can overlap.
+
+Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, repository work still pending and any unconfirmed archive push. An unconfirmed push may have reached the remote.
+
+A dry run uses the last known local Git references. It shows changes it can determine from those references and identifies checks the real sync performs against the remote.
 
 Interactive file comparisons, installer commands, and raw Git and installer output stay out of the log. The log records operation results and omits URLs. Review paths and names before sharing a log.
 

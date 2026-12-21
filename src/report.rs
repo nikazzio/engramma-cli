@@ -37,7 +37,7 @@ pub(crate) fn header(
     requested: bool,
 ) {
     let verbose = verbose(config, requested);
-    let logo = verbose || command.starts_with("setup") || command.starts_with("sync");
+    let logo = verbose || command.starts_with("setup");
     let host = std::process::Command::new("hostname")
         .arg("-s")
         .output()
@@ -146,9 +146,6 @@ pub(crate) fn header(
         }
     };
     description(&metadata);
-    if logo && !verbose {
-        description("one line per section, summary at the end; eng <workspace> or -v for details");
-    }
 }
 
 pub(crate) fn width(config: &Config) -> usize {
@@ -334,7 +331,7 @@ pub(crate) fn block(
         if !expanded && !verbose {
             continue;
         }
-        if notice.status == "problem" && !verbose {
+        if !verbose && summary_status(notice.status) {
             continue;
         }
         let label = notice
@@ -418,13 +415,18 @@ pub(crate) fn status_line(
     }
 }
 
-fn workspace_details(audit: &Audit, style: &Style, width: usize, verbose: bool) {
+fn summary_status(status: &str) -> bool {
+    matches!(status, "problem" | "warning" | "local")
+}
+
+fn workspace_details<'a>(
+    items: impl IntoIterator<Item = &'a Notice>,
+    style: &Style,
+    width: usize,
+    verbose: bool,
+) {
     let mut section = None;
-    for item in audit
-        .items
-        .iter()
-        .filter(|item| item.repo.is_none() && (verbose || item.status != "fine"))
-    {
+    for item in items.into_iter().filter(|item| item.repo.is_none()) {
         if section != item.section {
             section = item.section;
             if let Some(title) = section {
@@ -454,7 +456,15 @@ pub(crate) fn check_workspace(
     if !expanded && !verbose {
         return;
     }
-    workspace_details(audit, style, width, verbose);
+    workspace_details(
+        audit
+            .items
+            .iter()
+            .filter(|item| verbose || item.status != "fine"),
+        style,
+        width,
+        verbose,
+    );
     if audit.repos.is_empty() {
         return;
     }
@@ -518,6 +528,44 @@ pub(crate) fn check_workspace(
             style,
             width,
             verbose,
+        );
+    }
+}
+
+pub(crate) fn compact_check_workspace(audit: &Audit, style: &Style, width: usize) {
+    let mut detail = config::short(&audit.directory);
+    let count = audit.repos.len();
+    if count > 0 {
+        let noun = if count == 1 {
+            "repository"
+        } else {
+            "repositories"
+        };
+        detail.push_str(&format!(" · {count} {noun} checked"));
+    }
+    block_heading(
+        &audit.name,
+        &detail,
+        &audit.items,
+        style,
+        width,
+        false,
+        false,
+    );
+    for item in audit.items.iter().filter(|item| {
+        !summary_status(item.status) && !matches!(item.status, "fine" | "incomplete")
+    }) {
+        let prefix = item
+            .repo
+            .as_ref()
+            .map_or_else(String::new, |repo| format!("{repo}: "));
+        status_line(
+            "     ",
+            &format!("{prefix}{}", item.message),
+            item.status,
+            style,
+            width,
+            false,
         );
     }
 }
@@ -587,7 +635,7 @@ fn log_workspace(
         }
         log_notice(log, item, style, "     ", 0);
     }
-    let repos = repo_groups(&audit.items, true);
+    let repos = repo_groups(&audit.items);
     if !repos.is_empty() {
         log.line("   repo");
     }
@@ -707,15 +755,12 @@ impl RepoGroup<'_> {
     }
 }
 
-fn repo_groups(items: &[Notice], verbose: bool) -> Vec<RepoGroup<'_>> {
+fn repo_groups<'a>(items: impl IntoIterator<Item = &'a Notice>) -> Vec<RepoGroup<'a>> {
     let mut repos: Vec<(&str, Vec<&Notice>)> = Vec::new();
     for item in items {
         let Some(repo) = item.repo.as_deref() else {
             continue;
         };
-        if item.status == "fine" && !verbose {
-            continue;
-        }
         if let Some((_, notices)) = repos.iter_mut().find(|(name, _)| *name == repo) {
             notices.push(item);
         } else {
@@ -779,11 +824,29 @@ pub(crate) fn sync_audit(
     );
     log_workspace(audit, log, &title, style, width, selected.is_some());
     let failed = audit.items.iter().any(|item| item.status == "problem");
-    if !verbose && audit.items.iter().all(|item| item.status == "fine") {
-        return failed;
+    let visible = |item: &&Notice| {
+        verbose
+            || (!summary_status(item.status)
+                && item.status != "fine"
+                && (selected.is_some() || item.status != "current"))
+    };
+    workspace_details(audit.items.iter().filter(visible), style, width, verbose);
+    let repos = repo_groups(audit.items.iter().filter(visible));
+    if !verbose && selected.is_none() {
+        let current = audit
+            .items
+            .iter()
+            .filter(|item| item.status == "current")
+            .count();
+        if current > 0 {
+            let noun = if current == 1 {
+                "repository"
+            } else {
+                "repositories"
+            };
+            println!("     {current} {noun} already up to date");
+        }
     }
-    workspace_details(audit, style, width, verbose);
-    let repos = repo_groups(&audit.items, verbose);
     if !repos.is_empty() {
         println!("   {}", style.dim("repo"));
     }

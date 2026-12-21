@@ -108,6 +108,10 @@ impl Audit {
         self.items.push(item);
     }
 
+    pub(crate) fn stopped(&self) -> bool {
+        self.mode == Mode::Apply && crate::cancellation::interrupted()
+    }
+
     pub(crate) fn link(
         &mut self,
         archive: &Path,
@@ -117,6 +121,9 @@ impl Audit {
         label: &str,
         adopt: bool,
     ) {
+        if self.stopped() {
+            return;
+        }
         match links::inspect(archive, target, link) {
             Ok(mut state) => {
                 if let Some(style) = self.review
@@ -159,6 +166,9 @@ impl Audit {
                     } => different.is_empty() && (adopt || *new_files == 0),
                     _ => false,
                 };
+                if self.stopped() {
+                    return;
+                }
                 if replaceable && self.mode == Mode::Apply {
                     match link_install::apply(archive, target, link, &state, adopt) {
                         Ok(()) => self.notice(
@@ -297,6 +307,9 @@ fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
 }
 
 pub(crate) fn report_lock(audit: &mut Audit, repo: Option<&str>, directory: &Path) {
+    if audit.stopped() {
+        return;
+    }
     let file = directory.join(".git/index.lock");
     if !file.is_file() {
         return;
@@ -306,6 +319,9 @@ pub(crate) fn report_lock(audit: &mut Audit, repo: Option<&str>, directory: &Pat
         (Mode::Check, Some(_)) => audit.notice(repo, "problem", "git lock left by an interrupted operation: commit and checkout fail (eng sync removes it)"),
         (Mode::Dry, Some(_)) => audit.notice(repo, "planned", format!("git lock left by an interrupted operation: would remove {}", config::short(&file))),
         (Mode::Apply, Some(_)) => {
+            if audit.stopped() {
+                return;
+            }
             if crate::save::remove_stale_index_lock(directory) {
                 audit.notice(repo, "done", format!("git lock left by an interrupted operation: removed ({})", config::short(&file)));
             } else {
@@ -379,6 +395,9 @@ impl Inspector<'_> {
         probes.report(&mut audit, &workspace.repos);
         section(&mut audit, 0, "environment");
         stage("notes", &audit);
+        if audit.stopped() {
+            return Ok(audit);
+        }
         let notes_start = audit.items.len();
         if selected_repo.is_none() {
             if !workspace.directory.is_dir() {
@@ -386,6 +405,7 @@ impl Inspector<'_> {
                 match mode {
                     Mode::Check => audit.notice(None, "problem", format!("{path} does not exist")),
                     Mode::Dry => audit.notice(None, "planned", format!("mkdir {path}")),
+                    Mode::Apply if audit.stopped() => return Ok(audit),
                     Mode::Apply => match fs::create_dir_all(&workspace.directory) {
                         Ok(()) => audit.notice(None, "done", format!("mkdir {path}")),
                         Err(_) => {
@@ -440,6 +460,9 @@ impl Inspector<'_> {
         }
         section(&mut audit, notes_start, "notes");
         stage("Claude memory", &audit);
+        if audit.stopped() {
+            return Ok(audit);
+        }
         let memory_start = audit.items.len();
         let memory = notes.join("memory");
         let choice = storage::read_optional(&notes.join("workspace-memory.txt"))?;
@@ -460,6 +483,9 @@ impl Inspector<'_> {
             crate::memory_inventory::unregistered(&mut audit, &memory, &registered);
         }
         for repo in &workspace.repos {
+            if audit.stopped() {
+                break;
+            }
             crate::memory_inventory::scope(
                 &mut audit,
                 archive,
@@ -471,6 +497,9 @@ impl Inspector<'_> {
         }
         section(&mut audit, memory_start, "Claude memory");
         stage("context health", &audit);
+        if audit.stopped() {
+            return Ok(audit);
+        }
         let context_start = audit.items.len();
         let mut codex = portability::CodexLimit::load(agents);
         if selected_repo.is_none() {
@@ -488,6 +517,10 @@ impl Inspector<'_> {
             );
         }
         for repo in &workspace.repos {
+            if audit.stopped() {
+                section(&mut audit, context_start, "context health");
+                return Ok(audit);
+            }
             stage(&repo.folder, &audit);
             let checkout = workspace.directory.join(&repo.folder);
             repository_context::inspect(
@@ -504,6 +537,10 @@ impl Inspector<'_> {
             {
                 codex.report(&mut audit, Some(&repo.folder), &checkout.join(file), file);
             }
+        }
+        if audit.stopped() {
+            section(&mut audit, context_start, "context health");
+            return Ok(audit);
         }
         stage("context health", &audit);
         crate::context_health::report(

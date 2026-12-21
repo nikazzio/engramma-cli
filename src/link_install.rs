@@ -25,13 +25,16 @@ pub(crate) fn apply(
     {
         return Err(io::Error::other("cannot replace a team file"));
     }
+    check_interruption()?;
     fs::create_dir_all(parent)?;
     match state {
         links::State::Missing => {
             if !target.exists() {
                 ensure_archive_path(archive, target)?;
+                check_interruption()?;
                 fs::create_dir_all(target)?;
             }
+            check_interruption()?;
             symlink(target, link)
         }
         links::State::IdenticalFile => replace_copy(target, link),
@@ -43,6 +46,13 @@ pub(crate) fn apply(
         }
         _ => Err(io::Error::other("destination cannot be replaced")),
     }
+}
+
+fn check_interruption() -> io::Result<()> {
+    if crate::cancellation::interrupted() {
+        return Err(io::Error::from(io::ErrorKind::Interrupted));
+    }
+    Ok(())
 }
 
 fn parent(path: &Path) -> io::Result<&Path> {
@@ -72,11 +82,13 @@ pub(crate) fn replace_confirmed(
 }
 
 fn publish_link(target: &Path, link: &Path, matches: impl FnOnce(&Path) -> bool) -> io::Result<()> {
+    check_interruption()?;
     let staging = tempfile::Builder::new()
         .prefix(".engramma-link-")
         .tempdir_in(parent(link)?)?;
     let original = staging.path().join("original");
     symlink(target, &original)?;
+    check_interruption()?;
     renameat_with(CWD, &original, CWD, link, RenameFlags::EXCHANGE)?;
     let agrees = matches(&original);
     if agrees {
@@ -125,10 +137,12 @@ fn checked(command: &str, args: &[&str], paths: &[&Path]) -> io::Result<()> {
 
 fn publish_files(archive: &Path, backup: &Path, target: &Path) -> io::Result<()> {
     ensure_archive_path(archive, target)?;
+    check_interruption()?;
     fs::create_dir_all(target)?;
     let mut entries = fs::read_dir(backup)?.collect::<io::Result<Vec<_>>>()?;
     entries.sort_by_key(fs::DirEntry::file_name);
     for item in entries {
+        check_interruption()?;
         let source = item.path();
         let destination = target.join(item.file_name());
         ensure_archive_path(archive, &destination)?;
@@ -147,6 +161,7 @@ fn publish_files(archive: &Path, backup: &Path, target: &Path) -> io::Result<()>
                 if !links::same_bytes(&source, &copy) {
                     return Err(io::Error::other("copy differs from the original"));
                 }
+                check_interruption()?;
                 renameat_with(CWD, &copy, CWD, &destination, RenameFlags::NOREPLACE).map_err(
                     |error| {
                         io::Error::other(format!(
@@ -167,6 +182,7 @@ fn publish_files(archive: &Path, backup: &Path, target: &Path) -> io::Result<()>
 
 fn adopt_directory(archive: &Path, target: &Path, link: &Path) -> io::Result<()> {
     let data = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/backup/adopted");
+    check_interruption()?;
     fs::create_dir_all(&data)?;
     let date = Command::new("date").arg("+%Y-%m-%d-%H%M%S").output()?;
     let stamp = String::from_utf8_lossy(&date.stdout);
@@ -193,6 +209,7 @@ fn adopt_directory(archive: &Path, target: &Path, link: &Path) -> io::Result<()>
         return Err(backup_failed());
     }
     checked("diff", &["-qr", "--no-dereference"], &[link, &copy]).map_err(|_| backup_failed())?;
+    check_interruption()?;
     renameat_with(CWD, &copy, CWD, &backup, RenameFlags::NOREPLACE)?;
     let _ = run.keep();
     let install = || -> io::Result<()> {
@@ -251,7 +268,7 @@ pub(crate) fn retire_workspace_rules(
     rules: &Path,
 ) -> crate::Result<()> {
     use crate::workspace_checks::Mode;
-    if !fs::read_link(link).is_ok_and(|p| p == rules) {
+    if audit.stopped() || !fs::read_link(link).is_ok_and(|p| p == rules) {
         return Ok(());
     }
     if !crate::checkout::personal_destination(link)? {
@@ -273,11 +290,15 @@ pub(crate) fn retire_workspace_rules(
             "planned",
             "remove obsolete workspace CLAUDE.local.md link",
         ),
+        Mode::Apply if audit.stopped() => return Ok(()),
         Mode::Apply => {
             let stage = tempfile::Builder::new()
                 .prefix(".engramma-rules-")
                 .tempdir_in(parent(link)?)?;
             let saved = stage.path().join("CLAUDE.local.md");
+            if audit.stopped() {
+                return Ok(());
+            }
             fs::rename(link, &saved)?;
             if fs::read_link(&saved).is_ok_and(|p| p == rules) {
                 audit.notice(None, "done", "removed workspace CLAUDE.local.md link");
