@@ -2,7 +2,7 @@ use crate::{Error, Result, report, style::Style};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
-    termios::{OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr},
+    termios::{LocalModes, OptionalActions, Termios, tcgetattr, tcgetwinsize, tcsetattr},
 };
 use signal_hook::{
     consts::{SIGHUP, SIGINT, SIGTERM},
@@ -14,9 +14,12 @@ use std::{
     os::unix::process::ExitStatusExt,
     process::ExitStatus,
     sync::{
-        Arc, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::{self, RecvTimeoutError},
     },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 use unicode_width::UnicodeWidthChar;
 
@@ -71,14 +74,21 @@ struct Terminal {
 }
 
 impl Terminal {
-    fn open() -> io::Result<Self> {
+    fn open(raw_input: bool) -> io::Result<Self> {
         let file = OpenOptions::new().read(true).write(true).open("/dev/tty")?;
         let original = tcgetattr(&file)?;
         let signals = SignalHandlers::shared()?;
-        let mut raw = original.clone();
-        raw.make_raw();
+        let mut input = original.clone();
+        if raw_input {
+            input.make_raw();
+        } else {
+            input
+                .local_modes
+                .remove(LocalModes::ECHO | LocalModes::ECHONL);
+            input.local_modes.insert(LocalModes::ISIG);
+        }
         signals.begin();
-        if let Err(error) = tcsetattr(&file, OptionalActions::Now, &raw) {
+        if let Err(error) = tcsetattr(&file, OptionalActions::Now, &input) {
             signals.end();
             return Err(error.into());
         }
@@ -92,21 +102,16 @@ impl Terminal {
         Ok(terminal)
     }
 
+    fn enable_raw_input(&self) -> Result<()> {
+        self.signals.check()?;
+        let mut raw = self.original.clone();
+        raw.make_raw();
+        tcsetattr(&self.file, OptionalActions::Now, &raw).map_err(io::Error::from)?;
+        Ok(())
+    }
+
     fn size(&self) -> (usize, usize) {
-        tcgetwinsize(&self.file).map_or((24, 80), |size| {
-            (
-                if size.ws_row == 0 {
-                    24
-                } else {
-                    usize::from(size.ws_row)
-                },
-                if size.ws_col == 0 {
-                    80
-                } else {
-                    usize::from(size.ws_col)
-                },
-            )
-        })
+        terminal_size(&self.file)
     }
 
     fn byte(&mut self, millis: i64) -> Result<Option<u8>> {
@@ -142,6 +147,7 @@ impl Terminal {
         let key = match byte {
             3 => return Err(Error::invalid_status(ExitStatus::from_raw(SIGINT))),
             b'\r' | b'\n' => Key::Enter,
+            b'\t' => Key::Tab,
             0x7f | 8 => Key::Backspace,
             0x15 => Key::Clear,
             b'?' => Key::Help,
@@ -207,6 +213,23 @@ impl Terminal {
     }
 }
 
+fn terminal_size(file: &File) -> (usize, usize) {
+    tcgetwinsize(file).map_or((24, 80), |size| {
+        (
+            if size.ws_row == 0 {
+                24
+            } else {
+                usize::from(size.ws_row)
+            },
+            if size.ws_col == 0 {
+                80
+            } else {
+                usize::from(size.ws_col)
+            },
+        )
+    })
+}
+
 impl Drop for Terminal {
     fn drop(&mut self) {
         let _ = self.file.write_all(b"\x1b[0m\x1b[?25h\x1b[?1049l");
@@ -218,6 +241,7 @@ impl Drop for Terminal {
 enum Key {
     Idle,
     Enter,
+    Tab,
     Cancel,
     Up,
     Down,
@@ -281,6 +305,7 @@ pub(crate) struct InspectEntry {
     pub(crate) label: String,
     pub(crate) title: String,
     pub(crate) tone: TextStyle,
+    pub(crate) attention: bool,
     pub(crate) lines: Vec<(TextStyle, String)>,
 }
 
@@ -292,14 +317,130 @@ pub(crate) struct InspectView<'a> {
     pub(crate) entries: &'a [InspectEntry],
 }
 
-pub(crate) fn inspect(view: InspectView<'_>, style: &Style) -> Result<()> {
-    let labels = view
-        .entries
-        .iter()
-        .map(|entry| entry.label.clone())
-        .collect::<Vec<_>>();
-    menu(view.title, &labels, Menu::Inspect(view), style)?;
-    Ok(())
+#[derive(Clone, Default)]
+pub(crate) struct ScanProgress(Arc<Mutex<String>>);
+
+impl ScanProgress {
+    pub(crate) fn phase(&self, phase: String) {
+        if let Ok(mut current) = self.0.lock() {
+            *current = phase;
+        }
+    }
+
+    fn current(&self) -> String {
+        self.0
+            .lock()
+            .map_or_else(|_| String::new(), |phase| phase.clone())
+    }
+}
+
+pub(crate) struct CheckBrowser {
+    worker: Option<(mpsc::Sender<()>, JoinHandle<()>)>,
+    progress: ScanProgress,
+    terminal: Terminal,
+}
+
+impl CheckBrowser {
+    pub(crate) fn open(scope: String, style: &Style, animate: bool) -> Result<Self> {
+        let terminal = Terminal::open(false)?;
+        let mut file = terminal.file.try_clone()?;
+        let progress = ScanProgress::default();
+        progress.phase("Preparing checks".into());
+        let observer = progress.clone();
+        let style = *style;
+        let (stop, receiver) = mpsc::channel();
+        let mut previous = Vec::new();
+        let started = Instant::now();
+        let rows = scan_rows(&file, &scope, &progress, &style, animate, started, 0);
+        draw(&mut file, &mut previous, rows)?;
+        let worker = thread::Builder::new()
+            .name("eng-check-screen".into())
+            .spawn(move || {
+                let mut frame = 0;
+                while let Err(RecvTimeoutError::Timeout) =
+                    receiver.recv_timeout(Duration::from_millis(80))
+                {
+                    frame += 1;
+                    let rows = scan_rows(&file, &scope, &observer, &style, animate, started, frame);
+                    if draw(&mut file, &mut previous, rows).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self {
+            worker: Some((stop, worker)),
+            progress,
+            terminal,
+        })
+    }
+
+    pub(crate) fn progress(&self) -> ScanProgress {
+        self.progress.clone()
+    }
+
+    fn finish_scan(&mut self) {
+        if let Some((stop, worker)) = self.worker.take() {
+            let _ = stop.send(());
+            let _ = worker.join();
+        }
+    }
+
+    pub(crate) fn inspect(mut self, view: InspectView<'_>, style: &Style) -> Result<()> {
+        self.finish_scan();
+        self.terminal.enable_raw_input()?;
+        let labels = view
+            .entries
+            .iter()
+            .map(|entry| entry.label.clone())
+            .collect::<Vec<_>>();
+        menu_in(
+            &mut self.terminal,
+            view.title,
+            &labels,
+            Menu::Inspect(view),
+            style,
+        )?;
+        Ok(())
+    }
+}
+
+impl Drop for CheckBrowser {
+    fn drop(&mut self) {
+        self.finish_scan();
+    }
+}
+
+fn scan_rows(
+    file: &File,
+    scope: &str,
+    scan: &ScanProgress,
+    style: &Style,
+    animate: bool,
+    started: Instant,
+    frame: usize,
+) -> Vec<String> {
+    let (height, width) = terminal_size(file);
+    let columns = width.saturating_sub(1);
+    let mut rows = vec![String::new(); height];
+    rows[0] = style.title(&fit("Check diagnostics", columns));
+    let state = format!("Scanning · {}s", started.elapsed().as_secs());
+    let header = summary_rows(scope, &state, height, style, columns);
+    let first = 1 + header.len();
+    for (row, line) in rows.iter_mut().skip(1).zip(header) {
+        *row = line;
+    }
+    if let Some(row) = rows.get_mut(first) {
+        let marker = if animate {
+            crate::activity::spinner(style, frame)
+        } else {
+            '·'
+        };
+        *row = style.cyan(&fit(&format!("{marker} {}", scan.current()), columns));
+    }
+    if height > first + 1 {
+        rows[height - 1] = style.dim(&fit("Ctrl+C cancel", columns));
+    }
+    rows
 }
 
 enum Menu<'a> {
@@ -308,7 +449,7 @@ enum Menu<'a> {
     Inspect(InspectView<'a>),
 }
 
-fn draw(terminal: &mut Terminal, previous: &mut Vec<String>, rows: Vec<String>) -> io::Result<()> {
+fn draw(file: &mut File, previous: &mut Vec<String>, rows: Vec<String>) -> io::Result<()> {
     use std::fmt::Write as _;
     let mut frame = String::new();
     for (index, line) in rows.iter().enumerate() {
@@ -316,7 +457,7 @@ fn draw(terminal: &mut Terminal, previous: &mut Vec<String>, rows: Vec<String>) 
             let _ = write!(frame, "\x1b[{};1H{line}\x1b[K", index + 1);
         }
     }
-    terminal.file.write_all(frame.as_bytes())?;
+    file.write_all(frame.as_bytes())?;
     *previous = rows;
     Ok(())
 }
@@ -360,7 +501,7 @@ fn detail(
                 })
                 .collect();
         }
-        let summary_rows = summary_rows(view, height, style, columns);
+        let summary_rows = summary_rows(view.scope, view.overview, height, style, columns);
         let header_rows = 1 + summary_rows.len();
         let page = height.saturating_sub(header_rows + 1);
         let last = lines.len().saturating_sub(page);
@@ -389,7 +530,7 @@ fn detail(
                 columns,
             ));
         }
-        draw(terminal, &mut previous, rows)?;
+        draw(&mut terminal.file, &mut previous, rows)?;
         match wait_for_key(terminal, (height, width))? {
             Key::Cancel | Key::Left => return Ok(()),
             Key::Up => offset = offset.saturating_sub(1),
@@ -403,18 +544,39 @@ fn detail(
     }
 }
 
-fn summary_rows(view: InspectView<'_>, height: usize, style: &Style, width: usize) -> Vec<String> {
+fn summary_rows(
+    scope: &str,
+    overview: &str,
+    height: usize,
+    style: &Style,
+    width: usize,
+) -> Vec<String> {
     let mut rows = Vec::new();
     if height >= 8 {
-        rows.push(style.dim(&fit(view.scope, width)));
+        rows.push(style.dim(&fit(scope, width)));
     }
     if height >= 6 {
-        rows.push(style.text(&fit(view.overview, width)));
+        rows.push(style.text(&fit(overview, width)));
+    }
+    if height >= 7 {
+        let rule = if style.ascii_icons() { "-" } else { "─" };
+        rows.push(style.brand_text(&rule.repeat(width)));
     }
     rows
 }
 
 fn menu(
+    title: &str,
+    labels: &[String],
+    mode: Menu<'_>,
+    style: &Style,
+) -> Result<Option<Vec<usize>>> {
+    let mut terminal = Terminal::open(true)?;
+    menu_in(&mut terminal, title, labels, mode, style)
+}
+
+fn menu_in(
+    terminal: &mut Terminal,
     title: &str,
     labels: &[String],
     mode: Menu<'_>,
@@ -430,12 +592,12 @@ fn menu(
         .iter()
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
-    let mut terminal = Terminal::open()?;
     let mut previous: Vec<String> = Vec::new();
     let folded: Vec<_> = labels.iter().map(|label| label.to_lowercase()).collect();
     let mut query = String::new();
     let mut cursor = 0usize;
     let mut help = false;
+    let mut attention_only = false;
     loop {
         let (height, width) = terminal.size();
         let view = match mode {
@@ -443,7 +605,13 @@ fn menu(
             _ => None,
         };
         let summary_rows = view.map_or_else(Vec::new, |view| {
-            summary_rows(view, height, style, width.saturating_sub(1))
+            summary_rows(
+                view.scope,
+                view.overview,
+                height,
+                style,
+                width.saturating_sub(1),
+            )
         });
         let first = 3 + summary_rows.len();
         let page = height.saturating_sub(first + 1).max(1);
@@ -451,7 +619,11 @@ fn menu(
         let matching: Vec<_> = folded
             .iter()
             .enumerate()
-            .filter_map(|(index, label)| label.contains(&needle).then_some(index))
+            .filter_map(|(index, label)| {
+                let show =
+                    !attention_only || view.is_some_and(|view| view.entries[index].attention);
+                (show && label.contains(&needle)).then_some(index)
+            })
             .collect();
         cursor = cursor.min(matching.len().saturating_sub(1));
         let start = (cursor + 1).saturating_sub(page);
@@ -474,7 +646,12 @@ fn menu(
             Style::title,
             &format!("{title}   {}/{} visible", matching.len(), labels.len()),
         );
-        row(first - 1, plain, &format!("Type to filter: {query}"));
+        let filter = if attention_only {
+            "Attention only · Type to filter"
+        } else {
+            "Type to filter"
+        };
+        row(first - 1, plain, &format!("{filter}: {query}"));
         for (index, &label) in matching.iter().enumerate().skip(start).take(page) {
             let selected = index == cursor;
             let tone = match mode {
@@ -505,7 +682,11 @@ fn menu(
             row(
                 first,
                 plain,
-                "No matches. Press Ctrl-U to clear the filter.",
+                if attention_only {
+                    "No matches. Tab shows all results."
+                } else {
+                    "No matches. Press Ctrl-U to clear the filter."
+                },
             );
         }
         row(
@@ -514,7 +695,7 @@ fn menu(
             if help {
                 "Home/End first/last  PgUp/PgDn page  Ctrl-U clear  ? close help"
             } else if view.is_some() {
-                "↑/↓ move · →/Enter inspect · Esc close · ? help"
+                "↑/↓ move · →/Enter inspect · Tab attention · Esc close · ? help"
             } else if multiple {
                 "Up/Down  Space toggle  Enter accept  Esc cancel  ? help"
             } else {
@@ -524,8 +705,8 @@ fn menu(
         for (row, line) in rows.iter_mut().skip(1).zip(summary_rows) {
             *row = line;
         }
-        draw(&mut terminal, &mut previous, rows)?;
-        match wait_for_key(&mut terminal, (height, width))? {
+        draw(&mut terminal.file, &mut previous, rows)?;
+        match wait_for_key(terminal, (height, width))? {
             Key::Cancel => return Ok(None),
             Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),
             key @ (Key::Enter | Key::Right)
@@ -533,7 +714,7 @@ fn menu(
             {
                 let index = matching[cursor];
                 if let Some(view) = view {
-                    detail(&mut terminal, view, &view.entries[index], style)?;
+                    detail(terminal, view, &view.entries[index], style)?;
                     previous.clear();
                 } else if matches!(mode, Menu::Select) {
                     return Ok(Some(vec![index]));
@@ -560,11 +741,15 @@ fn menu(
                 cursor = 0;
             }
             Key::Help => help = !help,
+            Key::Tab if view.is_some() => {
+                attention_only = !attention_only;
+                cursor = 0;
+            }
             Key::Text(letter) => {
                 query.push(letter);
                 cursor = 0;
             }
-            Key::Enter | Key::Left | Key::Right | Key::Idle => {}
+            Key::Enter | Key::Tab | Key::Left | Key::Right | Key::Idle => {}
         }
     }
 }

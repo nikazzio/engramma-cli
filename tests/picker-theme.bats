@@ -30,7 +30,7 @@ teardown() {
 	echo draft >"$WORKSPACE/beta/new.txt"
 	run_in_terminal 100 'beta\033[C\033[D\033' 'timeout 6 "$SYNC" check demo --browse --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Check diagnostics"*"2/4 visible"*"Check diagnostics › demo › beta"*"Local check · 1 workspace · 2 repositories"*"Checkout at check time"*"main · work only on this computer"*"Next step"*"demo/beta status --short"*"Check diagnostics"*"2/4 visible"* ]]
+	[[ "$output" == *"Check diagnostics"*"2/4 visible"*"Check diagnostics › demo › beta"*"Local check · 1 workspace · 2 repositories"*"Next step"*"demo/beta status --short"*"Checkout at check time"*"main · work only on this computer"*"Check diagnostics"*"2/4 visible"* ]]
 	[[ "$output" == *"2 local"*"2 repos"* ]]
 	[[ "$output" == *$'\e[?25h\e[?1049l'* ]]
 }
@@ -54,6 +54,29 @@ teardown() {
 	run_in_terminal 110 'beta\033[C\033[D\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Check diagnostics › demo › beta"*$'\e[38;2;164;38;62m'"not cloned"* ]]
+}
+
+@test "check browse moves from scan to filtered results in one screen" {
+	echo draft >"$WORKSPACE/alpha/new.txt"
+	run_in_terminal 100 '\t\033' 'timeout 6 "$SYNC" check demo --browse --plain'
+	[ "$status" -eq 0 ]
+	local opening=$'\e[?1049h' closing=$'\e[?1049l'
+	[[ "$output" == *"$opening"*"Scanning"*'----'*"Check diagnostics"*"1/3 visible"*"Attention only"*"$closing"*"Checked 1 workspace · 2 repositories"* ]]
+	[[ "${output#*"$opening"}" != *"$opening"* ]]
+}
+
+@test "Ctrl+C during a browse scan restores the terminal before reporting the interruption" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	use_slow_fetch 5
+	export TEST_ROOT
+	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/slow/fetching" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" check demo --refresh --browse"; echo "exit $?"'
+	[[ "$output" == *$'\e[?1049h'*"Scanning"*$'\e[?25h\e[?1049l'*"exit 130"* ]]
+	[[ "$output" != *"visible"* ]]
 }
 
 @test "check browse rejects redirected output and JSON" {

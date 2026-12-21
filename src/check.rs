@@ -34,6 +34,11 @@ pub(crate) fn run(
         ));
     }
     let refresh = args.contains(&"--refresh");
+    let source = if refresh {
+        "Check with remote refresh"
+    } else {
+        "Local check"
+    };
     let verbose = crate::report::verbose(
         config,
         args.iter().any(|arg| matches!(*arg, "-v" | "--verbose")),
@@ -91,7 +96,9 @@ pub(crate) fn run(
             let audits = [audit];
             crate::report::summary(&audits, style, &mut log, false, verbose, true);
             if browse {
-                crate::report::browse_findings(&audits, "Archive unavailable", style)?;
+                let browser =
+                    crate::picker::CheckBrowser::open("Archive unavailable".into(), style, false)?;
+                crate::report::browse_findings(browser, &audits, "Archive unavailable", style)?;
             }
             return Err(Error::fail(""));
         }
@@ -139,7 +146,23 @@ pub(crate) fn run(
     }
     let progress = crate::activity::Activity::new(config, style, json_output);
     let cancel = crate::cancellation::Cancellation::new()?;
-    let cursor = crate::project_progress::Progress::start(progress.enabled());
+    let browser = if browse {
+        let selection = if names.is_empty() {
+            "this computer and present workspaces".into()
+        } else {
+            names.join(" · ")
+        };
+        Some(crate::picker::CheckBrowser::open(
+            format!("{source} · {selection}"),
+            style,
+            progress.enabled(),
+        )?)
+    } else {
+        None
+    };
+    let progress = progress.with_scan(browser.as_ref().map(crate::picker::CheckBrowser::progress));
+    let _cursor = crate::project_progress::Progress::start(progress.enabled());
+    let show_details = !json_output && !browse && verbose;
     let mut groups = Vec::new();
     let paths = progress.during("destinations", |detail| -> Result<_> {
         detail("Looking up workspace directories");
@@ -166,7 +189,7 @@ pub(crate) fn run(
         }
         Ok(paths)
     })?;
-    if !json_output && verbose && names != ["global"] && !names.is_empty() && groups.is_empty() {
+    if show_details && names != ["global"] && !names.is_empty() && groups.is_empty() {
         crate::report::block("destinations", "", &[], style, width, verbose, false);
     }
     let destinations_ok = groups.iter().all(|(name, _)| *name != "destinations");
@@ -178,7 +201,7 @@ pub(crate) fn run(
     };
     cancel.check()?;
     if destinations_ok && (check_computer || refresh) {
-        if !json_output && verbose && check_computer {
+        if show_details && check_computer {
             crate::report::section("THIS COMPUTER", style, width);
             if names == ["global"] {
                 println!(" global files");
@@ -195,7 +218,7 @@ pub(crate) fn run(
                 archive_state(dir, config, refresh.then_some(&cancel), check_computer)
             },
         )?;
-        if !json_output && verbose && !check_computer {
+        if show_details && !check_computer {
             crate::report::block(
                 "archive",
                 &config::short(&archive_audit.directory),
@@ -229,7 +252,7 @@ pub(crate) fn run(
                     crate::removed_links::check(dir, &mut inspection.audit)?;
                     Ok(inspection)
                 })?;
-            if !json_output && verbose {
+            if show_details {
                 inspection.display(&archive_audit, style, width, verbose, false);
             }
             audits.push(archive_audit);
@@ -247,7 +270,7 @@ pub(crate) fn run(
                 )?);
             }
         }
-        if !json_output && verbose && !names.is_empty() {
+        if show_details && !names.is_empty() {
             crate::report::section("WORKSPACE", style, width);
         }
         let probes = if refresh {
@@ -271,13 +294,15 @@ pub(crate) fn run(
             let audit = progress.workspace(name, |activity| {
                 inspector.workspace_with_activity(name, None, activity)
             })?;
-            if !json_output && verbose {
+            if show_details {
                 crate::report::check_workspace(&audit, style, width, true, true);
             }
             audits.push(audit);
         }
     }
     cancel.check()?;
+    drop(guard);
+    let elapsed = progress.elapsed();
     let problem_count = groups
         .iter()
         .map(|(_, problems)| problems.len())
@@ -324,7 +349,7 @@ pub(crate) fn run(
         for problem in problems {
             item.notice(None, "problem", problem.as_str());
         }
-        if !json_output && verbose {
+        if show_details {
             crate::report::block(&item.name, "", &item.items, style, width, verbose, false);
         }
         group_audits.push(item);
@@ -382,7 +407,12 @@ pub(crate) fn run(
         crate::report::json_problems(&audits, style, verbose, width);
     } else {
         audits.extend(group_audits);
-        if !verbose {
+        let browse_result = if let Some(browser) = browser {
+            crate::report::browse_findings(browser, &audits, &format!("{source} · {scope}"), style)
+        } else {
+            Ok(())
+        };
+        if !verbose || browse {
             println!(" Checked {scope}");
             crate::report::summary_outcome(
                 &audits,
@@ -390,7 +420,7 @@ pub(crate) fn run(
                 &mut log,
                 false,
                 failed,
-                Some(progress.elapsed()),
+                Some(elapsed),
                 false,
                 width,
             );
@@ -427,13 +457,15 @@ pub(crate) fn run(
         }
         if verbose {
             memory.finish(&mut log);
+        }
+        if verbose && !browse {
             crate::report::summary_outcome(
                 &audits,
                 style,
                 &mut log,
                 false,
                 failed,
-                Some(progress.elapsed()),
+                Some(elapsed),
                 true,
                 width,
             );
@@ -444,19 +476,9 @@ pub(crate) fn run(
         {
             println!(" {}", notice.message);
         }
+        browse_result?;
     }
     cancel.check()?;
-    drop(cursor);
-    drop(guard);
-    drop(cancel);
-    if browse {
-        let source = if refresh {
-            "Remote checks requested"
-        } else {
-            "Local check"
-        };
-        crate::report::browse_findings(&audits, &format!("{source} · {scope}"), style)?;
-    }
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }
 

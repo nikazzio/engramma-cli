@@ -1,5 +1,5 @@
 use super::{Audit, Notice, RunLog, Style, config, wrap_words};
-use crate::picker::{InspectEntry, InspectView, TextStyle};
+use crate::picker::{CheckBrowser, InspectEntry, InspectView, TextStyle};
 use std::{collections::BTreeMap, time::Duration};
 use unicode_width::UnicodeWidthStr;
 
@@ -128,7 +128,12 @@ fn location_lines(
     lines
 }
 
-pub(crate) fn browse_findings(audits: &[Audit], scope: &str, style: &Style) -> crate::Result<()> {
+pub(crate) fn browse_findings(
+    browser: CheckBrowser,
+    audits: &[Audit],
+    scope: &str,
+    style: &Style,
+) -> crate::Result<()> {
     let mut entries = Vec::new();
     let mut counts = [0; DIAGNOSTICS.len()];
     for (index, (status, heading, tone)) in DIAGNOSTICS.into_iter().enumerate() {
@@ -139,14 +144,17 @@ pub(crate) fn browse_findings(audits: &[Audit], scope: &str, style: &Style) -> c
                 let repo = item.repo.as_deref();
                 let checkout =
                     repo.and_then(|_| audit.repos.iter().find(|row| row.repo == item.repo));
-                let mut lines = location_lines(audit, repo, checkout, style);
+                let mut lines = Vec::new();
                 append_diagnosis(&mut lines, item, heading, tone, style);
+                lines.push((Style::text, String::new()));
+                lines.extend(location_lines(audit, repo, checkout, style));
                 let area = item.area.unwrap_or(&audit.name);
                 let title = repo.map_or_else(|| area.to_owned(), |repo| format!("{area} › {repo}"));
                 entries.push(InspectEntry {
                     label: format!("{heading} · {place} · {message}"),
                     title,
                     tone,
+                    attention: true,
                     lines,
                 });
                 counts[index] += 1;
@@ -186,6 +194,7 @@ pub(crate) fn browse_findings(audits: &[Audit], scope: &str, style: &Style) -> c
                     "warning" | "local" => Style::warn,
                     _ => Style::ok,
                 },
+                attention: false,
                 lines,
             });
             repositories += 1;
@@ -200,7 +209,7 @@ pub(crate) fn browse_findings(audits: &[Audit], scope: &str, style: &Style) -> c
             use std::fmt::Write as _;
             let _ = write!(overview, " · {incomplete} incomplete");
         }
-        crate::picker::inspect(
+        browser.inspect(
             InspectView {
                 title: "Check diagnostics",
                 scope,

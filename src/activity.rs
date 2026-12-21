@@ -1,5 +1,6 @@
 use crate::{
     config::{self, Config},
+    picker::ScanProgress,
     report,
     style::Style,
 };
@@ -16,6 +17,7 @@ pub(crate) struct Activity<'a> {
     style: &'a Style,
     enabled: bool,
     started: Instant,
+    scan: Option<ScanProgress>,
 }
 
 impl<'a> Activity<'a> {
@@ -32,7 +34,16 @@ impl<'a> Activity<'a> {
             style,
             enabled,
             started: Instant::now(),
+            scan: None,
         }
+    }
+
+    pub(crate) fn with_scan(mut self, scan: Option<ScanProgress>) -> Self {
+        if scan.is_some() {
+            self.enabled = false;
+        }
+        self.scan = scan;
+        self
     }
 
     pub(crate) fn enabled(&self) -> bool {
@@ -75,6 +86,15 @@ impl<'a> Activity<'a> {
         total: usize,
         operation: impl FnOnce(&dyn Fn(&str, &str, usize)) -> T,
     ) -> T {
+        if let Some(scan) = &self.scan {
+            scan.phase(label.to_owned());
+            return operation(&|task, detail, _| {
+                let progress = if workspace.is_some() { task } else { detail };
+                if !progress.is_empty() && progress != label {
+                    scan.phase(format!("{label} · {progress}"));
+                }
+            });
+        }
         if !self.enabled {
             return operation(&|_, _, _| {});
         }
@@ -100,11 +120,6 @@ impl<'a> Activity<'a> {
         receive: mpsc::Receiver<(String, String, usize)>,
     ) {
         const FRAME_INTERVAL: Duration = Duration::from_millis(80);
-        let frames: &[char] = if self.style.ascii_icons() {
-            &['-', '\\', '|', '/']
-        } else {
-            &['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
-        };
         let phase_started = Instant::now();
         let mut title = label.to_owned();
         let mut completed = 0;
@@ -196,11 +211,11 @@ impl<'a> Activity<'a> {
                 rows.push(rule.clone());
             }
             rows.push(if width <= 3 {
-                self.style.cyan(&frames[frame].to_string())
+                self.style.cyan(&spinner(self.style, frame).to_string())
             } else {
                 format!(
                     "  {} {}{}",
-                    self.style.cyan(&frames[frame].to_string()),
+                    self.style.cyan(&spinner(self.style, frame).to_string()),
                     self.style.text(&shown),
                     self.style.dim(&suffix)
                 )
@@ -255,7 +270,7 @@ impl<'a> Activity<'a> {
             }
             pending = false;
             previous = rows;
-            frame = (frame + 1) % frames.len();
+            frame += 1;
             deadline = Instant::now() + FRAME_INTERVAL;
         }
         if drawn != 0 {
@@ -272,6 +287,15 @@ fn erase_frame(update: &mut String, drawn: usize) {
         let _ = write!(update, "\x1b[{}A", drawn - 1);
     }
     update.push_str("\x1b[J");
+}
+
+pub(crate) fn spinner(style: &Style, frame: usize) -> char {
+    let frames: &[char] = if style.ascii_icons() {
+        &['-', '\\', '|', '/']
+    } else {
+        &['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+    };
+    frames[frame % frames.len()]
 }
 
 fn paint_frame(frame: &str) {
