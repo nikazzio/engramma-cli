@@ -203,6 +203,31 @@ push_from_other_computer() {
 	[ "$(json_value "$SETTINGS" '["theme"]')" = '"blue"' ]
 }
 
+@test "session start and sync preserve an ignored file when the archive starts tracking it" {
+	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
+	local other="$TEST_ROOT/other" file=local-preferences.txt before
+	before="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	printf '%s\n' "$file" >>"$ENGRAMMA_DIR/.git/info/exclude"
+	echo 'local preferences' >"$ENGRAMMA_DIR/$file"
+	git clone -q "$(remote_path archive)" "$other"
+	echo 'remote preferences' >"$other/$file"
+	git -C "$other" add "$file"
+	git -C "$other" commit -qm 'Track team preferences'
+	git -C "$other" push -q
+
+	run "$SYNC" session-start
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"on the remote not downloaded"* ]]
+	[ "$(cat "$ENGRAMMA_DIR/$file")" = 'local preferences' ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
+
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"on the remote not applied"* ]]
+	[ "$(cat "$ENGRAMMA_DIR/$file")" = 'local preferences' ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
+}
+
 @test "settings linked to the archive are fine with manual and reported with a choice" {
 	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json' >"$GLOBAL/links.txt"
 	run "$SYNC" setup --agents claude --non-interactive

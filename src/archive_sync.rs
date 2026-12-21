@@ -43,7 +43,13 @@ pub(crate) fn receive(
     let previous = git.read(&["rev-parse", "HEAD"])?;
     let previous = String::from_utf8_lossy(&previous);
     let status = git
-        .command(&["merge", "--ff-only", "--quiet", "@{upstream}"])
+        .command(&[
+            "merge",
+            "--ff-only",
+            "--no-overwrite-ignore",
+            "--quiet",
+            "@{upstream}",
+        ])
         .stderr(Stdio::null())
         .status()?;
     if status.success() {

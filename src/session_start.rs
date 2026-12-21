@@ -141,7 +141,13 @@ pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
                     "engramma: {incoming} on the remote, not applied (session_start = check): run eng sync global to receive them."
                 );
             } else if git
-                .command(&["merge", "--ff-only", "--quiet", "@{upstream}"])
+                .command(&[
+                    "merge",
+                    "--ff-only",
+                    "--no-overwrite-ignore",
+                    "--quiet",
+                    "@{upstream}",
+                ])
                 .stderr(Stdio::null())
                 .status()
                 .is_ok_and(|status| status.success())

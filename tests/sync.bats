@@ -192,6 +192,44 @@ teardown() {
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
+@test "sync preserves an ignored file when the remote starts tracking the same path" {
+	"$SYNC" sync demo >/dev/null
+	local repo="$WORKSPACE/beta" seed="$TEST_ROOT/seeds/beta" file=local-preferences.txt before
+	before="$(git -C "$repo" rev-parse HEAD)"
+	printf '%s\n' "$file" >>"$repo/.git/info/exclude"
+	echo 'local preferences' >"$repo/$file"
+	echo 'team preferences' >"$seed/$file"
+	git -C "$seed" add "$file"
+	git -C "$seed" commit -qm 'Track team preferences'
+	git -C "$seed" push -q "$(remote_path beta)" main
+
+	run "$SYNC" sync demo --repo beta
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cannot update main from origin/main"* ]]
+	[ "$(cat "$repo/$file")" = 'local preferences' ]
+	[ "$(git -C "$repo" rev-parse HEAD)" = "$before" ]
+	[ "$(git -C "$repo" rev-parse origin/main)" = "$(git -C "$seed" rev-parse HEAD)" ]
+}
+
+@test "sync preserves an ignored file when switching back to the default branch" {
+	"$SYNC" sync demo >/dev/null
+	local repo="$WORKSPACE/beta" seed="$TEST_ROOT/seeds/beta" file=local-preferences.txt
+	git -C "$repo" switch -qc finished
+	printf '%s\n' "$file" >>"$repo/.git/info/exclude"
+	echo 'local preferences' >"$repo/$file"
+	echo 'team preferences' >"$seed/$file"
+	git -C "$seed" add "$file"
+	git -C "$seed" commit -qm 'Track team preferences'
+	git -C "$seed" push -q "$(remote_path beta)" main
+	git -C "$repo" fetch -q origin main:main
+
+	run "$SYNC" sync demo --repo beta
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"git checkout main failed"* ]]
+	[ "$(cat "$repo/$file")" = 'local preferences' ]
+	[ "$(current_branch beta)" = finished ]
+}
+
 @test "uses location.txt to find a workspace nested in another folder" {
 	echo "clients/demo" >"$NOTES/location.txt"
 

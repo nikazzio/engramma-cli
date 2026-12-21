@@ -167,11 +167,23 @@ fn switch_branch(git: &Repository<'_>, branch: &str) -> Result<bool> {
         .probe(&["show-ref", "--verify", "--quiet", &local])?
         .is_some()
     {
-        return Ok(quiet(git.command(&["switch", "--quiet", "--", branch])));
+        return Ok(quiet(git.command(&[
+            "switch",
+            "--no-overwrite-ignore",
+            "--quiet",
+            "--",
+            branch,
+        ])));
     }
     let origin = format!("refs/remotes/origin/{branch}");
     Ok(quiet(git.command(&[
-        "switch", "--quiet", "--track", "-c", branch, &origin,
+        "switch",
+        "--no-overwrite-ignore",
+        "--quiet",
+        "--track",
+        "-c",
+        branch,
+        &origin,
     ])))
 }
 
@@ -284,13 +296,17 @@ pub(crate) fn align(
         &repo.folder,
         &format!("{} › {} › git merge --ff-only", audit.name, repo.folder),
     );
-    if !quiet(git.command(&["merge", "--ff-only", "--quiet", &origin])) {
+    if !quiet(git.command(&[
+        "merge",
+        "--ff-only",
+        "--no-overwrite-ignore",
+        "--quiet",
+        &origin,
+    ])) {
         audit.notice(
             name,
             "problem",
-            format!(
-                "local and remote {default} have different commits: cannot update automatically"
-            ),
+            format!("cannot update {default} from origin/{default}: check local files and commits"),
         );
         return Ok(None);
     }
