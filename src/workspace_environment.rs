@@ -4,9 +4,9 @@ use crate::{
 use regex::bytes::Regex;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    env, fs, io,
     path::Path,
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
 };
 
 #[derive(Default)]
@@ -136,6 +136,74 @@ fn major(value: &[u8]) -> Option<&str> {
         .flatten()
 }
 
+struct NodeProbeFailure {
+    reason: String,
+    detail: String,
+}
+
+fn node_version(
+    runner: &str,
+    result: io::Result<Output>,
+) -> std::result::Result<String, NodeProbeFailure> {
+    let output = result.map_err(|error| NodeProbeFailure {
+        reason: format!("cannot start {runner} ({error})"),
+        detail: String::new(),
+    })?;
+    if output.status.success() {
+        return output
+            .stdout
+            .trim_ascii()
+            .strip_prefix(b"v")
+            .and_then(major)
+            .map(str::to_owned)
+            .ok_or_else(|| NodeProbeFailure {
+                reason: format!("{runner} returned no recognizable Node version"),
+                detail: String::new(),
+            });
+    }
+
+    let detail = [&output.stderr, &output.stdout]
+        .into_iter()
+        .find_map(|bytes| {
+            String::from_utf8_lossy(bytes)
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .map(|line| {
+                    line.trim()
+                        .chars()
+                        .filter(|ch| !ch.is_control())
+                        .take(240)
+                        .collect()
+                })
+        })
+        .unwrap_or_default();
+    Err(NodeProbeFailure {
+        reason: format!("{runner} failed ({})", output.status),
+        detail,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{os::unix::process::ExitStatusExt, process::ExitStatus};
+
+    #[test]
+    fn node_probe_reports_failure_even_with_version_on_stdout() {
+        let failure = node_version(
+            "mise exec -- node --version",
+            Ok(Output {
+                status: ExitStatus::from_raw(1 << 8),
+                stdout: b"v22.1.0\n".to_vec(),
+                stderr: b"\nmise ERROR Node 22 is not installed\n".to_vec(),
+            }),
+        )
+        .unwrap_err();
+        assert!(failure.reason.contains("exit status: 1"));
+        assert_eq!(failure.detail, "mise ERROR Node 22 is not installed");
+    }
+}
+
 pub(crate) fn node(audit: &mut Audit, repos: &[ProjectRepository]) -> Result<()> {
     let mise = config::variable("ENGRAMMA_NO_MISE")
         .is_none()
@@ -156,6 +224,11 @@ pub(crate) fn node(audit: &mut Audit, repos: &[ProjectRepository]) -> Result<()>
             required.push((repo.folder.as_str(), path, version.to_owned()));
         }
     }
+    let runner = if mise.is_some() {
+        "mise exec -- node --version"
+    } else {
+        "node --version"
+    };
     let versions = std::thread::scope(|scope| {
         let jobs = required
             .iter()
@@ -175,24 +248,26 @@ pub(crate) fn node(audit: &mut Audit, repos: &[ProjectRepository]) -> Result<()>
                         .env("MISE_OFFLINE", "1")
                         .env("MISE_AUTO_INSTALL", "0")
                         .env("MISE_EXEC_AUTO_INSTALL", "0")
+                        .env("NO_COLOR", "1")
                         .output()
-                        .ok()
-                        .map(|output| output.stdout)
                 })
             })
             .collect::<Vec<_>>();
         jobs.into_iter()
-            .map(|job| job.join().ok().flatten())
+            .map(|job| {
+                job.join()
+                    .map_err(|_| NodeProbeFailure {
+                        reason: "the Node check did not complete".into(),
+                        detail: String::new(),
+                    })
+                    .and_then(|output| node_version(runner, output))
+            })
             .collect::<Vec<_>>()
     });
-    for ((name, path, required), output) in required.into_iter().zip(versions) {
-        let installed = output
-            .as_deref()
-            .and_then(|bytes| bytes.strip_prefix(b"v"))
-            .and_then(major);
+    for ((name, path, required), installed) in required.into_iter().zip(versions) {
         let path = crate::style::shell_path(&path);
-        let hint = if let Some(version) = installed {
-            if version == required {
+        let hint = match installed {
+            Ok(version) if version == required => {
                 audit.notice(
                     None,
                     "fine",
@@ -200,32 +275,46 @@ pub(crate) fn node(audit: &mut Audit, repos: &[ProjectRepository]) -> Result<()>
                 );
                 continue;
             }
-            audit.notice(
-                None,
-                "warning",
-                format!("{name} requires Node {required}, but the project has Node {version}"),
-            );
-            Some(if mise.is_some() {
-                format!("check the Node version configured for {name}: cd {path} && mise ls node")
-            } else {
-                format!(
-                    "activate Node {required} for {name} and check with cd {path} && node --version"
-                )
-            })
-        } else {
-            audit.notice(
-                None,
-                "warning",
-                format!(
-                    "{name} requires Node {required}; cannot verify the version in the project"
-                ),
-            );
-            mise.as_ref()
-                .map(|_| format!("check Node in {name}: cd {path} && mise exec -- node --version"))
+            Ok(version) => {
+                audit.notice(
+                    None,
+                    "warning",
+                    format!("{name} requires Node {required}, but the project has Node {version}"),
+                );
+                if mise.is_some() {
+                    format!(
+                        "check the Node version configured for {name}: cd {path} && mise ls node"
+                    )
+                } else {
+                    format!(
+                        "activate Node {required} for {name} and check with cd {path} && node --version"
+                    )
+                }
+            }
+            Err(NodeProbeFailure { reason, detail }) => {
+                let message = format!("{name} requires Node {required}; {reason}");
+                if detail.is_empty() {
+                    audit.notice(None, "warning", message);
+                } else {
+                    audit.private(
+                        None,
+                        "warning",
+                        format!("{message}: {detail}"),
+                        Some(message),
+                    );
+                }
+                if mise.is_some() {
+                    format!(
+                        "check the Node configuration and installed versions: cd {path} && mise ls node"
+                    )
+                } else {
+                    format!(
+                        "check that Node {required} is available in this project's PATH: cd {path} && node --version"
+                    )
+                }
+            }
         };
-        if let Some(hint) = hint {
-            audit.notice(None, "info", hint);
-        }
+        audit.suggest(hint);
     }
     Ok(())
 }
