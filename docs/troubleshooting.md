@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the summary at the end of the run. It lists where the run changed something, then the messages in three groups: to fix, local changes and outdated repos, and warnings. Under each place come its messages, and under a message the command that fixes it. Use `eng log` for earlier details.
+Start with the run summary. It groups problems, local work and warnings. Review the locations and the next step shown with each diagnosis. Run `eng check --browse` to inspect a diagnosis and its remedy by repository. Use `eng log` for operation details.
 
 ## Installation and upgrades
 

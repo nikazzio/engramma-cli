@@ -13,6 +13,7 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 | `eng`, `eng check` | Check the workstation and workspaces already present on it. |
 | `eng <ws>`, `eng check <ws>` | Check one workspace. |
 | `eng global`, `eng check global` | Check workstation configuration. |
+| `eng check [workspace] --browse` | Run the usual check, then open its diagnostics in an interactive terminal. Filter by repository or problem, press Enter to inspect a diagnosis and Esc to return or exit. |
 | `eng check --refresh` | Fetch archive references and check SSH access to the repositories. |
 | `eng list [ws...]` | Show workspace paths and checkout status, including linked Git worktrees. |
 | <code>eng tools [ws &#124; global]</code> | List installed and missing tools. |
@@ -20,6 +21,7 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 | `eng integrations` | Show the active agent integrations and missing components. |
 | `eng log` | Show the latest operation log. |
 | `eng config` | Show every setting of this computer with its value, origin and meaning. |
+| `eng config --all` | Include the selected archive, local workspace paths, agents and integrations. |
 | `eng config set <key> <value>`, `eng config unset <key>`, `eng config get <key>` | Change, reset or read one setting. See [Change the settings](configuration.md#change-the-settings). |
 | `eng config edit`, `eng config path` | Open the settings file in the editor and check it, or print where it is. |
 | `eng status` | Summarize archive changes, workspace and repo counts, and the last fetch. Suggest commands when action is needed. |
@@ -125,9 +127,9 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 ## Output and logs
 
-The standard report puts problems, local work and warnings in the summary, next to any available remedy. Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. `FORCE_COLOR` or `CLICOLOR_FORCE` keeps colors in a pipe. The `color`, `density`, `width` and `progress` settings change the default output, see [Configuration](configuration.md). Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
+The check summary starts with the outcome and the workspaces and repositories inspected. The standard report groups repeated diagnostics and shows the next step beside the message. Use `eng check --browse` to inspect the exact diagnosis and remedy for each location. Use `-v` to expand successful checks and labels such as `[ OK ]`, `[ DONE ]`, and `[ DRY ]`. `--plain` or `NO_COLOR` disables animation and colors. `FORCE_COLOR` or `CLICOLOR_FORCE` keeps colors in a pipe. The `color`, `density`, `width` and `progress` settings change the default output, see [Configuration](configuration.md). Check, setup, sync, save, and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Recent logs are readable by their owner. `eng log` opens the latest one.
 
-Sync progress counts repositories once their checkout work reaches an outcome. During parallel fetches and clones, the progress display shows the number of active operations by type. The log records the start, duration and outcome of each repository operation and the total duration. Operation durations can overlap.
+Sync progress counts repositories once their checkout work reaches an outcome. During parallel fetches and clones, the progress display shows the number of active operations by type and identifies the longest active operation. The log records the start, duration and outcome of each repository operation and the total duration. Operation durations can overlap.
 
 Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, repository work still pending and any unconfirmed archive push. An unconfirmed push may have reached the remote.
 
