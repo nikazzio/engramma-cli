@@ -45,7 +45,7 @@ Options
   -h, --help           general help or help for a single command
   --version            program version, without reading the archive
   --refresh            with check: update the remote state and verify SSH
-  --browse             with check or status: open the interactive details
+  --browse             open interactive details for check, status or workspace sync --dry-run
   --wizard             with setup: open the guided configuration in the terminal
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync

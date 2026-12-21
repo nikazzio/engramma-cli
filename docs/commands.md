@@ -137,6 +137,8 @@ Run `eng check studio --browse` in an interactive terminal to scan and review di
 
 Run `eng sync studio --dry-run` to preview changes using the last known local Git references. The preview shows the changes those references imply and identifies checks the real sync performs against the remote.
 
+Add `--browse` in an interactive terminal to review the plan by repository. The overview counts clones, checkout updates, skips, problems and repositories that need a remote check. Select a row with Up or Down and open it with Right or Enter to see the local path, the planned action, the reason and any available next step. Type to filter, press Tab to focus on planned actions and diagnostics, and use Left or Esc to go back. The terminal keeps a summary when you close the browser. Use `--repo <folder>` to preview a single checkout. The preview uses local references and writes the usual diagnostic log. A real sync checks the remote before applying changes.
+
 During a real sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. Use `--plain` or `--color=never` for a static report. The summary stays visible after the progress display closes.
 
 Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, pending repository work and any unconfirmed archive push. An unconfirmed push may have reached the remote. Run `eng check --refresh` to update the archive references before deciding what to retry.

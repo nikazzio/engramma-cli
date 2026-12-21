@@ -96,8 +96,12 @@ pub(crate) fn run(
             let audits = [audit];
             crate::report::summary(&audits, style, &mut log, false, verbose, true);
             if browse {
-                let browser =
-                    crate::picker::CheckBrowser::open("Archive unavailable".into(), style, false)?;
+                let browser = crate::picker::ScanBrowser::open(
+                    "Check diagnostics",
+                    "Archive unavailable".into(),
+                    style,
+                    false,
+                )?;
                 crate::report::browse_findings(browser, &audits, "Archive unavailable", style)?;
             }
             return Err(Error::fail(""));
@@ -152,7 +156,8 @@ pub(crate) fn run(
         } else {
             names.join(" · ")
         };
-        Some(crate::picker::CheckBrowser::open(
+        Some(crate::picker::ScanBrowser::open(
+            "Check diagnostics",
             format!("{source} · {selection}"),
             style,
             progress.enabled(),
@@ -160,7 +165,7 @@ pub(crate) fn run(
     } else {
         None
     };
-    let progress = progress.with_scan(browser.as_ref().map(crate::picker::CheckBrowser::progress));
+    let progress = progress.with_scan(browser.as_ref().map(crate::picker::ScanBrowser::progress));
     let _cursor = crate::project_progress::Progress::start(progress.enabled());
     let show_details = !json_output && !browse && verbose;
     let mut groups = Vec::new();

@@ -1,3 +1,5 @@
+mod preview;
+
 use crate::{
     Error, Result, archive, archive_sync,
     config::{self, Config, ProjectRepository, Workspace, WorkspacePaths},
@@ -28,6 +30,7 @@ struct Arguments<'a> {
     jobs: Option<usize>,
     prune: bool,
     dry: bool,
+    browse: bool,
     verbose: bool,
 }
 
@@ -69,6 +72,7 @@ impl<'a> Arguments<'a> {
                 }
                 "--prune" => options.prune = true,
                 "-n" | "--dry-run" => options.dry = true,
+                "--browse" => options.browse = true,
                 "-v" | "--verbose" => options.verbose = true,
                 flag if flag.starts_with('-') => {
                     return Err(Error::usage("sync", format!("Unknown option: {flag}")));
@@ -77,6 +81,12 @@ impl<'a> Arguments<'a> {
             }
         }
         let global = options.names.contains(&"global");
+        if options.browse && !options.dry {
+            return Err(bad("--browse requires --dry-run"));
+        }
+        if global && options.browse {
+            return Err(bad("--browse works only with workspace sync"));
+        }
         if global && options.names.len() != 1 {
             return Err(bad("global must be used alone: eng sync global"));
         }
@@ -374,6 +384,12 @@ pub(crate) fn run(
     non_interactive: bool,
 ) -> Result<()> {
     let args = Arguments::parse(words)?;
+    if args.browse && !crate::terminal_prompt::interactive(non_interactive) {
+        return Err(Error::usage(
+            "sync",
+            "--browse requires an interactive terminal",
+        ));
+    }
     if args.names == ["global"] {
         return crate::workstation::apply(
             explicit,
@@ -477,7 +493,7 @@ fn sync(
 ) -> Result<()> {
     let activity = crate::activity::Activity::new(config, style, false);
     let started = Instant::now();
-    let progress = crate::project_progress::Progress::start(activity.enabled());
+    let progress = crate::project_progress::Progress::start(activity.enabled() && !args.browse);
     let git = Repository::new(archive);
     let previous = git.probe(&["rev-parse", "HEAD"])?;
     let fetched = if args.dry {
@@ -651,6 +667,19 @@ fn sync(
         ));
         crate::report::section("WORKSPACE", style, width);
     }
+    let browser = if args.browse {
+        Some(crate::picker::ScanBrowser::open(
+            preview::TITLE,
+            preview::scope(jobs.len(), run.repositories.len()),
+            style,
+            activity.enabled(),
+        )?)
+    } else {
+        None
+    };
+    let scan = browser.as_ref().map(crate::picker::ScanBrowser::progress);
+    let activity = activity.with_scan(scan.clone());
+    let mut preview = browser.as_ref().map(|_| preview::Preview::default());
     let inspector = workspace_checks::Inspector {
         archive,
         config,
@@ -673,6 +702,7 @@ fn sync(
         cancel.check()?;
         let count = job.repos.len();
         if args.dry
+            && !args.browse
             && job
                 .repos
                 .iter()
@@ -744,6 +774,7 @@ fn sync(
                     let git_start = audit.items.len();
                     let job_result = git_results.get(index);
                     let mut checkout_complete = false;
+                    let mut would_clone = false;
                     match job_result.map(|prepared| &prepared.result) {
                         Some(Ok(true)) => {
                             let branch =
@@ -785,11 +816,17 @@ fn sync(
                         None if path.join(".git").exists() => {
                             align(&mut audit, repo, &path, stage)?;
                         }
-                        None => audit.notice(
-                            Some(&repo.folder),
-                            "planned",
-                            format!("git clone {}", repo.url),
-                        ),
+                        None => {
+                            would_clone = true;
+                            audit.notice(
+                                Some(&repo.folder),
+                                "planned",
+                                format!("git clone {}", repo.url),
+                            );
+                        }
+                    }
+                    if let Some(preview) = &mut preview {
+                        preview.repository(&audit, repo, would_clone, git_start);
                     }
                     let outcome = if cancel.stopped() && !checkout_complete {
                         "interrupted"
@@ -797,6 +834,12 @@ fn sync(
                         run.completed.insert(name.clone());
                         report(&repo.folder, "", index + 1);
                         progress.repository_count(run.completed.len(), total);
+                        if let Some(scan) = &scan {
+                            scan.phase(format!(
+                                "Planned {}/{total} repositories",
+                                run.completed.len()
+                            ));
+                        }
                         audit.items[git_start..]
                             .iter()
                             .rev()
@@ -869,12 +912,17 @@ fn sync(
         for observation in &audit.memory {
             memory.observe(observation, log);
         }
-        if args.dry && !profile.agents.claude_memory {
+        if args.dry && !args.browse && !profile.agents.claude_memory {
             memory.excluded_worktree(log, archive, &job.name, args.repo);
         }
         cancel.check()?;
         prune?;
-        failures |= crate::report::sync_audit(&audit, style, log, width, verbose, args.repo);
+        if let Some(preview) = &mut preview {
+            preview.workspace(&audit, count > 0);
+        } else {
+            failures |=
+                crate::report::sync_audit(&audit, style, log, width, verbose, args.repo, true);
+        }
         summaries.push(audit);
         cancel.check()?;
     }
@@ -931,10 +979,21 @@ fn sync(
             ));
         }
     }
-    log.line(&format!(
-        " Sync elapsed · {:.3}s",
-        started.elapsed().as_secs_f64()
-    ));
+    let elapsed = activity.elapsed();
+    let mut browse_result = Ok(());
+    if let (Some(browser), Some(preview)) = (browser, preview) {
+        let overview = preview.overview();
+        browse_result = preview.show(browser, style);
+        println!(" {}  {overview}", style.title(preview::TITLE));
+        for audit in &summaries {
+            if !profile.agents.claude_memory {
+                memory.excluded_worktree(log, archive, &audit.name, args.repo);
+            }
+            failures |=
+                crate::report::sync_audit(audit, style, log, width, verbose, args.repo, verbose);
+        }
+    }
+    log.line(&format!(" Sync elapsed · {:.3}s", elapsed.as_secs_f64()));
     crate::report::summary_details(&summaries, style, verbose, width, log);
     if verbose && !failed_repos.is_empty() {
         println!(
@@ -957,10 +1016,11 @@ fn sync(
         log,
         args.dry,
         failures,
-        Some(activity.elapsed()),
+        Some(elapsed),
         verbose,
         width,
     );
+    browse_result?;
     if failures {
         Err(Error::fail(""))
     } else {

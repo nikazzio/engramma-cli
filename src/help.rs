@@ -6,8 +6,8 @@ const COMMANDS: &[(&str, &str)] = &[
         "eng check demo --json",
     ),
     (
-        "sync [workspace ... | global] [-n] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]",
-        "eng sync demo --dry-run",
+        "sync [workspace ... | global] [-n [--browse]] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]",
+        "eng sync demo --dry-run --browse",
     ),
     (
         "setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [--session-start <mode>] [--integrations <list>] [-n] [-v] or setup --wizard [-n]",

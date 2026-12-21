@@ -76,7 +76,7 @@ _eng() {
 		else
 			case "${COMP_WORDS[offset]}" in
 				save) words+=" --require-push" ;;
-				sync) words+=" -v --verbose -n --dry-run --path --repo -j --jobs --prune" ;;
+				sync) words+=" -v --verbose -n --dry-run --browse --path --repo -j --jobs --prune" ;;
 				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --session-start --integrations" ;;
 				detach)
 					words+=" -v --verbose -n --dry-run"

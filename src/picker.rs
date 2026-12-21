@@ -334,34 +334,46 @@ impl ScanProgress {
     }
 }
 
-pub(crate) struct CheckBrowser {
+struct ScanHeader {
+    title: &'static str,
+    scope: String,
+}
+
+pub(crate) struct ScanBrowser {
     worker: Option<(mpsc::Sender<()>, JoinHandle<()>)>,
     progress: ScanProgress,
     terminal: Terminal,
 }
 
-impl CheckBrowser {
-    pub(crate) fn open(scope: String, style: &Style, animate: bool) -> Result<Self> {
+impl ScanBrowser {
+    pub(crate) fn open(
+        title: &'static str,
+        scope: String,
+        style: &Style,
+        animate: bool,
+    ) -> Result<Self> {
         let terminal = Terminal::open(false)?;
         let mut file = terminal.file.try_clone()?;
+        let header = ScanHeader { title, scope };
         let progress = ScanProgress::default();
-        progress.phase("Preparing checks".into());
+        progress.phase("Preparing workspace information".into());
         let observer = progress.clone();
         let style = *style;
         let (stop, receiver) = mpsc::channel();
         let mut previous = Vec::new();
         let started = Instant::now();
-        let rows = scan_rows(&file, &scope, &progress, &style, animate, started, 0);
+        let rows = scan_rows(&file, &header, &progress, &style, animate, started, 0);
         draw(&mut file, &mut previous, rows)?;
         let worker = thread::Builder::new()
-            .name("eng-check-screen".into())
+            .name("eng-scan-screen".into())
             .spawn(move || {
                 let mut frame = 0;
                 while let Err(RecvTimeoutError::Timeout) =
                     receiver.recv_timeout(Duration::from_millis(80))
                 {
                     frame += 1;
-                    let rows = scan_rows(&file, &scope, &observer, &style, animate, started, frame);
+                    let rows =
+                        scan_rows(&file, &header, &observer, &style, animate, started, frame);
                     if draw(&mut file, &mut previous, rows).is_err() {
                         break;
                     }
@@ -404,7 +416,7 @@ impl CheckBrowser {
     }
 }
 
-impl Drop for CheckBrowser {
+impl Drop for ScanBrowser {
     fn drop(&mut self) {
         self.finish_scan();
     }
@@ -412,7 +424,7 @@ impl Drop for CheckBrowser {
 
 fn scan_rows(
     file: &File,
-    scope: &str,
+    header: &ScanHeader,
     scan: &ScanProgress,
     style: &Style,
     animate: bool,
@@ -422,11 +434,11 @@ fn scan_rows(
     let (height, width) = terminal_size(file);
     let columns = width.saturating_sub(1);
     let mut rows = vec![String::new(); height];
-    rows[0] = style.title(&fit("Check diagnostics", columns));
+    rows[0] = style.title(&fit(header.title, columns));
     let state = format!("Scanning · {}s", started.elapsed().as_secs());
-    let header = summary_rows(scope, &state, height, style, columns);
-    let first = 1 + header.len();
-    for (row, line) in rows.iter_mut().skip(1).zip(header) {
+    let summary = summary_rows(&header.scope, &state, height, style, columns);
+    let first = 1 + summary.len();
+    for (row, line) in rows.iter_mut().skip(1).zip(summary) {
         *row = line;
     }
     if let Some(row) = rows.get_mut(first) {

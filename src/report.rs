@@ -772,11 +772,17 @@ pub(crate) fn sync_audit(
     width: usize,
     verbose: bool,
     selected: Option<&str>,
+    render: bool,
 ) -> bool {
     let title = selected.map_or_else(
         || audit.name.clone(),
         |repo| format!("{}/{repo}", audit.name),
     );
+    log_workspace(audit, log, &title, style, width, selected.is_some());
+    let failed = audit.items.iter().any(|item| item.status == "problem");
+    if !render {
+        return failed;
+    }
     block_heading(
         &title,
         &config::short(&audit.directory),
@@ -786,8 +792,6 @@ pub(crate) fn sync_audit(
         verbose,
         selected.is_some(),
     );
-    log_workspace(audit, log, &title, style, width, selected.is_some());
-    let failed = audit.items.iter().any(|item| item.status == "problem");
     let visible = |item: &&Notice| {
         verbose
             || (!summary_status(item.status)

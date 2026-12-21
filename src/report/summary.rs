@@ -1,5 +1,5 @@
 use super::{Audit, Notice, RunLog, Style, config, wrap_words};
-use crate::picker::{CheckBrowser, InspectEntry, InspectView, TextStyle};
+use crate::picker::{InspectEntry, InspectView, ScanBrowser, TextStyle};
 use std::{collections::BTreeMap, time::Duration};
 use unicode_width::UnicodeWidthStr;
 
@@ -129,7 +129,7 @@ fn location_lines(
 }
 
 pub(crate) fn browse_findings(
-    browser: CheckBrowser,
+    browser: ScanBrowser,
     audits: &[Audit],
     scope: &str,
     style: &Style,
