@@ -2,11 +2,11 @@ use crate::{Error, Result};
 
 const COMMANDS: &[(&str, &str)] = &[
     (
-        "check [workspace ... | global] [--refresh] [-v] [--browse | --json]",
+        "check [workspace ... | global] [--repo <folder> | --select] [--refresh] [-v] [--browse | --json]",
         "eng check demo --json",
     ),
     (
-        "sync [workspace ... | global] [-n [--browse]] [-v] [--path <directory> | --repo <directory>] [-j <number>] [--prune]",
+        "sync [workspace ... | global] [-n [--browse]] [-v] [--path <directory> | --repo <folder> | --select] [-j <number>] [--prune]",
         "eng sync demo --dry-run --browse",
     ),
     (
@@ -46,7 +46,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "add <workspace> <Git url> [<branch>]",
         "eng add demo git@example.org:team/app.git",
     ),
-    ("log", "eng log"),
+    ("log [browse]", "eng log browse"),
     (
         "config [--all | path | get <key> | set <key> <value> | unset <key> | edit]",
         "eng config set threads 6",

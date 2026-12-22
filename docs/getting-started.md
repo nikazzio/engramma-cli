@@ -36,7 +36,7 @@ The wizard asks for:
 6. **Confirmation.** Review the archive and workstation settings. Press `y` to apply, `e` to edit, or Enter to cancel. SSH changes you approve during the access check take effect immediately. Cancelling setup keeps any keys you created and hosts you trusted.
 7. **First workspace.** Optionally sync one right away.
 
-Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng` in a terminal to open the command menu, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
 
 ## 2. Connect the archive to a private remote

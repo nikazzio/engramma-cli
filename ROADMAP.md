@@ -23,7 +23,8 @@
 - `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
 - Archive commits scan for private keys and common provider credentials. `eng update` verifies release packages.
 - `eng search` finds context across workspaces. The MCP plugin can search and read that context.
-- `eng check` flags oversized memory and instructions, broken references, and missing instruction imports. Use `eng check --browse` to inspect diagnostics and their next steps by repository.
+- `eng` opens the terminal command menu. Check and workspace sync show progress, scope and a navigable report. Use `--select` to choose a workspace or repository before running.
+- `eng log` opens the latest run. Use `eng log browse` to read earlier runs from the local rotation.
 - `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
 - The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.
 - Sync lists personal files in `.worktreeinclude`, so new worktrees created by Claude Code receive them.
@@ -44,6 +45,10 @@
 6. **Declare MCP servers and track skill provenance.** Apply one server declaration to supported agents while preserving workstation choices and manual entries. Record external skill origins, versions and content hashes, and report differences in `eng check`. [#51](https://github.com/nikazzio/engramma-cli/issues/51) · [#55](https://github.com/nikazzio/engramma-cli/issues/55)
 7. **Extend agents and platforms.** Verify the build, installer and system commands on macOS. Verify native instruction and skill loading before adding the OpenCode and Gemini CLI adapters. [#59](https://github.com/nikazzio/engramma-cli/issues/59)
 8. **Encrypt selected archive files.** Define key management and the behavior of diff and search. Integrate `age` with check, sync and save, and verify that missing keys preserve originals and prevent plaintext commits. [#56](https://github.com/nikazzio/engramma-cli/issues/56)
+
+## Terminal experience
+
+The command menu, interactive reports, scope selection and log history are tracked in [#78](https://github.com/nikazzio/engramma-cli/issues/78). Use the same navigation for the workstation settings editor [#75](https://github.com/nikazzio/engramma-cli/issues/75) and the memory audit [#54](https://github.com/nikazzio/engramma-cli/issues/54). The mascot and scan transition are tracked in [#76](https://github.com/nikazzio/engramma-cli/issues/76).
 
 ## Future exploration
 

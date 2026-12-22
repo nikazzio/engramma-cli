@@ -29,7 +29,7 @@ theme = auto                   # auto, mocha, light or basic
 color = auto                   # auto, always or never
 density = compact              # compact or detailed (as -v)
 width = 100                    # maximum width of the output lines
-progress = live                # live progress zone, or plain lines
+progress = live                # interactive reports or plain lines
 courier = false                # optional animated archive delivery indicator
 prune = ask                    # ask or never, for finished branches
 fetch_timeout = 20             # seconds to wait for the archive remote
@@ -50,7 +50,7 @@ context_budget_bytes = 32768   # warning threshold for combined agent instructio
 | `color` | `auto` | `auto`, `always`, `never` | Colors. `auto` uses them only in a terminal. `--color` for one run wins, then `ENGRAMMA_COLOR`, then `FORCE_COLOR` or `CLICOLOR_FORCE` (always) and `NO_COLOR` (never), then this setting. `--plain` and `--json` mean `never` unless `--color` is given. |
 | `density` | `compact` | `compact`, `detailed` | `detailed` shows every check and the labelled results, as `-v` does on every run. |
 | `width` | `100` | a number from 40 to 999 | Maximum width of the output lines. A narrower terminal still sets the width. |
-| `progress` | `live` | `live`, `plain` | `live` shows the progress zone at the bottom of the terminal. `plain` prints the lines as they come, as in a pipe. |
+| `progress` | `live` | `live`, `plain` | `live` shows progress and navigable reports in terminal check and workspace sync. `plain` keeps the text report in the terminal. |
 | `prune` | `ask` | `ask`, `never` | `ask`: at the end of a workspace, sync asks whether to delete the finished branches. `never`: it only lists them; `eng sync --prune` still deletes them. |
 | `fetch_timeout` | `20` | seconds, from 1 | How long to wait for the archive remote. At the start of a Claude session the wait is at most 8 seconds. |
 | `default_agents` | `archive` | `archive`, `none`, or `claude`, `codex`, `copilot` separated by commas | Agents of a computer without its own choice (`eng setup --agents`), proposed by the wizard too. `archive` uses `global/agents-defaults.txt`. Claude memory sync follows the archive defaults when Claude is in the list. |

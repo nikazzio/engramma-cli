@@ -581,10 +581,10 @@ complete_eng_zsh() {
 	done
 }
 
-@test "help names check as the default command, in plain words" {
+@test "help explains the terminal menu and direct commands in plain words" {
 	run "$SYNC" --help
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"check"*"checks"* ]]
+	[[ "$output" == *"Run eng in a terminal to open the command menu."*"check"*"checks"* ]]
 	[[ "$output" == *"Daily commands"*"Inspect and review"*"Workspaces and archive"*"Configuration and maintenance"* ]]
 	[[ "$output" == *"global"* ]]
 	[[ "$output" != *"drift"* && "$output" != *"projected"* ]]

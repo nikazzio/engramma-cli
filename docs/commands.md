@@ -6,20 +6,28 @@ eng [--data-dir <archive>] [command] [workspace | global] [options]
 
 Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` alias accepts the same arguments.
 
+## Terminal home
+
+Run `eng` in an interactive terminal to open the command menu. Type to filter, use Up and Down to move, press Enter to launch an action, and press Esc to leave. Closing a report returns you to the menu. Every action is also available as a direct command.
+
+For redirected output, `eng` runs the same check as `eng check`. Use `eng --plain` or `eng --non-interactive` for text output in a terminal.
+
 ## Inspect
 
 | Command | Result |
 |---|---|
-| `eng`, `eng check` | Check the workstation and workspaces already present on it. |
+| `eng check` | Check the workstation and workspaces already present on it. |
 | `eng <ws>`, `eng check <ws>` | Check one workspace. |
 | `eng global`, `eng check global` | Check workstation configuration. |
-| `eng check [workspace] --browse` | Run the usual check, then open its diagnoses and checkout details in an interactive terminal. Filter by repository, status or problem. |
+| `eng check <ws> --repo <folder>` | Check one registered checkout and its context. |
+| `eng check [ws] --select` | Choose a workspace or repository before running the check. |
 | `eng check --refresh` | Fetch archive references and check SSH access to the repositories. |
 | `eng list [ws...]` | Show workspace paths and checkout status, including linked Git worktrees. |
 | <code>eng tools [ws &#124; global]</code> | List installed and missing tools. |
 | `eng agents` | Show selected agents and Claude memory settings. |
 | `eng integrations` | Show the active agent integrations and missing components. |
-| `eng log` | Show the latest operation log. |
+| `eng log` | Open the latest operation log. |
+| `eng log browse` | List recent logs, newest first. Select a run to read it. |
 | `eng config` | Show every setting of this computer with its value, origin and meaning. |
 | `eng config --all` | Include the selected archive, local workspace paths, agents and integrations. |
 | `eng config set <key> <value>`, `eng config unset <key>`, `eng config get <key>` | Change, reset or read one setting. See [Change the settings](configuration.md#change-the-settings). |
@@ -37,6 +45,7 @@ Check reports uncommitted files, stashes, and work that appears local according 
 |---|---|
 | `eng sync [ws...]` | Receive the archive, clone or update the selected repositories, and link workspace context. Then commit workspace changes and push the archive branch. Without a name, includes workspaces already present here. |
 | `eng sync <ws> --repo <folder>` | Sync one registered project checkout and its own context. |
+| `eng sync [ws] --select` | Choose a workspace or repository. Review the selected scope before applying. Add `--dry-run` to preview it. |
 | `eng sync global` | Receive the archive and apply workstation configuration. |
 | `eng session-start` | Run the configured Claude Code session action. In `check` mode it reports incoming commits. In `update` mode it attempts a fast-forward. |
 | `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-data`. |
@@ -92,7 +101,8 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--session-start <mode>` | Setup | Save `session_start` for this computer (`manual`, `off`, `check` or `update`) and add or remove the Claude Code hook to match. Claude must be among the agents. |
 | `--integrations <list>` | Setup | Integrations of the archive active on this computer, comma-separated, `all` or `none`. |
 | `-v`, `--verbose` | Check, sync, setup, detach, status | Show full details and successful checks. |
-| `--repo <folder>` | Sync of one named workspace | Update only this registered repository. Use separately from `--path`. |
+| `--repo <folder>` | Check or sync of one named workspace | Use only this registered repository. Use separately from `--select` and `--path`. |
+| `--select` | Check or sync | Choose a workspace or repository in an interactive terminal. |
 | `--path <dir>` | Sync of one workspace | Set and remember its local directory. |
 | `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
 | `--require-push` | Save | Keep the local commit and return a failure if the remote push cannot be confirmed, including when no upstream branch is configured. |
@@ -131,23 +141,23 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 Run `eng check studio` for the outcome and the workspaces and repositories inspected. The summary groups repeated diagnostics and shows the next step beside the message. Use `eng check studio -v` for successful checks, individual locations and their next steps.
 
-Run `eng check studio --browse` in an interactive terminal to scan and review diagnostics in one screen. Progress and results use the same space below the scope and counts. The final summary remains in the terminal history after you close the browser. Type to filter by location, problem or status, move with Up and Down, and open a result with Right or Enter. The breadcrumb shows the workspace and repository. Details show the path, checkout state and next step when available. Problem and warning text uses the terminal's severity colors when enabled. The list also includes checked repositories without diagnoses. Tab switches between all results and items that need attention. Use Up, Down, Page Up or Page Down to scroll a detail. Left or Esc returns to the same filtered selection, and Esc closes the list. Ctrl-U clears the filter. The command keeps the check's exit status when you close the view. For scripts, use `eng check studio --json`.
+Run `eng check studio` in an interactive terminal to scan and review diagnostics in one screen. Progress and results use the same space below the scope and counts. Use Up and Down to move, then Right or Enter to open a workspace or repository. Type to filter by name, problem or status. Tab focuses on items that need attention. Details show the path, checkout state and next step when available. Add `-v` to see checks that passed. Left or Esc returns to the previous level, and Esc at the top closes the report. The compact result stays in the terminal history. Use `--plain`, `--non-interactive` or redirected output for a text report, and `--json` for structured output. `--browse` explicitly enables the terminal report.
 
 ### Follow a sync
 
-Run `eng sync studio --dry-run` to preview changes using the last known local Git references. The preview shows the changes those references imply and identifies checks the real sync performs against the remote.
+Run `eng sync studio --dry-run` to preview changes using the last known local Git references. The preview shows the changes those references imply and identifies checks the real sync performs against the remote. Choose a repository with `--repo <folder>` or open the scope chooser with `--select`. Selecting a scope for a real sync opens a confirmation before any changes.
 
-Add `--browse` in an interactive terminal to review the plan by repository. The overview counts clones, checkout updates, skips, problems and repositories that need a remote check. Select a row with Up or Down and open it with Right or Enter to see the local path, the planned action, the reason and any available next step. Type to filter, press Tab to focus on planned actions and diagnostics, and use Left or Esc to go back. The terminal keeps a summary when you close the browser. Use `--repo <folder>` to preview a single checkout. The preview uses local references and writes the usual diagnostic log. A real sync checks the remote before applying changes.
-
-During a real sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. Use `--plain` or `--color=never` for a static report. The summary stays visible after the progress display closes.
+During a real workspace sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. After the run, open a workspace and repository to review checkout results and branch cleanup. Add `-v` for the checks that passed. Esc closes the report and leaves a compact summary. Use `--plain`, `--non-interactive` or the `progress = plain` setting for a static report.
 
 Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, pending repository work and any unconfirmed archive push. An unconfirmed push may have reached the remote. Run `eng check --refresh` to update the archive references before deciding what to retry.
 
 ### Read the log
 
-Check, setup, sync, save and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Run `eng log` to open the latest one. The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap.
+Check, setup, sync, save and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Engramma retains the latest 20 by default. Change the limit with `eng config set logs_keep <count>`.
 
-Recent logs are readable by their owner. The log omits URLs, interactive comparisons, installer commands and raw Git or installer output. Review paths and names before sharing a log. The `color`, `density`, `width` and `progress` settings control the display. See [Configuration](configuration.md).
+Run `eng log` to read the latest run or `eng log browse` to pick an earlier run by date, command, scope and outcome where available. In a log, use Up, Down, Page Up or Page Down to scroll and Esc to go back. With `--plain` or redirected output, the latest log goes directly to stdout and history prints one line per run.
+
+The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap. Recent logs are readable by their owner and omit URLs and raw Git or installer output. See [Configuration](configuration.md).
 
 ### JSON output
 

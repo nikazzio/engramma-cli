@@ -3,9 +3,11 @@ and links them to your projects, on every computer.
 
 Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
 
+Run eng in a terminal to open the command menu.
+
 Daily commands
   check [ws | global]      checks this computer and its workspaces for problems.
-                           This is the default command. Use --browse for details.
+                           Use --select to choose a workspace or repository.
   sync [ws | global]       receive the archive, update repos and link workspace context.
                            Use sync global to apply this computer's configuration.
   save <ws | global>       save and push archive changes without updating repos
@@ -20,7 +22,7 @@ Inspect and review
   changes <ws>             show files changed since the last review
   list [ws]                list workspaces, directories and repositories
   search <query>           search instructions, notes and memory
-  log                      show the log of the last run
+  log [browse]             open the latest log or browse run history
 
 Workspaces and archive
   init [directory]         create and select a private archive
@@ -45,7 +47,8 @@ Options
   -h, --help           general help or help for a single command
   --version            program version, without reading the archive
   --refresh            with check: update the remote state and verify SSH
-  --browse             open interactive details for check, status or workspace sync --dry-run
+  --browse             explicitly open check, status or workspace sync --dry-run details
+  --select             with check or sync: choose a workspace or repository
   --wizard             with setup: open the guided configuration in the terminal
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync
@@ -64,7 +67,7 @@ Options
   --uninstall          with detach all: also remove the untouched installation files
                        that Engramma recorded on this computer
   -v, --verbose        also show the checks that passed
-  --repo <directory>   with sync of a workspace: update only the given repo
+  --repo <folder>      with check or sync of a workspace: use only the given repo
   --path <dir>         with sync of a single workspace: where its repos live on this
                        computer (saved in ~/.config/engramma/paths)
   -j, --jobs <n>       with sync: how many repos to clone or update at once

@@ -2,7 +2,14 @@ use crate::Result;
 use std::io::{self, BufRead, IsTerminal, Write};
 
 pub(crate) fn interactive(disabled: bool) -> bool {
-    !disabled && io::stdin().is_terminal() && io::stdout().is_terminal()
+    !disabled
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .is_ok()
 }
 
 pub(crate) fn read(prompt: &str) -> Result<String> {

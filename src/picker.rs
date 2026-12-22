@@ -299,6 +299,24 @@ pub(crate) fn multi(
     menu(title, labels, Menu::Multi(chosen), style)
 }
 
+pub(crate) struct ScopeMenu(Terminal);
+
+impl ScopeMenu {
+    pub(crate) fn open() -> Result<Self> {
+        Ok(Self(Terminal::open(true)?))
+    }
+
+    pub(crate) fn select(
+        &mut self,
+        title: &str,
+        labels: &[String],
+        style: &Style,
+    ) -> Result<Option<usize>> {
+        Ok(menu_in(&mut self.0, title, labels, Menu::Scope, style)?
+            .and_then(|items| items.first().copied()))
+    }
+}
+
 pub(crate) type TextStyle = fn(&Style, &str) -> String;
 
 pub(crate) struct InspectEntry {
@@ -307,6 +325,21 @@ pub(crate) struct InspectEntry {
     pub(crate) tone: TextStyle,
     pub(crate) attention: bool,
     pub(crate) lines: Vec<(TextStyle, String)>,
+    pub(crate) children: Vec<InspectEntry>,
+}
+
+impl InspectEntry {
+    fn search_text(&self, text: &mut String) {
+        text.push_str(&self.label.to_lowercase());
+        for (_, line) in &self.lines {
+            text.push(' ');
+            text.push_str(&line.to_lowercase());
+        }
+        for child in &self.children {
+            text.push(' ');
+            child.search_text(text);
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -315,6 +348,29 @@ pub(crate) struct InspectView<'a> {
     pub(crate) scope: &'a str,
     pub(crate) overview: &'a str,
     pub(crate) entries: &'a [InspectEntry],
+}
+
+pub(crate) fn inspect(view: InspectView<'_>, style: &Style) -> Result<()> {
+    inspect_in(&mut Terminal::open(true)?, view, style)
+}
+
+fn inspect_in(terminal: &mut Terminal, view: InspectView<'_>, style: &Style) -> Result<()> {
+    let labels = view
+        .entries
+        .iter()
+        .map(|entry| entry.label.clone())
+        .collect::<Vec<_>>();
+    menu_in(terminal, view.title, &labels, Menu::Inspect(view), style)?;
+    Ok(())
+}
+
+pub(crate) fn read_report(
+    view: InspectView<'_>,
+    entry: &InspectEntry,
+    style: &Style,
+) -> Result<()> {
+    let mut terminal = Terminal::open(true)?;
+    detail(&mut terminal, view, entry, style)
 }
 
 #[derive(Clone, Default)]
@@ -400,19 +456,10 @@ impl ScanBrowser {
     pub(crate) fn inspect(mut self, view: InspectView<'_>, style: &Style) -> Result<()> {
         self.finish_scan();
         self.terminal.enable_raw_input()?;
-        let labels = view
-            .entries
-            .iter()
-            .map(|entry| entry.label.clone())
-            .collect::<Vec<_>>();
-        menu_in(
-            &mut self.terminal,
-            view.title,
-            &labels,
-            Menu::Inspect(view),
-            style,
-        )?;
-        Ok(())
+        match inspect_in(&mut self.terminal, view, style) {
+            Err(error) if error.code == 130 => Ok(()),
+            result => result,
+        }
     }
 }
 
@@ -457,6 +504,7 @@ fn scan_rows(
 
 enum Menu<'a> {
     Select,
+    Scope,
     Multi(&'a [usize]),
     Inspect(InspectView<'a>),
 }
@@ -605,17 +653,28 @@ fn menu_in(
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
     let mut previous: Vec<String> = Vec::new();
-    let folded: Vec<_> = labels.iter().map(|label| label.to_lowercase()).collect();
+    let view = match mode {
+        Menu::Inspect(view) => Some(view),
+        _ => None,
+    };
+    let folded: Vec<_> = match view {
+        Some(view) => view
+            .entries
+            .iter()
+            .map(|entry| {
+                let mut searchable = String::new();
+                entry.search_text(&mut searchable);
+                searchable
+            })
+            .collect(),
+        None => labels.iter().map(|label| label.to_lowercase()).collect(),
+    };
     let mut query = String::new();
     let mut cursor = 0usize;
     let mut help = false;
     let mut attention_only = false;
     loop {
         let (height, width) = terminal.size();
-        let view = match mode {
-            Menu::Inspect(view) => Some(view),
-            _ => None,
-        };
         let summary_rows = view.map_or_else(Vec::new, |view| {
             summary_rows(
                 view.scope,
@@ -708,6 +767,8 @@ fn menu_in(
                 "Home/End first/last  PgUp/PgDn page  Ctrl-U clear  ? close help"
             } else if view.is_some() {
                 "↑/↓ move · →/Enter inspect · Tab attention · Esc close · ? help"
+            } else if matches!(mode, Menu::Scope) {
+                "↑/↓ move · →/Enter select · ←/Esc back"
             } else if multiple {
                 "Up/Down  Space toggle  Enter accept  Esc cancel  ? help"
             } else {
@@ -720,15 +781,33 @@ fn menu_in(
         draw(&mut terminal.file, &mut previous, rows)?;
         match wait_for_key(terminal, (height, width))? {
             Key::Cancel => return Ok(None),
+            Key::Left if view.is_some() || matches!(mode, Menu::Scope) => return Ok(None),
             Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),
             key @ (Key::Enter | Key::Right)
-                if !matching.is_empty() && (matches!(key, Key::Enter) || view.is_some()) =>
+                if !matching.is_empty()
+                    && (matches!(key, Key::Enter)
+                        || view.is_some()
+                        || matches!(mode, Menu::Scope)) =>
             {
                 let index = matching[cursor];
                 if let Some(view) = view {
-                    detail(terminal, view, &view.entries[index], style)?;
+                    let entry = &view.entries[index];
+                    if entry.children.is_empty() {
+                        detail(terminal, view, entry, style)?;
+                    } else {
+                        let title = format!("{} › {}", view.title, entry.title);
+                        inspect_in(
+                            terminal,
+                            InspectView {
+                                title: &title,
+                                entries: &entry.children,
+                                ..view
+                            },
+                            style,
+                        )?;
+                    }
                     previous.clear();
-                } else if matches!(mode, Menu::Select) {
+                } else if matches!(mode, Menu::Select | Menu::Scope) {
                     return Ok(Some(vec![index]));
                 }
             }

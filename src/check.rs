@@ -20,19 +20,28 @@ pub(crate) fn run(
     json_output: bool,
     non_interactive: bool,
 ) -> Result<()> {
-    let browse = args.contains(&"--browse");
-    if browse && json_output {
-        return Err(Error::usage(
-            "check",
-            "--browse cannot be combined with --json",
-        ));
+    let explicit_browse = args.contains(&"--browse");
+    let select = args.contains(&"--select");
+    let interactive = crate::terminal_prompt::interactive(non_interactive);
+    for (enabled, option) in [(explicit_browse, "--browse"), (select, "--select")] {
+        if enabled && json_output {
+            return Err(Error::usage(
+                "check",
+                format!("{option} cannot be combined with --json"),
+            ));
+        }
+        if enabled && !interactive {
+            return Err(Error::usage(
+                "check",
+                format!("{option} requires an interactive terminal"),
+            ));
+        }
     }
-    if browse && !crate::terminal_prompt::interactive(non_interactive) {
-        return Err(Error::usage(
-            "check",
-            "--browse requires an interactive terminal",
-        ));
-    }
+    let browse = interactive
+        && (explicit_browse
+            || (!style.plain
+                && config.get("progress") == "live"
+                && config::variable("TERM").is_some_and(|term| term != "dumb")));
     let refresh = args.contains(&"--refresh");
     let source = if refresh {
         "Check with remote refresh"
@@ -43,11 +52,23 @@ pub(crate) fn run(
         config,
         args.iter().any(|arg| matches!(*arg, "-v" | "--verbose")),
     );
-    let check_computer = args.iter().all(|arg| arg.starts_with('-')) || args.contains(&"global");
     let mut names = Vec::new();
-    for &arg in args {
+    let mut repo = None;
+    let mut words = args.iter().copied();
+    while let Some(arg) = words.next() {
         match arg {
-            "--refresh" | "--browse" | "-v" | "--verbose" => {}
+            "--refresh" | "--browse" | "--select" | "-v" | "--verbose" => {}
+            "--repo" => {
+                if repo.is_some() {
+                    return Err(Error::usage("check", "--repo may be specified once"));
+                }
+                repo = Some(
+                    words
+                        .next()
+                        .filter(|value| !value.is_empty() && !value.starts_with('-'))
+                        .ok_or_else(|| Error::usage("check", "Missing repository after --repo"))?,
+                );
+            }
             "--" => return Err(Error::usage("check", "Unexpected --")),
             flag if flag.starts_with('-') => {
                 return Err(Error::usage("check", format!("Unknown option: {flag}")));
@@ -55,10 +76,23 @@ pub(crate) fn run(
             name => names.push(name),
         }
     }
-    let mut log = RunLog::start(config);
+    if repo.is_some() && (names.len() != 1 || names == ["global"] || select) {
+        return Err(Error::usage(
+            "check",
+            "--repo requires one named workspace without --select",
+        ));
+    }
+    if select && (names.len() > 1 || names == ["global"]) {
+        return Err(Error::usage(
+            "check",
+            "--select accepts at most one named workspace",
+        ));
+    }
+    let check_computer = !select && (names.is_empty() || names == ["global"]);
     let directory = match archive::select(explicit) {
         Ok(directory) => directory,
         Err(error) => {
+            let mut log = RunLog::start(config);
             log.line("Engramma · check · archive unavailable");
             if json_output {
                 let suggestion = "eng init creates a new archive; eng setup <address or directory> links an existing one";
@@ -74,16 +108,6 @@ pub(crate) fn run(
                 );
                 return Err(Error::fail(""));
             }
-            crate::report::header(
-                &mut log,
-                "check",
-                "local check",
-                None,
-                None,
-                config,
-                style,
-                verbose,
-            );
             let mut audit = crate::workstation::unavailable(
                 &error.message,
                 config,
@@ -91,18 +115,44 @@ pub(crate) fn run(
                 false,
                 workspace_checks::Mode::Check,
             )?;
-            crate::report::audit(&audit, style, &mut log, verbose);
+            if !browse {
+                crate::report::header(
+                    &mut log,
+                    "check",
+                    "local check",
+                    None,
+                    None,
+                    config,
+                    style,
+                    verbose,
+                );
+                crate::report::audit(&audit, style, &mut log, verbose);
+            }
             audit.notice(None, "problem", error.message);
+            audit.suggest("eng init creates a new archive; eng setup <address or directory> links an existing one");
             let audits = [audit];
-            crate::report::summary(&audits, style, &mut log, false, verbose, true);
             if browse {
+                crate::report::log_audit(&audits[0], &mut log);
                 let browser = crate::picker::ScanBrowser::open(
                     "Check diagnostics",
                     "Archive unavailable".into(),
                     style,
                     false,
                 )?;
-                crate::report::browse_findings(browser, &audits, "Archive unavailable", style)?;
+                crate::report::browse_findings(
+                    browser,
+                    &audits,
+                    "Archive unavailable",
+                    &[],
+                    &[],
+                    verbose,
+                    style,
+                )?;
+                crate::report::summary_outcome(
+                    &audits, style, &mut log, false, true, None, false, 80,
+                );
+            } else {
+                crate::report::summary(&audits, style, &mut log, false, verbose, true);
             }
             return Err(Error::fail(""));
         }
@@ -131,8 +181,52 @@ pub(crate) fn run(
             ));
         }
     }
+    let selected = if select {
+        let Some(selected) = crate::workspace_picker::select(
+            dir,
+            config,
+            style,
+            names.first().copied(),
+            "Choose what to check",
+        )?
+        else {
+            return Ok(());
+        };
+        Some(selected)
+    } else {
+        None
+    };
+    if let Some((workspace, selected_repo)) = &selected {
+        names.clear();
+        names.push(workspace.as_str());
+        repo = selected_repo.as_deref();
+    }
+    if let Some(repo) = repo {
+        let workspace = dir.join("workspaces").join(names[0]);
+        if !config::Workspace::repositories(&workspace)?
+            .iter()
+            .any(|candidate| candidate.folder == repo)
+        {
+            return Err(Error::usage(
+                "check",
+                format!("Unknown repository: '{repo}' in {}", names[0]),
+            ));
+        }
+    }
+    let mut log = RunLog::start(config);
+    if let Some(repo) = repo {
+        let scope = format!("{}/{}", names[0], repo);
+        log.record_scope(&[&scope]);
+    } else if !names.is_empty() {
+        log.record_scope(&names);
+    }
     let width = crate::report::width(config);
-    if !json_output {
+    if browse {
+        log.line(&format!(
+            "Engramma · check · {source} · {}",
+            config::short(dir)
+        ));
+    } else if !json_output {
         crate::report::header(
             &mut log,
             "check",
@@ -148,11 +242,13 @@ pub(crate) fn run(
             verbose,
         );
     }
-    let progress = crate::activity::Activity::new(config, style, json_output);
+    let progress = crate::activity::Activity::new(config, style, json_output || !interactive);
     let cancel = crate::cancellation::Cancellation::new()?;
     let browser = if browse {
         let selection = if names.is_empty() {
             "this computer and present workspaces".into()
+        } else if let Some(repo) = repo {
+            format!("{}/{}", names[0], repo)
         } else {
             names.join(" · ")
         };
@@ -166,7 +262,7 @@ pub(crate) fn run(
         None
     };
     let progress = progress.with_scan(browser.as_ref().map(crate::picker::ScanBrowser::progress));
-    let _cursor = crate::project_progress::Progress::start(progress.enabled());
+    let _cursor = crate::project_progress::Progress::start(progress.enabled() && !browse);
     let show_details = !json_output && !browse && verbose;
     let mut groups = Vec::new();
     let paths = progress.during("destinations", |detail| -> Result<_> {
@@ -186,8 +282,14 @@ pub(crate) fn run(
         }
         if !names.is_empty() && names != ["global"] {
             detail("Checking for conflicting paths");
-            let problems =
-                project_destinations::validate(dir, &names, config, &paths, &profile.agents)?;
+            let problems = project_destinations::validate_selected(
+                dir,
+                &names,
+                config,
+                &paths,
+                &profile.agents,
+                repo,
+            )?;
             if !problems.is_empty() {
                 groups.push(("destinations", problems));
             }
@@ -196,6 +298,9 @@ pub(crate) fn run(
     })?;
     if show_details && names != ["global"] && !names.is_empty() && groups.is_empty() {
         crate::report::block("destinations", "", &[], style, width, verbose, false);
+    }
+    if !select && check_computer && names != ["global"] {
+        log.record_scope(&names);
     }
     let destinations_ok = groups.iter().all(|(name, _)| *name != "destinations");
     let mut audits = Vec::new();
@@ -270,9 +375,13 @@ pub(crate) fn run(
         let mut repos = Vec::new();
         if refresh {
             for name in &names {
-                repos.extend(config::Workspace::repositories(
-                    &dir.join("workspaces").join(name),
-                )?);
+                repos.extend(
+                    config::Workspace::repositories(&dir.join("workspaces").join(name))?
+                        .into_iter()
+                        .filter(|candidate| {
+                            repo.is_none_or(|selected| candidate.folder == selected)
+                        }),
+                );
             }
         }
         if show_details && !names.is_empty() {
@@ -297,7 +406,7 @@ pub(crate) fn run(
         for &name in &names {
             cancel.check()?;
             let audit = progress.workspace(name, |activity| {
-                inspector.workspace_with_activity(name, None, activity)
+                inspector.workspace_with_activity(name, repo, activity)
             })?;
             if show_details {
                 crate::report::check_workspace(&audit, style, width, true, true);
@@ -374,10 +483,23 @@ pub(crate) fn run(
     } else {
         "repositories"
     };
-    let scope = format!(
-        "{computer}{} · {repositories} {repository_label}",
-        plural(workspaces, "workspace")
-    );
+    let scope = if let Some(repo) = repo {
+        format!("{}/{}", names[0], repo)
+    } else {
+        format!(
+            "{computer}{} · {repositories} {repository_label}",
+            plural(workspaces, "workspace")
+        )
+    };
+    let missing = if check_computer && names != ["global"] {
+        available
+            .iter()
+            .filter(|name| !names.contains(&name.as_str()))
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     if json_output {
         let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
             json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
@@ -412,12 +534,36 @@ pub(crate) fn run(
         crate::report::json_problems(&audits, style, verbose, width);
     } else {
         audits.extend(group_audits);
-        let browse_result = if let Some(browser) = browser {
-            crate::report::browse_findings(browser, &audits, &format!("{source} · {scope}"), style)
-        } else {
-            Ok(())
-        };
-        if !verbose || browse {
+        if let Some(browser) = browser {
+            cancel.check()?;
+            let browse_result = crate::report::browse_findings(
+                browser,
+                &audits,
+                &format!("{source} · {scope}"),
+                &missing,
+                &names,
+                verbose,
+                style,
+            );
+            let mut memory = crate::memory_report::MemoryReport::default();
+            for observation in audits.iter().flat_map(|audit| &audit.memory) {
+                memory.observe(observation, &mut log);
+            }
+            browse_result?;
+            println!(" Checked {scope}");
+            crate::report::summary_outcome(
+                &audits,
+                style,
+                &mut log,
+                false,
+                failed,
+                Some(elapsed),
+                false,
+                width,
+            );
+            return if failed { Err(Error::fail("")) } else { Ok(()) };
+        }
+        if !verbose {
             println!(" Checked {scope}");
             crate::report::summary_outcome(
                 &audits,
@@ -430,25 +576,19 @@ pub(crate) fn run(
                 width,
             );
         }
-        if check_computer && !args.contains(&"global") {
-            let missing = available
-                .iter()
-                .filter(|name| !audits.iter().any(|audit| &audit.name == *name))
-                .collect::<Vec<_>>();
-            if !missing.is_empty() {
+        if !missing.is_empty() {
+            println!(
+                "\n {} {}",
+                style.info(),
+                style.title("not yet on this computer")
+            );
+            for name in missing {
                 println!(
-                    "\n {} {}",
-                    style.info(),
-                    style.title("not yet on this computer")
+                    "     {}  {} {}",
+                    style.repo(name),
+                    style.arrow(),
+                    style.command(&format!("eng sync {name}"))
                 );
-                for name in missing {
-                    println!(
-                        "     {}  {} {}",
-                        style.repo(name),
-                        style.arrow(),
-                        style.command(&format!("eng sync {name}"))
-                    );
-                }
             }
         }
         if pending {
@@ -463,7 +603,7 @@ pub(crate) fn run(
         if verbose {
             memory.finish(&mut log);
         }
-        if verbose && !browse {
+        if verbose {
             crate::report::summary_outcome(
                 &audits,
                 style,
@@ -481,7 +621,6 @@ pub(crate) fn run(
         {
             println!(" {}", notice.message);
         }
-        browse_result?;
     }
     cancel.check()?;
     if failed { Err(Error::fail("")) } else { Ok(()) }

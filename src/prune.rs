@@ -111,15 +111,31 @@ fn published(git: &Repository<'_>, name: &str) -> Result<bool> {
     .is_some_and(|text| !text.is_empty()))
 }
 
+fn can_prompt(config: &Config, non_interactive: bool) -> bool {
+    !non_interactive
+        && config.get("prune") != "never"
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+}
+
+pub(crate) fn needs_prompt(
+    branches: &[Branch],
+    config: &Config,
+    requested: bool,
+    non_interactive: bool,
+) -> bool {
+    !requested && can_prompt(config, non_interactive) && branches.iter().any(|branch| branch.pushed)
+}
+
 pub(crate) fn apply(
     audit: &mut Audit,
     branches: &[Branch],
     config: &Config,
     requested: bool,
     non_interactive: bool,
-) -> Result<()> {
+) -> Result<usize> {
     if audit.stopped() {
-        return Ok(());
+        return Ok(0);
     }
     let mut candidates: BTreeMap<&str, Vec<&Branch>> = BTreeMap::new();
     for branch in branches {
@@ -134,12 +150,9 @@ pub(crate) fn apply(
         }
     }
     if candidates.is_empty() || audit.stopped() {
-        return Ok(());
+        return Ok(0);
     }
-    let interactive = !non_interactive
-        && config.get("prune") != "never"
-        && io::stdin().is_terminal()
-        && io::stdout().is_terminal();
+    let interactive = can_prompt(config, non_interactive);
     let choices = if requested {
         candidates.values().flatten().copied().collect::<Vec<_>>()
     } else if interactive {
@@ -163,7 +176,7 @@ pub(crate) fn apply(
                 let mut selected = Vec::new();
                 for (repo, branches) in candidates {
                     if audit.stopped() {
-                        return Ok(());
+                        return Ok(0);
                     }
                     if matches!(answer(&mut tty, &format!("{repo}: delete the local branches {}? [y/N]", names(&branches)))?.as_str(), "y" | "yes") {
                         selected.extend(branches);
@@ -188,8 +201,9 @@ pub(crate) fn apply(
                 audit.name
             ),
         );
-        return Ok(());
+        return Ok(0);
     };
+    let mut deleted = 0;
     for choice in choices {
         if audit.stopped() {
             break;
@@ -215,6 +229,7 @@ pub(crate) fn apply(
             .status()
             .is_ok_and(|status| status.success())
         {
+            deleted += 1;
             audit.notice(
                 None,
                 "done",
@@ -231,7 +246,7 @@ pub(crate) fn apply(
             );
         }
     }
-    Ok(())
+    Ok(deleted)
 }
 
 fn names(branches: &[&Branch]) -> String {

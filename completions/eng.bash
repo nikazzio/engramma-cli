@@ -76,14 +76,15 @@ _eng() {
 		else
 			case "${COMP_WORDS[offset]}" in
 				save) words+=" --require-push" ;;
-				sync) words+=" -v --verbose -n --dry-run --browse --path --repo -j --jobs --prune" ;;
+				sync) words+=" -v --verbose -n --dry-run --browse --select --path --repo -j --jobs --prune" ;;
 				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --session-start --integrations" ;;
 				detach)
 					words+=" -v --verbose -n --dry-run"
 					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
 					;;
 				init) words+=" -n --dry-run" ;;
-				check | global) words+=" -v --verbose --refresh --browse --json" ;;
+				check) words+=" -v --verbose --refresh --browse --select --repo --json" ;;
+				global) words+=" -v --verbose --refresh --browse --json" ;;
 				list) words+=" --json" ;;
 				search) words+=" --workspace --scope --limit --json" ;;
 				status) words+=" --browse --short -v --verbose" ;;
@@ -92,6 +93,8 @@ _eng() {
 		fi
 	elif ((COMP_CWORD == offset)); then
 		words="check sync setup init detach list tools integrations agents save note changes search diff resolve update new add log config status help global $workspaces"
+	elif [[ "${COMP_WORDS[offset]}" == log ]]; then
+		((COMP_CWORD == offset + 1)) && words="browse"
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then
 		words="all global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == tools ]]; then
