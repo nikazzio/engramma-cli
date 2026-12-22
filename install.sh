@@ -13,152 +13,25 @@ RELEASES_API="${ENGRAMMA_RELEASES_API:-https://api.github.com/repos/$REPO/releas
 DOWNLOADS="${ENGRAMMA_DOWNLOADS:-https://github.com/$REPO/releases/download}"
 PROGRAM_DIR="${ENGRAMMA_PROGRAM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/engramma/program}"
 RUN_SETUP=true
-ACTION=install
 
 fail() {
 	printf 'engramma install: %s\n' "$1" >&2
 	exit 1
 }
 
-# Keep this transaction in the installer so rollback works offline, even if
-# the newly installed executable cannot start.
-switch_program() {
-	python3 - "$PROGRAM_DIR" "$ACTION" "$1" <<'PYTHON'
-import ctypes
-import fcntl
-import os
-from pathlib import Path
-import re
-import signal
-import subprocess
-import sys
-import tempfile
-
-root, action, package = sys.argv[1:]
-active = Path(root).absolute()
-backup = active.with_name(active.name + "-bash-backup")
-restoring = action == "restore"
-commands = [Path.home() / ".local/bin" / name for name in ("eng", "engramma")]
-bash, rust = "bin/sync.sh", "bin/eng"
-old, new = (rust, bash) if restoring else (bash, rust)
-rename = ctypes.CDLL(None, use_errno=True).renameat2
-NOREPLACE, EXCHANGE = 1, 2
-
-
-def move(source, target, flags):
-    if rename(-100, os.fsencode(source), -100, os.fsencode(target), flags):
-        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()), str(target))
-
-
-def version(directory, executable):
-    if directory.is_symlink() or not directory.is_dir() or (directory / ".git").exists():
-        raise ValueError(f"Expected an installed release in {directory}")
-    binary = directory / executable
-    if not binary.is_file() or binary.is_symlink() or not os.access(binary, os.X_OK):
-        raise ValueError(f"Missing executable: {binary}")
-    value = (directory / "VERSION").read_text().strip()
-    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-beta\.\d+)?", value):
-        raise ValueError(f"Invalid VERSION in {directory}")
-    return value
-
-
-def verify(binary, expected):
-    result = subprocess.check_output([binary, "--version"], text=True, timeout=10)
-    if result.strip() != f"Engramma {expected}":
-        raise ValueError(f"Unexpected version from {binary}")
-
-
-def switch():
-    lock = os.open(active.parent, os.O_DIRECTORY)
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    current = version(active, old)
-    candidate = backup if restoring else Path(package)
-    expected = version(candidate, new)
-    verify(candidate / new, expected)
-    remaining = []
-    for link in commands:
-        if restoring and link.is_symlink() and link.readlink() == active / new:
-            continue
-        if not link.is_symlink() or link.readlink() != active / old:
-            raise ValueError(f"Expected {link} to point to {active / old}. Nothing changed.")
-        remaining.append(link)
-    # Prepare links on their own filesystem. Do not follow a link to a
-    # different installation or replace a file created during the switch.
-    tmp = Path(tempfile.mkdtemp(dir=commands[0].parent, prefix=".engramma-"))
-    try:
-        pending = []
-        for link in remaining:
-            staged = tmp / link.name
-            staged.symlink_to(active / new)
-            pending.append((link, staged))
-        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP, signal.SIGINT, signal.SIGTERM})
-        if not restoring:
-            move(candidate, backup, NOREPLACE)
-        changed = []
-        try:
-            for live, alternate in [(active, backup), *pending]:
-                move(live, alternate, EXCHANGE)
-                changed.append((live, alternate))
-                if live != active and alternate.readlink() != active / old:
-                    raise ValueError(f"{live} changed during migration")
-            for link in commands:
-                verify(link, expected)
-        except BaseException:
-            for live, alternate in reversed(changed):
-                move(live, alternate, EXCHANGE)
-            if not restoring:
-                move(backup, candidate, NOREPLACE)
-            raise
-    finally:
-        # Keep unexpected files for recovery even if rollback itself failed.
-        for _, staged in pending:
-            if staged.is_symlink() and staged.readlink() in (active / old, active / new):
-                staged.unlink()
-        if not any(tmp.iterdir()):
-            tmp.rmdir()
-    saved = backup
-    if restoring:
-        saved = Path(tempfile.mkdtemp(dir=active.parent, prefix=f"engramma-rust-{current}-")) / "program"
-        move(backup, saved, NOREPLACE)
-    print(f"Engramma {expected} active. Previous installation saved in {saved}.")
-
-
-try:
-    switch()
-except (OSError, ValueError, subprocess.SubprocessError) as error:
-    sys.exit(f"engramma install: {error}")
-PYTHON
-}
-
 for argument in "$@"; do
 	case "$argument" in
 		--no-setup) RUN_SETUP=false ;;
-		--migrate-bash | --restore-bash)
-			[[ "$ACTION" == install ]] || fail "choose only one migration action"
-			ACTION="${argument%-bash}"
-			ACTION="${ACTION#--}"
-			;;
-		*) fail "unknown option $argument (use --no-setup, --migrate-bash or --restore-bash)" ;;
+		*) fail "unknown option $argument (use --no-setup)" ;;
 	esac
 done
 
 ((BASH_VERSINFO[0] >= 5)) || fail "Bash 5 or later is required"
-if [[ "$ACTION" == restore ]]; then
-	switch_program ""
-	exit 0
-fi
 for command in curl python3 git sha256sum; do
 	command -v "$command" >/dev/null || fail "$command is required: install it and run the installer again"
 done
 
-if [[ "$ACTION" == migrate ]]; then
-	[[ -x "$PROGRAM_DIR/bin/sync.sh" && ! -e "$PROGRAM_DIR/bin/eng" ]] || fail "expected an installed Bash release"
-	[[ ! -e "$PROGRAM_DIR-bash-backup" && ! -L "$PROGRAM_DIR-bash-backup" ]] || fail "Bash backup already exists"
-elif [[ -e "$PROGRAM_DIR" || -L "$PROGRAM_DIR" ]]; then
-	if [[ -x "$PROGRAM_DIR/bin/sync.sh" && ! -e "$PROGRAM_DIR/bin/eng" ]]; then
-		printf 'Bash installation found. Run this installer with --migrate-bash to switch to Rust.\n'
-		exit 0
-	fi
+if [[ -e "$PROGRAM_DIR" || -L "$PROGRAM_DIR" ]]; then
 	printf 'Engramma is already installed in %s.\nTo update it: eng update\n' "$PROGRAM_DIR"
 	exit 0
 fi
@@ -236,10 +109,6 @@ then
 fi
 [[ "$(cat "$staging/unpacked/$stem/VERSION")" == "$version" ]] || fail "unexpected version in $package: nothing installed"
 [[ -x "$staging/unpacked/$stem/bin/eng" ]] || fail "executable missing from $package: nothing installed"
-if [[ "$ACTION" == migrate ]]; then
-	switch_program "$staging/unpacked/$stem"
-	exit 0
-fi
 mv -Tn -- "$staging/unpacked/$stem" "$PROGRAM_DIR"
 [[ ! -e "$staging/unpacked/$stem" ]] || fail "the installation directory appeared while downloading: nothing replaced"
 printf 'Engramma %s installed in %s.\n' "$version" "$PROGRAM_DIR"
