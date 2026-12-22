@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.0-beta.9](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.8...v0.1.0-beta.9) (2026-12-22)
+
+
+### 🐛 Bug Fixes
+
+* expose repository skills to Claude Code and report custom memory paths ([4de8c2e](https://github.com/nikazzio/engramma-cli/commit/4de8c2e489bf7e291d013ca6369d7980173b312e))
+* make Claude repository skills discoverable and simplify Linux compatibility checks ([eee8a9f](https://github.com/nikazzio/engramma-cli/commit/eee8a9f2eb6b9eab03b697a4b0a0abc2b185dcea))
+* preserve repository settings and reconcile private skill links safely ([0c11dcd](https://github.com/nikazzio/engramma-cli/commit/0c11dcd89b0a3fd31ddea7575428ff884bd8cf52))
+
 ## [0.1.0-beta.8](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.7...v0.1.0-beta.8) (2026-12-22)
 
 
