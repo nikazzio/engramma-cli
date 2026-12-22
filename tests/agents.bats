@@ -248,4 +248,26 @@ teardown() {
 	[ ! -L "$repo/.claude/skills/layout" ]
 	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = layout ]
 	[ -L "$repo/.agents/skills/layout" ]
+	"$SYNC" setup --agents claude,copilot >/dev/null
+	"$SYNC" sync demo >/dev/null
+	[ "$(readlink "$repo/.claude/skills/layout")" = "$NOTES/skills/alpha/layout" ]
+}
+
+@test "repository skill edits survive re-enabling Claude and stay out of worktree copies" {
+	local skill="$NOTES/skills/alpha/layout" repo="$WORKSPACE/alpha"
+	mkdir -p "$skill"
+	echo original >"$skill/SKILL.md"
+	"$SYNC" setup --agents claude,copilot >/dev/null
+	"$SYNC" sync demo >/dev/null
+	"$SYNC" setup --agents copilot >/dev/null
+	echo edited >"$repo/.claude/skills/layout/SKILL.md"
+	"$SYNC" setup --agents claude,copilot >/dev/null
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ ! -L "$repo/.claude/skills/layout" ]
+	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = edited ]
+	[ "$(cat "$skill/SKILL.md")" = original ]
+	run grep -Fx .claude/skills/layout "$repo/.worktreeinclude"
+	[ "$status" -eq 1 ]
+	grep -Fxq .agents/skills/layout "$repo/.worktreeinclude"
 }

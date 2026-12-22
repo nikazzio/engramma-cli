@@ -125,7 +125,7 @@ impl Detacher<'_> {
         }
         for skill in files(source) {
             if let Some(name) = skill.file_name().and_then(|name| name.to_str())
-                && valid_skill(name)
+                && repository_context::valid_skill(name)
                 && !skill.is_symlink()
                 && skill.join("SKILL.md").is_file()
             {
@@ -364,13 +364,6 @@ impl Detacher<'_> {
         }
         Ok(())
     }
-}
-
-fn valid_skill(name: &str) -> bool {
-    !name.is_empty()
-        && name.bytes().enumerate().all(|(i, byte)| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || (i > 0 && byte == b'-')
-        })
 }
 
 fn copy_link(link: &Path, target: &Path) -> io::Result<()> {

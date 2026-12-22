@@ -72,6 +72,8 @@ GitHub manages Copilot Memory by account and repository. Use `/memory` in an int
 
 Use `eng sync global` to link a new shared skill and `eng save global` to send it. Run `eng sync global` to remove the managed link of a shared skill deleted from the archive. Skills installed outside the archive can be listed in `skills-ignore.txt`. A tracked team skill keeps its place. Claude Code 2.1.355 discovered a linked repository skill under `.claude/skills/` at startup. A link under `.agents/skills/` alone did not register the skill. Run `eng sync <workspace>` after upgrading to add the Claude link.
 
+If `repo-files/<repo>/.claude` supplies the whole directory, Engramma keeps that directory intact and skips the nested Claude skill link. The same rule applies to `.agents`. A conflicting local skill stays out of the generated `.worktreeinclude`. When Claude is re-enabled, sync can reconnect an unchanged copy at a previously excluded skill path. If you edited the copy, compare it with the archive before moving it aside. Removing a skill directory from the archive retires only untracked, locally excluded links that still point to that missing directory. Use `eng sync <workspace> --dry-run` to preview removals.
+
 ## Integrations
 
 List active tools in `global/integrations.txt`, one per line: `<name> [hooks=<text>]  # how to install it`. `eng integrations` shows their state.

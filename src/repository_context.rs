@@ -424,6 +424,63 @@ pub(crate) fn trim_newlines(bytes: &[u8]) -> &[u8] {
     &bytes[..length]
 }
 
+pub(crate) fn valid_skill(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().enumerate().all(|(i, byte)| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || (i > 0 && byte == b'-')
+        })
+}
+
+fn retire_missing_skills(
+    audit: &mut Audit,
+    git: &Repository<'_>,
+    repo: &Path,
+    name: &str,
+    source: &Path,
+    root: &str,
+    patterns: &str,
+) -> Result<()> {
+    let parent = repo.join(root);
+    let prefix = format!("/{root}/skills/");
+    for skill in patterns
+        .lines()
+        .filter_map(|line| line.strip_prefix(&prefix))
+        .filter(|skill| valid_skill(skill))
+    {
+        let target = source.join(skill);
+        let component = format!("{root}/skills/{skill}");
+        let link = repo.join(&component);
+        let stale = || {
+            !parent.is_symlink()
+                && !parent.join("skills").is_symlink()
+                && fs::read_link(&link).is_ok_and(|path| path == target)
+                && target
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        };
+        if !stale() || audit.stopped() {
+            continue;
+        }
+        let (status, action) = if untracked(git, &component)? != Some(true) {
+            (
+                "problem",
+                "cannot verify a private skill link, leaving it untouched",
+            )
+        } else {
+            match audit.mode {
+                Mode::Check => ("problem", "skill removed from archive, run eng sync"),
+                Mode::Dry => ("planned", "would remove broken skill link"),
+                Mode::Apply if !audit.stopped() && stale() && fs::remove_file(&link).is_ok() => {
+                    ("done", "removed broken skill link")
+                }
+                Mode::Apply => ("problem", "could not remove broken skill link"),
+            }
+        };
+        audit.notice(Some(name), status, format!("{component}: {action}"));
+    }
+    Ok(())
+}
+
 pub(crate) fn inspect(
     audit: &mut Audit,
     archive: &Path,
@@ -470,17 +527,29 @@ pub(crate) fn inspect(
             }
         }
     }
+    let personal = notes.join("repo-files").join(name);
+    let source = notes.join("skills").join(name);
+    let roots: Vec<_> = crate::project_destinations::skill_roots(agents, &personal).collect();
+    let patterns = exclusions
+        .and_then(|path| storage::Snapshot::read(path).ok())
+        .and_then(|snapshot| {
+            snapshot
+                .bytes()
+                .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+        })
+        .unwrap_or_default();
     if agents.selected.as_deref() != Some("none") {
-        for target in files(&notes.join("skills").join(name)) {
+        for root in &roots {
+            retire_missing_skills(audit, &git, repo, name, &source, root, &patterns)?;
+        }
+        for target in files(&source) {
             let Some(skill) = target.file_name().and_then(|file| file.to_str()) else {
                 continue;
             };
             if skill.starts_with('.') || target.is_symlink() || !target.join("SKILL.md").is_file() {
                 continue;
             }
-            if !skill.bytes().enumerate().all(|(index, b)| {
-                b.is_ascii_lowercase() || b.is_ascii_digit() || (index > 0 && b == b'-')
-            }) {
+            if !valid_skill(skill) {
                 audit.notice(
                     Some(name),
                     "problem",
@@ -488,7 +557,16 @@ pub(crate) fn inspect(
                 );
                 continue;
             }
-            for root in crate::project_destinations::skill_roots(agents) {
+            if agent(agents, "claude") && !roots.contains(&".claude") {
+                audit.notice(
+                    Some(name),
+                    "info",
+                    format!(
+                        "{skill}: repo-files manages .claude, skipping the native Claude skill link"
+                    ),
+                );
+            }
+            for root in &roots {
                 links.push((
                     target.clone(),
                     format!("{root}/skills/{skill}"),
@@ -497,7 +575,7 @@ pub(crate) fn inspect(
             }
         }
     }
-    for target in files(&notes.join("repo-files").join(name)) {
+    for target in files(&personal) {
         let Some(component) = target.file_name().and_then(|file| file.to_str()) else {
             continue;
         };
@@ -509,7 +587,9 @@ pub(crate) fn inspect(
         if audit.stopped() {
             return Ok(());
         }
-        let skill_root = crate::project_destinations::skill_roots(agents)
+        let skill_root = roots
+            .iter()
+            .copied()
             .find(|root| component.starts_with(&format!("{root}/skills/")));
         let skill = skill_root.is_some();
         let shared = matches!(
@@ -517,7 +597,7 @@ pub(crate) fn inspect(
             ".engramma-notes.md" | ".engramma-workspace.md"
         );
         let link = repo.join(&component);
-        include_candidates.push(component.clone());
+
         if skill_root.is_some_and(|root| {
             repo.join(root).is_symlink() || repo.join(root).join("skills").is_symlink()
         }) {
@@ -537,7 +617,14 @@ pub(crate) fn inspect(
                 format!("{component}: tracked in the repo, not linking it")
             };
             audit.notice(Some(name), "problem", message);
-        } else if skill && link.exists() && !link.is_symlink() {
+        } else if skill
+            && link.exists()
+            && !link.is_symlink()
+            && !(patterns
+                .lines()
+                .any(|line| line.strip_prefix('/') == Some(&component))
+                && crate::link_install::identical_directory(&link, &target))
+        {
             audit.notice(
                 Some(name),
                 "problem",
@@ -567,6 +654,12 @@ pub(crate) fn inspect(
             );
         } else if excluded(audit, name, &format!("/{component}"), exclusions) {
             audit.link(archive, &target, &link, Some(name), &label, false);
+            if !skill
+                || audit.mode != Mode::Apply
+                || fs::read_link(&link).is_ok_and(|path| path == target)
+            {
+                include_candidates.push(component);
+            }
         }
     }
     let exclude_manifest = storage::read_optional(&notes.join("excludes.txt"))?;

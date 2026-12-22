@@ -1573,3 +1573,59 @@ GIT
 	[[ "$output" != *example-location* ]]
 	[ "$(cat "$settings")" = '{"autoMemoryDirectory":"/private/example-location"}' ]
 }
+
+@test "repository skills respect a whole .claude directory on first sync and upgrade" {
+	local repo="$WORKSPACE/alpha" personal="$NOTES/repo-files/alpha/.claude"
+	mkdir -p "$personal" "$NOTES/skills/alpha/layout"
+	echo '{}' >"$personal/settings.local.json"
+	echo sample >"$NOTES/skills/alpha/layout/SKILL.md"
+	for pass in first existing; do
+		run "$SYNC" sync demo
+		[ "$status" -eq 0 ]
+		[ "$(readlink "$repo/.claude")" = "$personal" ]
+		[ "$(cat "$repo/.claude/settings.local.json")" = '{}' ]
+		[ ! -e "$personal/skills" ]
+		[ -L "$repo/.agents/skills/layout" ]
+		grep -Fxq .claude "$repo/.worktreeinclude"
+		run grep -Fx .claude/skills/layout "$repo/.worktreeinclude"
+		[ "$status" -eq 1 ]
+	done
+}
+
+@test "repository skill conflicts do not add private local directories to worktreeinclude" {
+	local repo="$WORKSPACE/alpha"
+	"$SYNC" sync demo >/dev/null
+	mkdir -p "$repo/.claude/skills/layout" "$NOTES/skills/alpha/layout"
+	echo local >"$repo/.claude/skills/layout/SKILL.md"
+	echo archived >"$NOTES/skills/alpha/layout/SKILL.md"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = local ]
+	run grep -Fx .claude/skills/layout "$repo/.worktreeinclude"
+	[ "$status" -eq 1 ]
+	grep -Fxq .agents/skills/layout "$repo/.worktreeinclude"
+}
+
+@test "removed repository skills retire only private links to missing archive directories" {
+	local repo="$WORKSPACE/alpha" root="$WORKSPACE/alpha/.claude/skills"
+	for skill in layout foreign tracked; do
+		mkdir -p "$NOTES/skills/alpha/$skill"
+		echo sample >"$NOTES/skills/alpha/$skill/SKILL.md"
+	done
+	"$SYNC" sync demo >/dev/null
+	ln -sfn "$TEST_ROOT/missing" "$root/foreign"
+	git -C "$repo" add -f .claude/skills/tracked
+	git -C "$repo" commit -qm "test: protect tracked link"
+	mv "$NOTES/skills/alpha" "$TEST_ROOT/saved"
+	run "$SYNC" sync demo --dry-run
+	[[ "$output" == *"would remove broken skill link"* ]]
+	[ -L "$root/layout" ]
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ ! -L "$root/layout" ]
+	[ ! -L "$repo/.agents/skills/layout" ]
+	[ "$(readlink "$root/foreign")" = "$TEST_ROOT/missing" ]
+	[ -L "$root/tracked" ]
+	run grep -Fx .claude/skills/layout "$repo/.worktreeinclude"
+	[ "$status" -eq 1 ]
+}

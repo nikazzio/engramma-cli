@@ -120,6 +120,12 @@ fn ensure_archive_path(archive: &Path, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+pub(crate) fn identical_directory(local: &Path, target: &Path) -> bool {
+    local.is_dir()
+        && !local.is_symlink()
+        && checked("diff", &["-qr", "--no-dereference"], &[local, target]).is_ok()
+}
+
 fn checked(command: &str, args: &[&str], paths: &[&Path]) -> io::Result<()> {
     let status = Command::new(command)
         .args(args)
