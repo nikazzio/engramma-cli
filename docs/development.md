@@ -82,6 +82,8 @@ Installer tests verify switching both command links, restoring offline, and pres
 
 ## Optional native memory verification
 
+Run `bash scripts/check-claude.sh` with Claude Code installed to check native startup in a temporary Git repository and worktree. It uses a dummy key and a loopback endpoint to inspect skill discovery and memory paths before model inference. The probe depends on the debug output format tested with Claude Code 2.1.355. It does not verify recall.
+
 Use two independent authenticated Claude profiles on Linux or WSL, A and B, with separate HOME and XDG directories. Use identical Claude profile locations for `CLAUDE_CONFIG_DIR` and `ENGRAMMA_CLAUDE_HOME` within each environment.
 
 1. Set up both with the same private test archive. On A choose `eng setup --agents claude --claude-memory on` and sync a workspace containing one sample repository.
@@ -100,7 +102,7 @@ On both test profiles, verify that a new session reads a team rule, a personal n
 
 PRs and pushes to `main` run lint and Python unit tests on Ubuntu 24.04, validate repository workflows and secrets, and build the documentation. The lint job checks shell scripts, completions and Python sources. The repository checks cache pinned tools by installer and lockfile version.
 
-Code PRs build and verify native x86-64 and ARM64 musl packages on Ubuntu 24.04 and run Rust and Bats tests on x86-64. Pushes to `main` also run Bats with the packaged executable on Ubuntu 22.04. Documentation-only PRs keep the required checks and skip the CLI build and package tests. Release CI verifies both architecture packages and publishes their checksums together.
+Code PRs build and verify native x86-64 and ARM64 musl packages on Ubuntu 24.04 and run Rust and Bats tests on x86-64. On code PRs and pushes to `main`, Ubuntu 22.04 downloads the same x86-64 package and checksums from the 24.04 job. It verifies installation, setup and one workspace sync with a temporary local remote. The full x86-64 Bats suite runs only on 24.04. Documentation-only PRs keep the required checks and skip the CLI build and package tests. Release CI verifies both architecture packages and publishes their checksums together.
 
 Releases are automated with release-please. Commit messages follow Conventional Commits: `feat`, `fix`, `perf`, and `refactor` appear in the changelog, other types are hidden. After each merge to `main`, release-please updates a release PR that updates `VERSION`, the Cargo package and lockfile, and the release manifest, and adds the changelog entry. Versions stay in the `0.1.0-beta.N` series.
 

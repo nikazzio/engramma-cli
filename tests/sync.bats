@@ -1105,11 +1105,15 @@ EOF
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	[ -L "$WORKSPACE/beta/.agents/skills/layout" ]
+	[ "$(readlink "$WORKSPACE/beta/.claude/skills/layout")" = "$NOTES/skills/beta/layout" ]
+	[ ! -e "$WORKSPACE/alpha/.claude/skills/layout" ]
 	[ ! -e "$WORKSPACE/alpha/.agents/skills/layout" ]
 	[ -z "$(git -C "$WORKSPACE/beta" status --porcelain)" ]
 	run "$SYNC" detach demo
 	[ "$status" -eq 0 ]
 	[ ! -L "$WORKSPACE/beta/.agents/skills/layout" ]
+	[ ! -L "$WORKSPACE/beta/.claude/skills/layout" ]
+	[ "$(cat "$WORKSPACE/beta/.claude/skills/layout/SKILL.md")" = Layout ]
 	[ "$(cat "$WORKSPACE/beta/.agents/skills/layout/SKILL.md")" = Layout ]
 }
 
@@ -1121,7 +1125,7 @@ EOF
 	[ "$status" -eq 0 ]
 
 	local include="$WORKSPACE/alpha/.worktreeinclude" entry
-	[ "$(sed -n 2,\$p "$include")" = "$(printf '%s\n' CLAUDE.local.md .agents/skills/layout .env)" ]
+	[ "$(sed -n 2,\$p "$include")" = "$(printf '%s\n' CLAUDE.local.md .agents/skills/layout .claude/skills/layout .env)" ]
 	while read -r entry; do
 		[[ "$entry" == '#'* ]] || git -C "$WORKSPACE/alpha" check-ignore -q -- "$entry"
 	done <"$include"
@@ -1540,4 +1544,88 @@ GIT
 	[ "$status" -eq 1 ]
 	[ "$(cat "$WORKSPACE/CLAUDE.local.md")" = personal ]
 	[ "$(cat "$NOTES/AGENTS.md")" = 'new rules' ]
+}
+
+@test "Claude repository skills preserve team files and reject linked parents" {
+	"$SYNC" sync demo >/dev/null
+	local repo="$WORKSPACE/alpha"
+	mkdir -p "$repo/.claude/skills/layout" "$NOTES/skills/alpha/layout" "$TEST_ROOT/outside"
+	echo team >"$repo/.claude/skills/layout/SKILL.md"
+	echo private >"$NOTES/skills/alpha/layout/SKILL.md"
+	git -C "$repo" add -f .claude
+	git -C "$repo" commit -qm "test: team skill"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = team ]
+	mv "$repo/.claude" "$TEST_ROOT/team"
+	ln -s "$TEST_ROOT/outside" "$repo/.claude"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ ! -e "$TEST_ROOT/outside/skills" ]
+}
+
+@test "check warns about autoMemoryDirectory without exposing the configured path" {
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json"
+	echo '{"autoMemoryDirectory":"/private/example-location"}' >"$settings"
+	run "$SYNC" check --json
+	[[ "$output" == *autoMemoryDirectory* ]]
+	[[ "$output" != *example-location* ]]
+	[ "$(cat "$settings")" = '{"autoMemoryDirectory":"/private/example-location"}' ]
+}
+
+@test "repository skills respect a whole .claude directory on first sync and upgrade" {
+	local repo="$WORKSPACE/alpha" personal="$NOTES/repo-files/alpha/.claude"
+	mkdir -p "$personal" "$NOTES/skills/alpha/layout"
+	echo '{}' >"$personal/settings.local.json"
+	echo sample >"$NOTES/skills/alpha/layout/SKILL.md"
+	for pass in first existing; do
+		run "$SYNC" sync demo
+		[ "$status" -eq 0 ]
+		[ "$(readlink "$repo/.claude")" = "$personal" ]
+		[ "$(cat "$repo/.claude/settings.local.json")" = '{}' ]
+		[ ! -e "$personal/skills" ]
+		[ -L "$repo/.agents/skills/layout" ]
+		grep -Fxq .claude "$repo/.worktreeinclude"
+		run grep -Fx .claude/skills/layout "$repo/.worktreeinclude"
+		[ "$status" -eq 1 ]
+	done
+}
+
+@test "repository skill conflicts do not add private local directories to worktreeinclude" {
+	local repo="$WORKSPACE/alpha"
+	"$SYNC" sync demo >/dev/null
+	mkdir -p "$repo/.claude/skills/layout" "$NOTES/skills/alpha/layout"
+	echo local >"$repo/.claude/skills/layout/SKILL.md"
+	echo archived >"$NOTES/skills/alpha/layout/SKILL.md"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = local ]
+	run grep -Fx .claude/skills/layout "$repo/.worktreeinclude"
+	[ "$status" -eq 1 ]
+	grep -Fxq .agents/skills/layout "$repo/.worktreeinclude"
+}
+
+@test "removed repository skills retire only private links to missing archive directories" {
+	local repo="$WORKSPACE/alpha" root="$WORKSPACE/alpha/.claude/skills"
+	for skill in layout foreign tracked; do
+		mkdir -p "$NOTES/skills/alpha/$skill"
+		echo sample >"$NOTES/skills/alpha/$skill/SKILL.md"
+	done
+	"$SYNC" sync demo >/dev/null
+	ln -sfn "$TEST_ROOT/missing" "$root/foreign"
+	git -C "$repo" add -f .claude/skills/tracked
+	git -C "$repo" commit -qm "test: protect tracked link"
+	mv "$NOTES/skills/alpha" "$TEST_ROOT/saved"
+	run "$SYNC" sync demo --dry-run
+	[[ "$output" == *"would remove broken skill link"* ]]
+	[ -L "$root/layout" ]
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ ! -L "$root/layout" ]
+	[ ! -L "$repo/.agents/skills/layout" ]
+	[ "$(readlink "$root/foreign")" = "$TEST_ROOT/missing" ]
+	[ -L "$root/tracked" ]
+	run grep -Fx .claude/skills/layout "$repo/.worktreeinclude"
+	[ "$status" -eq 1 ]
 }

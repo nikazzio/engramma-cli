@@ -117,6 +117,24 @@ impl Detacher<'_> {
         Ok(())
     }
 
+    fn repo_skills(&mut self, repo: &Path, source: &Path, root: &str) -> Result<()> {
+        let parent = repo.join(root);
+        let skills = parent.join("skills");
+        if parent.is_symlink() || skills.is_symlink() {
+            return Ok(());
+        }
+        for skill in files(source) {
+            if let Some(name) = skill.file_name().and_then(|name| name.to_str())
+                && repository_context::valid_skill(name)
+                && !skill.is_symlink()
+                && skill.join("SKILL.md").is_file()
+            {
+                self.link(&skills.join(name), name, Some(&skill), Some(repo))?;
+            }
+        }
+        Ok(())
+    }
+
     fn note(&mut self, repo: &Path, notes: &Path, name: &str) -> Result<()> {
         let note = notes.join("repo-notes").join(format!("{name}.md"));
         let file = repo.join("CLAUDE.local.md");
@@ -202,21 +220,8 @@ impl Detacher<'_> {
             ] {
                 self.link(&path.join(file), label, None, Some(&path))?;
             }
-            if !path.join(".agents").is_symlink() && !path.join(".agents/skills").is_symlink() {
-                for skill in files(&notes.join("skills").join(&repo.folder)) {
-                    let Some(name) = skill.file_name().and_then(|name| name.to_str()) else {
-                        continue;
-                    };
-                    if !skill.is_symlink() && skill.join("SKILL.md").is_file() && valid_skill(name)
-                    {
-                        self.link(
-                            &path.join(".agents/skills").join(name),
-                            name,
-                            Some(&skill),
-                            Some(&path),
-                        )?;
-                    }
-                }
+            for root in [".agents", ".claude"] {
+                self.repo_skills(&path, &notes.join("skills").join(&repo.folder), root)?;
             }
             for file in files(&notes.join("repo-files").join(&repo.folder)) {
                 if let Some(name) = file.file_name()
@@ -359,13 +364,6 @@ impl Detacher<'_> {
         }
         Ok(())
     }
-}
-
-fn valid_skill(name: &str) -> bool {
-    !name.is_empty()
-        && name.bytes().enumerate().all(|(i, byte)| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || (i > 0 && byte == b'-')
-        })
 }
 
 fn copy_link(link: &Path, target: &Path) -> io::Result<()> {
@@ -846,21 +844,18 @@ pub(crate) fn profile_transition(
                 }
                 if shared {
                     entries.extend([".agents", "AGENTS.md", "AGENTS.override.md"]);
-                    for skill in files(&notes.join("skills").join(&repo.folder)) {
-                        if let Some(name) = skill.file_name().and_then(|name| name.to_str())
-                            && valid_skill(name)
-                            && skill.join("SKILL.md").is_file()
-                            && !root.join(".agents").is_symlink()
-                            && !root.join(".agents/skills").is_symlink()
-                        {
-                            change.link(
-                                &root.join(".agents/skills").join(name),
-                                name,
-                                Some(&skill),
-                                Some(&root),
-                            )?;
-                        }
-                    }
+                    change.repo_skills(
+                        &root,
+                        &notes.join("skills").join(&repo.folder),
+                        ".agents",
+                    )?;
+                }
+                if disabled.contains("claude") {
+                    change.repo_skills(
+                        &root,
+                        &notes.join("skills").join(&repo.folder),
+                        ".claude",
+                    )?;
                 }
                 for file in entries {
                     change.link(

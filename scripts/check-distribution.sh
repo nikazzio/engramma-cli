@@ -43,3 +43,17 @@ if grep -q INTERP "$staging/program-headers"; then exit 1; fi
 "${isolated[@]}" "$binary" setup --agents none --non-interactive --plain
 test "$(readlink "$staging/home/.local/bin/eng")" = "$binary"
 test "$(readlink "$staging/home/.local/bin/engramma")" = "$binary"
+
+# Exercise the installed executable with a local repository and no network access.
+"${isolated[@]}" git init -q --bare "$staging/remote.git"
+"${isolated[@]}" git -C "$staging/archive" remote add origin "$staging/remote.git"
+"${isolated[@]}" git -C "$staging/archive" push -qu origin HEAD
+seed="$staging/seed"
+"${isolated[@]}" git init -q -b main "$seed"
+echo sample >"$seed/README.md"
+"${isolated[@]}" git -C "$seed" add README.md
+"${isolated[@]}" git -C "$seed" commit -qm "test: seed compatibility workspace"
+mkdir -p "$staging/archive/workspaces/demo"
+printf 'sample %s main\n' "$seed" >"$staging/archive/workspaces/demo/repos.txt"
+"${isolated[@]}" "$binary" sync demo --non-interactive --plain
+cmp "$seed/README.md" "$staging/home/workspace/demo/sample/README.md"

@@ -58,11 +58,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
-      RUN_CLI_TESTS: ${{ github.event_name != 'pull_request' || (matrix.os != 'ubuntu-22.04' && needs.lint-and-unit.outputs.docs-only != 'true') }}
+      RUN_CLI_TESTS: ${{ github.event_name != 'pull_request' || needs.lint-and-unit.outputs.docs-only != 'true' }}
       TARGET: ${{ matrix.os == 'ubuntu-24.04-arm' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
     steps:
       # Preserve the named, required status checks on every pull request.
@@ -100,8 +100,6 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
-      - if: env.RUN_CLI_TESTS == 'true' && matrix.os == 'ubuntu-22.04'
-        run: make test-python
       - name: Build and verify the distribution
         if: env.RUN_CLI_TESTS == 'true'
         run: |
@@ -116,6 +114,44 @@ jobs:
       - name: Run CLI acceptance tests
         if: env.RUN_CLI_TESTS == 'true' && matrix.os != 'ubuntu-24.04-arm'
         run: ENG_TEST_BINARY="$PWD/dist/engramma-$(cat VERSION)-$TARGET/bin/eng" make test-bats
+
+      - name: Share the verified x86-64 package
+        if: env.RUN_CLI_TESTS == 'true' && matrix.os == 'ubuntu-24.04'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: compatibility-x86-64
+          path: |
+            dist/*-x86_64-unknown-linux-musl.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  compatibility:
+    name: Tests (ubuntu-22.04)
+    needs: [lint-and-unit, tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Record skipped compatibility check
+        if: needs.lint-and-unit.outputs.docs-only == 'true'
+        run: echo 'Documentation-only changes do not produce a package.'
+      - name: Require successful package checks
+        if: needs.tests.result != 'success' || needs.lint-and-unit.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.lint-and-unit.outputs.docs-only != 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.lint-and-unit.outputs.docs-only != 'true'
+        with:
+          name: compatibility-x86-64
+          path: dist
+      - name: Install, configure and sync the Ubuntu 24.04 package
+        if: needs.lint-and-unit.outputs.docs-only != 'true'
+        run: bash scripts/check-distribution.sh x86_64-unknown-linux-musl
 
   contracts:
     name: Contracts and repository checks

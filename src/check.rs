@@ -12,6 +12,23 @@ use crate::{
 use serde_json::json;
 use std::path::Path;
 
+fn check_memory_directory(audit: &mut Audit) {
+    let file = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
+    if file.is_file()
+        && let Ok(bytes) = std::fs::read(file)
+        && let Ok(settings) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        && settings["autoMemoryDirectory"]
+            .as_str()
+            .is_some_and(|path| !path.trim().is_empty())
+    {
+        audit.notice(
+            None,
+            "warning",
+            "Claude Code sets autoMemoryDirectory. Check /memory before relying on sync. Engramma manages only the default project memory directories.",
+        );
+    }
+}
+
 pub(crate) fn run(
     explicit: Option<&str>,
     args: &[&str],
@@ -352,6 +369,9 @@ pub(crate) fn run(
                     )?;
                     if crate::project_destinations::agent(&profile.agents, "claude") {
                         let start = inspection.audit.items.len();
+                        if profile.agents.claude_memory {
+                            check_memory_directory(&mut inspection.audit);
+                        }
                         crate::session::inspect(
                             &mut inspection.audit,
                             dir,
