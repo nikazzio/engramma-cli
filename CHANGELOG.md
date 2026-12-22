@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.0-beta.8](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.7...v0.1.0-beta.8) (2026-12-22)
+
+
+### ✨ Features
+
+* add an interactive sync preview ([f66e5bb](https://github.com/nikazzio/engramma-cli/commit/f66e5bbb4727a6223eb5b2dc8fed69e7d8676771))
+* add browsable check diagnostics and refine terminal output ([1d21c7b](https://github.com/nikazzio/engramma-cli/commit/1d21c7b1721cadfd17fbcac9406fad4711ec169f))
+* add check browser breadcrumbs and arrow navigation ([3668b2b](https://github.com/nikazzio/engramma-cli/commit/3668b2b42505a4e4f3ad093efae10fdefa03818f))
+* add terminal home, workspace reports, and log history ([ef61dd8](https://github.com/nikazzio/engramma-cli/commit/ef61dd8747fd9975c16fc8ea87c7905783db9355))
+* keep check scanning and browsing on one screen ([f38c23c](https://github.com/nikazzio/engramma-cli/commit/f38c23cd46b34415665e34cdeb0938e6c70985e4))
+* make diagnostics browsable and refine terminal UX ([1c77731](https://github.com/nikazzio/engramma-cli/commit/1c77731e1499c09e5e1b61cd943b32f3ccd8e0e7))
+* show severity and checkout details in check browser ([31f564d](https://github.com/nikazzio/engramma-cli/commit/31f564d34596f97425ee32d52b836614ba5a3f3f))
+
+
+### 🐛 Bug Fixes
+
+* keep archive send arguments within lint limit ([3ab7bbd](https://github.com/nikazzio/engramma-cli/commit/3ab7bbd4863c509bd9f56e47385e7c03ed7e8cec))
+* keep progress within the terminal width ([259084b](https://github.com/nikazzio/engramma-cli/commit/259084b6adcc61f0c252d18cdd46f7896aa2ff54))
+* preserve terminal sync and report outcomes ([c3a6c37](https://github.com/nikazzio/engramma-cli/commit/c3a6c37c4f0c8881b34e204cb1562cb7ea71ea44))
+* report why the Node version check failed ([8248680](https://github.com/nikazzio/engramma-cli/commit/82486809e54094fa60a4fa2c7e6fa56c95068ca9))
+* stop sync safely and clarify CLI feedback ([8a118eb](https://github.com/nikazzio/engramma-cli/commit/8a118eb8d7a2c1f91a61be1477095fb737bc8b77))
+
 ## [0.1.0-beta.7](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.6...v0.1.0-beta.7) (2026-12-21)
 
 
