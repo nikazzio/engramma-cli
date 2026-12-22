@@ -1105,11 +1105,15 @@ EOF
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	[ -L "$WORKSPACE/beta/.agents/skills/layout" ]
+	[ "$(readlink "$WORKSPACE/beta/.claude/skills/layout")" = "$NOTES/skills/beta/layout" ]
+	[ ! -e "$WORKSPACE/alpha/.claude/skills/layout" ]
 	[ ! -e "$WORKSPACE/alpha/.agents/skills/layout" ]
 	[ -z "$(git -C "$WORKSPACE/beta" status --porcelain)" ]
 	run "$SYNC" detach demo
 	[ "$status" -eq 0 ]
 	[ ! -L "$WORKSPACE/beta/.agents/skills/layout" ]
+	[ ! -L "$WORKSPACE/beta/.claude/skills/layout" ]
+	[ "$(cat "$WORKSPACE/beta/.claude/skills/layout/SKILL.md")" = Layout ]
 	[ "$(cat "$WORKSPACE/beta/.agents/skills/layout/SKILL.md")" = Layout ]
 }
 
@@ -1121,7 +1125,7 @@ EOF
 	[ "$status" -eq 0 ]
 
 	local include="$WORKSPACE/alpha/.worktreeinclude" entry
-	[ "$(sed -n 2,\$p "$include")" = "$(printf '%s\n' CLAUDE.local.md .agents/skills/layout .env)" ]
+	[ "$(sed -n 2,\$p "$include")" = "$(printf '%s\n' CLAUDE.local.md .agents/skills/layout .claude/skills/layout .env)" ]
 	while read -r entry; do
 		[[ "$entry" == '#'* ]] || git -C "$WORKSPACE/alpha" check-ignore -q -- "$entry"
 	done <"$include"
@@ -1540,4 +1544,32 @@ GIT
 	[ "$status" -eq 1 ]
 	[ "$(cat "$WORKSPACE/CLAUDE.local.md")" = personal ]
 	[ "$(cat "$NOTES/AGENTS.md")" = 'new rules' ]
+}
+
+@test "Claude repository skills preserve team files and reject linked parents" {
+	"$SYNC" sync demo >/dev/null
+	local repo="$WORKSPACE/alpha"
+	mkdir -p "$repo/.claude/skills/layout" "$NOTES/skills/alpha/layout" "$TEST_ROOT/outside"
+	echo team >"$repo/.claude/skills/layout/SKILL.md"
+	echo private >"$NOTES/skills/alpha/layout/SKILL.md"
+	git -C "$repo" add -f .claude
+	git -C "$repo" commit -qm "test: team skill"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = team ]
+	mv "$repo/.claude" "$TEST_ROOT/team"
+	ln -s "$TEST_ROOT/outside" "$repo/.claude"
+	run "$SYNC" sync demo
+	[ "$status" -eq 1 ]
+	[ ! -e "$TEST_ROOT/outside/skills" ]
+}
+
+@test "check warns about autoMemoryDirectory without exposing the configured path" {
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json"
+	echo '{"autoMemoryDirectory":"/private/example-location"}' >"$settings"
+	run "$SYNC" check --json
+	[[ "$output" == *autoMemoryDirectory* ]]
+	[[ "$output" != *example-location* ]]
+	[ "$(cat "$settings")" = '{"autoMemoryDirectory":"/private/example-location"}' ]
 }

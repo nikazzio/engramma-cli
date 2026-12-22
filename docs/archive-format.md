@@ -28,7 +28,7 @@ Use one record per line with space-separated fields. Blank lines and lines start
 | `excludes.txt` | `<repo> <pattern>` entries for Git’s local excludes |
 | `repo-notes/<repo>.md` | Personal repository notes, imported by Claude through `CLAUDE.local.md` |
 | `repo-files/<repo>/<file>` | Personal files linked into the repository |
-| `skills/<repo>/<skill>/` | Repository skills, linked into `.agents/skills/` |
+| `skills/<repo>/<skill>/` | Repository skills, linked into `.agents/skills/` and also `.claude/skills/` when Claude is enabled |
 | `workspace-memory.txt` | `on` (default) or `off` for memory linked at the workspace root |
 | `memory/_workspace/` | Claude memory for the workspace directory |
 | `memory/<repo>/` | Claude memory for a repository |

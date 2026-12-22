@@ -316,7 +316,13 @@ impl Scan<'_> {
                     && !source.is_symlink()
                     && source.join("SKILL.md").is_file()
                 {
-                    self.claim(owner, &repo.join(".agents/skills").join(name), Kind::Link)?;
+                    for root in skill_roots(agents) {
+                        self.claim(
+                            owner,
+                            &repo.join(root).join("skills").join(name),
+                            Kind::Link,
+                        )?;
+                    }
                 }
             }
         }
@@ -382,6 +388,10 @@ pub(crate) fn agent(profile: &AgentProfile, agent: &str) -> bool {
         .map_or(agent == "claude", |names| {
             names.split(',').any(|name| name == agent)
         })
+}
+
+pub(crate) fn skill_roots(agents: &AgentProfile) -> impl Iterator<Item = &'static str> {
+    std::iter::once(".agents").chain(agent(agents, "claude").then_some(".claude"))
 }
 
 pub(crate) fn workspace_rules_for_claude(agents: &AgentProfile, notes: &Path) -> bool {

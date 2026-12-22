@@ -232,3 +232,20 @@ teardown() {
 	run "$SYNC" agents
 	[[ "$output" == *"codex    active"* && "$output" == *"claude   disabled"* ]]
 }
+
+@test "repository skill links follow Claude selection without removing shared skills" {
+	mkdir -p "$NOTES/skills/alpha/layout"
+	echo layout >"$NOTES/skills/alpha/layout/SKILL.md"
+	"$SYNC" setup --agents copilot >/dev/null
+	"$SYNC" sync demo >/dev/null
+	local repo="$WORKSPACE/alpha"
+	[ -L "$repo/.agents/skills/layout" ]
+	[ ! -e "$repo/.claude/skills/layout" ]
+	"$SYNC" setup --agents claude,copilot >/dev/null
+	"$SYNC" sync demo >/dev/null
+	[ -L "$repo/.claude/skills/layout" ]
+	"$SYNC" setup --agents copilot >/dev/null
+	[ ! -L "$repo/.claude/skills/layout" ]
+	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = layout ]
+	[ -L "$repo/.agents/skills/layout" ]
+}

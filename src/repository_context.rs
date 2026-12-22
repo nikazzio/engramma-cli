@@ -488,11 +488,13 @@ pub(crate) fn inspect(
                 );
                 continue;
             }
-            links.push((
-                target.clone(),
-                format!(".agents/skills/{skill}"),
-                skill.to_owned(),
-            ));
+            for root in crate::project_destinations::skill_roots(agents) {
+                links.push((
+                    target.clone(),
+                    format!("{root}/skills/{skill}"),
+                    skill.to_owned(),
+                ));
+            }
         }
     }
     for target in files(&notes.join("repo-files").join(name)) {
@@ -507,16 +509,18 @@ pub(crate) fn inspect(
         if audit.stopped() {
             return Ok(());
         }
-        let skill = component.starts_with(".agents/skills/");
+        let skill_root = crate::project_destinations::skill_roots(agents)
+            .find(|root| component.starts_with(&format!("{root}/skills/")));
+        let skill = skill_root.is_some();
         let shared = matches!(
             component.as_str(),
             ".engramma-notes.md" | ".engramma-workspace.md"
         );
         let link = repo.join(&component);
         include_candidates.push(component.clone());
-        if component.starts_with(".agents/skills/")
-            && (repo.join(".agents").is_symlink() || repo.join(".agents/skills").is_symlink())
-        {
+        if skill_root.is_some_and(|root| {
+            repo.join(root).is_symlink() || repo.join(root).join("skills").is_symlink()
+        }) {
             audit.notice(
                 Some(name),
                 "problem",
