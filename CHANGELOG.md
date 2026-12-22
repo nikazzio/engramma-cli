@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.0-beta.9](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.8...v0.1.0-beta.9) (2026-12-22)
+
+### Installer changes
+
+* Retire `--migrate-bash` and `--restore-bash` from the installer. Existing Rust installations can update with `eng update`.
+
+
+### 🐛 Bug Fixes
+
+* expose repository skills to Claude Code and report custom memory paths ([4de8c2e](https://github.com/nikazzio/engramma-cli/commit/4de8c2e489bf7e291d013ca6369d7980173b312e))
+* preserve repository settings and reconcile private skill links safely ([0c11dcd](https://github.com/nikazzio/engramma-cli/commit/0c11dcd89b0a3fd31ddea7575428ff884bd8cf52))
+
 ## [0.1.0-beta.8](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.7...v0.1.0-beta.8) (2026-12-22)
 
 
