@@ -74,8 +74,8 @@ Use `eng setup` for first-time workstation configuration and `eng sync global` t
 ![A colored CLI preview shows the planned clone for one repository.](assets/engramma-cli.gif)
 
 ```bash
-eng sync studio --repo app --dry-run
-eng sync studio --repo app
+eng sync studio --repo catalog-api --dry-run
+eng sync studio --repo catalog-api
 ```
 
 Use the repository’s folder from the workspace manifest. Sync can receive the shared archive, then updates the selected checkout and links its repository notes, files, skills, and memory. The local commit is limited to that repository’s archive data. A push can still carry earlier commits on the same archive branch. Use a workspace sync to apply shared workspace links and context.
@@ -189,9 +189,9 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 | `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local`), `archive_has_upstream`, optional `workspace_path_override`, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. |
 | `engramma.sync` | `ok`, `exit_status`, `interrupted`, `error`, `log`, `log_id`, completed workspace reports, processed and remaining repository names, and archive delivery state. |
 
-`eng sync studio --repo api --dry-run --json` previews a single checkout from the available local references. The possible checkout actions are `clone`, `update_checkout`, `skip_checkout`, `blocked` and `check_remote`. Workspace findings include planned context changes and diagnostics. The preview can write a log. This format applies to workspace previews. It leaves stdout empty when a usage or preflight error prevents the preview.
+`eng sync studio --repo catalog-api --dry-run --json` previews a single checkout from the available local references. The possible checkout actions are `clone`, `update_checkout`, `skip_checkout`, `blocked` and `check_remote`. Workspace findings include planned context changes and diagnostics. The preview can write a log. This format applies to workspace previews. It leaves stdout empty when a usage or preflight error prevents the preview.
 
-`eng sync studio --repo api --json` applies the normal sync for the selected checkout. Its result separates `checkout_outcome` from the workspace findings and reports the archive commit and push separately. `archive.push` can be `not_started`, `confirmed`, `failed` or `unconfirmed`. A push failure can leave completed checkout updates and a local archive commit. The `log` field identifies the written run log when available. `log_id` is set in sync results and previews for runs in the default local history.
+`eng sync studio --repo catalog-api --json` applies the normal sync for the selected checkout. Its result separates `checkout_outcome` from the workspace findings and reports the archive commit and push separately. `archive.push` can be `not_started`, `confirmed`, `failed` or `unconfirmed`. A push failure can leave completed checkout updates and a local archive commit. The `log` field identifies the written run log when available. `log_id` is set in sync results and previews for runs in the default local history.
 
 A status is one of `fine`, `done`, `info`, `planned`, `skipped`, `warning`, `local` (work only on this computer), `problem` (counted in the exit status), or `error`.
 

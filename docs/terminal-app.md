@@ -15,13 +15,13 @@ If receiving the archive changes the selected repositories, their configuration,
 
 When the operation finishes, open workspace or repository rows for details. The archive delivery row shows whether a push was confirmed.
 
-![Open Sync from the terminal menu, preview the clone of studio/app and cancel at confirmation.](assets/engramma-app.gif)
+![Open Sync from the terminal menu, preview the clone of studio/catalog-api and cancel at confirmation.](assets/engramma-app.gif)
 
 | What you want to do | Direct command |
 |---|---|
 | Preview a named workspace | `eng sync studio --dry-run` |
-| Sync one repository | `eng sync studio --repo app` |
-| Give an agent a structured preview | `eng sync studio --repo app --dry-run --json` |
+| Sync one repository | `eng sync studio --repo catalog-api` |
+| Give an agent a structured preview | `eng sync studio --repo catalog-api --dry-run --json` |
 
 ## Review archive changes
 

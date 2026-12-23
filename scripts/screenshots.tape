@@ -32,7 +32,7 @@ Enter
 Wait+Screen@30s /studio · Not on this computer/
 Type "studio"
 Enter
-Wait+Screen@30s /Repository · app/
+Wait+Screen@30s /Repository · catalog-api/
 Sleep 1s
 Down
 Enter
@@ -41,10 +41,10 @@ Sleep 2s
 Screenshot docs/assets/engramma-sync-preview.png
 Down 2
 Enter
-Wait+Screen@30s /Apply sync to studio\/app/
+Wait+Screen@30s /Apply sync to studio\/catalog-api/
 Sleep 2s
 Escape
 Wait+Screen@30s /Review and apply sync/
 Escape
-Wait+Screen@30s /Repository · app · Not cloned/
+Wait+Screen@30s /Repository · catalog-api · Not cloned/
 Sleep 2s

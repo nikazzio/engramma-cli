@@ -25,11 +25,11 @@ Run `eng` in a terminal to open the app. Choose **Sync** to preview or update a 
   <img src="docs/assets/engramma-app.gif" alt="Open Sync from the Engramma menu, preview a repository clone and cancel at confirmation.">
 </picture>
 
-Run the same operations directly when you know what you want to do. Replace `studio` with your workspace name.
+Run the same operations directly when you know what you want to do. In these examples, `studio` is the workspace and `catalog-api` is one of its repositories.
 
 ```bash
 eng check studio                     # Find missing links or checkouts
-eng sync studio --repo app --dry-run  # Preview a single repository
+eng sync studio --repo catalog-api --dry-run  # Preview a single repository
 eng sync studio                      # Update the workspace and send archive changes
 eng log browse                       # Read earlier runs
 ```

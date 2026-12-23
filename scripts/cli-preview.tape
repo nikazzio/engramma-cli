@@ -18,7 +18,7 @@ Type "source scripts/demo-env.sh && unset CI NO_COLOR ENGRAMMA_ICONS && export T
 Enter
 Wait+Line@60s /\$\s*$/
 Show
-Type "eng sync studio --repo app --dry-run --non-interactive"
+Type "eng sync studio --repo catalog-api --dry-run --non-interactive"
 Enter
 Wait+Screen@30s /dry run finished/
 Sleep 3s

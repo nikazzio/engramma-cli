@@ -15,7 +15,7 @@ eng sync studio --dry-run --plain
 test ! -e "$HOME/workspace/studio"
 eng sync studio --non-interactive --plain
 eng check studio --plain
-test -d "$HOME/workspace/studio/app/.git"
+test -d "$HOME/workspace/studio/catalog-api/.git"
 
 step "Save a note while the remote rejects pushes, then retry"
 printf 'Demo note\n' >"$HOME/engramma-data/workspaces/studio/demo.md"

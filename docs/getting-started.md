@@ -54,7 +54,7 @@ A workspace groups the repositories of one client or project.
 
 ```bash
 eng new studio clients/studio
-eng add studio git@github.com:EXAMPLE-ORG/api.git
+eng add studio git@github.com:EXAMPLE-ORG/catalog-api.git
 eng sync studio --dry-run
 eng sync studio
 ```
