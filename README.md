@@ -20,13 +20,16 @@ The installer verifies the release and starts the setup wizard. Create a private
 
 Run `eng` in a terminal to open the app. Choose **Sync** to preview or update a workspace, **Check** to diagnose it, or **Run history** to see how a previous operation ended. Use `eng app sync` to open Sync directly.
 
-![Engramma terminal app showing the current archive, pending changes and the main menu](docs/assets/engramma-app.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">
+  <img src="docs/assets/engramma-app.gif" alt="Open Sync from the Engramma menu, preview a repository clone and cancel at confirmation.">
+</picture>
 
 Run the same operations directly when you know what you want to do. Replace `studio` with your workspace name.
 
 ```bash
 eng check studio                     # Find missing links or checkouts
-eng sync studio --repo api --dry-run  # Preview a single repository
+eng sync studio --repo app --dry-run  # Preview a single repository
 eng sync studio                      # Update the workspace and send archive changes
 eng log browse                       # Read earlier runs
 ```
@@ -39,7 +42,7 @@ eng log browse                       # Read earlier runs
 | Configure the computer or diagnose a problem | [Configuration](docs/configuration.md) and [troubleshooting](docs/troubleshooting.md) |
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-cli.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-demo.png">
   <img src="docs/assets/engramma-demo.gif" alt="The CLI previews an archive change, retries a rejected push, and checks delivery.">
 </picture>
 

@@ -4,8 +4,6 @@ Run `eng` in an interactive terminal to open Engramma. The menu shows the select
 
 Use the arrow keys to select an action and Enter to open it. In workspace and repository lists, type to filter the names. Use Left or Esc to go back in a scope chooser or report. The footer shows the keys available on the current screen.
 
-![Engramma terminal app showing the archive summary and main actions](assets/engramma-app.png)
-
 ## Sync a workspace or repository
 
 1. Open **Sync**. Choose **Sync all workspaces on this computer** or **Choose a workspace**.
@@ -17,13 +15,13 @@ If receiving the archive changes the selected repositories, their configuration,
 
 When the operation finishes, open workspace or repository rows for details. The archive delivery row shows whether a push was confirmed.
 
-![Sync preview for studio/app showing the planned clone and the confirmation action](assets/engramma-sync-preview.png)
+![Open Sync from the terminal menu, preview the clone of studio/app and cancel at confirmation.](assets/engramma-app.gif)
 
 | What you want to do | Direct command |
 |---|---|
 | Preview a named workspace | `eng sync studio --dry-run` |
-| Sync one repository | `eng sync studio --repo api` |
-| Give an agent a structured preview | `eng sync studio --repo api --dry-run --json` |
+| Sync one repository | `eng sync studio --repo app` |
+| Give an agent a structured preview | `eng sync studio --repo app --dry-run --json` |
 
 ## Review archive changes
 

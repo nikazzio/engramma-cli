@@ -22,7 +22,7 @@ First, the interactive wizard shows three symbol samples. Pick the row your term
 
 At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The header shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
 
-![Agent selection filtered to matching names, with the current row and selected agents visible](assets/agent-picker.png)
+![Filter agents by name in the Setup Wizard and use Space to select one.](assets/agent-picker.gif)
 
 The wizard first shows the Git identity the archive commits will use, or the two `git config --global` commands to set it.
 

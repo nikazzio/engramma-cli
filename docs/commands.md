@@ -71,11 +71,11 @@ Use `eng setup` for first-time workstation configuration and `eng sync global` t
 
 ### Sync one repository
 
-![Plain CLI output previewing a clone for one repository](assets/engramma-cli.png)
+![A colored CLI preview shows the planned clone for one repository.](assets/engramma-cli.gif)
 
 ```bash
-eng sync studio --repo api --dry-run
-eng sync studio --repo api
+eng sync studio --repo app --dry-run
+eng sync studio --repo app
 ```
 
 Use the repository’s folder from the workspace manifest. Sync can receive the shared archive, then updates the selected checkout and links its repository notes, files, skills, and memory. The local commit is limited to that repository’s archive data. A push can still carry earlier commits on the same archive branch. Use a workspace sync to apply shared workspace links and context.

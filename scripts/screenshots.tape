@@ -1,8 +1,9 @@
-# Capture the same repository preview through the CLI and the terminal app.
-Output dist/engramma-screenshot-frames.png
+# Record the scoped sync preview in the terminal app.
+Output docs/assets/engramma-app.gif
 
 Require bash
 Require ttyd
+Require ffmpeg
 
 Set Shell bash
 Set FontSize 18
@@ -16,32 +17,34 @@ Hide
 Type "source scripts/demo-env.sh && unset CI NO_COLOR ENGRAMMA_ICONS && export TERM=xterm-256color PS1='$ ' && clear"
 Enter
 Wait+Line@60s /\$\s*$/
-Type "eng sync studio --repo app --dry-run --non-interactive"
-Enter
-Wait+Line@30s /\$\s*$/
-Show
-Sleep 500ms
-Screenshot docs/assets/engramma-cli.png
-
-Type "clear && eng"
+Type "eng"
 Enter
 Wait+Screen@30s /Run history/
+Show
 Down
 Up
-Sleep 1s
+Sleep 2s
 Screenshot docs/assets/engramma-app.png
-Sleep 500ms
-Hide
 Enter
 Wait+Screen@30s /Choose a workspace/
+Sleep 700ms
 Enter
 Wait+Screen@30s /studio · Not on this computer/
 Type "studio"
 Enter
 Wait+Screen@30s /Repository · app/
-Type "Repository"
+Sleep 1s
+Down
 Enter
 Wait+Screen@30s /Review and apply sync/
-Show
-Sleep 500ms
+Sleep 2s
 Screenshot docs/assets/engramma-sync-preview.png
+Down 2
+Enter
+Wait+Screen@30s /Apply sync to studio\/app/
+Sleep 2s
+Escape
+Wait+Screen@30s /Review and apply sync/
+Escape
+Wait+Screen@30s /Repository · app · Not cloned/
+Sleep 2s

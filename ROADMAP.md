@@ -45,15 +45,13 @@
 
 ### Beta.10 — Product scope and a consistent terminal experience
 
-Before adding settings or memory features, review the entire application with its daily users. Start from the jobs people want to complete. Decide what Engramma should own, what belongs to Git or an agent, and which actions should remain available only to scripts or advanced users. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+The [beta.10 candidate](https://github.com/nikazzio/engramma-cli/pull/83) puts daily tasks in the terminal app and keeps the direct CLI available for people, scripts and agents.
 
-1. **Inventory the current product.** Reconcile command dispatch, help, completions, home menu, plugin tools and documentation. Include subcommands, flags, aliases, hooks, prompts and recovery paths. For each capability record the user goal, entry points, prerequisites, scope, side effects, output modes and test coverage. Classify each surface as current, legacy, mixed, intentionally non-interactive or potentially obsolete. Record missing or unreachable actions.
-2. **Walk through real tasks with sample data.** Cover first install and setup, daily check and sync, single-repository preview, notes and search, conflict resolution, save and push, log history, agent configuration, update, detach and uninstall. Compare the menu and direct commands. Record extra steps, unclear terms, hidden choices, duplication, lost context and uncertainty about what changed. Include empty, offline, partial failure, cancellation and retry cases.
-3. **Decide the scope together.** Review the inventory and examples before changing behavior. For each feature choose keep, simplify, merge, move, deprecate or remove. Explain the evidence, user impact and replacement. Distinguish intentional shortcuts and scripting contracts from accidental duplication. Agree on core workflows, advanced features and explicit exclusions. Require a compatibility plan before retiring a public command.
-4. **Define and apply one interaction model.** Specify names, menu hierarchy, navigation, keyboard shortcuts, focus, back and cancel, filtering, workspace and repository selection, preview and confirmation, progress, summaries, errors and recovery. Standardize spacing, icons, color, help and terminology. Implement approved changes in small groups, reusing shared components. Keep the scope and consequences visible before writes.
-5. **Verify consistency.** Replay each workflow in wide, narrow and short terminals, with keyboard-only navigation, light and dark themes and color disabled. Check plain, redirected, non-interactive and JSON output separately. Preserve exit codes, stdout and stderr contracts, Ctrl+C behavior and terminal restoration. Add regression tests and update help, completions, screenshots and guides together.
-
-**Exit criteria.** Publish a capability matrix, agreed product scope, interaction guide and prioritized list of changes with before-and-after examples. Every entry point has a disposition. Resolve critical usability and safety issues, verify the agreed core workflows and track remaining exceptions with reasons. Review these results before starting the TOML editor. Keep optional visual experiments such as [#76](https://github.com/nikazzio/engramma-cli/issues/76) separate from the audit.
+- [x] Preview and confirm a sync for one repository, one workspace or the workspaces already on the computer. Ask for confirmation again when the archive changes the selected repositories or their destinations.
+- [x] Review archive changes and retry delivery of an existing commit. Open a run by ID and read structured sync plans and results from the CLI.
+- [x] Add archive search and notes, offline help, effective settings, and previews for theme and icon preferences. [#60](https://github.com/nikazzio/engramma-cli/issues/60) · [#75](https://github.com/nikazzio/engramma-cli/issues/75)
+- [x] Verify the core workflows with isolated archives, local Git remotes, and a narrow terminal. Document the app, CLI and setup with recorded examples.
+- [ ] Revisit the daily workflows with their users before merging the candidate.
 
 ### Beta.11 — TOML and settings
 
@@ -82,3 +80,4 @@ The command menu, interactive reports, scope selection and log history shipped i
 
 - **More agent memory.** Study Codex memory formats and Copilot account selection and recovery after a partial push.
 - **Layered archives.** A team archive for shared rules and skills, with a personal archive on top.
+- **Sync operations.** Explore updating the Git checkout on its own when local archive notes are still under review.
