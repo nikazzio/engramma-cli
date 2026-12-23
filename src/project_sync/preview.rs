@@ -419,6 +419,23 @@ impl Preview {
         });
     }
 
+    pub(super) fn scope_changed(&mut self) {
+        self.entries.insert(
+            0,
+            InspectEntry {
+                label: "Scope changed · review the updated preview".into(),
+                title: "Scope changed".into(),
+                tone: Style::warn,
+                attention: true,
+                lines: vec![(
+                    Style::text,
+                    "The selection changed after the first preview. Review the current repositories and destinations before applying.".into(),
+                )],
+                children: Vec::new(),
+            },
+        );
+    }
+
     pub(super) fn show(
         mut self,
         browser: ScanBrowser,

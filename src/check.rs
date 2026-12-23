@@ -786,10 +786,7 @@ pub(crate) fn archive_state(
                     "local",
                     format!("{} not pushed to the remote", plural(ahead, "commit")),
                 );
-                audit.suggest(format!(
-                    "push engramma: git -C {} push",
-                    crate::style::shell_path(dir)
-                ));
+                audit.suggest("push engramma: eng save --push-only");
             }
         }
     }

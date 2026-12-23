@@ -6,7 +6,7 @@ use crate::{
     log::RunLog,
     memory_report::{MemoryReport, Transfer},
     profile::ComputerProfile,
-    style::{Style, shell_path},
+    style::Style,
 };
 use std::{
     fs,
@@ -178,7 +178,7 @@ fn retry(
     let mut log = RunLog::start(config);
     log.line("Engramma · save · retry push");
     let mut memory = MemoryReport::default();
-    let outcome = archive_push::push_upstream(
+    let outcome = archive_push::retry_push(
         dir,
         expected,
         &mut log,
@@ -421,12 +421,12 @@ fn save(
             style.error("✗")
         );
     }
-    let command = style.command(&format!("git -C {} push", shell_path(dir)));
     Err(failure(
         style,
-        &format!(
-            "push failed {}",
-            style.dim(&format!("(SSH key in the agent? then {command})"))
-        ),
+        if pushed.success {
+            "Archive delivery was not confirmed. Check the remote before retrying."
+        } else {
+            "Archive push failed. Local commits were kept. Retry with eng save --push-only."
+        },
     ))
 }

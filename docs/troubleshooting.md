@@ -18,7 +18,7 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 | `Local-only archive` | Set an upstream with `git -C <archive> push -u origin main` after adding a private remote. |
 | `a rebase is needed` | Local and remote archive commits have diverged. Review and reconcile them with Git before retrying. |
 | `Pending merge in the archive` | Resolve the pending Git merge or abort it before retrying. |
-| `push failed` | The commit stays local. Check the connection and SSH key, then rerun the same save or sync command. |
+| `push failed` | The commit stays local. Use **Retry push** or `eng save --push-only` to retry delivery. If it still fails, check access to the configured push destination. |
 
 ## Paths and links
 

@@ -81,6 +81,20 @@ The archive does not manage the shell, personal files outside it, or system pack
 
 [Sync across computers →](multi-computer.md)
 
+## Try the local demo
+
+The installed demo creates sample workspaces and local Git remotes in a temporary directory. It previews a clone, syncs the workspace, and retries a rejected archive push.
+
+```bash
+~/.local/share/engramma/program/scripts/demo.sh
+```
+
+From a source checkout, build with `cargo build --locked` in the repository root and start the terminal app in the same kind of isolated environment:
+
+```bash
+ENG_TEST_BINARY="$PWD/target/debug/eng" bash --noprofile --norc -c 'source scripts/demo-env.sh && eng'
+```
+
 ## Without the wizard
 
 ```bash

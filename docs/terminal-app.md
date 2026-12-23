@@ -13,6 +13,8 @@ Use the arrow keys to select an action and Enter to open it. In workspace and re
 3. Read the local preview. Open a repository for its destination and planned actions. A real sync checks the remote again. Downloading and pushing the private archive can also carry changes outside a selected repository.
 4. Choose **Review and apply sync** and confirm the named scope. Press Esc to close the preview. If you selected a workspace or repository, you return to that workspace and can choose another repository or open **Review archive changes**.
 
+If receiving the archive changes the selected repositories, their configuration, or their destinations, Sync opens an updated preview for confirmation before touching the checkouts.
+
 When the operation finishes, open workspace or repository rows for details. The archive delivery row shows whether a push was confirmed.
 
 ![Sync preview for studio/app showing the planned clone and the confirmation action](assets/engramma-sync-preview.png)
@@ -27,7 +29,9 @@ When the operation finishes, open workspace or repository rows for details. The 
 
 From **Sync → Choose a workspace**, select a workspace, then open **Review archive changes**. **To save** lists the workspace files changed locally. **To send** and **Incoming** use the last fetched archive references and cover the entire archive branch.
 
-Choose **Save and push** to commit the reviewed workspace changes and attempt delivery without updating the checkouts. **Retry push** sends already committed changes on the current archive branch and leaves later edits untouched. The direct commands are `eng save studio --require-push` and `eng save --push-only`.
+Choose **Save and push** to commit the reviewed workspace changes and attempt delivery without updating the checkouts. If delivery fails, the commit stays local. Reopen **Review archive changes** and choose **Retry push** to send existing commits to the configured push destination, leaving later edits untouched. The direct commands are `eng save studio --require-push` and `eng save --push-only`.
+
+![The CLI previews an archive change, retries a rejected push, and checks delivery.](assets/engramma-demo.gif)
 
 ## Check and read past runs
 

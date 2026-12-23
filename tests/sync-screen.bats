@@ -93,6 +93,25 @@ teardown() {
 	[ ! -e "$WORKSPACE/beta" ]
 }
 
+@test "app sync requires a new confirmation when archive reception changes the repository list" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/other-computer"
+	make_remote gamma main-only
+	printf 'gamma %s\n' "$(remote_path gamma)" >>"$TEST_ROOT/other-computer/workspaces/demo/repos.txt"
+	git -C "$TEST_ROOT/other-computer" commit -qam 'Register gamma'
+	git -C "$TEST_ROOT/other-computer" push -q
+
+	run_in_terminal 120 '\n\033[C\033[C\033[F\n\033[B\n\033[D\033[D\033[D\033' 'timeout 9 "$SYNC" app sync'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"2 repos"*"Apply sync to demo"*"3 repos"*"Scope changed · review the updated preview"* ]]
+	[ ! -e "$WORKSPACE" ]
+}
+
 @test "app sync requires a terminal and a workspace named app remains a check target" {
 	run "$SYNC" app sync --non-interactive
 	[ "$status" -eq 2 ]

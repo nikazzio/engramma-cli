@@ -62,20 +62,27 @@ teardown() {
 }
 
 failed_archive_run() {
+	local push_remote="$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" init -q
 	git -C "$ENGRAMMA_DIR" add .
 	git -C "$ENGRAMMA_DIR" commit -qm initial
 	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	if [[ "${1:-}" = separate-push-remote ]]; then
+		push_remote="$TEST_ROOT/delivery.git"
+		git clone -q --bare "$ENGRAMMA_DIR" "$push_remote"
+		git -C "$ENGRAMMA_DIR" remote add delivery "$push_remote"
+		git -C "$ENGRAMMA_DIR" config branch.main.pushRemote delivery
+	fi
 	"$SYNC" note demo alpha "Saved in the sync"
-	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
-	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+	printf '#!/bin/sh\nexit 1\n' >"$push_remote/hooks/pre-receive"
+	chmod +x "$push_remote/hooks/pre-receive"
 	run bash -c 'stderr="$1"; shift; exec "$@" 2>"$stderr"' _ "$TEST_ROOT/retry.stderr" "$SYNC" sync demo --repo alpha --json
 	[ "$status" -eq 1 ]
 	run_id="$("$PYTHON" -c 'import json,sys; print(json.loads(sys.argv[1])["log_id"])' "$output")"
 	[ -f "$logs/$run_id.retry" ]
-	mv "$TEST_ROOT/archive.git/hooks/pre-receive" "$TEST_ROOT/rejection-hook"
+	mv "$push_remote/hooks/pre-receive" "$TEST_ROOT/rejection-hook"
 }
 
 @test "history retries a failed sync push without committing a later note" {
@@ -116,4 +123,26 @@ failed_archive_run() {
 	run "$SYNC" save --push-only --run "$run_id"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Retry is no longer available for this run"* ]]
+}
+
+@test "recorded retry uses the original push remote and rejects a destination change" {
+	failed_archive_run separate-push-remote
+	local before head
+	before="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	[ "$before" != "$head" ]
+	[ "$(git -C "$TEST_ROOT/delivery.git" rev-parse HEAD)" = "$before" ]
+
+	git -C "$ENGRAMMA_DIR" config branch.main.pushRemote origin
+	run "$SYNC" save --push-only --run "$run_id"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"push destination changed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
+
+	git -C "$ENGRAMMA_DIR" config branch.main.pushRemote delivery
+	run "$SYNC" save --push-only --run "$run_id"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Archive push confirmed"* ]]
+	[ "$(git -C "$TEST_ROOT/delivery.git" rev-parse HEAD)" = "$head" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
 }

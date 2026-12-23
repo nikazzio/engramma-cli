@@ -255,9 +255,16 @@ pub(crate) fn send(
         progress.push_verified = push.confirmed;
         progress.push_failed = !push.success;
         if !push.success {
-            return Err(Error::fail(
-                "Commits saved on this computer, push failed: retry with eng sync",
-            ));
+            progress.retry_stamp = progress.retry_stamp.take().filter(|stamp| {
+                archive_push::retry_stamp(archive)
+                    .as_ref()
+                    .is_ok_and(|current| current == stamp)
+            });
+            return Err(Error::fail(if progress.retry_stamp.is_some() {
+                "Archive push failed. Local commits were kept. Use Retry push or eng save --push-only."
+            } else {
+                "Archive push failed. Local commits were kept. Check the Git push destination before retrying."
+            }));
         }
         progress.push_confirmed = true;
         progress.message(

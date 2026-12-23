@@ -16,7 +16,7 @@ Hide
 Type "source scripts/demo-env.sh && unset CI NO_COLOR ENGRAMMA_ICONS && export TERM=xterm-256color PS1='$ ' && clear"
 Enter
 Wait+Line@60s /\$\s*$/
-Type "eng sync studio --repo app --dry-run --plain"
+Type "eng sync studio --repo app --dry-run --non-interactive"
 Enter
 Wait+Line@30s /\$\s*$/
 Show

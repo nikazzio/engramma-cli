@@ -59,7 +59,7 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
 | `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
 | `eng save global [message]` | Commit changes under `global/` and `skills/`, then push the archive branch. |
-| `eng save --push-only` | Retry delivery of existing commits to the configured upstream of the current archive branch. Leaves uncommitted files and the Git index untouched. |
+| `eng save --push-only` | Retry delivery of existing commits from the current archive branch to its configured Git push destination. Leaves uncommitted files and the Git index untouched. |
 | `eng save --push-only --run <id>` | Retry delivery for a failed run. Requires the same archive, committed state and push destination recorded by that run. |
 | <code>eng tools install [ws &#124; global]</code> | Install missing tool versions managed by mise. |
 | `eng new <ws> [location]` | Create a workspace definition. The project directory appears on its first sync. |
@@ -167,7 +167,7 @@ Run `eng log` to read the latest run or `eng log browse` to pick an earlier run 
 
 In interactive history, select a run to open **Summary**, **Details**, or **Warnings and errors**. Run `eng log browse --ids` to list run IDs, `eng log <id>` to read a specific summary, or `eng log <id> --verbose` for its details. An ID refers to one run in the default local log rotation. When several operations run in the same second, their IDs remain distinct.
 
-For a failed archive push, **Retry push** in the sync result or **Run history** sends the recorded commits without repeating checkout or staging work. If the archive branch, commits, or push destination changed, open **Review archive changes** to review the current state. After an interrupted push, refresh references to check delivery before retrying.
+For a failed archive push with a recorded destination, **Retry push** in the sync result or **Run history** sends the recorded commits without repeating checkout or staging work. If the archive branch, commits, or push destination changed, open **Review archive changes** to review the current state. After an interrupted push, refresh references to check delivery before retrying.
 
 The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap. Recent logs are readable by their owner and omit URLs and raw Git or installer output. See [Configuration](configuration.md).
 

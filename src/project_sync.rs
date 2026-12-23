@@ -36,6 +36,8 @@ struct Arguments<'a> {
     verbose: bool,
     json: bool,
     preview_action: bool,
+    updated_preview: bool,
+    confirmed_work: Option<&'a [Work]>,
 }
 
 impl<'a> Arguments<'a> {
@@ -158,10 +160,19 @@ fn remember(name: &str, directory: &Path) -> Result<()> {
     Ok(())
 }
 
+#[derive(PartialEq, Eq)]
 struct Work {
     name: String,
     directory: PathBuf,
     repos: Vec<ProjectRepository>,
+}
+
+#[derive(Default)]
+enum SelectionOutcome {
+    #[default]
+    Closed,
+    Confirmed(Vec<Work>),
+    Changed,
 }
 
 struct Prepared {
@@ -179,7 +190,7 @@ struct SyncRun {
     changed: Vec<String>,
     verify: Vec<String>,
     finished: bool,
-    apply_preview: bool,
+    selection: SelectionOutcome,
     delivery: archive_sync::SendProgress,
     json_workspaces: Vec<serde_json::Value>,
     references_refreshed: bool,
@@ -502,38 +513,47 @@ fn app_preview(
     config: &Config,
     style: &Style,
 ) -> Result<()> {
-    let apply = run_selected(
-        None,
-        Some(archive),
-        &[],
-        Arguments {
-            names: names.clone(),
-            repo,
-            dry: true,
-            browse: true,
-            preview_action: true,
-            ..Arguments::default()
-        },
-        config,
-        style,
-        false,
-    )?;
-    if apply {
-        run_selected(
+    let mut updated_preview = false;
+    loop {
+        let selection = run_selected(
             None,
             Some(archive),
             &[],
             Arguments {
-                names,
+                names: names.clone(),
                 repo,
+                dry: true,
+                browse: true,
+                preview_action: true,
+                updated_preview,
                 ..Arguments::default()
             },
             config,
             style,
             false,
         )?;
+        let SelectionOutcome::Confirmed(work) = selection else {
+            return Ok(());
+        };
+        let result = run_selected(
+            None,
+            Some(archive),
+            &[],
+            Arguments {
+                names: names.clone(),
+                repo,
+                confirmed_work: Some(&work),
+                ..Arguments::default()
+            },
+            config,
+            style,
+            false,
+        )?;
+        if !matches!(result, SelectionOutcome::Changed) {
+            return Ok(());
+        }
+        updated_preview = true;
     }
-    Ok(())
 }
 
 fn run_selected(
@@ -544,7 +564,7 @@ fn run_selected(
     config: &Config,
     style: &Style,
     non_interactive: bool,
-) -> Result<bool> {
+) -> Result<SelectionOutcome> {
     if args.json && args.names == ["global"] {
         return Err(Error::usage(
             "sync",
@@ -580,7 +600,7 @@ fn run_selected(
             crate::terminal_prompt::interactive(non_interactive),
             crate::workstation::Operation::SyncGlobal,
         )
-        .map(|()| false);
+        .map(|()| SelectionOutcome::Closed);
     }
     let archive = match selected_archive {
         Some(archive) => archive.to_path_buf(),
@@ -595,7 +615,7 @@ fn run_selected(
             "Select what to sync",
         )?
         else {
-            return Ok(false);
+            return Ok(SelectionOutcome::Closed);
         };
         if !args.dry {
             let scope = repository
@@ -603,7 +623,7 @@ fn run_selected(
                 .map_or_else(|| workspace.clone(), |repo| format!("{workspace}/{repo}"));
             let choices = ["Cancel".to_owned(), format!("Apply sync to {scope}")];
             if crate::picker::select("Review sync selection", &choices, style)? != Some(1) {
-                return Ok(false);
+                return Ok(SelectionOutcome::Closed);
             }
         }
         Some((workspace, repository))
@@ -695,7 +715,7 @@ fn run_selected(
     if args.json && !args.dry {
         run.write_json(&outcome, &log);
     }
-    outcome.map(|()| run.apply_preview)
+    outcome.map(|()| run.selection)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -739,6 +759,18 @@ fn sync(
     };
     run.references_refreshed = fetched;
     cancel.check()?;
+    let jobs = select(archive, args, config, paths)?;
+    if args
+        .confirmed_work
+        .is_some_and(|confirmed| confirmed != jobs)
+    {
+        log.line("Engramma · sync");
+        log.record_scope(&args.names);
+        log.line("Run outcome · Review required");
+        log.line("Run summary · The workspace scope changed after the local preview.");
+        run.selection = SelectionOutcome::Changed;
+        return Ok(());
+    }
     let global_received = if let Some(previous) = &previous
         && let Ok(previous) = std::str::from_utf8(previous)
     {
@@ -790,7 +822,6 @@ fn sync(
     }
     let verbose = crate::report::verbose(config, args.verbose);
     let width = crate::report::width(config);
-    let jobs = select(archive, args, config, paths)?;
     run.repositories = jobs
         .iter()
         .flat_map(|job| {
@@ -1412,6 +1443,9 @@ fn sync(
         if let Some(browser) = browser {
             let confirmation = if let Some(target) = &preview_target {
                 preview.local_archive(has_upstream);
+                if args.updated_preview {
+                    preview.scope_changed();
+                }
                 let blocked = summaries
                     .iter()
                     .any(|audit| audit.items.iter().any(|item| item.status == "problem"));
@@ -1429,7 +1463,7 @@ fn sync(
             );
             browse_result = match choice {
                 Ok(Some(preview::Choice::Apply)) => {
-                    run.apply_preview = true;
+                    run.selection = SelectionOutcome::Confirmed(jobs);
                     Ok(())
                 }
                 Ok(Some(preview::Choice::Log)) => match log.path() {

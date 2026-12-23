@@ -117,10 +117,10 @@ struct PushTarget {
     branch: Vec<u8>,
     commit: Vec<u8>,
     remote: Vec<u8>,
-    upstream: Vec<u8>,
+    destination: Vec<u8>,
 }
 
-fn push_target(dir: &Path) -> Result<PushTarget> {
+fn push_target(dir: &Path, recorded: bool) -> Result<PushTarget> {
     let git = Repository::new(dir);
     let Some(head) = git.probe(&["symbolic-ref", "-q", "HEAD"])? else {
         return Err(crate::Error::fail(
@@ -132,31 +132,58 @@ fn push_target(dir: &Path) -> Result<PushTarget> {
         .command(&[
             "for-each-ref",
             "--count=1",
-            "--format=%(upstream:remotename)%00%(upstream:remoteref)",
+            "--format=%(push:remotename)%00%(push:remoteref)%00%(upstream:remotename)%00%(upstream:remoteref)",
         ])
         .arg(OsStr::from_bytes(head))
         .output()?;
-    let mapping = mapping
-        .stdout
-        .strip_suffix(b"\n")
-        .unwrap_or(&mapping.stdout);
-    let mut fields = mapping.splitn(2, |&byte| byte == 0);
-    let (Some(remote), Some(upstream)) = (fields.next(), fields.next()) else {
+    let unresolved = || {
+        crate::Error::fail(
+            "Cannot determine a single archive push destination. Check the Git push configuration.",
+        )
+    };
+    let mapping = mapping.stdout.trim_ascii_end();
+    let fields = mapping.split(|&byte| byte == 0).collect::<Vec<_>>();
+    let [remote, push_ref, upstream_remote, upstream_ref] = fields.as_slice() else {
+        return Err(unresolved());
+    };
+    if upstream_remote.is_empty() {
         return Err(crate::Error::fail(
             "No upstream branch is configured for the archive.",
         ));
+    }
+    if remote.is_empty() || *remote == b"." {
+        return Err(unresolved());
+    }
+    let destination = if !push_ref.is_empty() {
+        *push_ref
+    } else {
+        // Git's push atom reports the remote but leaves the ref empty for
+        // implicit refspecs. Resolve the common single-branch modes here.
+        let remote_name = std::str::from_utf8(remote).map_err(|_| unresolved())?;
+        if git
+            .probe(&["config", "--get-all", &format!("remote.{remote_name}.push")])?
+            .is_some()
+        {
+            return Err(unresolved());
+        }
+        let mode = git.probe(&["config", "--get", "push.default"])?;
+        match mode.as_deref().map(<[u8]>::trim_ascii_end) {
+            Some(b"current") => head,
+            Some(b"matching") if !recorded => head,
+            Some(b"upstream" | b"tracking") if remote == upstream_remote => upstream_ref,
+            None | Some(b"simple") if remote != upstream_remote || *upstream_ref == head => head,
+            _ => return Err(unresolved()),
+        }
     };
-    if remote.is_empty() || remote == b"." || !upstream.starts_with(b"refs/heads/") {
-        return Err(crate::Error::fail(
-            "No remote upstream branch is configured for the archive.",
-        ));
+    if !destination.starts_with(b"refs/heads/") {
+        return Err(unresolved());
     }
     let commit = git.read(&["rev-parse", "--verify", "HEAD"])?;
     Ok(PushTarget {
         branch: head.to_vec(),
         commit: commit.strip_suffix(b"\n").unwrap_or(&commit).to_vec(),
         remote: remote.to_vec(),
-        upstream: upstream.to_vec(),
+        destination: destination.to_vec(),
     })
 }
 
@@ -172,11 +199,12 @@ impl PushTarget {
             ));
         }
         let state = [
+            b"push-target-v2".as_slice(),
             dir.as_os_str().as_bytes(),
             &self.branch,
             &self.commit,
             &self.remote,
-            &self.upstream,
+            &self.destination,
             &urls.stdout,
         ]
         .join(&b'\0');
@@ -185,27 +213,31 @@ impl PushTarget {
 }
 
 pub(crate) fn retry_stamp(dir: &Path) -> Result<String> {
-    push_target(dir)?.stamp(dir)
+    push_target(dir, true)?.stamp(dir)
 }
 
-pub(crate) fn push_upstream(
+pub(crate) fn retry_push(
     dir: &Path,
     expected: Option<&str>,
     log: &mut RunLog,
     memory: &mut MemoryReport,
     cancel: &crate::cancellation::Cancellation,
 ) -> Result<PushResult> {
-    let target = push_target(dir)?;
+    let changed = || {
+        crate::Error::fail(
+            "The archive branch, commits or push destination changed. Use Review archive changes.",
+        )
+    };
+    let target = push_target(dir, expected.is_some())
+        .map_err(|error| if expected.is_some() { changed() } else { error })?;
     if let Some(expected) = expected
         && target.stamp(dir)? != expected
     {
-        return Err(crate::Error::fail(
-            "The archive branch, commits or push destination changed. Use Review archive changes.",
-        ));
+        return Err(changed());
     }
     let mut refspec = target.commit.clone();
     refspec.push(b':');
-    refspec.extend_from_slice(&target.upstream);
+    refspec.extend_from_slice(&target.destination);
     let mut command = Repository::new(dir).command(&[
         "push",
         "--porcelain",

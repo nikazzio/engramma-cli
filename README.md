@@ -14,7 +14,7 @@ Engramma runs on Linux and WSL on x86-64 and ARM64. The release includes the exe
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer verifies the release and starts the setup wizard. Create a private archive or connect an existing one. To try the workflow with sample data and local Git remotes, run the [demo](docs/getting-started.md) at `~/.local/share/engramma/program/scripts/demo.sh`.
+The installer verifies the release and starts the setup wizard. Create a private archive or connect an existing one. The [local demo](docs/getting-started.md#try-the-local-demo) uses sample data and local Git remotes.
 
 ## Use Engramma
 
@@ -38,7 +38,10 @@ eng log browse                       # Read earlier runs
 | Use Engramma with Claude Code, Codex or GitHub Copilot CLI | [Agent setup](docs/agents.md) and [optional MCP plugin](docs/agent-plugin.md) |
 | Configure the computer or diagnose a problem | [Configuration](docs/configuration.md) and [troubleshooting](docs/troubleshooting.md) |
 
-![Direct CLI preview for studio/app showing the destination, archive and planned clone](docs/assets/engramma-cli.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-cli.png">
+  <img src="docs/assets/engramma-demo.gif" alt="The CLI previews an archive change, retries a rejected push, and checks delivery.">
+</picture>
 
 [Watch the CLI demo](https://nikazzio.github.io/engramma-cli/#terminal-demo)
 

@@ -381,7 +381,7 @@ pub(crate) fn app(
             Style::ok,
         ),
         Err(error) => (
-            "Save or push needs attention",
+            "Archive delivery needs attention",
             crate::log::sanitize(&error.message),
             Style::warn,
         ),

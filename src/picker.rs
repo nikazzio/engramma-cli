@@ -759,7 +759,12 @@ fn summary_rows(
         rows.push(style.dim(&fit(scope, width)));
     }
     if height >= 6 {
-        rows.push(style.text(&fit(overview, width)));
+        let wrapped = report::wrap_words(overview, width);
+        if height >= 12 && wrapped.len() == 2 {
+            rows.extend(wrapped.iter().map(|line| style.text(line)));
+        } else {
+            rows.push(style.text(&fit(overview, width)));
+        }
     }
     if height >= 7 {
         let rule = if style.ascii_icons() { "-" } else { "─" };
@@ -927,6 +932,8 @@ fn menu_with_state(
             Style::dim,
             if help {
                 "Home/End first/last  PgUp/PgDn page  Ctrl-U clear  ? close help"
+            } else if view.is_some() && width < 66 {
+                "↑/↓ move · Enter open · Tab filter · Esc back · ? help"
             } else if view.is_some() {
                 "↑/↓ move · →/Enter inspect · Tab attention · Esc close · ? help"
             } else if scoped {
