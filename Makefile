@@ -52,10 +52,11 @@ dist: dist-source
 dist-source:
 	python3 scripts/package.py
 
-# Records docs/assets/engramma-demo.gif and .png from scripts/demo.tape.
+# Records the CLI demo and terminal screenshots.
 # Needs ffmpeg; vhs and ttyd come from: python3 scripts/devtools.py install vhs ttyd
 demo-gif: rust-cli
 	@mkdir -p dist
 	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/demo.tape
+	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/screenshots.tape
 	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/picker.tape
 	ffmpeg -v error -y -i docs/assets/engramma-demo.gif -movflags +faststart -pix_fmt yuv420p docs/assets/engramma-demo.mp4

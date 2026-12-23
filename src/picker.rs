@@ -290,6 +290,31 @@ pub(crate) fn select(title: &str, labels: &[String], style: &Style) -> Result<Op
     Ok(menu(title, labels, Menu::Select, style)?.and_then(|items| items.first().copied()))
 }
 
+#[derive(Default)]
+pub(crate) struct SelectionState {
+    query: String,
+    cursor: usize,
+}
+
+pub(crate) fn select_overview(
+    title: &str,
+    scope: &str,
+    overview: &str,
+    labels: &[String],
+    state: &mut SelectionState,
+    style: &Style,
+) -> Result<Option<usize>> {
+    Ok(menu_with_state(
+        &mut Terminal::open(true)?,
+        title,
+        labels,
+        Menu::Overview(scope, overview),
+        style,
+        state,
+    )?
+    .and_then(|items| items.first().copied()))
+}
+
 pub(crate) fn multi(
     title: &str,
     labels: &[String],
@@ -306,14 +331,17 @@ impl ScopeMenu {
         Ok(Self(Terminal::open(true)?))
     }
 
-    pub(crate) fn select(
+    pub(crate) fn select_with_state(
         &mut self,
         title: &str,
         labels: &[String],
+        state: &mut SelectionState,
         style: &Style,
     ) -> Result<Option<usize>> {
-        Ok(menu_in(&mut self.0, title, labels, Menu::Scope, style)?
-            .and_then(|items| items.first().copied()))
+        Ok(
+            menu_with_state(&mut self.0, title, labels, Menu::Scope, style, state)?
+                .and_then(|items| items.first().copied()),
+        )
     }
 }
 
@@ -354,14 +382,62 @@ pub(crate) fn inspect(view: InspectView<'_>, style: &Style) -> Result<()> {
     inspect_in(&mut Terminal::open(true)?, view, style)
 }
 
+pub(crate) fn inspect_actions(
+    view: InspectView<'_>,
+    actions: &[(usize, &str)],
+    style: &Style,
+) -> Result<Option<usize>> {
+    let actions = actions
+        .iter()
+        .map(|&(index, confirmation)| InspectAction {
+            entry: &view.entries[index],
+            id: index,
+            confirmation: Some(confirmation),
+        })
+        .collect::<Vec<_>>();
+    inspect_links(view, "Confirm archive action", &actions, style)
+}
+
+pub(crate) struct InspectAction<'a> {
+    pub(crate) entry: &'a InspectEntry,
+    pub(crate) id: usize,
+    pub(crate) confirmation: Option<&'a str>,
+}
+
+pub(crate) fn inspect_links(
+    view: InspectView<'_>,
+    title: &str,
+    actions: &[InspectAction<'_>],
+    style: &Style,
+) -> Result<Option<usize>> {
+    inspect_menu(&mut Terminal::open(true)?, view, title, actions, style)
+}
+
 fn inspect_in(terminal: &mut Terminal, view: InspectView<'_>, style: &Style) -> Result<()> {
+    inspect_menu(terminal, view, "", &[], style)?;
+    Ok(())
+}
+
+fn inspect_menu(
+    terminal: &mut Terminal,
+    view: InspectView<'_>,
+    confirmation_title: &str,
+    actions: &[InspectAction<'_>],
+    style: &Style,
+) -> Result<Option<usize>> {
     let labels = view
         .entries
         .iter()
         .map(|entry| entry.label.clone())
         .collect::<Vec<_>>();
-    menu_in(terminal, view.title, &labels, Menu::Inspect(view), style)?;
-    Ok(())
+    Ok(menu_in(
+        terminal,
+        view.title,
+        &labels,
+        Menu::Inspect(view, confirmation_title, actions),
+        style,
+    )?
+    .and_then(|items| items.first().copied()))
 }
 
 pub(crate) fn read_report(
@@ -371,6 +447,45 @@ pub(crate) fn read_report(
 ) -> Result<()> {
     let mut terminal = Terminal::open(true)?;
     detail(&mut terminal, view, entry, style)
+}
+
+pub(crate) fn input(title: &str, prompt: &str, style: &Style) -> Result<Option<String>> {
+    input_in(&mut Terminal::open(true)?, title, prompt, style)
+}
+
+fn input_in(
+    terminal: &mut Terminal,
+    title: &str,
+    prompt: &str,
+    style: &Style,
+) -> Result<Option<String>> {
+    let mut previous = Vec::new();
+    let mut value = String::new();
+    loop {
+        let (height, width) = terminal.size();
+        let columns = width.saturating_sub(1);
+        let mut rows = vec![String::new(); height];
+        for (row, line) in rows.iter_mut().zip([
+            style.title(&fit(title, columns)),
+            style.text(&fit(prompt, columns)),
+            style.text(&fit(&format!("> {value}"), columns)),
+            style.dim(&fit("Enter continue · Ctrl-U clear · Esc cancel", columns)),
+        ]) {
+            *row = line;
+        }
+        draw(&mut terminal.file, &mut previous, rows)?;
+        match wait_for_key(terminal, (height, width))? {
+            Key::Cancel => return Ok(None),
+            Key::Enter if !value.trim().is_empty() => return Ok(Some(value)),
+            Key::Text(letter) => value.push(letter),
+            Key::Help => value.push('?'),
+            Key::Backspace => {
+                value.pop();
+            }
+            Key::Clear => value.clear(),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -453,11 +568,21 @@ impl ScanBrowser {
         }
     }
 
-    pub(crate) fn inspect(mut self, view: InspectView<'_>, style: &Style) -> Result<()> {
+    pub(crate) fn inspect(self, view: InspectView<'_>, style: &Style) -> Result<()> {
+        self.inspect_links(view, "", &[], style).map(|_| ())
+    }
+
+    pub(crate) fn inspect_links(
+        mut self,
+        view: InspectView<'_>,
+        title: &str,
+        actions: &[InspectAction<'_>],
+        style: &Style,
+    ) -> Result<Option<usize>> {
         self.finish_scan();
         self.terminal.enable_raw_input()?;
-        match inspect_in(&mut self.terminal, view, style) {
-            Err(error) if error.code == 130 => Ok(()),
+        match inspect_menu(&mut self.terminal, view, title, actions, style) {
+            Err(error) if error.code == 130 => Ok(None),
             result => result,
         }
     }
@@ -505,8 +630,9 @@ fn scan_rows(
 enum Menu<'a> {
     Select,
     Scope,
+    Overview(&'a str, &'a str),
     Multi(&'a [usize]),
-    Inspect(InspectView<'a>),
+    Inspect(InspectView<'a>, &'a str, &'a [InspectAction<'a>]),
 }
 
 fn draw(file: &mut File, previous: &mut Vec<String>, rows: Vec<String>) -> io::Result<()> {
@@ -580,11 +706,13 @@ fn detail(
         {
             *row = tone(style, &fit(line, columns));
         }
+        let is_help = view.title == "Help";
         if height > 1 {
             let shown = lines.len().min(offset + page);
+            let find = if is_help { " · / find" } else { "" };
             rows[height - 1] = style.dim(&fit(
                 &format!(
-                    "←/Esc back · ↑/↓ scroll · PgUp/PgDn · {shown}/{}",
+                    "←/Esc back · ↑/↓ scroll · PgUp/PgDn{find} · {shown}/{}",
                     lines.len()
                 ),
                 columns,
@@ -599,6 +727,21 @@ fn detail(
             Key::End => offset = last,
             Key::PageUp => offset = offset.saturating_sub(page),
             Key::PageDown => offset += page,
+            Key::Text('/') if is_help => {
+                if let Some(query) = input_in(terminal, "Find in help", "Search this page", style)?
+                {
+                    let query = query.to_lowercase();
+                    if let Some(index) = (0..lines.len())
+                        .cycle()
+                        .skip(offset + 1)
+                        .take(lines.len())
+                        .find(|&index| lines[index].1.to_lowercase().contains(&query))
+                    {
+                        offset = index;
+                    }
+                }
+                previous.clear();
+            }
             _ => {}
         }
     }
@@ -642,6 +785,24 @@ fn menu_in(
     mode: Menu<'_>,
     style: &Style,
 ) -> Result<Option<Vec<usize>>> {
+    menu_with_state(
+        terminal,
+        title,
+        labels,
+        mode,
+        style,
+        &mut SelectionState::default(),
+    )
+}
+
+fn menu_with_state(
+    terminal: &mut Terminal,
+    title: &str,
+    labels: &[String],
+    mode: Menu<'_>,
+    style: &Style,
+    state: &mut SelectionState,
+) -> Result<Option<Vec<usize>>> {
     let chosen = match mode {
         Menu::Multi(chosen) => Some(chosen),
         _ => None,
@@ -654,7 +815,7 @@ fn menu_in(
         .collect::<std::collections::BTreeSet<_>>();
     let mut previous: Vec<String> = Vec::new();
     let view = match mode {
-        Menu::Inspect(view) => Some(view),
+        Menu::Inspect(view, ..) => Some(view),
         _ => None,
     };
     let folded: Vec<_> = match view {
@@ -669,20 +830,21 @@ fn menu_in(
             .collect(),
         None => labels.iter().map(|label| label.to_lowercase()).collect(),
     };
-    let mut query = String::new();
-    let mut cursor = 0usize;
+    let SelectionState { query, cursor } = state;
+    let scoped = matches!(mode, Menu::Scope | Menu::Overview(..));
     let mut help = false;
     let mut attention_only = false;
     loop {
         let (height, width) = terminal.size();
-        let summary_rows = view.map_or_else(Vec::new, |view| {
-            summary_rows(
-                view.scope,
-                view.overview,
-                height,
-                style,
-                width.saturating_sub(1),
-            )
+        let headings = view.map(|view| (view.scope, view.overview)).or({
+            if let Menu::Overview(scope, overview) = mode {
+                Some((scope, overview))
+            } else {
+                None
+            }
+        });
+        let summary_rows = headings.map_or_else(Vec::new, |(scope, overview)| {
+            summary_rows(scope, overview, height, style, width.saturating_sub(1))
         });
         let first = 3 + summary_rows.len();
         let page = height.saturating_sub(first + 1).max(1);
@@ -696,8 +858,8 @@ fn menu_in(
                 (show && label.contains(&needle)).then_some(index)
             })
             .collect();
-        cursor = cursor.min(matching.len().saturating_sub(1));
-        let start = (cursor + 1).saturating_sub(page);
+        *cursor = (*cursor).min(matching.len().saturating_sub(1));
+        let start = (*cursor + 1).saturating_sub(page);
         let mut rows = vec![String::new(); height];
         let mut row = |number, tone: fn(&Style, &str) -> String, text: &str| {
             if number > 0 && number <= height && width > 1 {
@@ -724,9 +886,9 @@ fn menu_in(
         };
         row(first - 1, plain, &format!("{filter}: {query}"));
         for (index, &label) in matching.iter().enumerate().skip(start).take(page) {
-            let selected = index == cursor;
+            let selected = index == *cursor;
             let tone = match mode {
-                Menu::Inspect(view) => view.entries[label].tone,
+                Menu::Inspect(view, ..) => view.entries[label].tone,
                 _ if selected => selected_row,
                 _ => plain,
             };
@@ -767,8 +929,8 @@ fn menu_in(
                 "Home/End first/last  PgUp/PgDn page  Ctrl-U clear  ? close help"
             } else if view.is_some() {
                 "↑/↓ move · →/Enter inspect · Tab attention · Esc close · ? help"
-            } else if matches!(mode, Menu::Scope) {
-                "↑/↓ move · →/Enter select · ←/Esc back"
+            } else if scoped {
+                "↑/↓ move · →/Enter select · ←/Esc back · ? help"
             } else if multiple {
                 "Up/Down  Space toggle  Enter accept  Esc cancel  ? help"
             } else {
@@ -781,64 +943,103 @@ fn menu_in(
         draw(&mut terminal.file, &mut previous, rows)?;
         match wait_for_key(terminal, (height, width))? {
             Key::Cancel => return Ok(None),
-            Key::Left if view.is_some() || matches!(mode, Menu::Scope) => return Ok(None),
+            Key::Left if view.is_some() || scoped => return Ok(None),
             Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),
             key @ (Key::Enter | Key::Right)
                 if !matching.is_empty()
-                    && (matches!(key, Key::Enter)
-                        || view.is_some()
-                        || matches!(mode, Menu::Scope)) =>
+                    && (matches!(key, Key::Enter) || view.is_some() || scoped) =>
             {
-                let index = matching[cursor];
+                let index = matching[*cursor];
                 if let Some(view) = view {
                     let entry = &view.entries[index];
+                    if let Menu::Inspect(_, title, actions) = mode
+                        && let Some(action) = actions
+                            .iter()
+                            .find(|action| std::ptr::eq(action.entry, entry))
+                    {
+                        if let Some(confirmation) = action.confirmation {
+                            let choices = ["Cancel".to_owned(), confirmation.to_owned()];
+                            if menu_in(terminal, title, &choices, Menu::Select, style)?
+                                != Some(vec![1])
+                            {
+                                previous.clear();
+                                continue;
+                            }
+                        }
+                        return Ok(Some(vec![action.id]));
+                    }
                     if entry.children.is_empty() {
                         detail(terminal, view, entry, style)?;
                     } else {
                         let title = format!("{} › {}", view.title, entry.title);
-                        inspect_in(
+                        let (confirmation_title, actions) = match mode {
+                            Menu::Inspect(_, title, actions) => (title, actions),
+                            _ => ("", &[][..]),
+                        };
+                        if let Some(action) = inspect_menu(
                             terminal,
                             InspectView {
                                 title: &title,
                                 entries: &entry.children,
                                 ..view
                             },
+                            confirmation_title,
+                            actions,
                             style,
-                        )?;
+                        )? {
+                            return Ok(Some(vec![action]));
+                        }
                     }
                     previous.clear();
-                } else if matches!(mode, Menu::Select | Menu::Scope) {
+                } else if scoped || matches!(mode, Menu::Select) {
                     return Ok(Some(vec![index]));
                 }
             }
             Key::Text(' ') if multiple && !matching.is_empty() => {
-                let item = matching[cursor];
+                let item = matching[*cursor];
                 if !checked.remove(&item) {
                     checked.insert(item);
                 }
             }
-            Key::Up => cursor = cursor.saturating_sub(1),
-            Key::Down => cursor += 1,
-            Key::Home => cursor = 0,
-            Key::End => cursor = matching.len().saturating_sub(1),
-            Key::PageUp => cursor = cursor.saturating_sub(page),
-            Key::PageDown => cursor += page,
+            Key::Up => *cursor = cursor.saturating_sub(1),
+            Key::Down => *cursor += 1,
+            Key::Home => *cursor = 0,
+            Key::End => *cursor = matching.len().saturating_sub(1),
+            Key::PageUp => *cursor = cursor.saturating_sub(page),
+            Key::PageDown => *cursor += page,
             Key::Clear => {
                 query.clear();
-                cursor = 0;
+                *cursor = 0;
             }
             Key::Backspace => {
                 query.pop();
-                cursor = 0;
+                *cursor = 0;
             }
-            Key::Help => help = !help,
+            Key::Help => {
+                if let Some(entry) = crate::help::for_screen(title) {
+                    detail(
+                        terminal,
+                        InspectView {
+                            title: "Help",
+                            scope: "",
+                            overview: "",
+                            entries: &[],
+                        },
+                        &entry,
+                        style,
+                    )?;
+                    previous.clear();
+                } else {
+                    help = !help;
+                }
+            }
             Key::Tab if view.is_some() => {
                 attention_only = !attention_only;
-                cursor = 0;
+                *cursor = 0;
             }
             Key::Text(letter) => {
                 query.push(letter);
-                cursor = 0;
+                *cursor = 0;
             }
             Key::Enter | Key::Tab | Key::Left | Key::Right | Key::Idle => {}
         }

@@ -23,6 +23,22 @@ pub(crate) enum Mode {
     Browse,
 }
 
+pub(crate) fn home_summary(dir: &Path) -> Result<String> {
+    let git = Repository::new(dir);
+    let changed = git.changed_files()?;
+    let files = format!("{} to save", plural(changed, "file"));
+    if !git.has_upstream()? {
+        return Ok(format!("{files} · No upstream configured"));
+    }
+    let ahead = git.commit_count("@{upstream}..HEAD")?;
+    let behind = git.commit_count("HEAD..@{upstream}")?;
+    Ok(format!(
+        "{files} · {} to send · {} to receive · Last known remote state",
+        plural(ahead, "commit"),
+        plural(behind, "commit"),
+    ))
+}
+
 pub(crate) fn mode(args: &[&str], interactive: bool) -> Result<Mode> {
     let mut short = false;
     let mut verbose = false;

@@ -1,4 +1,10 @@
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    picker::{self, InspectEntry, InspectView},
+    style::Style,
+};
+
+const GUIDE: &str = "https://nikazzio.github.io/engramma-cli/";
 
 const COMMANDS: &[(&str, &str)] = &[
     (
@@ -6,7 +12,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "eng check demo --json",
     ),
     (
-        "sync [workspace ... | global] [-n [--browse]] [-v] [--path <directory> | --repo <folder> | --select] [-j <number>] [--prune]",
+        "sync [workspace ... | global] [-n [--browse]] [--json] [-v] [--path <directory> | --repo <folder> | --select] [-j <number>] [--prune]",
         "eng sync demo --dry-run --browse",
     ),
     (
@@ -38,7 +44,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("changes <workspace>", "eng changes studio"),
     ("update", "eng update"),
     (
-        "save <workspace | global> [<message>] [--require-push]",
+        "save <workspace | global> [<message>] [--require-push] or save --push-only [--run <id>]",
         "eng save demo \"Update the notes\"",
     ),
     ("new <workspace> [<directory>]", "eng new demo clienti/demo"),
@@ -46,7 +52,10 @@ const COMMANDS: &[(&str, &str)] = &[
         "add <workspace> <Git url> [<branch>]",
         "eng add demo git@example.org:team/app.git",
     ),
-    ("log [browse]", "eng log browse"),
+    (
+        "log [browse [--ids] | <id> [--verbose]]",
+        "eng log browse --ids",
+    ),
     (
         "config [--all | path | get <key> | set <key> <value> | unset <key> | edit]",
         "eng config set threads 6",
@@ -76,6 +85,121 @@ pub(crate) fn show(name: &str) -> Result<()> {
         println!(
             "\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync global."
         );
+        println!("For structured workspace output, add --json to sync or sync --dry-run.");
     }
     Ok(())
+}
+
+pub(crate) fn app(style: &Style) -> Result<()> {
+    let entries = COMMANDS
+        .iter()
+        .map(|(syntax, _)| topic(syntax.split(' ').next().expect("command name")))
+        .collect::<Vec<_>>();
+    picker::inspect(
+        InspectView {
+            title: "Help",
+            scope: "Offline command reference",
+            overview: "Filter by command or keyword. Open a topic for usage and examples.",
+            entries: &entries,
+        },
+        style,
+    )
+}
+
+pub(crate) fn for_screen(title: &str) -> Option<InspectEntry> {
+    let heading = title.split(" › ").next()?.to_ascii_lowercase();
+    let command = if heading.contains("sync") {
+        "sync"
+    } else if heading.contains("check") {
+        "check"
+    } else if heading.starts_with("log") {
+        "log"
+    } else if heading.starts_with("settings") {
+        "config"
+    } else if heading == "review archive changes" {
+        "save"
+    } else if heading.starts_with("search") {
+        "search"
+    } else if heading.starts_with("add note") {
+        "note"
+    } else {
+        return None;
+    };
+    Some(topic(command))
+}
+
+fn topic(command: &str) -> InspectEntry {
+    let (syntax, example) = COMMANDS
+        .iter()
+        .find(|(syntax, _)| syntax.split(' ').next() == Some(command))
+        .expect("known help command");
+    let description = match command {
+        "sync" => {
+            "Receive archive changes, update the selected checkouts and link their context. The app shows a local preview. Applying can update checkouts, save archive changes and push pending commits. A real sync checks the remote again."
+        }
+        "check" => {
+            "Diagnose this computer, a workspace or a repository. The default check uses local information. Use --refresh to contact the remotes and update their references."
+        }
+        "log" => {
+            "Read a past run. Use browse --ids to list run IDs, or open a run by ID and add --verbose for its details."
+        }
+        "config" => {
+            "Read effective local settings and where they come from. Change one value with set or remove a local override with unset. Environment variables take precedence."
+        }
+        "save" => {
+            "Commit workspace or global changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --push-only to send commits already saved."
+        }
+        "search" => {
+            "Find matching lines in archived instructions, notes and memory. Narrow the search with --workspace or --scope."
+        }
+        "note" => {
+            "Append one note to the local archive for the selected workspace or repository. Send it later with eng save."
+        }
+        "new" => "Register a workspace in the private archive.",
+        "add" => {
+            "Register a Git repository inside an existing workspace. Sync downloads its checkout."
+        }
+        "setup" => {
+            "Connect or create an archive and prepare this computer. The Setup Wizard guides you through the choices."
+        }
+        "detach" => {
+            "Replace managed context links with local copies. Use --dry-run to review what will change first."
+        }
+        "tools" => {
+            "List required tools. Adding install asks Engramma to install the missing tools it supports."
+        }
+        "update" => "Install a verified release of Engramma.",
+        "init" => "Create and select a private archive.",
+        "list" => {
+            "List registered workspaces and repositories, including those absent from this computer."
+        }
+        "agents" => "Show which agents and memory settings are active.",
+        "integrations" => {
+            "Show the integrations available in the archive and active on this computer."
+        }
+        "diff" => "Review archive files to save, send or receive.",
+        "changes" => {
+            "Show the files that changed since the last review and record the current review point."
+        }
+        "resolve" => "Compare conflicting local and archive copies and choose how to keep them.",
+        "status" => {
+            "Show the archive and checkout status according to the last known local and remote references."
+        }
+        "session-start" => "Run the configured action for the Claude Code session-start hook.",
+        _ => "",
+    };
+    InspectEntry {
+        label: format!("eng {command}"),
+        title: format!("eng {command}"),
+        tone: Style::text,
+        attention: false,
+        lines: vec![
+            (Style::text, description.into()),
+            (Style::text, String::new()),
+            (Style::text, format!("Usage: eng {syntax}")),
+            (Style::text, format!("Example: {example}")),
+            (Style::dim, format!("Online reference: {GUIDE}commands/")),
+        ],
+        children: Vec::new(),
+    }
 }

@@ -10,6 +10,10 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 
 Run `eng` in an interactive terminal to open the command menu. Type to filter, use Up and Down to move, press Enter to launch an action, and press Esc to leave. Closing a report returns you to the menu. Every action is also available as a direct command.
 
+Run `eng app sync` to open Sync directly. Choose a registered workspace or repository, or select all workspaces already on this computer. The chooser identifies which checkouts are present and which still need to be cloned. Review the local preview, then select **Review and apply sync** and confirm the same scope. Esc from the preview leaves the workspaces untouched.
+
+Use `eng app check`, `eng app settings`, `eng app context`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
+
 For redirected output, `eng` runs the same check as `eng check`. Use `eng --plain` or `eng --non-interactive` for text output in a terminal.
 
 ## Inspect
@@ -55,6 +59,8 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
 | `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
 | `eng save global [message]` | Commit changes under `global/` and `skills/`, then push the archive branch. |
+| `eng save --push-only` | Retry delivery of existing commits to the configured upstream of the current archive branch. Leaves uncommitted files and the Git index untouched. |
+| `eng save --push-only --run <id>` | Retry delivery for a failed run. Requires the same archive, committed state and push destination recorded by that run. |
 | <code>eng tools install [ws &#124; global]</code> | Install missing tool versions managed by mise. |
 | `eng new <ws> [location]` | Create a workspace definition. The project directory appears on its first sync. |
 | `eng add <ws> <url> [branch]` | Add a repository to the workspace. The next sync clones it. |
@@ -64,6 +70,8 @@ Check reports uncommitted files, stashes, and work that appears local according 
 Use `eng setup` for first-time workstation configuration and `eng sync global` to apply global settings, skills, and agent plugins. Workspace sync reports how to apply global updates. Existing links can reflect files received from the archive immediately. Syncing a workspace with the program’s full path also works before the command links are installed.
 
 ### Sync one repository
+
+![Plain CLI output previewing a clone for one repository](assets/engramma-cli.png)
 
 ```bash
 eng sync studio --repo api --dry-run
@@ -113,7 +121,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `--workspace <ws>` | Search | Limit results to one workspace. |
 | `--scope <scope>` | Search | Select `all` (default), `instructions`, `notes` or `memory`. |
 | `--limit <n>` | Search | Return up to this many matches. The default is 30. |
-| `--json` | Check, list, search | Print the result as one JSON document. See [JSON output](#json-output). |
+| `--json` | Check, list, search and workspace sync | Print the result as one JSON document. See [JSON output](#json-output). |
 | `--non-interactive` | All | Skip prompts. Reports still identify unresolved conflicts. |
 | `--version` | Anywhere | Print the version before reading the archive. |
 | `-h`, `--help` | All | Show command syntax and help. |
@@ -157,6 +165,10 @@ Check, setup, sync, save and detach store logs in `$XDG_STATE_HOME/engramma/logs
 
 Run `eng log` to read the latest run or `eng log browse` to pick an earlier run by date, command, scope and outcome where available. In a log, use Up, Down, Page Up or Page Down to scroll and Esc to go back. With `--plain` or redirected output, the latest log goes directly to stdout and history prints one line per run.
 
+In interactive history, select a run to open **Summary**, **Details**, or **Warnings and errors**. Run `eng log browse --ids` to list run IDs, `eng log <id>` to read a specific summary, or `eng log <id> --verbose` for its details. An ID refers to one run in the default local log rotation. When several operations run in the same second, their IDs remain distinct.
+
+For a failed archive push, **Retry push** in the sync result or **Run history** sends the recorded commits without repeating checkout or staging work. If the archive branch, commits, or push destination changed, open **Review archive changes** to review the current state. After an interrupted push, refresh references to check delivery before retrying.
+
 The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap. Recent logs are readable by their owner and omit URLs and raw Git or installer output. See [Configuration](configuration.md).
 
 ### JSON output
@@ -174,6 +186,12 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 | `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, `message`, and `suggestion` (the readable remediation hint or null), and `repos` with `section`, `repo`, `status`, and `message` (null when absent) |
 | `engramma.search` | `query`, `truncated` and `matches` with `workspace`, `scope`, `path`, `line` and `snippet` |
 | `engramma.list` | `workspaces` with `name`, `directory`, `present`, and `repos` with `directory`, `url`, `branch` (`null` for automatic), and `cloned` |
+| `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local`), `archive_has_upstream`, optional `workspace_path_override`, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. |
+| `engramma.sync` | `ok`, `exit_status`, `interrupted`, `error`, `log`, `log_id`, completed workspace reports, processed and remaining repository names, and archive delivery state. |
+
+`eng sync studio --repo api --dry-run --json` previews a single checkout from the available local references. The possible checkout actions are `clone`, `update_checkout`, `skip_checkout`, `blocked` and `check_remote`. Workspace findings include planned context changes and diagnostics. The preview can write a log. This format applies to workspace previews. It leaves stdout empty when a usage or preflight error prevents the preview.
+
+`eng sync studio --repo api --json` applies the normal sync for the selected checkout. Its result separates `checkout_outcome` from the workspace findings and reports the archive commit and push separately. `archive.push` can be `not_started`, `confirmed`, `failed` or `unconfirmed`. A push failure can leave completed checkout updates and a local archive commit. The `log` field identifies the written run log when available. `log_id` is set in sync results and previews for runs in the default local history.
 
 A status is one of `fine`, `done`, `info`, `planned`, `skipped`, `warning`, `local` (work only on this computer), `problem` (counted in the exit status), or `error`.
 

@@ -11,17 +11,22 @@ extra_css = ["stylesheets/engramma.css"]
 nav = [
   { "Home" = "README.md" },
   { "Quickstart" = "getting-started.md" },
-  { "Everyday use" = [
+  { "Terminal app" = "terminal-app.md" },
+  { "Using Engramma" = [
     { "Sync across computers" = "multi-computer.md" },
+    { "Tools" = "tools.md" },
+  ] },
+  { "Agents and automation" = [
     { "Agents" = "agents.md" },
     { "Agent plugin" = "agent-plugin.md" },
-    { "Tools" = "tools.md" },
+  ] },
+  { "Troubleshooting" = [
     { "Troubleshooting" = "troubleshooting.md" },
     { "FAQ" = "faq.md" },
   ] },
   { "Reference" = [
     { "Concepts" = "concepts.md" },
-    { "Commands" = "commands.md" },
+    { "CLI commands" = "commands.md" },
     { "Configuration" = "configuration.md" },
     { "Archive format" = "archive-format.md" },
   ] },

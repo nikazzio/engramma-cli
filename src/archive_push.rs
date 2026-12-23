@@ -8,7 +8,10 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     fs,
-    os::unix::{ffi::OsStringExt, fs::FileTypeExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::FileTypeExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
@@ -100,11 +103,135 @@ pub(crate) fn push(
     cancel: &crate::cancellation::Cancellation,
 ) -> Result<PushResult> {
     let git = Repository::new(dir);
+    run_push(
+        dir,
+        git.command(&["push", "--porcelain"]),
+        None,
+        log,
+        memory,
+        cancel,
+    )
+}
+
+struct PushTarget {
+    branch: Vec<u8>,
+    commit: Vec<u8>,
+    remote: Vec<u8>,
+    upstream: Vec<u8>,
+}
+
+fn push_target(dir: &Path) -> Result<PushTarget> {
+    let git = Repository::new(dir);
+    let Some(head) = git.probe(&["symbolic-ref", "-q", "HEAD"])? else {
+        return Err(crate::Error::fail(
+            "Check out an archive branch before retrying the push.",
+        ));
+    };
+    let head = head.strip_suffix(b"\n").unwrap_or(&head);
+    let mapping = git
+        .command(&[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(upstream:remotename)%00%(upstream:remoteref)",
+        ])
+        .arg(OsStr::from_bytes(head))
+        .output()?;
+    let mapping = mapping
+        .stdout
+        .strip_suffix(b"\n")
+        .unwrap_or(&mapping.stdout);
+    let mut fields = mapping.splitn(2, |&byte| byte == 0);
+    let (Some(remote), Some(upstream)) = (fields.next(), fields.next()) else {
+        return Err(crate::Error::fail(
+            "No upstream branch is configured for the archive.",
+        ));
+    };
+    if remote.is_empty() || remote == b"." || !upstream.starts_with(b"refs/heads/") {
+        return Err(crate::Error::fail(
+            "No remote upstream branch is configured for the archive.",
+        ));
+    }
+    let commit = git.read(&["rev-parse", "--verify", "HEAD"])?;
+    Ok(PushTarget {
+        branch: head.to_vec(),
+        commit: commit.strip_suffix(b"\n").unwrap_or(&commit).to_vec(),
+        remote: remote.to_vec(),
+        upstream: upstream.to_vec(),
+    })
+}
+
+impl PushTarget {
+    fn stamp(&self, dir: &Path) -> Result<String> {
+        let urls = Repository::new(dir)
+            .command(&["remote", "get-url", "--push", "--all", "--"])
+            .arg(OsStr::from_bytes(&self.remote))
+            .output()?;
+        if !urls.status.success() || urls.stdout.is_empty() {
+            return Err(crate::Error::fail(
+                "Cannot determine the archive push destination.",
+            ));
+        }
+        let state = [
+            dir.as_os_str().as_bytes(),
+            &self.branch,
+            &self.commit,
+            &self.remote,
+            &self.upstream,
+            &urls.stdout,
+        ]
+        .join(&b'\0');
+        Ok(crate::storage::hash(&state)?)
+    }
+}
+
+pub(crate) fn retry_stamp(dir: &Path) -> Result<String> {
+    push_target(dir)?.stamp(dir)
+}
+
+pub(crate) fn push_upstream(
+    dir: &Path,
+    expected: Option<&str>,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<PushResult> {
+    let target = push_target(dir)?;
+    if let Some(expected) = expected
+        && target.stamp(dir)? != expected
+    {
+        return Err(crate::Error::fail(
+            "The archive branch, commits or push destination changed. Use Review archive changes.",
+        ));
+    }
+    let mut refspec = target.commit.clone();
+    refspec.push(b':');
+    refspec.extend_from_slice(&target.upstream);
+    let mut command = Repository::new(dir).command(&[
+        "push",
+        "--porcelain",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        "--",
+    ]);
+    command
+        .arg(OsStr::from_bytes(&target.remote))
+        .arg(OsStr::from_bytes(&refspec));
+    run_push(dir, command, Some(&target.commit), log, memory, cancel)
+}
+
+fn run_push(
+    dir: &Path,
+    mut command: Command,
+    expected_source: Option<&[u8]>,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<PushResult> {
+    let git = Repository::new(dir);
     let head = git.probe(&["symbolic-ref", "-q", "HEAD"])?;
     let head = head
         .as_deref()
         .map(|head| head.strip_suffix(b"\n").unwrap_or(head));
-    let mut command = git.command(&["push", "--porcelain"]);
     command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env(
@@ -135,7 +262,7 @@ pub(crate) fn push(
         let Some(colon) = mapping.iter().position(|&byte| byte == b':') else {
             continue;
         };
-        if head != Some(&mapping[..colon]) || flag == b"!" {
+        if expected_source.or(head) != Some(&mapping[..colon]) || flag == b"!" {
             continue;
         }
         if flag == b"=" {

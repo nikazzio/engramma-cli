@@ -195,6 +195,46 @@ impl<'a> Options<'a> {
     fn run(&self) -> Result<()> {
         let words = self.words.as_slice();
         match words {
+            [
+                "app",
+                section @ ("sync" | "check" | "settings" | "help" | "context" | "search" | "note"),
+            ] => {
+                if self.help {
+                    println!("Usage: eng app {section}");
+                    return Ok(());
+                }
+                if self.plain
+                    || !terminal_prompt::interactive(self.non_interactive)
+                    || config::variable("TERM").is_none_or(|term| term == "dumb")
+                {
+                    return Err(Error::usage(
+                        &format!("app {section}"),
+                        format!("eng app {section} requires an interactive terminal"),
+                    ));
+                }
+                let config = config::Config::load()?;
+                let style = style::Style::new(&config, self.plain, self.color);
+                return match *section {
+                    "sync" => project_sync::app(self.directory, &config, &style),
+                    "check" => check::app(self.directory, &config, &style),
+                    "settings" => config::Config::app(self.directory, self.color),
+                    "context" => {
+                        let choices = ["Search".into(), "Add note".into()];
+                        while let Some(index) = picker::select("Search & notes", &choices, &style)?
+                        {
+                            if index == 0 {
+                                search::app(self.directory, &style)?;
+                            } else {
+                                note::app(self.directory, &config, &style)?;
+                            }
+                        }
+                        Ok(())
+                    }
+                    "search" => search::app(self.directory, &style),
+                    "note" => note::app(self.directory, &config, &style),
+                    _ => help::app(&style),
+                };
+            }
             ["--config-candidates", rest @ ..] => return config::completion_candidates(rest),
             ["--print-data-dir", rest @ ..] => {
                 let dir = archive::select(self.directory)?;
@@ -234,10 +274,10 @@ impl<'a> Options<'a> {
         if command.is_empty() && args.contains(&"--global") {
             return Err(Error::usage("", "Unknown option: --global"));
         }
-        if self.json && !matches!(command, "" | "check" | "list" | "search") {
+        if self.json && !matches!(command, "" | "check" | "list" | "search" | "sync") {
             return Err(Error::usage(
                 command,
-                "--json only works with check, list and search",
+                "--json only works with check, list, search and workspace sync",
             ));
         }
         if matches!(
@@ -258,6 +298,7 @@ impl<'a> Options<'a> {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
                     "--all" if command == "config" => {}
+                    "--ids" | "-v" | "--verbose" if command == "log" => {}
                     "--short" => {
                         return Err(Error::usage(command, "--short only works with status"));
                     }
@@ -280,7 +321,7 @@ impl<'a> Options<'a> {
             && terminal_prompt::interactive(self.non_interactive)
             && config::variable("TERM").is_some_and(|term| term != "dumb")
         {
-            return home::run(&style, |command| {
+            return home::run(self.directory, self.color, |command| {
                 Options {
                     directory: self.directory,
                     color: self.color,
@@ -307,9 +348,14 @@ impl<'a> Options<'a> {
                 self.json,
                 self.non_interactive,
             ),
-            "sync" => {
-                project_sync::run(self.directory, args, &config, &style, self.non_interactive)
-            }
+            "sync" => project_sync::run(
+                self.directory,
+                args,
+                &config,
+                &style,
+                self.non_interactive,
+                self.json,
+            ),
             "resolve" => resolve::run(
                 self.directory,
                 args,
@@ -359,8 +405,18 @@ impl<'a> Options<'a> {
             }
             "log" => match args {
                 [] => log::show(self.non_interactive, &style),
-                ["browse"] => log::browse(self.non_interactive, &style),
-                _ => Err(Error::usage(command, "Usage: eng log [browse]")),
+                ["browse"] => {
+                    log::browse(self.non_interactive, false, self.directory, &config, &style)
+                }
+                ["browse", "--ids"] => {
+                    log::browse(self.non_interactive, true, self.directory, &config, &style)
+                }
+                [id] => log::show_id(id, false),
+                [id, "-v" | "--verbose"] if *id != "browse" => log::show_id(id, true),
+                _ => Err(Error::usage(
+                    command,
+                    "Usage: eng log [browse [--ids] | <id> [--verbose]]",
+                )),
             },
             "agents" | "integrations" if args.is_empty() => {
                 let dir = archive::select(self.directory)?;
@@ -399,10 +455,12 @@ impl<'a> Options<'a> {
                     }
                 };
                 let dir = archive::select(self.directory)?;
-                let _guard = archive::lock(&dir)?;
-                profile::ComputerProfile::load(&dir, &config, &style)?;
-                review::validate_workspace(&dir, command, name)?;
-                note::append(&dir, name, repo, text, &style)
+                let shown = note::record(&dir, name, repo, text, &config, &style)?;
+                println!(
+                    " {} Note added to {shown}\n   send: eng save {name}",
+                    style.ok(style.ok_icon())
+                );
+                Ok(())
             }
             "diff" | "changes" => {
                 let [workspace] = args else {

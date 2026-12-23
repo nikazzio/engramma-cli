@@ -6,7 +6,7 @@ use crate::{
 };
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::Command,
@@ -36,17 +36,17 @@ fn recent(dir: &Path) -> Vec<PathBuf> {
     files.into_iter().map(|(_, path)| path).collect()
 }
 
-pub(crate) struct RunLog(Option<File>, Option<PathBuf>);
+pub(crate) struct RunLog(Option<File>, Option<PathBuf>, bool);
 
 impl RunLog {
     pub(crate) fn disabled() -> Self {
-        Self(None, None)
+        Self(None, None, false)
     }
     pub(crate) fn start(config: &Config) -> Self {
         use std::env;
         if let Some(path) = env::var_os("ENGRAMMA_LOG_FILE").filter(|p| !p.is_empty()) {
             if path == "/dev/null" {
-                return Self(None, None);
+                return Self::disabled();
             }
             return Self(
                 OpenOptions::new()
@@ -56,6 +56,7 @@ impl RunLog {
                     .open(&path)
                     .ok(),
                 Some(path.into()),
+                false,
             );
         }
         let dir = directory();
@@ -79,20 +80,35 @@ impl RunLog {
             let first = format!("{name}.log");
             let (file, path) = match create(first.clone()) {
                 Ok(file) => (file, dir.join(first)),
-                Err(_) => {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     let alternative = format!("{name}-{}.log", std::process::id());
-                    (create(alternative.clone()).ok()?, dir.join(alternative))
+                    match create(alternative.clone()) {
+                        Ok(file) => (file, dir.join(alternative)),
+                        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                            tempfile::Builder::new()
+                                .prefix(&format!("{name}-"))
+                                .suffix(".log")
+                                .tempfile_in(&dir)
+                                .ok()?
+                                .keep()
+                                .ok()?
+                        }
+                        Err(_) => return None,
+                    }
                 }
+                Err(_) => return None,
             };
             let keep = config.get("logs_keep").parse().unwrap_or(20);
             for old in recent(&dir).into_iter().skip(keep) {
-                let _ = fs::remove_file(old);
+                if fs::remove_file(&old).is_ok() {
+                    let _ = fs::remove_file(old.with_extension("retry"));
+                }
             }
             Some((file, path))
         })();
         match file {
-            Some((file, path)) => Self(Some(file), Some(path)),
-            None => Self(None, None),
+            Some((file, path)) => Self(Some(file), Some(path), true),
+            None => Self::disabled(),
         }
     }
 
@@ -103,6 +119,35 @@ impl RunLog {
 
     pub(crate) fn enabled(&self) -> bool {
         self.0.is_some()
+    }
+
+    pub(crate) fn id(&self) -> Option<&str> {
+        if self.2 {
+            self.path()?.file_stem()?.to_str()
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn record_retry(&self, stamp: &str) {
+        if self.2
+            && let Some(path) = self.path()
+            && let Ok(mut file) = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(path.with_extension("retry"))
+        {
+            let _ = writeln!(file, "{stamp}");
+        }
+    }
+
+    pub(crate) fn clear_retry(&self) {
+        if self.2
+            && let Some(path) = self.path()
+        {
+            let _ = fs::remove_file(path.with_extension("retry"));
+        }
     }
 
     pub(crate) fn record_scope(&mut self, names: &[&str]) {
@@ -119,7 +164,7 @@ impl RunLog {
 }
 
 // Strip terminal commands before matching URLs so formatting cannot split a credential.
-fn sanitize(line: &str) -> String {
+pub(crate) fn sanitize(line: &str) -> String {
     static ESCAPES: OnceLock<regex::Regex> = OnceLock::new();
     static REMOTES: OnceLock<regex::Regex> = OnceLock::new();
     let escapes = ESCAPES.get_or_init(|| {
@@ -151,11 +196,15 @@ struct LogMetadata<'a> {
     command: Option<&'a str>,
     scope: Option<&'a str>,
     outcome: Option<(&'a str, bool)>,
+    recorded_outcome: Option<(&'a str, bool)>,
 }
 
 fn metadata(body: &str) -> LogMetadata<'_> {
     let mut metadata = LogMetadata::default();
     for line in body.lines().map(str::trim) {
+        if let Some(outcome) = line.strip_prefix("Run outcome · ") {
+            metadata.recorded_outcome = Some((outcome, outcome != "Completed"));
+        }
         let heading = ["Engramma · ", "engramma · ", "engramma  ", "◆  "]
             .into_iter()
             .find_map(|prefix| line.strip_prefix(prefix));
@@ -203,6 +252,7 @@ fn metadata(body: &str) -> LogMetadata<'_> {
             metadata.outcome = Some(outcome);
         }
     }
+    metadata.outcome = metadata.recorded_outcome.or(metadata.outcome);
     metadata
 }
 
@@ -268,8 +318,158 @@ fn entry(path: &Path, body: &str, include_lines: bool) -> InspectEntry {
 }
 
 fn file_body(path: &Path) -> io::Result<String> {
-    let bytes = fs::read(path)?;
+    let mut bytes = Vec::new();
+    open_regular(path)?.read_to_end(&mut bytes)?;
     Ok(sanitize(&String::from_utf8_lossy(&bytes)))
+}
+
+fn open_regular(path: &Path) -> io::Result<File> {
+    let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags.bits() as i32)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("Run log is not a regular file"));
+    }
+    Ok(file)
+}
+
+fn retry_token(path: &Path) -> Option<String> {
+    let mut token = String::new();
+    open_regular(&path.with_extension("retry"))
+        .ok()?
+        .take(66)
+        .read_to_string(&mut token)
+        .ok()?;
+    let token = token.trim_end();
+    (token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| token.to_owned())
+}
+
+fn run_id(path: &Path) -> &str {
+    path.file_stem()
+        .and_then(|id| id.to_str())
+        .unwrap_or("unknown")
+}
+
+fn severity(line: &str) -> Option<(&'static str, picker::TextStyle)> {
+    let line = line.trim();
+    if line.ends_with("[ FAIL ]") || line.contains("archive push failed") {
+        Some(("Error", Style::error))
+    } else if line.ends_with("[ WARN ]") || line.contains("done with warnings") {
+        Some(("Warning", Style::warn))
+    } else {
+        None
+    }
+}
+
+fn summary(path: &Path, body: &str) -> Vec<String> {
+    let meta = metadata(body);
+    let mut lines = vec![
+        format!("Run ID: {}", sanitize(run_id(path))),
+        format!("Started: {}", log_date(path)),
+        format!("Operation: {}", meta.command.unwrap_or("Unknown")),
+        format!("Scope: {}", meta.scope.unwrap_or("Not recorded")),
+        format!(
+            "Outcome: {}",
+            meta.outcome.map_or("Not recorded", |(outcome, _)| outcome)
+        ),
+    ];
+    lines.extend(
+        body.lines()
+            .filter_map(|line| line.strip_prefix("Run summary · ").map(str::to_owned)),
+    );
+    if retry_token(path).is_some() {
+        lines.push(
+            "Next step: Retry push from Run history to send already committed changes.".into(),
+        );
+    }
+    lines
+}
+
+fn section(label: &str, lines: Vec<(picker::TextStyle, String)>) -> InspectEntry {
+    InspectEntry {
+        title: label.into(),
+        label: label.into(),
+        tone: Style::text,
+        attention: false,
+        children: Vec::new(),
+        lines,
+    }
+}
+
+fn run_entry(path: &Path, body: &str) -> InspectEntry {
+    let warnings = body
+        .lines()
+        .filter_map(|line| {
+            let (level, style) = severity(line)?;
+            Some((style, format!("{level} · {}", line.trim())))
+        })
+        .collect::<Vec<_>>();
+    let mut item = entry(path, body, false);
+    item.children = vec![
+        section(
+            "Summary",
+            summary(path, body)
+                .into_iter()
+                .map(|line| (Style::text as picker::TextStyle, line))
+                .collect(),
+        ),
+        section(
+            "Details",
+            body.lines()
+                .map(|line| (Style::text as picker::TextStyle, line.into()))
+                .collect(),
+        ),
+        section(
+            "Warnings and errors",
+            if warnings.is_empty() {
+                vec![(Style::dim, "No warnings or errors recorded.".into())]
+            } else {
+                warnings
+            },
+        ),
+    ];
+    if retry_token(path).is_some() {
+        item.children.push(section("Retry push", Vec::new()));
+    }
+    item
+}
+
+fn run_path(id: &str) -> Result<PathBuf> {
+    if id
+        .as_bytes()
+        .first()
+        .is_none_or(|byte| !byte.is_ascii_alphanumeric())
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return Err(Error::usage("log", "Invalid run ID"));
+    }
+    let path = directory().join(format!("{id}.log"));
+    open_regular(&path).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            Error::fail(format!("Run {id} is not in the local history"))
+        } else {
+            error.into()
+        }
+    })?;
+    Ok(path)
+}
+
+pub(crate) fn show_id(id: &str, verbose: bool) -> Result<()> {
+    let path = run_path(id)?;
+    let body = file_body(&path)?;
+    if verbose {
+        io::stdout().lock().write_all(body.as_bytes())?;
+    } else {
+        for line in summary(&path, &body) {
+            println!("{line}");
+        }
+    }
+    Ok(())
 }
 
 fn use_terminal(non_interactive: bool, style: &Style) -> bool {
@@ -312,37 +512,134 @@ pub(crate) fn show(non_interactive: bool, style: &Style) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn browse(non_interactive: bool, style: &Style) -> Result<()> {
+pub(crate) fn browse(
+    non_interactive: bool,
+    ids: bool,
+    explicit: Option<&str>,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
     let dir = directory();
-    let interactive = use_terminal(non_interactive, style);
+    let interactive = !ids && use_terminal(non_interactive, style);
     let mut entries = Vec::new();
+    let mut paths = Vec::new();
     for path in recent(&dir) {
         let body = match file_body(&path) {
             Ok(body) => body,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error.into()),
         };
-        entries.push(entry(&path, &body, interactive));
+        if interactive {
+            entries.push(run_entry(&path, &body));
+        } else {
+            entries.push(entry(&path, &body, false));
+        }
+        paths.push(path);
     }
     if entries.is_empty() {
         return Err(no_logs(&dir, style));
     }
     if interactive {
-        picker::inspect(
-            InspectView {
-                title: "Log history",
-                scope: &config::short(&dir),
-                overview: &format!("{} logs · newest first", entries.len()),
-                entries: &entries,
-            },
-            style,
-        )?;
+        let actions = entries
+            .iter()
+            .enumerate()
+            .filter_map(|(id, item)| {
+                item.children
+                    .iter()
+                    .find(|child| child.label == "Retry push")
+                    .map(|entry| picker::InspectAction {
+                        entry,
+                        id,
+                        confirmation: Some("Retry the push for this recorded archive run"),
+                    })
+            })
+            .collect::<Vec<_>>();
+        let view = InspectView {
+            title: "Log history",
+            scope: &config::short(&dir),
+            overview: &format!("{} logs · newest first", entries.len()),
+            entries: &entries,
+        };
+        if let Some(id) = picker::inspect_links(view, "Confirm retry", &actions, style)? {
+            show_retry_result(
+                retry_from_history(&paths[id], explicit, config, style),
+                style,
+            )?;
+        }
     } else {
-        for item in entries {
-            println!("{}", item.label);
+        for (path, item) in paths.iter().zip(entries) {
+            if ids {
+                println!("{}\t{}", sanitize(run_id(path)), item.label);
+            } else {
+                println!("{}", item.label);
+            }
         }
     }
     Ok(())
+}
+
+pub(crate) fn show_run(path: &Path, style: &Style) -> Result<()> {
+    let body = file_body(path)?;
+    let mut item = run_entry(path, &body);
+    item.children.retain(|entry| entry.label != "Retry push");
+    picker::inspect(
+        InspectView {
+            title: "Run log",
+            scope: run_id(path),
+            overview: &item.label,
+            entries: &item.children,
+        },
+        style,
+    )
+}
+
+pub(crate) fn retry_id(
+    id: &str,
+    explicit: Option<&str>,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    retry_from_history(&run_path(id)?, explicit, config, style)
+}
+
+fn retry_from_history(
+    path: &Path,
+    explicit: Option<&str>,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let stamp = retry_token(path)
+        .ok_or_else(|| Error::fail("Retry is no longer available for this run."))?;
+    let archive = crate::archive::select(explicit)?;
+    let outcome = crate::save::retry_recorded_push(&archive, config, style, &stamp);
+    if outcome.is_ok() {
+        let _ = fs::remove_file(path.with_extension("retry"));
+    }
+    outcome
+}
+
+pub(crate) fn show_retry_result(outcome: Result<()>, style: &Style) -> Result<()> {
+    let (label, lines): (&str, Vec<(picker::TextStyle, String)>) = match outcome {
+        Ok(()) => (
+            "Archive push confirmed",
+            vec![(Style::ok, "Committed archive changes were sent.".into())],
+        ),
+        Err(error) if error.code == 130 => return Err(error),
+        Err(error) => (
+            "Retry needs attention",
+            vec![(Style::warn, sanitize(&error.message))],
+        ),
+    };
+    picker::read_report(
+        InspectView {
+            title: "Retry push",
+            scope: "",
+            overview: "",
+            entries: &[],
+        },
+        &section(label, lines),
+        style,
+    )
 }
 
 #[cfg(test)]

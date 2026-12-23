@@ -31,7 +31,89 @@ teardown() {
 }
 
 @test "log history opens an earlier run and returns to the history list" {
-	run_in_terminal 110 '\033[B\033[C\033[D\033' 'timeout 6 "$SYNC" log browse'
+	run_in_terminal 110 '\033[B\033[C\033[B\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" log browse'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Log history"*"check · studio"*"save · studio"*"Previous run"*"Log history"*$'\e[?1049l'* ]]
+}
+
+@test "log browse can list stable IDs and log can reopen a legacy run by ID" {
+	run "$SYNC" log browse --ids
+	[ "$status" -eq 0 ]
+	[[ "$output" == *$'2026-04-19-123456\t'*"save · studio"* ]]
+
+	run "$SYNC" log 2026-04-19-123456
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Run ID: 2026-04-19-123456"*"Outcome: Completed"* ]]
+	[[ "$output" != *"Previous run"* ]]
+
+	run "$SYNC" log 2026-04-19-123456 --verbose
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Previous run"* ]]
+}
+
+@test "opening a run by ID refuses paths and symlinks" {
+	ln -s "$logs/2026-04-19-123456.log" "$logs/linked.log"
+	run "$SYNC" log ../2026-04-19-123456
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"Invalid run ID"* ]]
+	run "$SYNC" log linked --verbose
+	[ "$status" -eq 1 ]
+	[[ "$output" != *"Previous run"* ]]
+}
+
+failed_archive_run() {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" note demo alpha "Saved in the sync"
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+	run bash -c 'stderr="$1"; shift; exec "$@" 2>"$stderr"' _ "$TEST_ROOT/retry.stderr" "$SYNC" sync demo --repo alpha --json
+	[ "$status" -eq 1 ]
+	run_id="$("$PYTHON" -c 'import json,sys; print(json.loads(sys.argv[1])["log_id"])' "$output")"
+	[ -f "$logs/$run_id.retry" ]
+	mv "$TEST_ROOT/archive.git/hooks/pre-receive" "$TEST_ROOT/rejection-hook"
+}
+
+@test "history retries a failed sync push without committing a later note" {
+	failed_archive_run
+	"$SYNC" note demo alpha "Do not send this edit"
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	run_in_terminal 110 '\033[C\033[F\n\033[B\n\033' 'timeout 8 "$SYNC" log browse'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Partially completed"*"Retry push"*"Archive push confirmed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
+	[ ! -e "$logs/$run_id.retry" ]
+	grep -q "Do not send this edit" "$NOTES/repo-notes/alpha.md"
+}
+
+@test "history refuses to send commits added after the recorded failure" {
+	failed_archive_run
+	local before
+	before="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
+	git -C "$ENGRAMMA_DIR" commit --allow-empty -qm "A later commit"
+	run_in_terminal 110 '\033[C\033[F\n\033[B\n\033' 'timeout 8 "$SYNC" log browse'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Retry needs attention"*"commits or push destination changed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
+}
+
+@test "save can retry an exact recorded run from the CLI" {
+	failed_archive_run
+	"$SYNC" note demo alpha "Keep this edit local"
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	run "$SYNC" save --push-only --run "$run_id"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Archive push confirmed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
+	[ ! -e "$logs/$run_id.retry" ]
+	grep -q "Keep this edit local" "$NOTES/repo-notes/alpha.md"
+	run "$SYNC" save --push-only --run "$run_id"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Retry is no longer available for this run"* ]]
 }

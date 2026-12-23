@@ -68,14 +68,84 @@ json() {
 }
 
 @test "--json is refused by other commands and keeps help readable" {
-	run_json sync demo --json
+	run_json save demo --json
 	[ "$status" -eq 2 ]
 	[ -z "$output" ]
-	grep -q -- "--json only works with check, list and search" "$TEST_ROOT/stderr"
+	grep -q -- "--json only works with check, list, search and workspace sync" "$TEST_ROOT/stderr"
 
 	run_json check --json --help
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Usage: eng check"*"--json"* ]]
+}
+
+@test "sync dry-run JSON reports the scoped clone without creating a checkout" {
+	run_json sync demo --repo alpha --dry-run --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["format"], d["version"], d["reference_state"], d["ok"], d["exit_status"]')" = "('engramma.sync-preview', 1, 'local', True, 0)" ]
+	[ "$(json '[(w["name"], r["name"], r["checkout_action"]) for w in d["workspaces"] for r in w["repos"]]')" = "[('demo', 'alpha', 'clone')]" ]
+	[ ! -e "$WORKSPACE" ]
+	[ ! -s "$TEST_ROOT/stderr" ]
+
+	run_json sync --dry-run --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["workspaces"]')" = '[]' ]
+}
+
+@test "sync dry-run JSON keeps local work visible and does not change it" {
+	"$SYNC" sync demo >/dev/null
+	printf 'draft\n' >"$WORKSPACE/alpha/draft.txt"
+	run_json sync demo --repo alpha --dry-run --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["workspaces"][0]["repos"][0]["checkout_action"]')" = skip_checkout ]
+	[ "$(json 'any(f["repo"] == "alpha" and f["status"] == "local" for f in d["workspaces"][0]["findings"])')" = True ]
+	[ "$(cat "$WORKSPACE/alpha/draft.txt")" = draft ]
+}
+
+@test "sync dry-run JSON does not expose a clone URL" {
+	printf 'alpha https://user:fake-secret@example.invalid/alpha.git\n' >"$NOTES/repos.txt"
+	run_json sync demo --repo alpha --dry-run --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["workspaces"][0]["repos"][0]["checkout_action"]')" = clone ]
+	[[ "$output" != *fake-secret* ]]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "sync JSON reports a confirmed archive push and the selected checkout" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" note demo alpha "Saved in this run"
+	printf '#!/bin/sh\necho hook-output\n' >"$ENGRAMMA_DIR/.git/hooks/post-commit"
+	chmod +x "$ENGRAMMA_DIR/.git/hooks/post-commit"
+
+	run_json sync demo --repo alpha --json
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["format"], d["version"], d["archive"]["commit_created"], d["archive"]["push"]')" = "('engramma.sync', 1, True, 'confirmed')" ]
+	[ "$(json '[(r["name"], r["checkout_outcome"]) for w in d["workspaces"] for r in w["repos"]]')" = "[('alpha', 'cloned')]" ]
+	[[ "$output" != *hook-output* ]]
+	[ ! -e "$WORKSPACE/beta" ]
+}
+
+@test "sync JSON distinguishes a saved commit from a rejected push" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" note demo alpha "Keep this locally on failure"
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+
+	run_json sync demo --repo alpha --json
+	[ "$status" -eq 1 ]
+	[ "$(json 'd["ok"], d["archive"]["commit_created"], d["archive"]["push"], d["remaining_repositories"]')" = "(False, True, 'failed', [])" ]
+	[ "$(json 'any("push failed" in item for item in d["archive"]["findings"])')" = True ]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" -eq 1 ]
 }
 
 @test "check --json reports context health warnings with suggestions" {

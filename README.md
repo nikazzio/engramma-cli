@@ -2,77 +2,44 @@
   <img src="docs/assets/engramma-logo.svg" width="528" alt="Engramma">
 </h1>
 
-<p align="center"><strong>Take your project context to the next computer.</strong></p>
+Engramma keeps your project instructions, personal notes, skills and optional Claude Code memory in a private Git archive. Use the terminal app to see what will change and sync a workspace across computers. Use direct CLI commands from a shell, script or agent.
 
-<p align="center">
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.100.1-b7410e?logo=rust" alt="Rust 1.100.1"></a>
-  <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Linux%20%2F%20WSL-x86--64%20%7C%20ARM64-305e83" alt="Linux and WSL"></a>
-  <a href="https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml"><img src="https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml"><img src="https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml/badge.svg?branch=main" alt="Docs build"></a>
-  <a href="https://github.com/nikazzio/engramma-cli/releases"><img src="https://img.shields.io/github/v/release/nikazzio/engramma-cli?include_prereleases&label=release" alt="GitHub release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/nikazzio/engramma-cli" alt="License"></a>
-</p>
+[Quickstart](docs/getting-started.md) · [Terminal app](docs/terminal-app.md) · [CLI reference](docs/commands.md) · [Agent setup](docs/agents.md)
 
-Engramma is a Rust CLI for keeping project instructions, personal notes, skills and optional Claude Code memory in a private Git archive. Preview what will change, sync your checkouts in parallel and see which commits still need to reach the next computer.
+## Get started
 
-[**Read the docs**](https://nikazzio.github.io/engramma-cli/) · [**Quickstart**](docs/getting-started.md)
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-demo.png">
-  <img src="docs/assets/engramma-demo.gif" alt="A project note is saved locally, then sent on retry. The final status compares notes and code with their remote branches.">
-</picture>
-
-[Watch with playback controls and chapter links](https://nikazzio.github.io/engramma-cli/#terminal-demo)
-
-## Contents
-
-[⚡ Quickstart](#quickstart) · [⌨ Common commands](#common-commands) · [◎ Agents](#agents) · [↗ Project links](#project-links)
-
-## Quickstart
-
-Each [Rust beta](https://github.com/nikazzio/engramma-cli/releases) ships a static executable for Linux and WSL on x86-64 or ARM64. You can run it without a Rust toolchain. Install Git, OpenSSH for SSH remotes and mise for project tools. The installer requires Bash 5 and Python 3. Keep curl and sha256sum available for installation and updates.
+Engramma runs on Linux and WSL on x86-64 and ARM64. The release includes the executable. Install Git, OpenSSH for SSH remotes and mise for project tools. The installer uses Bash 5, Python 3, curl and sha256sum.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer downloads the latest release, verifies its checksum, installs it in `~/.local/share/engramma/program` and starts the guided setup. The wizard creates a private archive or attaches the one you already have. After switching to Rust, use `eng update` for subsequent releases. See the [quickstart](docs/getting-started.md).
+The installer verifies the release and starts the setup wizard. Create a private archive or connect an existing one. To try the workflow with sample data and local Git remotes, run the [demo](docs/getting-started.md) at `~/.local/share/engramma/program/scripts/demo.sh`.
 
-After installation, run a demo with fake data and local Git remotes in a temporary directory.
+## Use Engramma
 
-```bash
-~/.local/share/engramma/program/scripts/demo.sh
-```
+Run `eng` in a terminal to open the app. Choose **Sync** to preview or update a workspace, **Check** to diagnose it, or **Run history** to see how a previous operation ended. Use `eng app sync` to open Sync directly.
 
-## Common commands
+![Engramma terminal app showing the current archive, pending changes and the main menu](docs/assets/engramma-app.png)
 
-Run `eng` to open the terminal menu. Use direct commands to skip the menu.
+Run the same operations directly when you know what you want to do. Replace `studio` with your workspace name.
 
 ```bash
-eng search "staging" --workspace studio  # Find a note or instruction
-eng diff studio           # Show each file to save, send or receive
-eng status --browse       # Search projects and inspect local commits
-eng sync studio --dry-run  # Preview using local state
-eng sync studio           # Sync the workspace and its repositories
-eng sync studio --repo app  # Sync just one repository
-eng check studio           # Verify local links and checkout status
-eng log browse             # Review recent runs
-eng save studio            # Commit and push workspace changes, or retry an earlier push
-eng sync global            # Apply workstation settings and install declared agent plugins
+eng check studio                     # Find missing links or checkouts
+eng sync studio --repo api --dry-run  # Preview a single repository
+eng sync studio                      # Update the workspace and send archive changes
+eng log browse                       # Read earlier runs
 ```
 
-Replace `studio` with your workspace name. See the [command reference](docs/commands.md) for network and write effects.
+| Task | Where to start |
+|---|---|
+| See what is on this computer and what is pending | `eng list` and `eng status` |
+| Find and send personal context | `eng search`, `eng note` and `eng save` |
+| Use Engramma with Claude Code, Codex or GitHub Copilot CLI | [Agent setup](docs/agents.md) and [optional MCP plugin](docs/agent-plugin.md) |
+| Configure the computer or diagnose a problem | [Configuration](docs/configuration.md) and [troubleshooting](docs/troubleshooting.md) |
 
-## Agents
+![Direct CLI preview for studio/app showing the destination, archive and planned clone](docs/assets/engramma-cli.png)
 
-| Agent | Context | Memory |
-|---|---|---|
-| Claude Code | Instructions, personal notes, skills, settings | Local memory can sync through the archive |
-| Codex | Instructions, personal notes, skills, configuration | Native memory integration planned |
-| GitHub Copilot CLI | Instructions, personal notes, skills | Managed by GitHub |
+[Watch the CLI demo](https://nikazzio.github.io/engramma-cli/#terminal-demo)
 
-[Agent setup and verification status](docs/agents.md) · [Optional Claude Code and Codex plugin](docs/agent-plugin.md)
-
-## Project links
-
-[Documentation](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Releases](https://github.com/nikazzio/engramma-cli/releases) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

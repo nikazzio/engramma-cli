@@ -1,54 +1,61 @@
 use crate::{
     Error, Result,
+    config::{self, Config},
     picker::{self, InspectEntry, InspectView},
     style::Style,
 };
 
 const ACTIONS: &[(&str, &[&str])] = &[
-    (
-        "Check this computer and its workspaces",
-        &["check", "--browse"],
-    ),
-    ("Check a workspace or repository", &["check", "--select"]),
-    (
-        "Preview a workspace or repository sync",
-        &["sync", "--select", "--dry-run", "--browse"],
-    ),
-    ("Sync a workspace or repository", &["sync", "--select"]),
-    ("Inspect workspace status", &["status", "--browse"]),
-    ("Read the latest log", &["log"]),
-    ("Browse run history", &["log", "browse"]),
-    ("Configure this computer", &["setup", "--wizard"]),
-    ("Show the command reference", &[]),
+    ("Sync", &["app", "sync"]),
+    ("Check", &["app", "check"]),
+    ("Run history", &["log", "browse"]),
+    ("Settings", &["app", "settings"]),
+    ("Search & notes", &["app", "context"]),
+    ("Help", &["app", "help"]),
 ];
 
-pub(crate) fn run(style: &Style, dispatch: impl Fn(&[&str]) -> Result<()>) -> Result<()> {
-    let labels = ACTIONS
-        .iter()
-        .map(|(label, command)| {
-            if command.is_empty() {
-                (*label).to_owned()
-            } else {
-                format!("{label} · eng {}", command.join(" "))
+pub(crate) fn run(
+    explicit: Option<&str>,
+    color: Option<&str>,
+    dispatch: impl Fn(&[&str]) -> Result<()>,
+) -> Result<()> {
+    let mut state = picker::SelectionState::default();
+    loop {
+        let style = Style::new(&Config::load()?, false, color);
+        let mut actions = ACTIONS.to_vec();
+        let (scope, overview) = match crate::archive::select(explicit) {
+            Ok(dir) => (
+                format!("Archive · {}", config::short(&dir)),
+                crate::status::home_summary(&dir).unwrap_or_else(|_| {
+                    "Archive status unavailable. Open Check for details.".into()
+                }),
+            ),
+            Err(_) => {
+                actions.push(("Setup Wizard", &["setup", "--wizard"]));
+                (
+                    "No archive configured".into(),
+                    "Open Setup Wizard to connect or create an archive.".into(),
+                )
             }
-        })
-        .collect::<Vec<_>>();
-    while let Some(index) = picker::select("Engramma", &labels, style)? {
-        let (label, command) = ACTIONS[index];
-        let result = if command.is_empty() {
-            report(label, include_str!("help.txt"), Style::text, style)
-        } else {
-            dispatch(command)
         };
-        match result {
+        let labels = actions
+            .iter()
+            .map(|(label, _)| (*label).to_owned())
+            .collect::<Vec<_>>();
+        let Some(index) =
+            picker::select_overview("Engramma", &scope, &overview, &labels, &mut state, &style)?
+        else {
+            return Ok(());
+        };
+        let (label, command) = actions[index];
+        match dispatch(command) {
             Err(error) if error.code == 130 => return Err(error),
             Err(Error { message, .. }) if !message.is_empty() => {
-                report(label, &message, Style::error, style)?;
+                report(label, &message, Style::error, &style)?;
             }
             _ => {}
         }
     }
-    Ok(())
 }
 
 fn report(title: &str, text: &str, tone: picker::TextStyle, style: &Style) -> Result<()> {

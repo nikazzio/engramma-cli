@@ -1,10 +1,21 @@
 use crate::{
     Error, Result, archive,
     config::{self, Config, Workspace},
-    picker::ScopeMenu,
+    picker::{ScopeMenu, SelectionState},
     style::Style,
 };
-use std::path::Path;
+use std::{fs, path::Path};
+
+pub(crate) enum Selection {
+    Target(String, Option<String>),
+    Archive(String),
+}
+
+#[derive(Default)]
+pub(crate) struct WorkspaceSelectionState {
+    workspace: SelectionState,
+    target: SelectionState,
+}
 
 pub(crate) fn select(
     archive: &Path,
@@ -13,6 +24,49 @@ pub(crate) fn select(
     workspace: Option<&str>,
     title: &'static str,
 ) -> Result<Option<(String, Option<String>)>> {
+    Ok(
+        match choose(
+            archive,
+            config,
+            style,
+            workspace,
+            title,
+            false,
+            &mut WorkspaceSelectionState::default(),
+        )? {
+            Some(Selection::Target(workspace, repo)) => Some((workspace, repo)),
+            _ => None,
+        },
+    )
+}
+
+pub(crate) fn select_for_sync(
+    archive: &Path,
+    config: &Config,
+    style: &Style,
+    workspace: Option<&str>,
+    state: &mut WorkspaceSelectionState,
+) -> Result<Option<Selection>> {
+    choose(
+        archive,
+        config,
+        style,
+        workspace,
+        "Choose a workspace",
+        true,
+        state,
+    )
+}
+
+fn choose(
+    archive: &Path,
+    config: &Config,
+    style: &Style,
+    workspace: Option<&str>,
+    title: &'static str,
+    archive_review: bool,
+    state: &mut WorkspaceSelectionState,
+) -> Result<Option<Selection>> {
     let names = archive::workspaces(archive)?;
     if names.is_empty() {
         return Err(Error::fail(
@@ -30,26 +84,72 @@ pub(crate) fn select(
         let name = match workspace {
             Some(name) => name,
             None => {
-                let Some(index) = menu.select(title, &names, style)? else {
+                let labels = names
+                    .iter()
+                    .map(|name| {
+                        let manifest = archive.join("workspaces").join(name);
+                        let Ok(work) = Workspace::read(&manifest, name, config, &paths) else {
+                            return format!("{name} · Needs attention");
+                        };
+                        let total = work.repos.len();
+                        if work.directory.is_dir() {
+                            let cloned = work
+                                .repos
+                                .iter()
+                                .filter(|repo| repo.checkout_present(&work.directory))
+                                .count();
+                            format!("{name} · On this computer · {cloned}/{total} cloned")
+                        } else {
+                            format!("{name} · Not on this computer · {total} registered")
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let Some(index) =
+                    menu.select_with_state(title, &labels, &mut state.workspace, style)?
+                else {
                     return Ok(None);
                 };
+                state.target = SelectionState::default();
                 &names[index]
             }
         };
         let work = Workspace::read(&archive.join("workspaces").join(name), name, config, &paths)?;
-        let labels = std::iter::once(format!("Entire workspace · {name}"))
-            .chain(
-                work.repos
-                    .iter()
-                    .map(|repo| format!("Repository · {}", repo.folder)),
-            )
+        let scope = if work.directory.is_dir() {
+            "On this computer"
+        } else {
+            "Not on this computer"
+        };
+        let mut labels = std::iter::once(format!("Entire workspace · {name} · {scope}"))
+            .chain(work.repos.iter().map(|repo| {
+                let path = work.directory.join(&repo.folder);
+                let status = if repo.checkout_present(&work.directory) {
+                    "Cloned"
+                } else if path
+                    .symlink_metadata()
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                    || (!path.is_symlink()
+                        && fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none()))
+                {
+                    "Not cloned"
+                } else {
+                    "Needs attention"
+                };
+                format!("Repository · {} · {status}", repo.folder)
+            }))
             .collect::<Vec<_>>();
+        let review_index = labels.len();
+        if archive_review {
+            labels.push("Review archive changes".into());
+        }
         let heading = format!("{title} › {name}");
-        if let Some(index) = menu.select(&heading, &labels, style)? {
+        if let Some(index) = menu.select_with_state(&heading, &labels, &mut state.target, style)? {
+            if archive_review && index == review_index {
+                return Ok(Some(Selection::Archive(name.to_owned())));
+            }
             let repo = index
                 .checked_sub(1)
                 .map(|index| work.repos[index].folder.clone());
-            return Ok(Some((name.to_owned(), repo)));
+            return Ok(Some(Selection::Target(name.to_owned(), repo)));
         }
         if workspace.is_some() {
             return Ok(None);

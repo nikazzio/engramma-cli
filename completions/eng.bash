@@ -66,6 +66,10 @@ _eng() {
 			mapfile -t COMPREPLY < <(compgen -W 'all instructions notes memory' -- "$current")
 			return 0
 			;;
+		--run)
+			mapfile -t COMPREPLY < <(compgen -W "$("$command" log browse --ids 2>/dev/null | cut -f1)" -- "$current")
+			return 0
+			;;
 		--limit) return 0 ;;
 	esac
 	if [[ "$current" == -* ]]; then
@@ -75,8 +79,18 @@ _eng() {
 			((offset == 1)) && words+=" --data-dir"
 		else
 			case "${COMP_WORDS[offset]}" in
-				save) words+=" --require-push" ;;
-				sync) words+=" -v --verbose -n --dry-run --browse --select --path --repo -j --jobs --prune" ;;
+				save)
+					words+=" --require-push --push-only"
+					[[ "${COMP_WORDS[offset + 1]}" == --push-only ]] && words+=" --run"
+					;;
+				log)
+					if [[ "${COMP_WORDS[offset + 1]}" == browse ]]; then
+						words+=" --ids"
+					else
+						words+=" -v --verbose"
+					fi
+					;;
+				sync) words+=" -v --verbose -n --dry-run --browse --json --select --path --repo -j --jobs --prune" ;;
 				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --session-start --integrations" ;;
 				detach)
 					words+=" -v --verbose -n --dry-run"
@@ -92,9 +106,11 @@ _eng() {
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="check sync setup init detach list tools integrations agents save note changes search diff resolve update new add log config status help global $workspaces"
+		words="app check sync setup init detach list tools integrations agents save note changes search diff resolve update new add log config status help global $workspaces"
+	elif [[ "${COMP_WORDS[offset]}" == app ]]; then
+		((COMP_CWORD == offset + 1)) && words="sync check settings context search note help"
 	elif [[ "${COMP_WORDS[offset]}" == log ]]; then
-		((COMP_CWORD == offset + 1)) && words="browse"
+		((COMP_CWORD == offset + 1)) && words="browse $("$command" log browse --ids 2>/dev/null | cut -f1)"
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then
 		words="all global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == tools ]]; then

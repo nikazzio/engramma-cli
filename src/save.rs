@@ -121,11 +121,118 @@ pub(crate) fn run(
     style: &Style,
     plain: bool,
 ) -> Result<()> {
+    if inputs == ["--push-only"] {
+        let dir = archive::select(explicit)?;
+        return retry_push(&dir, config, style, None);
+    }
+    if let ["--push-only", "--run", id] = inputs {
+        return crate::log::retry_id(id, explicit, config, style);
+    }
     let args = arguments(inputs)?;
     let dir = archive::select(explicit)?;
     let _locked = archive::lock(&dir)?;
     let profile = ComputerProfile::load(&dir, config, style)?;
-    crate::report::command_title(&format!("save {}", args.area), &config::short(&dir), style);
+    let outcome = run_in_archive(&dir, &args, &profile, config, style, plain, true);
+    outcome.map_err(|error| Error {
+        message: String::new(),
+        code: error.code,
+    })
+}
+
+pub(crate) fn retry_push(
+    dir: &Path,
+    config: &Config,
+    style: &Style,
+    reviewed: Option<(&str, &crate::review::ArchiveChanges)>,
+) -> Result<()> {
+    retry(dir, config, style, reviewed, None)
+}
+
+pub(crate) fn retry_recorded_push(
+    dir: &Path,
+    config: &Config,
+    style: &Style,
+    stamp: &str,
+) -> Result<()> {
+    retry(dir, config, style, None, Some(stamp))
+}
+
+fn retry(
+    dir: &Path,
+    config: &Config,
+    style: &Style,
+    reviewed: Option<(&str, &crate::review::ArchiveChanges)>,
+    expected: Option<&str>,
+) -> Result<()> {
+    let _locked = archive::lock(dir)?;
+    if let Some((workspace, expected)) = reviewed {
+        let profile = ComputerProfile::load(dir, config, style)?;
+        let current = crate::review::archive_changes(dir, workspace, &profile.agents)?;
+        if !current.same_branch(expected) {
+            return Err(Error::fail(
+                "The archive branch changed. Review it again before retrying.",
+            ));
+        }
+    }
+    crate::report::command_title("save --push-only", &config::short(dir), style);
+    let mut log = RunLog::start(config);
+    log.line("Engramma · save · retry push");
+    let mut memory = MemoryReport::default();
+    let outcome = archive_push::push_upstream(
+        dir,
+        expected,
+        &mut log,
+        &mut memory,
+        &crate::cancellation::Cancellation::new()?,
+    )
+    .and_then(|push| {
+        if push.success && push.confirmed {
+            println!(" {}", style.ok("Archive push confirmed."));
+            Ok(())
+        } else if push.success {
+            Err(Error::fail(
+                "Git did not confirm delivery of the archive branch.",
+            ))
+        } else {
+            Err(Error::fail("Archive push failed. Local commits were kept."))
+        }
+    });
+    log.line(&format!(
+        "Engramma · save · result {}",
+        outcome.as_ref().err().map_or(0, |error| error.code)
+    ));
+    memory.finish(&mut log);
+    outcome
+}
+
+pub(crate) fn reviewed_workspace(
+    dir: &Path,
+    workspace: &str,
+    changes: &crate::review::ArchiveChanges,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let args = arguments(&[workspace, "--require-push"])?;
+    let _locked = archive::lock(dir)?;
+    let profile = ComputerProfile::load(dir, config, style)?;
+    if &crate::review::archive_changes(dir, workspace, &profile.agents)? != changes {
+        return Err(Error::fail(
+            "Archive changes differ from the preview. Review them again before saving.",
+        ));
+    }
+    run_in_archive(dir, &args, &profile, config, style, true, false)
+}
+
+fn run_in_archive(
+    dir: &Path,
+    args: &Arguments<'_>,
+    profile: &ComputerProfile,
+    config: &Config,
+    style: &Style,
+    plain: bool,
+    display_failure: bool,
+) -> Result<()> {
+    crate::report::command_title(&format!("save {}", args.area), &config::short(dir), style);
     let mut log = RunLog::start(config);
     log.line(&format!("Engramma · save {}", args.area.escape_debug()));
     let mut memory = MemoryReport::default();
@@ -136,21 +243,19 @@ pub(crate) fn run(
         && config::variable("TERM").is_some_and(|term| term != "dumb")
         && config.get("progress") == "live"
         && config.get("courier") == "true";
-    let outcome = save(&dir, &args, &profile, style, &mut log, &mut memory, courier);
+    let outcome = save(dir, args, profile, style, &mut log, &mut memory, courier);
     log.line(&format!(
         "Engramma · save · result {}",
         outcome.as_ref().err().map_or(0, |error| error.code)
     ));
-    if let Err(error) = &outcome
+    if display_failure
+        && let Err(error) = &outcome
         && !error.message.is_empty()
     {
         eprintln!("{}", error.message);
     }
     memory.finish(&mut log);
-    outcome.map_err(|error| Error {
-        message: String::new(),
-        code: error.code,
-    })
+    outcome
 }
 
 fn save(

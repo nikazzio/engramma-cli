@@ -58,7 +58,7 @@ python3 scripts/devtools.py install vhs ttyd
 make demo-gif
 ```
 
-The recording uses the compiled Rust CLI in a temporary home. It shows a note preview, a rejected push, a retry and the final handoff. Check the GIF, MP4, poster and wizard picker in `docs/assets/`. Match the chapter links in `docs/README.md` to the recorded scenes.
+The recordings use the compiled Rust executable with sample data in a temporary home. The CLI demo shows a note preview, a rejected push, a retry and the final handoff. The screenshots show a CLI preview, the terminal app menu, a repository preview and the Setup Wizard picker. Review the GIF, MP4 and screenshots in `docs/assets/`. Match the video chapter links to the recorded scenes.
 
 ## Performance
 

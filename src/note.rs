@@ -1,6 +1,7 @@
 use crate::{
-    Error, Result,
-    config::short,
+    Error, Result, archive,
+    config::{Config, short},
+    picker::{self, InspectEntry, InspectView},
     storage::{self, Snapshot},
     style::Style,
 };
@@ -52,13 +53,17 @@ fn safe_destination(root: &Path, file: &Path) -> bool {
     true
 }
 
-pub(crate) fn append(
+pub(crate) fn record(
     archive: &Path,
     workspace: &str,
     repo: Option<&str>,
     text: &str,
+    config: &Config,
     style: &Style,
-) -> Result<()> {
+) -> Result<String> {
+    let _guard = archive::lock(archive)?;
+    crate::profile::ComputerProfile::load(archive, config, style)?;
+    crate::review::validate_workspace(archive, "note", workspace)?;
     if text.trim().is_empty() {
         return Err(Error::usage("note", "A note needs text"));
     }
@@ -91,9 +96,52 @@ pub(crate) fn append(
             style.error("✗")
         ))
     })?;
-    println!(
-        " {} Note added to {shown}\n   send: eng save {workspace}",
-        style.ok(style.ok_icon())
-    );
+    Ok(shown)
+}
+
+pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<()> {
+    let dir = archive::select(explicit)?;
+    let Some((workspace, repo)) =
+        crate::workspace_picker::select(&dir, config, style, None, "Add note")?
+    else {
+        return Ok(());
+    };
+    let file = destination(&dir.join("workspaces").join(&workspace), repo.as_deref())?;
+    let target = short(&file);
+    let Some(text) = picker::input("Add note", &target, style)? else {
+        return Ok(());
+    };
+    if picker::select_overview(
+        "Confirm note",
+        &target,
+        &text,
+        &["Cancel".into(), "Save note locally".into()],
+        &mut picker::SelectionState::default(),
+        style,
+    )? != Some(1)
+    {
+        return Ok(());
+    }
+    let shown = record(&dir, &workspace, repo.as_deref(), &text, config, style)?;
+    picker::read_report(
+        InspectView {
+            title: "Add note",
+            scope: &shown,
+            overview: "Saved in the local archive",
+            entries: &[],
+        },
+        &InspectEntry {
+            title: "Note saved".into(),
+            label: "Note saved".into(),
+            tone: Style::ok,
+            attention: false,
+            lines: vec![(
+                Style::text,
+                format!("To send it later: eng save {workspace}"),
+            )],
+            children: Vec::new(),
+        },
+        style,
+    )?;
     Ok(())
 }

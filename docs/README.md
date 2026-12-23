@@ -16,7 +16,7 @@ hide:
 </div>
 <div class="eng-hero__side" markdown="1">
 
-Engramma is a Rust CLI that links your projects to a private Git archive of instructions, notes, skills and optional Claude Code memory. Preview the changes, then sync your repositories in parallel.
+Engramma links your projects to a private Git archive of instructions, notes, skills and optional Claude Code memory. Preview and sync in the terminal app, or run direct commands from a shell, script or agent.
 
 [Get started](getting-started.md){ .eng-btn .eng-btn--primary }
 
@@ -78,7 +78,7 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
 </div>
 
 <nav class="eng-links" markdown="1">
-[Quickstart](getting-started.md) · [Concepts](concepts.md) · [Sync across computers](multi-computer.md) · [Agents](agents.md) · [Commands](commands.md) · [Troubleshooting](troubleshooting.md) · [FAQ](faq.md)
+[Quickstart](getting-started.md) · [Terminal app](terminal-app.md) · [CLI reference](commands.md) · [Sync across computers](multi-computer.md) · [Agents](agents.md) · [Troubleshooting](troubleshooting.md)
 </nav>
 
 </div>

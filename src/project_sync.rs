@@ -34,6 +34,8 @@ struct Arguments<'a> {
     select: bool,
     screen: bool,
     verbose: bool,
+    json: bool,
+    preview_action: bool,
 }
 
 impl<'a> Arguments<'a> {
@@ -177,10 +179,67 @@ struct SyncRun {
     changed: Vec<String>,
     verify: Vec<String>,
     finished: bool,
+    apply_preview: bool,
     delivery: archive_sync::SendProgress,
+    json_workspaces: Vec<serde_json::Value>,
+    references_refreshed: bool,
+    archive_updated: bool,
+    archive_committed: bool,
+    archive_has_upstream: Option<bool>,
+    archive_findings: Vec<String>,
 }
 
 impl SyncRun {
+    fn write_json(&self, outcome: &Result<()>, log: &RunLog) {
+        let push = if self.delivery.push_verified {
+            "confirmed"
+        } else if self.delivery.push_failed {
+            "failed"
+        } else if self.delivery.push_started {
+            "unconfirmed"
+        } else {
+            "not_started"
+        };
+        let error = outcome.as_ref().err();
+        let remaining = self
+            .repositories
+            .iter()
+            .filter(|repo| !self.completed.contains(*repo))
+            .collect::<Vec<_>>();
+        let processed = self
+            .repositories
+            .iter()
+            .filter(|repo| self.completed.contains(*repo))
+            .collect::<Vec<_>>();
+        println!(
+            "{:#}",
+            serde_json::json!({
+                "format": "engramma.sync",
+                "version": 1,
+                "ok": outcome.is_ok(),
+                "exit_status": error.map_or(0, |error| error.code),
+                "interrupted": error.is_some_and(|error| error.code == 130),
+                "error": error.filter(|error| !error.message.is_empty())
+                    .map(|error| crate::log::sanitize(&error.message)),
+                "log": log.path(),
+                "log_id": log.id(),
+                "workspaces": self.json_workspaces,
+                "processed_repositories": processed,
+                "remaining_repositories": remaining,
+                "changes": self.changed.iter().map(|line| crate::log::sanitize(line)).collect::<Vec<_>>(),
+                "archive": {
+                    "references_refreshed": self.references_refreshed,
+                    "updated": self.archive_updated,
+                    "commit_created": self.archive_committed,
+                    "changes_staged": self.delivery.staged,
+                    "has_upstream": self.archive_has_upstream,
+                    "push": push,
+                    "findings": self.archive_findings,
+                },
+            })
+        );
+    }
+
     fn interrupted(&self, log: &mut RunLog) {
         let heading = "Sync interrupted. No further changes will be started.";
         eprintln!("{heading}");
@@ -396,8 +455,102 @@ pub(crate) fn run(
     config: &Config,
     style: &Style,
     non_interactive: bool,
+    json_output: bool,
 ) -> Result<()> {
     let mut args = Arguments::parse(words)?;
+    args.json = json_output;
+    run_selected(explicit, None, words, args, config, style, non_interactive).map(|_| ())
+}
+
+pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<()> {
+    use crate::workspace_picker::{Selection, WorkspaceSelectionState, select_for_sync};
+
+    let archive = archive::select(explicit)?;
+    let choices = [
+        "Choose a workspace".into(),
+        "Sync all workspaces on this computer".into(),
+    ];
+    while let Some(choice) = crate::picker::select("Sync", &choices, style)? {
+        if choice == 1 {
+            app_preview(&archive, Vec::new(), None, config, style)?;
+            continue;
+        }
+        let mut workspace = None;
+        let mut state = WorkspaceSelectionState::default();
+        loop {
+            match select_for_sync(&archive, config, style, workspace.as_deref(), &mut state)? {
+                Some(Selection::Archive(name)) => {
+                    crate::review::app(&archive, &name, config, style)?;
+                    workspace = Some(name);
+                }
+                Some(Selection::Target(name, repo)) => {
+                    app_preview(&archive, vec![&name], repo.as_deref(), config, style)?;
+                    workspace = Some(name);
+                }
+                None if workspace.is_some() => workspace = None,
+                None => break,
+            }
+        }
+    }
+    Ok(())
+}
+
+fn app_preview(
+    archive: &Path,
+    names: Vec<&str>,
+    repo: Option<&str>,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let apply = run_selected(
+        None,
+        Some(archive),
+        &[],
+        Arguments {
+            names: names.clone(),
+            repo,
+            dry: true,
+            browse: true,
+            preview_action: true,
+            ..Arguments::default()
+        },
+        config,
+        style,
+        false,
+    )?;
+    if apply {
+        run_selected(
+            None,
+            Some(archive),
+            &[],
+            Arguments {
+                names,
+                repo,
+                ..Arguments::default()
+            },
+            config,
+            style,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
+fn run_selected(
+    explicit: Option<&str>,
+    selected_archive: Option<&Path>,
+    words: &[&str],
+    mut args: Arguments<'_>,
+    config: &Config,
+    style: &Style,
+    non_interactive: bool,
+) -> Result<bool> {
+    if args.json && args.names == ["global"] {
+        return Err(Error::usage(
+            "sync",
+            "--json is available for workspace sync",
+        ));
+    }
     let interactive = crate::terminal_prompt::interactive(non_interactive);
     if (args.browse || args.select) && !interactive {
         return Err(Error::usage(
@@ -426,9 +579,13 @@ pub(crate) fn run(
             style,
             crate::terminal_prompt::interactive(non_interactive),
             crate::workstation::Operation::SyncGlobal,
-        );
+        )
+        .map(|()| false);
     }
-    let archive = archive::select(explicit)?;
+    let archive = match selected_archive {
+        Some(archive) => archive.to_path_buf(),
+        None => archive::select(explicit)?,
+    };
     let selected = if args.select {
         let Some((workspace, repository)) = crate::workspace_picker::select(
             &archive,
@@ -438,7 +595,7 @@ pub(crate) fn run(
             "Select what to sync",
         )?
         else {
-            return Ok(());
+            return Ok(false);
         };
         if !args.dry {
             let scope = repository
@@ -446,17 +603,21 @@ pub(crate) fn run(
                 .map_or_else(|| workspace.clone(), |repo| format!("{workspace}/{repo}"));
             let choices = ["Cancel".to_owned(), format!("Apply sync to {scope}")];
             if crate::picker::select("Review sync selection", &choices, style)? != Some(1) {
-                return Ok(());
+                return Ok(false);
             }
         }
         Some((workspace, repository))
     } else {
         None
     };
-    if let Some((workspace, repository)) = &selected {
-        args.names = vec![workspace];
-        args.repo = repository.as_deref();
-    }
+    let args = match &selected {
+        Some((workspace, repository)) => Arguments {
+            names: vec![workspace],
+            repo: repository.as_deref(),
+            ..args
+        },
+        None => args,
+    };
     let guard = if args.dry {
         None
     } else {
@@ -478,6 +639,7 @@ pub(crate) fn run(
     }
     if let (Some(directory), Some(previous)) = (&directory, &saved)
         && previous != directory
+        && !args.json
     {
         println!(
             " was {} before: it is neither moved nor deleted",
@@ -496,7 +658,7 @@ pub(crate) fn run(
     let started = Instant::now();
     let mut log = RunLog::start(config);
     let mut memory = MemoryReport::default();
-    memory.verbose(!args.screen && crate::report::verbose(config, args.verbose));
+    memory.verbose(!args.json && !args.screen && crate::report::verbose(config, args.verbose));
     let outcome = sync(
         &archive,
         &args,
@@ -512,7 +674,7 @@ pub(crate) fn run(
         guard,
     );
     let cancellation = if run.finished { Ok(()) } else { cancel.check() };
-    if outcome.is_err() || cancellation.is_err() {
+    if !args.json && (outcome.is_err() || cancellation.is_err()) {
         memory.finish(&mut log);
     }
     let outcome = if let Err(error) = cancellation {
@@ -530,7 +692,10 @@ pub(crate) fn run(
     {
         log.line(&format!("Engramma · sync · result {}", error.code));
     }
-    outcome
+    if args.json && !args.dry {
+        run.write_json(&outcome, &log);
+    }
+    outcome.map(|()| run.apply_preview)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -557,8 +722,10 @@ fn sync(
         false
     } else {
         let start = Instant::now();
-        let receive = archive_sync::receive(archive, config, log, memory, &activity, cancel);
+        let receive =
+            archive_sync::receive(archive, config, log, memory, &activity, cancel, args.json);
         if git.probe(&["rev-parse", "HEAD"])? != previous {
+            run.archive_updated = true;
             run.changed.push("Archive updated from the remote".into());
         }
         let outcome = match &receive {
@@ -570,6 +737,7 @@ fn sync(
         log_operation(log, "archive", "receive", started, start, outcome);
         receive?
     };
+    run.references_refreshed = fetched;
     cancel.check()?;
     let global_received = if let Some(previous) = &previous
         && let Ok(previous) = std::str::from_utf8(previous)
@@ -588,23 +756,38 @@ fn sync(
     } else {
         false
     };
-    crate::removed_links::report(archive, !args.dry, false)?;
+    if args.json {
+        crate::removed_links::report_to(archive, !args.dry, false, |line| {
+            log.line(line);
+            run.archive_findings.push(crate::log::sanitize(line));
+        })?;
+    } else {
+        crate::removed_links::report(archive, !args.dry, false)?;
+    }
     cancel.check()?;
     let profile = ComputerProfile::load(archive, config, style)?;
-    crate::report::header(
-        log,
-        "sync",
-        if args.dry {
-            "--dry-run local preview"
+    if args.json {
+        log.line(if args.dry {
+            "Engramma · sync · --dry-run local preview"
         } else {
-            ""
-        },
-        Some(archive),
-        Some(&profile),
-        config,
-        style,
-        args.verbose,
-    );
+            "Engramma · sync"
+        });
+    } else {
+        crate::report::header(
+            log,
+            "sync",
+            if args.dry {
+                "--dry-run local preview"
+            } else {
+                ""
+            },
+            Some(archive),
+            Some(&profile),
+            config,
+            style,
+            args.verbose,
+        );
+    }
     let verbose = crate::report::verbose(config, args.verbose);
     let width = crate::report::width(config);
     let jobs = select(archive, args, config, paths)?;
@@ -633,14 +816,18 @@ fn sync(
     }
     if !jobs.is_empty() {
         log.line(&format!("\n {} destinations   ok", style.ok_icon()));
-        crate::report::block("destinations", "", &[], style, width, verbose, false);
+        if !args.json {
+            crate::report::block("destinations", "", &[], style, width, verbose, false);
+        }
     }
     cancel.check()?;
     if let Some(directory) = directory {
         let path = config::short(directory);
         let config_path = config::short(&config::root().join("paths"));
         if args.dry {
-            println!(" save {path} in {config_path}");
+            if !args.json {
+                println!(" save {path} in {config_path}");
+            }
         } else {
             remember(args.names[0], directory)
                 .map_err(|_| Error::fail(format!("cannot save {path} in {config_path}")))?;
@@ -663,7 +850,9 @@ fn sync(
         }
     });
     let mut archive_notes = Vec::new();
-    if !git.has_upstream()? {
+    let has_upstream = git.has_upstream()?;
+    run.archive_has_upstream = Some(has_upstream);
+    if !has_upstream {
         archive_notes.push(crate::workspace_checks::Notice::no_upstream());
     } else if fetched && git.commit_count("HEAD..@{upstream}")? == 0 {
         archive_notes.push(crate::workspace_checks::Notice::new(
@@ -672,15 +861,17 @@ fn sync(
             "in line with the remote reference",
         ));
     }
-    crate::report::block(
-        "archive",
-        &config::short(archive),
-        &archive_notes,
-        style,
-        width,
-        verbose,
-        !fetched,
-    );
+    if !args.json {
+        crate::report::block(
+            "archive",
+            &config::short(archive),
+            &archive_notes,
+            style,
+            width,
+            verbose,
+            !fetched,
+        );
+    }
     crate::report::log_block(
         log,
         "archive",
@@ -699,11 +890,13 @@ fn sync(
             "   set up this computer: {} setup",
             crate::style::shell_path(&executable)
         ));
-        println!(
-            "   {} {}",
-            style.dim("set up this computer:"),
-            style.command(&format!("{} setup", crate::style::shell_path(&executable)))
-        );
+        if !args.json {
+            println!(
+                "   {} {}",
+                style.dim("set up this computer:"),
+                style.command(&format!("{} setup", crate::style::shell_path(&executable)))
+            );
+        }
     } else if global_received || verbose {
         let hint = if global_received {
             "global updates received, to apply them:"
@@ -711,21 +904,35 @@ fn sync(
             "update the configuration of this computer:"
         };
         log.line(&format!("   {hint} eng sync global"));
-        println!(
-            "   {} {}",
-            style.dim(hint),
-            style.command("eng sync global")
-        );
+        if !args.json {
+            println!(
+                "   {} {}",
+                style.dim(hint),
+                style.command("eng sync global")
+            );
+        }
     }
     if !jobs.is_empty() {
         log.line(&format!(
             "\n WORKSPACE {}",
             "━".repeat(width.saturating_sub(12))
         ));
-        crate::report::section("WORKSPACE", style, width);
+        if !args.json {
+            crate::report::section("WORKSPACE", style, width);
+        }
     }
     let title = preview::title(args.dry);
-    let scope = preview::scope(args.dry, jobs.len(), run.repositories.len());
+    let preview_target = args
+        .preview_action
+        .then(|| match (args.names.as_slice(), args.repo) {
+            ([workspace], Some(repo)) => format!("{workspace}/{repo}"),
+            ([workspace], None) => (*workspace).into(),
+            _ => "all workspaces on this computer".into(),
+        });
+    let details = preview::scope(args.dry, jobs.len(), run.repositories.len());
+    let scope = preview_target
+        .as_ref()
+        .map_or_else(|| details.clone(), |target| format!("{target} · {details}"));
     let open_browser =
         || crate::picker::ScanBrowser::open(title, scope.clone(), style, activity.enabled());
     let log_scope = if let (Some(name), Some(repo)) = (names.first(), args.repo) {
@@ -764,8 +971,10 @@ fn sync(
     for (job_index, job) in jobs.iter().enumerate() {
         cancel.check()?;
         let count = job.repos.len();
+        let mut planned_repositories = Vec::new();
         if args.dry
             && !args.screen
+            && !args.json
             && job
                 .repos
                 .iter()
@@ -920,6 +1129,19 @@ fn sync(
                     if let Some(preview) = &mut preview {
                         preview.repository(&audit, repo, would_clone, git_start);
                     }
+                    if args.json && !cancel.stopped() {
+                        let notices = &audit.items[git_start..];
+                        planned_repositories.push(if args.dry {
+                            preview::repository_json(repo, &path, would_clone, notices)
+                        } else {
+                            preview::repository_result_json(
+                                repo,
+                                &path,
+                                job_result.is_some_and(|job| matches!(job.result, Ok(true))),
+                                notices,
+                            )
+                        });
+                    }
                     let outcome = if cancel.stopped() && !checkout_complete {
                         "interrupted"
                     } else {
@@ -1019,11 +1241,19 @@ fn sync(
         if asks_prune && args.screen && job_index + 1 < jobs.len() {
             browser = Some(open_browser()?);
         }
+        if args.json {
+            let mut workspace = preview::workspace_json(&audit, planned_repositories);
+            if !args.dry {
+                workspace["local_branches_deleted"] = deleted_branches.into();
+            }
+            run.json_workspaces.push(workspace);
+        }
         if let Some(preview) = &mut preview {
             preview.workspace(&audit, count > 0, deleted_branches);
         } else {
-            failures |=
-                crate::report::sync_audit(&audit, style, log, width, verbose, args.repo, true);
+            failures |= crate::report::sync_audit(
+                &audit, style, log, width, verbose, args.repo, !args.json,
+            );
         }
         summaries.push(audit);
         cancel.check()?;
@@ -1036,7 +1266,8 @@ fn sync(
         }
         let archive_activity =
             crate::activity::Activity::new(config, style, non_interactive).with_scan(scan);
-        run.delivery.defer_output = browser.is_some();
+        run.delivery.defer_output = browser.is_some() || args.json;
+        run.delivery.structured = args.json;
         let previous = git.probe(&["rev-parse", "HEAD"])?;
         let start = Instant::now();
         let sent = archive_sync::send(
@@ -1054,6 +1285,7 @@ fn sync(
             &mut run.delivery,
         );
         if git.probe(&["rev-parse", "HEAD"])? != previous {
+            run.archive_committed = true;
             run.changed
                 .push("Archive context committed on this computer".into());
         }
@@ -1078,8 +1310,12 @@ fn sync(
         if let Err(error) = sent {
             let mut item = crate::check::archive_state(archive, config, None, true)?;
             item.name = "archive".into();
+            if args.json {
+                run.archive_findings
+                    .push(crate::log::sanitize(&error.message));
+            }
             item.notice(None, "problem", error.message);
-            if args.screen {
+            if args.json || args.screen {
                 failures = true;
                 crate::report::log_audit(&item, log);
             } else {
@@ -1094,9 +1330,66 @@ fn sync(
         }
     }
     cancel.check()?;
+    let failed = failures
+        || summaries
+            .iter()
+            .any(|audit| audit.items.iter().any(|notice| notice.status == "problem"));
+    let retry_stamp = if run.delivery.push_failed && !run.delivery.push_verified {
+        run.delivery.retry_stamp.clone()
+    } else {
+        None
+    };
+    if !args.dry {
+        log.line(&format!(
+            "Run outcome · {}",
+            if !failed {
+                "Completed"
+            } else if run.changed.is_empty() {
+                "Failed"
+            } else {
+                "Partially completed"
+            }
+        ));
+        if run.archive_committed {
+            log.line("Run summary · Archive commit saved on this computer.");
+        }
+        if run.delivery.push_failed {
+            log.line("Run summary · Archive push failed.");
+        } else if run.delivery.push_verified {
+            log.line("Run summary · Archive push confirmed.");
+        }
+        if let Some(stamp) = &retry_stamp {
+            log.record_retry(stamp);
+        }
+    }
     run.finished = true;
     drop(guard);
     let elapsed = activity.elapsed();
+    if args.json {
+        log.line(&format!(" Sync elapsed · {:.3}s", elapsed.as_secs_f64()));
+        log.line(&format!("Engramma · sync · result {}", u8::from(failures)));
+        if args.dry {
+            println!(
+                "{:#}",
+                serde_json::json!({
+                    "format": "engramma.sync-preview",
+                    "version": 1,
+                    "ok": !failures,
+                    "exit_status": u8::from(failures),
+                    "reference_state": "local",
+                    "archive_has_upstream": has_upstream,
+                    "workspace_path_override": directory,
+                    "log_id": log.id(),
+                    "workspaces": run.json_workspaces,
+                })
+            );
+        }
+        return if failures {
+            Err(Error::fail(""))
+        } else {
+            Ok(())
+        };
+    }
     let mut browse_result = Ok(());
     if !args.dry && args.screen {
         if let Some(preview) = &mut preview {
@@ -1114,10 +1407,50 @@ fn sync(
             }
         }
     }
-    if let Some(preview) = preview {
+    if let Some(mut preview) = preview {
         let overview = preview.overview();
         if let Some(browser) = browser {
-            browse_result = preview.show(browser, style);
+            let confirmation = if let Some(target) = &preview_target {
+                preview.local_archive(has_upstream);
+                let blocked = summaries
+                    .iter()
+                    .any(|audit| audit.items.iter().any(|item| item.status == "problem"));
+                (!blocked && !summaries.is_empty()).then(|| format!("Apply sync to {target}"))
+            } else {
+                None
+            };
+            let choice = preview.show(
+                browser,
+                preview_target.as_deref(),
+                confirmation.as_deref(),
+                (!args.dry).then(|| log.id()).flatten(),
+                retry_stamp.is_some(),
+                style,
+            );
+            browse_result = match choice {
+                Ok(Some(preview::Choice::Apply)) => {
+                    run.apply_preview = true;
+                    Ok(())
+                }
+                Ok(Some(preview::Choice::Log)) => match log.path() {
+                    Some(path) => crate::log::show_run(path, style),
+                    None => Ok(()),
+                },
+                Ok(Some(preview::Choice::Retry)) => {
+                    if let Some(stamp) = &retry_stamp {
+                        let outcome =
+                            crate::save::retry_recorded_push(archive, config, style, stamp);
+                        if outcome.is_ok() {
+                            log.clear_retry();
+                        }
+                        crate::log::show_retry_result(outcome, style)
+                    } else {
+                        Ok(())
+                    }
+                }
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            };
         }
         println!(" {}  {overview}", style.title(title));
         for message in &run.delivery.messages {

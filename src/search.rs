@@ -1,4 +1,8 @@
-use crate::{Error, Result, archive};
+use crate::{
+    Error, Result, archive,
+    picker::{self, InspectEntry, InspectView},
+    style::Style,
+};
 use serde_json::json;
 use std::{
     fs,
@@ -8,6 +12,58 @@ use std::{
 
 const SYNTAX: &str = "Usage: eng search <query> [--workspace <ws>] [--scope all|instructions|notes|memory] [--limit <n>] [--json]";
 const SCOPES: [&str; 4] = ["all", "instructions", "notes", "memory"];
+
+pub(crate) fn app(explicit: Option<&str>, style: &Style) -> Result<()> {
+    let dir = archive::select(explicit)?;
+    let names = archive::workspaces(&dir)?;
+    let workspaces = std::iter::once("Entire archive".to_owned())
+        .chain(names.iter().map(|name| format!("Workspace · {name}")))
+        .collect::<Vec<_>>();
+    let Some(index) = picker::select("Search › Choose where to look", &workspaces, style)? else {
+        return Ok(());
+    };
+    let workspace = index.checked_sub(1).map(|index| names[index].as_str());
+    let labels = ["All context", "Instructions", "Notes", "Memory"].map(str::to_owned);
+    let Some(index) = picker::select("Search › Choose what to look for", &labels, style)? else {
+        return Ok(());
+    };
+    let scope = workspace.unwrap_or("Entire archive");
+    let prompt = format!("Search terms · {scope} · {}", labels[index]);
+    while let Some(query) = picker::input("Search", &prompt, style)? {
+        let (matches, truncated) = search(&dir, &query, workspace, SCOPES[index], 30)?;
+        let entries = matches
+            .into_iter()
+            .map(|item| {
+                let location = format!("{}:{}", item.path, item.line);
+                InspectEntry {
+                    label: format!("{} · {}", location, item.snippet),
+                    title: location.clone(),
+                    tone: Style::text,
+                    attention: false,
+                    lines: vec![(Style::dim, location), (Style::text, item.snippet)],
+                    children: Vec::new(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let count = if truncated {
+            "First 30 matches · Narrow the search for more specific results".into()
+        } else if entries.is_empty() {
+            "No matches found".into()
+        } else {
+            format!("{} matches", entries.len())
+        };
+        picker::inspect(
+            InspectView {
+                title: "Search results",
+                scope,
+                overview: &format!("{count} · {query}"),
+                entries: &entries,
+            },
+            style,
+        )?;
+    }
+    Ok(())
+}
 
 pub(crate) fn run(explicit: Option<&str>, words: &[&str], as_json: bool) -> Result<()> {
     let bad = |message| Error::usage("search", message);

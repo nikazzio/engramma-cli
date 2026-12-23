@@ -1,11 +1,12 @@
 use crate::{
     Result,
     config::{self, ProjectRepository},
-    picker::{InspectEntry, InspectView, ScanBrowser, TextStyle},
+    picker::{InspectAction, InspectEntry, InspectView, ScanBrowser, TextStyle},
     style::Style,
     workspace_checks::{Audit, Notice},
 };
-use std::collections::BTreeMap;
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, path::Path};
 
 pub(super) fn title(dry: bool) -> &'static str {
     if dry { "Sync preview" } else { "Sync results" }
@@ -91,6 +92,18 @@ impl Action {
         }
     }
 
+    fn key(self) -> &'static str {
+        match self {
+            Self::Blocked => "blocked",
+            Self::Skipped => "skip_checkout",
+            Self::Clone => "clone",
+            Self::Update => "update_checkout",
+            Self::Changed => "changed",
+            Self::Unchanged => "up_to_date",
+            Self::RemoteCheck => "check_remote",
+        }
+    }
+
     fn tone(self) -> TextStyle {
         match self {
             Self::Blocked => Style::error,
@@ -102,6 +115,63 @@ impl Action {
     }
 }
 
+pub(super) fn repository_json(
+    repo: &ProjectRepository,
+    path: &Path,
+    clone: bool,
+    git_notices: &[Notice],
+) -> Value {
+    json!({
+        "name": repo.folder,
+        "directory": path,
+        "checkout_action": Action::from_git(clone, git_notices).key(),
+    })
+}
+
+pub(super) fn repository_result_json(
+    repo: &ProjectRepository,
+    path: &Path,
+    cloned: bool,
+    git_notices: &[Notice],
+) -> Value {
+    let action = Action::from_result(git_notices, std::iter::empty());
+    json!({
+        "name": repo.folder,
+        "directory": path,
+        "checkout_outcome": if cloned && action == Action::Changed { "cloned" } else { action.key() },
+    })
+}
+
+pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
+    let findings = audit
+        .items
+        .iter()
+        .filter_map(|item| {
+            let message = item.safe_message.as_deref().unwrap_or(&item.message);
+            if message.is_empty() {
+                return None;
+            }
+            let message = if item.status == "planned" && message.starts_with("git clone ") {
+                "Would clone from the repository's configured origin.".into()
+            } else {
+                crate::log::sanitize(message)
+            };
+            Some(json!({
+                "repo": item.repo,
+                "status": item.status,
+                "message": message,
+                "suggestion": item.suggestion.as_deref().map(crate::log::sanitize),
+            }))
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "name": audit.name,
+        "directory": audit.directory,
+        "repos": repos,
+        "findings": findings,
+    })
+}
+
 pub(super) struct Preview {
     dry: bool,
     verbose: bool,
@@ -110,6 +180,13 @@ pub(super) struct Preview {
     totals: BTreeMap<Action, usize>,
     workspaces: usize,
     deleted_branches: usize,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum Choice {
+    Apply,
+    Log,
+    Retry,
 }
 
 impl Preview {
@@ -315,19 +392,95 @@ impl Preview {
         )
     }
 
-    pub(super) fn show(mut self, browser: ScanBrowser, style: &Style) -> Result<()> {
+    pub(super) fn local_archive(&mut self, has_upstream: bool) {
+        let mut lines = vec![
+            (
+                Style::text as TextStyle,
+                "A sync can save archive changes for the selected scope.".into(),
+            ),
+            (
+                Style::text,
+                "Receiving and sending use the archive branch. A push can include earlier commits from other workspaces.".into(),
+            ),
+        ];
+        if !has_upstream {
+            lines.push((
+                Style::warn,
+                "No upstream is configured for the archive.".into(),
+            ));
+        }
+        self.entries.push(InspectEntry {
+            label: "Archive effects · receive and send".into(),
+            title: "Archive effects".into(),
+            tone: Style::title,
+            attention: !has_upstream,
+            lines,
+            children: Vec::new(),
+        });
+    }
+
+    pub(super) fn show(
+        mut self,
+        browser: ScanBrowser,
+        target: Option<&str>,
+        confirmation: Option<&str>,
+        run_id: Option<&str>,
+        retry_available: bool,
+        style: &Style,
+    ) -> Result<Option<Choice>> {
         let overview = self.overview();
-        let scope = scope(self.dry, self.workspaces, self.totals.values().sum());
+        let details = scope(self.dry, self.workspaces, self.totals.values().sum());
+        let scope = match target {
+            Some(target) => format!("{target} · {details}"),
+            None => details,
+        };
         self.entries.sort_by_key(|entry| !entry.attention);
-        browser.inspect(
+        let mut choices = Vec::new();
+        let mut add = |label: String, choice: Choice, confirmation| {
+            choices.push((self.entries.len(), choice, confirmation));
+            self.entries.push(InspectEntry {
+                title: label.clone(),
+                label,
+                tone: Style::title,
+                attention: false,
+                lines: Vec::new(),
+                children: Vec::new(),
+            });
+        };
+        if let Some(label) = confirmation {
+            add("Review and apply sync".into(), Choice::Apply, Some(label));
+        }
+        if let Some(id) = run_id {
+            add(format!("Open run log · {id}"), Choice::Log, None);
+        }
+        if retry_available {
+            add(
+                "Retry push".into(),
+                Choice::Retry,
+                Some("Push the existing commits from this run"),
+            );
+        }
+        let actions = choices
+            .iter()
+            .enumerate()
+            .map(|(id, (index, _, confirmation))| InspectAction {
+                entry: &self.entries[*index],
+                id,
+                confirmation: *confirmation,
+            })
+            .collect::<Vec<_>>();
+        let selection = browser.inspect_links(
             InspectView {
                 title: title(self.dry),
                 scope: &scope,
                 overview: &overview,
                 entries: &self.entries,
             },
+            "Review sync selection",
+            &actions,
             style,
-        )
+        )?;
+        Ok(selection.and_then(|id| choices.into_iter().nth(id).map(|(_, choice, _)| choice)))
     }
 }
 

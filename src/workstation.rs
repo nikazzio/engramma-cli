@@ -508,6 +508,7 @@ fn execute(
             &mut memory,
             &crate::activity::Activity::new(config, style, false),
             &crate::cancellation::Cancellation::new()?,
+            false,
         )?;
         memory.finish(&mut log);
     }

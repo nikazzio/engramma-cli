@@ -1,3 +1,4 @@
+mod terminal;
 mod workspace;
 pub(crate) use workspace::{
     Repository as ProjectRepository, Workspace, WorkspacePaths, workspace_paths,

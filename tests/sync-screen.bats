@@ -78,6 +78,113 @@ teardown() {
 	[ ! -e "$WORKSPACE" ]
 }
 
+@test "app sync shows an absent checkout and previews it without applying" {
+	run_in_terminal 110 '\ndemo\033[C\033[B\033[C\033[C\033[D\033[D\033[D\033[D\033' 'timeout 6 "$SYNC" app sync'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Choose a workspace"*"demo · Not on this computer"*"Repository · alpha · Not cloned"*"Sync preview"*"demo/alpha · Local preview"*"Review and apply sync"*"Clone · demo/alpha"*"> Repository · alpha · Not cloned"*"Type to filter: demo"* ]]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "app sync applies the selected checkout after reviewing the same preview" {
+	run_in_terminal 110 '\n\033[C\033[B\033[C\033[C\033[D\033[F\n\033[B\n\033[D\033[D\033[D\033' 'timeout 8 "$SYNC" app sync'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync preview"*"Clone · demo/alpha"*"Review sync selection"*"Apply sync to demo/alpha"*"Sync results"* ]]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	[ ! -e "$WORKSPACE/beta" ]
+}
+
+@test "app sync requires a terminal and a workspace named app remains a check target" {
+	run "$SYNC" app sync --non-interactive
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"eng app sync requires an interactive terminal"* ]]
+	"$SYNC" new app
+	run "$SYNC" check app --plain
+	local check_status="$status"
+	run "$SYNC" app --plain
+	[ "$status" -eq "$check_status" ]
+	[[ "$output" == *"workspace/app does not exist"* ]]
+}
+
+@test "app opens archive review from a workspace and leaving it preserves the archive" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	"$SYNC" note demo alpha "Review without saving"
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+
+	run_in_terminal 110 '\n\033[C\033[B\033[C\033[D\033[F\033[C\033[C\033[D\033[D\033[D\033[D\033' 'timeout 6 "$SYNC" app sync'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync preview"*"Choose a workspace › demo"*"Review archive changes"*"To save · workspace files"*"repo-notes/alpha.md"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "app archive review saves and sends the workspace without cloning a checkout" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" note demo alpha "Send this note"
+
+	run_in_terminal 110 '\n\033[C\033[F\033[C\033[F\n\033[B\n\033[D\033[D\033[D\033' 'timeout 8 "$SYNC" app sync'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Review archive changes"*"Save demo and push the archive branch"*"Archive push confirmed"* ]]
+	[ ! -e "$WORKSPACE" ]
+	git -C "$TEST_ROOT/archive.git" show HEAD:workspaces/demo/repo-notes/alpha.md | grep -q "Send this note"
+}
+
+@test "app archive review can retry delivery without saving newer notes" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" note demo alpha "Send this commit"
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm "Save first note"
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	"$SYNC" note demo alpha "Keep this edit local"
+
+	run_in_terminal 110 '\n\033[C\033[F\033[C\033[F\n\033[B\n\033[D\033[D\033[D\033' 'timeout 8 "$SYNC" app sync'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Retry push"*"Push existing commits on the archive branch"*"Archive push confirmed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+	grep -q "Keep this edit local" "$NOTES/repo-notes/alpha.md"
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "sync results can retry a rejected push without repeating the checkout" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" note demo alpha "Send after retry"
+	printf '#!/bin/sh\nif [ ! -e rejected-once ]; then touch rejected-once; exit 1; fi\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+
+	run_in_terminal 120 '\033[F\n\033[B\n\033' 'timeout 9 "$SYNC" sync demo --repo alpha'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Sync results"*"Retry push"*"Archive push confirmed"* ]]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	[ ! -e "$WORKSPACE/beta" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" ]
+}
+
+@test "sync results open the exact run log and its summary" {
+	run_in_terminal 120 '\033[F\n\033[C\033[D\033[D' 'timeout 8 "$SYNC" sync demo --repo alpha'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync results"*"Open run log"* ]]
+	[[ "$output" == *"Run log"*"Run ID:"*"Scope: demo/alpha"*"Outcome: Completed"* ]]
+}
+
 @test "an implicit terminal report falls back without a controlling terminal" {
 	run_in_terminal 110 '' 'timeout 6 setsid --wait "$SYNC" sync demo --dry-run'
 	[ "$status" -eq 0 ]

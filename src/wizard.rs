@@ -733,7 +733,7 @@ fn next_steps(
                 break;
             }
             if names.contains(&name) {
-                project_sync::run(archive.to_str(), &[&name], config, style, false)?;
+                project_sync::run(archive.to_str(), &[&name], config, style, false, false)?;
                 break;
             }
             println!("   Choose a workspace from the list.");

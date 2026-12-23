@@ -31,6 +31,34 @@ teardown() {
 	[ "$status" -eq 2 ]
 }
 
+@test "push-only sends the archive branch without saving a later note or pushing other branches" {
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin main
+	git -C "$ENGRAMMA_DIR" switch -qc another
+	git -C "$ENGRAMMA_DIR" push -qu origin another
+	git -C "$ENGRAMMA_DIR" commit --allow-empty -qm "Only on another"
+	git -C "$ENGRAMMA_DIR" switch -q main
+	git -C "$ENGRAMMA_DIR" config push.default matching
+	"$SYNC" note demo alpha "Already saved"
+	git -C "$ENGRAMMA_DIR" add -A
+	git -C "$ENGRAMMA_DIR" commit -qm "Save first note"
+	"$SYNC" note demo alpha "Keep pending"
+	local head other
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	other="$(git -C "$TEST_ROOT/archive.git" rev-parse another)"
+
+	run "$SYNC" save --push-only
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Archive push confirmed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse main)" = "$head" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse another)" = "$other" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+	[ -z "$(git -C "$ENGRAMMA_DIR" diff --cached --name-only)" ]
+	grep -q "Keep pending" "$NOTES/repo-notes/alpha.md"
+	! git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/repo-notes/alpha.md | grep -q "Keep pending"
+}
+
 @test "save scans only the selected commit and accepts an exact reviewed blob" {
 	local original
 	original="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"

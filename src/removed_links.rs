@@ -82,6 +82,15 @@ pub(crate) fn check(dir: &Path, audit: &mut crate::workspace_checks::Audit) -> R
 }
 
 pub(crate) fn report(dir: &Path, write: bool, session: bool) -> Result<()> {
+    report_to(dir, write, session, |line| println!("{line}"))
+}
+
+pub(crate) fn report_to(
+    dir: &Path,
+    write: bool,
+    session: bool,
+    mut emit: impl FnMut(&str),
+) -> Result<()> {
     let git = Repository::new(dir);
     for Removed {
         source,
@@ -93,31 +102,33 @@ pub(crate) fn report(dir: &Path, write: bool, session: bool) -> Result<()> {
     {
         let path = config::short(&link);
         if !committed && !session {
-            println!("{source}: deleted in engramma but not committed, {path} points to nothing");
+            emit(&format!(
+                "{source}: deleted in engramma but not committed, {path} points to nothing"
+            ));
         } else if !committed {
-            println!(
+            emit(&format!(
                 "engramma: {source} is deleted in engramma but not committed; {path} points to nothing."
-            );
+            ));
         } else if !write {
-            println!(
+            emit(&format!(
                 "{source}: removed from engramma, {path} would become an independent copy of its last version"
-            );
+            ));
         } else if crate::cancellation::interrupted() {
             return Ok(());
         } else if restore(&git, &relative, &link, &expected).unwrap_or(false) {
             if session {
-                println!(
+                emit(&format!(
                     "engramma: {source} was removed from engramma; {path} is now an independent copy of its last version."
-                );
+                ));
             } else {
-                println!(
+                emit(&format!(
                     "{source}: removed from engramma, {path} is now an independent copy of its last version"
-                );
+                ));
             }
         } else {
-            println!(
+            emit(&format!(
                 "{source}: removed from engramma and its last version could not be restored in {path}. Retry with eng setup."
-            );
+            ));
         }
     }
     Ok(())

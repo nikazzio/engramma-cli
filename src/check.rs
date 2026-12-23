@@ -12,6 +12,35 @@ use crate::{
 use serde_json::json;
 use std::path::Path;
 
+pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<()> {
+    let choices = [
+        "Check this computer and its workspaces".into(),
+        "Choose a workspace or repository".into(),
+        "Check this computer only".into(),
+    ];
+    let mut state = crate::picker::SelectionState::default();
+    while let Some(choice) = crate::picker::select_overview(
+        "Check",
+        "Local diagnostics",
+        "Review problems and suggested next steps",
+        &choices,
+        &mut state,
+        style,
+    )? {
+        let words: &[&str] = match choice {
+            0 => &["--browse"],
+            1 => &["--select", "--browse"],
+            _ => &["global", "--browse"],
+        };
+        if let Err(error) = run(explicit, words, config, style, false, false)
+            && (error.code == 130 || !error.message.is_empty())
+        {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 fn check_memory_directory(audit: &mut Audit) {
     let file = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
     if file.is_file()

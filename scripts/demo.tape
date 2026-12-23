@@ -35,7 +35,7 @@ Enter
 Wait+Line@30s /\$\s*$/
 Sleep 3s
 
-Type "eng save studio"
+Type "eng save --push-only"
 Enter
 Wait+Line@30s /\$\s*$/
 Sleep 3s
