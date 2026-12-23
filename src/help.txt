@@ -3,8 +3,8 @@ and links them to your projects, on every computer.
 
 Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
 
-Run eng in a terminal to open the command menu.
-Use eng app sync|check|settings|context|search|note|help to open a screen directly.
+Run eng for a local check. Run eng app to open the terminal menu.
+Use eng app sync|check|log|settings|context|search|note|help to open a screen directly.
 
 Daily commands
   check [ws | global]      checks this computer and its workspaces for problems.
@@ -25,7 +25,7 @@ Inspect and review
   changes <ws>             show files changed since the last review
   list [ws]                list workspaces, directories and repositories
   search <query>           search instructions, notes and memory
-  log [browse | id]        open the latest log, browse history or open a run by ID
+  log [browse | id]        print the latest log, browse history or open a run by ID
 
 Workspaces and archive
   init [directory]         create and select a private archive

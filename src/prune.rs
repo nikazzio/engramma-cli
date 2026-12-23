@@ -133,6 +133,7 @@ pub(crate) fn apply(
     config: &Config,
     requested: bool,
     non_interactive: bool,
+    style: &crate::style::Style,
 ) -> Result<usize> {
     if audit.stopped() {
         return Ok(0);
@@ -155,6 +156,43 @@ pub(crate) fn apply(
     let interactive = can_prompt(config, non_interactive);
     let choices = if requested {
         candidates.values().flatten().copied().collect::<Vec<_>>()
+    } else if interactive && crate::picker::in_app() {
+        let mut selected = Vec::new();
+        for (repo, branches) in candidates {
+            if audit.stopped() {
+                return Ok(0);
+            }
+            let labels = branches
+                .iter()
+                .map(|branch| branch.shown.clone())
+                .collect::<Vec<_>>();
+            let chosen =
+                crate::picker::multi(&format!("Local branches › {repo}"), &labels, &[], style)?;
+            if let Some(indices) = chosen
+                && !indices.is_empty()
+            {
+                let targets = indices
+                    .iter()
+                    .map(|index| branches[*index])
+                    .collect::<Vec<_>>();
+                let choices = [
+                    "Keep local branches".into(),
+                    "Delete selected local branches".into(),
+                ];
+                if crate::picker::select_overview(
+                    "Confirm branch cleanup",
+                    repo,
+                    &names(&targets),
+                    &choices,
+                    &mut crate::picker::SelectionState::default(),
+                    style,
+                )? == Some(1)
+                {
+                    selected.extend(targets);
+                }
+            }
+        }
+        selected
     } else if interactive {
         for branch in candidates.values().flatten() {
             println!("   {}: {}", branch.repo, branch.shown);

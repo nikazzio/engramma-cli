@@ -287,7 +287,7 @@ fn log_date(path: &Path) -> String {
     sanitize(name)
 }
 
-fn entry(path: &Path, body: &str, include_lines: bool) -> InspectEntry {
+fn entry(path: &Path, body: &str) -> InspectEntry {
     let meta = metadata(body);
     let date = log_date(path);
     let title = [Some(date.as_str()), meta.command, meta.scope]
@@ -307,13 +307,7 @@ fn entry(path: &Path, body: &str, include_lines: bool) -> InspectEntry {
         tone: if attention { Style::warn } else { Style::text },
         attention,
         children: Vec::new(),
-        lines: if include_lines {
-            body.lines()
-                .map(|line| (Style::text as picker::TextStyle, line.into()))
-                .collect()
-        } else {
-            Vec::new()
-        },
+        lines: Vec::new(),
     }
 }
 
@@ -407,7 +401,7 @@ fn run_entry(path: &Path, body: &str) -> InspectEntry {
             Some((style, format!("{level} · {}", line.trim())))
         })
         .collect::<Vec<_>>();
-    let mut item = entry(path, body, false);
+    let mut item = entry(path, body);
     item.children = vec![
         section(
             "Summary",
@@ -487,28 +481,13 @@ fn no_logs(dir: &Path, style: &Style) -> Error {
     ))
 }
 
-pub(crate) fn show(non_interactive: bool, style: &Style) -> Result<()> {
+pub(crate) fn show(style: &Style) -> Result<()> {
     let dir = directory();
     let path = recent(&dir)
         .into_iter()
         .next()
         .ok_or_else(|| no_logs(&dir, style))?;
-    if use_terminal(non_interactive, style) {
-        let body = file_body(&path)?;
-        let item = entry(&path, &body, true);
-        picker::read_report(
-            InspectView {
-                title: "Latest log",
-                scope: &config::short(&path),
-                overview: &format!("{} lines", item.lines.len()),
-                entries: &[],
-            },
-            &item,
-            style,
-        )?;
-    } else {
-        io::copy(&mut File::open(path)?, &mut io::stdout().lock())?;
-    }
+    io::copy(&mut File::open(path)?, &mut io::stdout().lock())?;
     Ok(())
 }
 
@@ -532,7 +511,7 @@ pub(crate) fn browse(
         if interactive {
             entries.push(run_entry(&path, &body));
         } else {
-            entries.push(entry(&path, &body, false));
+            entries.push(entry(&path, &body));
         }
         paths.push(path);
     }
@@ -555,9 +534,12 @@ pub(crate) fn browse(
             })
             .collect::<Vec<_>>();
         let view = InspectView {
-            title: "Log history",
+            title: "Run history",
             scope: &config::short(&dir),
-            overview: &format!("{} logs · newest first", entries.len()),
+            overview: &format!(
+                "{} · newest first",
+                crate::report::plural(entries.len(), "log")
+            ),
             entries: &entries,
         };
         if let Some(id) = picker::inspect_links(view, "Confirm retry", &actions, style)? {

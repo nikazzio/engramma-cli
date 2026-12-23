@@ -20,7 +20,7 @@ bash install.sh
 
 First, the interactive wizard shows three symbol samples. Pick the row your terminal displays clearly. Applying setup remembers the choice on this computer. Use `eng setup --wizard` to choose again. Plain mode and an explicit `ENGRAMMA_ICONS` skip the sample.
 
-At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The header shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
+At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The filter line shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
 
 ![Filter agents by name in the Setup Wizard and use Space to select one.](assets/agent-picker.gif)
 
@@ -36,7 +36,7 @@ The wizard asks for:
 6. **Confirmation.** Review the archive and workstation settings. Press `y` to apply, `e` to edit, or Enter to cancel. SSH changes you approve during the access check take effect immediately. Cancelling setup keeps any keys you created and hosts you trusted.
 7. **First workspace.** Optionally sync one right away.
 
-Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng` in a terminal to open the command menu, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng app` in a terminal to open the command menu, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
 
 ## 2. Connect the archive to a private remote
@@ -92,7 +92,7 @@ The installed demo creates sample workspaces and local Git remotes in a temporar
 From a source checkout, build with `cargo build --locked` in the repository root and start the terminal app in the same kind of isolated environment:
 
 ```bash
-ENG_TEST_BINARY="$PWD/target/debug/eng" bash --noprofile --norc -c 'source scripts/demo-env.sh && eng'
+ENG_TEST_BINARY="$PWD/target/debug/eng" bash --noprofile --norc -c 'source scripts/demo-env.sh && eng app'
 ```
 
 ## Without the wizard

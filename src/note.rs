@@ -101,28 +101,42 @@ pub(crate) fn record(
 
 pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<()> {
     let dir = archive::select(explicit)?;
-    let Some((workspace, repo)) =
-        crate::workspace_picker::select(&dir, config, style, None, "Add note")?
-    else {
-        return Ok(());
-    };
-    let file = destination(&dir.join("workspaces").join(&workspace), repo.as_deref())?;
+    crate::workspace_picker::navigate(&dir, config, style, "Add note", false, |selection| {
+        let crate::workspace_picker::Selection::Target(workspace, repo) = selection else {
+            unreachable!()
+        };
+        compose(&dir, workspace, repo.as_deref(), config, style)
+    })
+}
+
+fn compose(
+    dir: &Path,
+    workspace: &str,
+    repo: Option<&str>,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let file = destination(&dir.join("workspaces").join(workspace), repo)?;
     let target = short(&file);
-    let Some(text) = picker::input("Add note", &target, style)? else {
-        return Ok(());
-    };
-    if picker::select_overview(
-        "Confirm note",
-        &target,
-        &text,
-        &["Cancel".into(), "Save note locally".into()],
-        &mut picker::SelectionState::default(),
-        style,
-    )? != Some(1)
-    {
-        return Ok(());
+    let mut draft = String::new();
+    loop {
+        let Some(text) = picker::edit("Add note", &target, &draft, style)? else {
+            return Ok(());
+        };
+        draft = text;
+        if picker::select_overview(
+            "Confirm note",
+            &target,
+            &draft,
+            &["Cancel".into(), "Save note locally".into()],
+            &mut picker::SelectionState::default(),
+            style,
+        )? == Some(1)
+        {
+            break;
+        }
     }
-    let shown = record(&dir, &workspace, repo.as_deref(), &text, config, style)?;
+    let shown = record(dir, workspace, repo, &draft, config, style)?;
     picker::read_report(
         InspectView {
             title: "Add note",

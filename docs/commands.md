@@ -8,13 +8,13 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 
 ## Terminal home
 
-Run `eng` in an interactive terminal to open the command menu. Type to filter, use Up and Down to move, press Enter to launch an action, and press Esc to leave. Closing a report returns you to the menu. Every action is also available as a direct command.
+Run `eng app` in an interactive terminal to open the command menu. Type to filter, use Up and Down to move, press Enter to launch an action, and press Esc to leave. Esc closes one level at a time. Closing a repository report returns to the selected repository. Every action is also available as a direct command.
 
 Run `eng app sync` to open Sync directly. Choose a registered workspace or repository, or select all workspaces already on this computer. The chooser identifies which checkouts are present and which still need to be cloned. Review the local preview, then select **Review and apply sync** and confirm the same scope. Esc from the preview leaves the workspaces untouched.
 
-Use `eng app check`, `eng app settings`, `eng app context`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
+Use `eng app check`, `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
 
-For redirected output, `eng` runs the same check as `eng check`. Use `eng --plain` or `eng --non-interactive` for text output in a terminal.
+`eng` runs the same local check as `eng check`. Direct check, sync and log commands print in the shell. Use `--plain` for static output without color or `--non-interactive` for scripts. To check a workspace named `app`, use `eng check app`.
 
 ## Inspect
 
@@ -30,7 +30,7 @@ For redirected output, `eng` runs the same check as `eng check`. Use `eng --plai
 | <code>eng tools [ws &#124; global]</code> | List installed and missing tools. |
 | `eng agents` | Show selected agents and Claude memory settings. |
 | `eng integrations` | Show the active agent integrations and missing components. |
-| `eng log` | Open the latest operation log. |
+| `eng log` | Print the latest operation log. |
 | `eng log browse` | List recent logs, newest first. Select a run to read it. |
 | `eng config` | Show every setting of this computer with its value, origin and meaning. |
 | `eng config --all` | Include the selected archive, local workspace paths, agents and integrations. |
@@ -149,13 +149,13 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 Run `eng check studio` for the outcome and the workspaces and repositories inspected. The summary groups repeated diagnostics and shows the next step beside the message. Use `eng check studio -v` for successful checks, individual locations and their next steps.
 
-Run `eng check studio` in an interactive terminal to scan and review diagnostics in one screen. Progress and results use the same space below the scope and counts. Use Up and Down to move, then Right or Enter to open a workspace or repository. Type to filter by name, problem or status. Tab focuses on items that need attention. Details show the path, checkout state and next step when available. Add `-v` to see checks that passed. Left or Esc returns to the previous level, and Esc at the top closes the report. The compact result stays in the terminal history. Use `--plain`, `--non-interactive` or redirected output for a text report, and `--json` for structured output. `--browse` explicitly enables the terminal report.
+Run `eng check studio --browse` in an interactive terminal to scan and review diagnostics in one screen. Progress and results use the same space below the scope and counts. Use Up and Down to move, then Right or Enter to open a workspace or repository. Type to filter by name, problem or status. Tab focuses on items that need attention. Details show the path, checkout state and next step when available. Add `-v` to see checks that passed. Left or Esc returns to the previous level, and Esc at the top closes the report. The compact result stays in the terminal history. Use `--plain`, `--non-interactive` or redirected output for a text report, and `--json` for structured output. `--browse` explicitly enables the terminal report.
 
 ### Follow a sync
 
 Run `eng sync studio --dry-run` to preview changes using the last known local Git references. The preview shows the changes those references imply and identifies checks the real sync performs against the remote. Choose a repository with `--repo <folder>` or open the scope chooser with `--select`. Selecting a scope for a real sync opens a confirmation before any changes.
 
-During a real workspace sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. After the run, open a workspace and repository to review checkout results and branch cleanup. Add `-v` for the checks that passed. Esc closes the report and leaves a compact summary. Use `--plain`, `--non-interactive` or the `progress = plain` setting for a static report.
+During a real workspace sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. Use `eng app sync` or `eng sync --select` for an interactive report. After the run, open a workspace and repository to review checkout results and branch cleanup. Add `-v` for the checks that passed. Esc closes the report and leaves a compact summary. Use `--plain`, `--non-interactive` or the `progress = plain` setting for a static report.
 
 Press Ctrl+C to stop starting new sync changes. Engramma reports changes that already happened, pending repository work and any unconfirmed archive push. An unconfirmed push may have reached the remote. Run `eng check --refresh` to update the archive references before deciding what to retry.
 
@@ -163,7 +163,7 @@ Press Ctrl+C to stop starting new sync changes. Engramma reports changes that al
 
 Check, setup, sync, save and detach store logs in `$XDG_STATE_HOME/engramma/logs/`, defaulting to `~/.local/state/engramma/logs/`. Engramma retains the latest 20 by default. Change the limit with `eng config set logs_keep <count>`.
 
-Run `eng log` to read the latest run or `eng log browse` to pick an earlier run by date, command, scope and outcome where available. In a log, use Up, Down, Page Up or Page Down to scroll and Esc to go back. With `--plain` or redirected output, the latest log goes directly to stdout and history prints one line per run.
+Run `eng log` to print the latest run or `eng log browse` to pick an earlier run by date, command, scope and outcome where available. In a log, use Up, Down, Page Up or Page Down to scroll and Esc to go back. With `--plain` or redirected output, the latest log goes directly to stdout and history prints one line per run.
 
 In interactive history, select a run to open **Summary**, **Details**, or **Warnings and errors**. Run `eng log browse --ids` to list run IDs, `eng log <id>` to read a specific summary, or `eng log <id> --verbose` for its details. An ID refers to one run in the default local log rotation. When several operations run in the same second, their IDs remain distinct.
 

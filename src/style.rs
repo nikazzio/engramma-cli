@@ -209,6 +209,14 @@ impl Style {
             text.to_owned()
         }
     }
+    pub(crate) fn focus(&self, text: &str) -> String {
+        if self.enabled {
+            format!("\x1b[7m{}", self.title(text))
+        } else {
+            text.into()
+        }
+    }
+
     pub(crate) fn uses_color(&self) -> bool {
         self.enabled
     }

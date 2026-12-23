@@ -19,18 +19,41 @@ pub(crate) fn app(explicit: Option<&str>, style: &Style) -> Result<()> {
     let workspaces = std::iter::once("Entire archive".to_owned())
         .chain(names.iter().map(|name| format!("Workspace · {name}")))
         .collect::<Vec<_>>();
-    let Some(index) = picker::select("Search › Choose where to look", &workspaces, style)? else {
-        return Ok(());
-    };
-    let workspace = index.checked_sub(1).map(|index| names[index].as_str());
-    let labels = ["All context", "Instructions", "Notes", "Memory"].map(str::to_owned);
-    let Some(index) = picker::select("Search › Choose what to look for", &labels, style)? else {
-        return Ok(());
-    };
+    let mut location = picker::SelectionState::default();
+    while let Some(index) = picker::select_saved(
+        "Search › Choose where to look",
+        &workspaces,
+        &mut location,
+        style,
+    )? {
+        let workspace = index.checked_sub(1).map(|index| names[index].as_str());
+        let labels = ["All context", "Instructions", "Notes", "Memory"].map(str::to_owned);
+        let mut category = picker::SelectionState::default();
+        while let Some(index) = picker::select_overview(
+            "Search › Choose what to look for",
+            &workspaces[index],
+            "Choose a source for the search",
+            &labels,
+            &mut category,
+            style,
+        )? {
+            search_terms(&dir, workspace, index, &labels[index], style)?;
+        }
+    }
+    Ok(())
+}
+
+fn search_terms(
+    dir: &Path,
+    workspace: Option<&str>,
+    index: usize,
+    source: &str,
+    style: &Style,
+) -> Result<()> {
     let scope = workspace.unwrap_or("Entire archive");
-    let prompt = format!("Search terms · {scope} · {}", labels[index]);
+    let prompt = format!("Search terms · {scope} · {source}");
     while let Some(query) = picker::input("Search", &prompt, style)? {
-        let (matches, truncated) = search(&dir, &query, workspace, SCOPES[index], 30)?;
+        let (matches, truncated) = search(dir, &query, workspace, SCOPES[index], 30)?;
         let entries = matches
             .into_iter()
             .map(|item| {

@@ -3,6 +3,7 @@
 mod activity;
 mod agent_plugins;
 mod agents;
+mod app;
 mod archive;
 mod archive_config;
 mod archive_push;
@@ -18,7 +19,6 @@ mod git;
 mod global_conflict;
 mod global_settings;
 mod help;
-mod home;
 mod hooks;
 mod init;
 mod installation;
@@ -195,45 +195,19 @@ impl<'a> Options<'a> {
     fn run(&self) -> Result<()> {
         let words = self.words.as_slice();
         match words {
-            [
-                "app",
-                section @ ("sync" | "check" | "settings" | "help" | "context" | "search" | "note"),
-            ] => {
+            ["app", args @ ..] => {
                 if self.help {
-                    println!("Usage: eng app {section}");
-                    return Ok(());
+                    return help::show("app");
                 }
-                if self.plain
-                    || !terminal_prompt::interactive(self.non_interactive)
+                if !terminal_prompt::interactive(self.non_interactive || self.plain)
                     || config::variable("TERM").is_none_or(|term| term == "dumb")
                 {
                     return Err(Error::usage(
-                        &format!("app {section}"),
-                        format!("eng app {section} requires an interactive terminal"),
+                        "app",
+                        format!("eng {} requires an interactive terminal", words.join(" ")),
                     ));
                 }
-                let config = config::Config::load()?;
-                let style = style::Style::new(&config, self.plain, self.color);
-                return match *section {
-                    "sync" => project_sync::app(self.directory, &config, &style),
-                    "check" => check::app(self.directory, &config, &style),
-                    "settings" => config::Config::app(self.directory, self.color),
-                    "context" => {
-                        let choices = ["Search".into(), "Add note".into()];
-                        while let Some(index) = picker::select("Search & notes", &choices, &style)?
-                        {
-                            if index == 0 {
-                                search::app(self.directory, &style)?;
-                            } else {
-                                note::app(self.directory, &config, &style)?;
-                            }
-                        }
-                        Ok(())
-                    }
-                    "search" => search::app(self.directory, &style),
-                    "note" => note::app(self.directory, &config, &style),
-                    _ => help::app(&style),
-                };
+                return app::run(args, self.directory, self.color);
             }
             ["--config-candidates", rest @ ..] => return config::completion_candidates(rest),
             ["--print-data-dir", rest @ ..] => {
@@ -316,21 +290,6 @@ impl<'a> Options<'a> {
         }
         let config = config::Config::load()?;
         let style = style::Style::new(&config, self.plain, self.color);
-        if words.is_empty()
-            && !self.plain
-            && terminal_prompt::interactive(self.non_interactive)
-            && config::variable("TERM").is_some_and(|term| term != "dumb")
-        {
-            return home::run(self.directory, self.color, |command| {
-                Options {
-                    directory: self.directory,
-                    color: self.color,
-                    words: command.to_vec(),
-                    ..Options::default()
-                }
-                .run()
-            });
-        }
         match command {
             "config" => config.command(args, &style, self.directory),
             "session-start" if args.is_empty() => {
@@ -404,7 +363,7 @@ impl<'a> Options<'a> {
                 }
             }
             "log" => match args {
-                [] => log::show(self.non_interactive, &style),
+                [] => log::show(&style),
                 ["browse"] => {
                     log::browse(self.non_interactive, false, self.directory, &config, &style)
                 }

@@ -86,7 +86,7 @@ elif (( CURRENT == offset )); then
 	_describe 'command' command_list
 	_describe 'workspace' workspaces
 elif [[ $words[offset] == app ]]; then
-	(( CURRENT == offset + 1 )) && compadd -- sync check settings context search note help
+	(( CURRENT == offset + 1 )) && compadd -- sync check log settings context search note help
 elif [[ $words[offset] == log ]]; then
 	(( CURRENT == offset + 1 )) && compadd -- browse ${(f)"$("${commands[$service]}" log browse --ids 2>/dev/null | cut -f1)"}
 elif [[ $words[offset] == detach ]]; then

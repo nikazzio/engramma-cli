@@ -187,7 +187,9 @@ fn retry(
     )
     .and_then(|push| {
         if push.success && push.confirmed {
-            println!(" {}", style.ok("Archive push confirmed."));
+            if !crate::picker::in_app() {
+                println!(" {}", style.ok("Archive push confirmed."));
+            }
             Ok(())
         } else if push.success {
             Err(Error::fail(
@@ -268,6 +270,7 @@ fn save(
     courier: bool,
 ) -> Result<()> {
     let area = args.area;
+    let app = crate::picker::in_app();
     if area.is_empty() {
         return Err(Error::usage(
             "save",
@@ -310,7 +313,7 @@ fn save(
             &format!("{} is not a git repo", style.file(&config::short(dir))),
         ));
     }
-    if remove_stale_index_lock(dir) {
+    if remove_stale_index_lock(dir) && !app {
         let lock = style.file(&config::short(&dir.join(".git/index.lock")));
         println!(
             " {} git lock left by an interrupted operation: removed ({lock})",
@@ -320,6 +323,7 @@ fn save(
     if area != "global"
         && !profile.agents.claude_memory
         && memory.excluded_worktree(log, dir, area, None)
+        && !app
     {
         println!("   Claude memory excluded from the save of {area}");
     }
@@ -333,7 +337,9 @@ fn save(
         .count();
     let mut previous = None;
     if changed == 0 {
-        println!(" {}", style.dim(&format!("nothing to save in {area}")));
+        if !app {
+            println!(" {}", style.dim(&format!("nothing to save in {area}")));
+        }
         if !args.require_push {
             if !git.has_upstream()? {
                 return Ok(());
@@ -362,15 +368,17 @@ fn save(
         if let Some(base) = &previous {
             memory.between(log, dir, Transfer::Saved, &[base, "HEAD"], "");
         }
-        let head = git.read(&["rev-parse", "--short", "HEAD"])?;
-        let head = String::from_utf8_lossy(&head);
-        println!(
-            " {} {changed} file{} in one commit {} {}",
-            style.ok(style.ok_icon()),
-            if changed == 1 { "" } else { "s" },
-            style.reference(head.trim_end()),
-            style.dim(&format!("· {message}"))
-        );
+        if !app {
+            let head = git.read(&["rev-parse", "--short", "HEAD"])?;
+            let head = String::from_utf8_lossy(&head);
+            println!(
+                " {} {changed} file{} in one commit {} {}",
+                style.ok(style.ok_icon()),
+                if changed == 1 { "" } else { "s" },
+                style.reference(head.trim_end()),
+                style.dim(&format!("· {message}"))
+            );
+        }
     }
     if !git.has_upstream()? {
         if let Some(base) = &previous {
@@ -408,14 +416,16 @@ fn save(
         log.line(message);
     }
     if pushed.success && (!args.require_push || pushed.confirmed) {
-        println!(
-            " {} pushed: the other computers receive it with {}",
-            style.ok(style.ok_icon()),
-            style.command("eng sync")
-        );
+        if !app {
+            println!(
+                " {} pushed: the other computers receive it with {}",
+                style.ok(style.ok_icon()),
+                style.command("eng sync")
+            );
+        }
         return Ok(());
     }
-    if pushed.success {
+    if pushed.success && !app {
         eprintln!(
             " {} Git did not confirm the push of the current archive branch.",
             style.error("✗")

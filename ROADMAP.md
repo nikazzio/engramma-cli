@@ -23,8 +23,8 @@
 - `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
 - Archive commits scan for private keys and common provider credentials. `eng update` verifies release packages.
 - `eng search` finds context across workspaces. The MCP plugin can search and read that context.
-- `eng` opens the terminal command menu. Check and workspace sync show progress, scope and a navigable report. Use `--select` to choose a workspace or repository before running.
-- `eng log` opens the latest run. Use `eng log browse` to read earlier runs from the local rotation.
+- `eng` prints a local check. `eng app` opens the terminal menu. App screens share navigation, a fixed header and a themed selection marker. Use `--select` to choose a workspace or repository before running.
+- `eng log` prints the latest run. Use `eng log browse` to read earlier runs from the local rotation.
 - `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
 - The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.
 - Sync lists personal files in `.worktreeinclude`, so new worktrees created by Claude Code receive them.

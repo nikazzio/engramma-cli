@@ -17,7 +17,7 @@ Hide
 Type "source scripts/demo-env.sh && unset CI NO_COLOR ENGRAMMA_ICONS && export TERM=xterm-256color PS1='$ ' && clear"
 Enter
 Wait+Line@60s /\$\s*$/
-Type "eng"
+Type "eng app"
 Enter
 Wait+Screen@30s /Run history/
 Show

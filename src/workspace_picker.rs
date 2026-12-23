@@ -40,22 +40,37 @@ pub(crate) fn select(
     )
 }
 
-pub(crate) fn select_for_sync(
+// A closed report returns to the selected repository. Back from there
+// returns to the same filtered workspace list.
+pub(crate) fn navigate(
     archive: &Path,
     config: &Config,
     style: &Style,
-    workspace: Option<&str>,
-    state: &mut WorkspaceSelectionState,
-) -> Result<Option<Selection>> {
-    choose(
-        archive,
-        config,
-        style,
-        workspace,
-        "Choose a workspace",
-        true,
-        state,
-    )
+    title: &'static str,
+    archive_review: bool,
+    mut visit: impl FnMut(&Selection) -> Result<()>,
+) -> Result<()> {
+    let mut workspace = None;
+    let mut state = WorkspaceSelectionState::default();
+    loop {
+        match choose(
+            archive,
+            config,
+            style,
+            workspace.as_deref(),
+            title,
+            archive_review,
+            &mut state,
+        )? {
+            Some(selection) => {
+                visit(&selection)?;
+                let (Selection::Target(name, _) | Selection::Archive(name)) = selection;
+                workspace = Some(name);
+            }
+            None if workspace.is_some() => workspace = None,
+            None => return Ok(()),
+        }
+    }
 }
 
 fn choose(

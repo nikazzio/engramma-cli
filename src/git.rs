@@ -61,11 +61,17 @@ impl<'a> Repository<'a> {
     }
 
     pub(crate) fn read(&self, args: &[&str]) -> Result<Vec<u8>> {
-        let output = self.read_command(args).stderr(Stdio::inherit()).output()?;
+        let mut command = self.read_command(args);
+        if !crate::picker::in_app() {
+            command.stderr(Stdio::inherit());
+        }
+        let output = command.output()?;
         if output.status.success() {
             Ok(output.stdout)
         } else {
-            Err(Error::fail(""))
+            Err(Error::fail(crate::log::sanitize(
+                String::from_utf8_lossy(&output.stderr).trim(),
+            )))
         }
     }
 

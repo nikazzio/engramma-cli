@@ -1,8 +1,5 @@
+use crate::report::plural;
 use crate::{Result, git::Repository};
-
-fn plural(count: usize, noun: &str) -> String {
-    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
-}
 
 pub(crate) struct RepoDetail {
     pub(crate) message: String,

@@ -1,3 +1,4 @@
+use crate::report::plural;
 use crate::{
     Error, Result, archive,
     config::{self, Config},
@@ -89,10 +90,6 @@ pub(crate) fn mode(args: &[&str], interactive: bool) -> Result<Mode> {
     } else {
         Mode::Summary
     })
-}
-
-fn plural(count: usize, noun: &str) -> String {
-    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
 
 fn last_fetch(git: &Repository<'_>) -> Result<Option<String>> {

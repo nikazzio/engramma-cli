@@ -1,3 +1,4 @@
+use crate::report::plural;
 use crate::{
     Result,
     config::{self, ProjectRepository},
@@ -13,18 +14,16 @@ pub(super) fn title(dry: bool) -> &'static str {
 }
 
 pub(super) fn scope(dry: bool, workspaces: usize, repositories: usize) -> String {
-    let workspace_label = if workspaces == 1 {
-        "workspace"
-    } else {
-        "workspaces"
-    };
-    let repository_label = if repositories == 1 { "repo" } else { "repos" };
     let mode = if dry {
         "Local preview"
     } else {
         "Workspace sync"
     };
-    format!("{mode} · {workspaces} {workspace_label} · {repositories} {repository_label}")
+    format!(
+        "{mode} · {} · {}",
+        plural(workspaces, "workspace"),
+        plural(repositories, "repo")
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -178,7 +177,6 @@ pub(super) struct Preview {
     workspace_repos: Vec<(Action, InspectEntry)>,
     entries: Vec<InspectEntry>,
     totals: BTreeMap<Action, usize>,
-    workspaces: usize,
     deleted_branches: usize,
 }
 
@@ -197,7 +195,6 @@ impl Preview {
             workspace_repos: Vec::new(),
             entries: Vec::new(),
             totals: BTreeMap::new(),
-            workspaces: 0,
             deleted_branches: 0,
         }
     }
@@ -271,7 +268,6 @@ impl Preview {
         has_repositories: bool,
         deleted_branches: usize,
     ) {
-        self.workspaces += 1;
         self.deleted_branches += deleted_branches;
         let mut lines: Vec<(TextStyle, String)> = vec![(
             Style::file,
@@ -314,7 +310,7 @@ impl Preview {
             ));
         }
         self.entries.push(InspectEntry {
-            label: format!("Workspace · {} · {count} repos", audit.name),
+            label: format!("Workspace · {} · {}", audit.name, plural(count, "repo")),
             title: audit.name.clone(),
             tone: Style::title,
             attention: attention || children.iter().any(|entry| entry.attention),
@@ -363,10 +359,10 @@ impl Preview {
         let count = |action| self.totals.get(&action).copied().unwrap_or_default();
         if !self.dry {
             let mut overview = format!(
-                "{} blocked · {} skipped · {} changed repos · {} up to date",
+                "{} blocked · {} skipped · {} · {} up to date",
                 count(Action::Blocked),
                 count(Action::Skipped),
-                count(Action::Changed),
+                plural(count(Action::Changed), "changed repo"),
                 count(Action::Unchanged)
             );
             if self.deleted_branches > 0 {
@@ -439,18 +435,13 @@ impl Preview {
     pub(super) fn show(
         mut self,
         browser: ScanBrowser,
-        target: Option<&str>,
+        scope: &str,
         confirmation: Option<&str>,
         run_id: Option<&str>,
         retry_available: bool,
         style: &Style,
     ) -> Result<Option<Choice>> {
         let overview = self.overview();
-        let details = scope(self.dry, self.workspaces, self.totals.values().sum());
-        let scope = match target {
-            Some(target) => format!("{target} · {details}"),
-            None => details,
-        };
         self.entries.sort_by_key(|entry| !entry.attention);
         let mut choices = Vec::new();
         let mut add = |label: String, choice: Choice, confirmation| {
@@ -489,11 +480,15 @@ impl Preview {
         let selection = browser.inspect_links(
             InspectView {
                 title: title(self.dry),
-                scope: &scope,
+                scope,
                 overview: &overview,
                 entries: &self.entries,
             },
-            "Review sync selection",
+            if self.dry {
+                "Review sync selection"
+            } else {
+                "Confirm retry"
+            },
             &actions,
             style,
         )?;

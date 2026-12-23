@@ -8,6 +8,10 @@ const GUIDE: &str = "https://nikazzio.github.io/engramma-cli/";
 
 const COMMANDS: &[(&str, &str)] = &[
     (
+        "app [sync|check|log|settings|context|search|note|help]",
+        "eng app sync",
+    ),
+    (
         "check [workspace ... | global] [--repo <folder> | --select] [--refresh] [-v] [--browse | --json]",
         "eng check demo --json",
     ),
@@ -47,10 +51,13 @@ const COMMANDS: &[(&str, &str)] = &[
         "save <workspace | global> [<message>] [--require-push] or save --push-only [--run <id>]",
         "eng save demo \"Update the notes\"",
     ),
-    ("new <workspace> [<directory>]", "eng new demo clienti/demo"),
+    (
+        "new <workspace> [<directory>]",
+        "eng new demo projects/demo",
+    ),
     (
         "add <workspace> <Git url> [<branch>]",
-        "eng add demo git@example.org:team/app.git",
+        "eng add demo git@example.org:team/catalog-api.git",
     ),
     (
         "log [browse [--ids] | <id> [--verbose]]",
@@ -112,7 +119,7 @@ pub(crate) fn for_screen(title: &str) -> Option<InspectEntry> {
         "sync"
     } else if heading.contains("check") {
         "check"
-    } else if heading.starts_with("log") {
+    } else if heading.starts_with("log") || heading.starts_with("run history") {
         "log"
     } else if heading.starts_with("settings") {
         "config"
@@ -134,6 +141,7 @@ fn topic(command: &str) -> InspectEntry {
         .find(|(syntax, _)| syntax.split(' ').next() == Some(command))
         .expect("known help command");
     let description = match command {
+        "app" => "Open the terminal app. Use eng without arguments for a local check in the shell.",
         "sync" => {
             "Receive archive changes, update the selected checkouts and link their context. The app shows a local preview. Applying can update checkouts, save archive changes and push pending commits. A real sync checks the remote again."
         }

@@ -18,7 +18,7 @@ log_files() {
 @test "in a terminal sync leaves its summary after restoring the cursor" {
 	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *$'\e[?1049h\e[?25l'*"Sync results"*$'\e[?25h\e[?1049l'*"all in place"* ]]
+	[[ "$output" == *$'\e[?25l'*"all in place"*$'\e[?25h'* && "$output" != *$'\e[?1049h'* ]]
 }
 
 @test "the repository progress stays within the width of a narrow terminal" {
@@ -126,14 +126,14 @@ for row in rows:
 	[[ "$output" =~ "symlink missing  [ WARN ]" ]] || [[ "$output" =~ "symlink missing "\ +"[ WARN ]" ]]
 }
 
-@test "in a tall terminal results stay in one screen and the preamble is printed once" {
+@test "in a tall terminal the CLI stays inline and the preamble is printed once" {
 	run_in_terminal 100 '\033[C\033[D\033' 'stty rows 40; timeout 6 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
 	[ "$(grep -o 'WORKSPACE' <<<"$output" | wc -l)" -eq 1 ]
 	[ "$(grep -o 'set up this computer' <<<"$output" | wc -l)" -eq 1 ]
 	local opening=$'\e[?1049h'
-	[[ "${output#*"$opening"}" != *"$opening"* ]]
+	[[ "$output" != *"$opening"* ]]
 	[[ "$output" == *"archive"*"demo"*"alpha"*"all in place"* ]]
 }
 
@@ -141,7 +141,7 @@ for row in rows:
 	run_in_terminal 100 '\033' 'stty rows 14; timeout 6 "$SYNC" sync demo'
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
-	[[ "$output" == *"Workspace sync · 1 workspace · 2 repos"*$'\e[?1049l'*"all in place"* ]]
+	[[ "$output" == *"all in place"* && "$output" != *$'\e[?1049h'* ]]
 }
 
 @test "compact check puts the outcome before the diagnostics" {

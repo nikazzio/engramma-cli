@@ -1,3 +1,4 @@
+use crate::report::plural;
 use crate::{
     Error, Result, archive,
     config::{self, Config},
@@ -27,15 +28,29 @@ pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Res
         &mut state,
         style,
     )? {
-        let words: &[&str] = match choice {
-            0 => &["--browse"],
-            1 => &["--select", "--browse"],
-            _ => &["global", "--browse"],
+        let inspect = |words: &[&str]| match run(explicit, words, config, style, false, false) {
+            Err(error) if error.code == 1 && error.message.is_empty() => Ok(()),
+            result => result,
         };
-        if let Err(error) = run(explicit, words, config, style, false, false)
-            && (error.code == 130 || !error.message.is_empty())
-        {
-            return Err(error);
+        match choice {
+            0 => inspect(&["--browse"])?,
+            1 => crate::workspace_picker::navigate(
+                &archive::select(explicit)?,
+                config,
+                style,
+                "Choose what to check",
+                false,
+                |selection| match selection {
+                    crate::workspace_picker::Selection::Target(name, Some(repo)) => {
+                        inspect(&[name, "--repo", repo, "--browse"])
+                    }
+                    crate::workspace_picker::Selection::Target(name, None) => {
+                        inspect(&[name, "--browse"])
+                    }
+                    _ => unreachable!(),
+                },
+            )?,
+            _ => inspect(&["global", "--browse"])?,
         }
     }
     Ok(())
@@ -83,11 +98,7 @@ pub(crate) fn run(
             ));
         }
     }
-    let browse = interactive
-        && (explicit_browse
-            || (!style.plain
-                && config.get("progress") == "live"
-                && config::variable("TERM").is_some_and(|term| term != "dumb")));
+    let browse = explicit_browse || select;
     let refresh = args.contains(&"--refresh");
     let source = if refresh {
         "Check with remote refresh"
@@ -599,7 +610,9 @@ pub(crate) fn run(
                 memory.observe(observation, &mut log);
             }
             browse_result?;
-            println!(" Checked {scope}");
+            if !crate::picker::in_app() {
+                println!(" Checked {scope}");
+            }
             crate::report::summary_outcome(
                 &audits,
                 style,
@@ -791,8 +804,4 @@ pub(crate) fn archive_state(
         }
     }
     Ok(audit)
-}
-
-fn plural(count: usize, noun: &str) -> String {
-    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }

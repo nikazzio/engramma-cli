@@ -1,7 +1,7 @@
 use super::{Config, SETTINGS, Setting, short};
 use crate::{
     Result, archive,
-    picker::{self, InspectAction, InspectEntry, InspectView},
+    picker::{self, InspectEntry, InspectView},
     style::Style,
 };
 
@@ -36,6 +36,9 @@ fn entry(title: String) -> InspectEntry {
 
 impl Config {
     pub(crate) fn app(explicit: Option<&str>, color: Option<&str>) -> Result<()> {
+        let mut root = picker::SelectionState::default();
+        let mut appearance = picker::SelectionState::default();
+        let mut editing = false;
         loop {
             let config = Self::load()?;
             let style = Style::new(&config, false, color);
@@ -104,26 +107,44 @@ impl Config {
                     sections[2].children.insert(0, item);
                 }
             }
-            let editable = ["theme", "icons"];
-            let actions = sections[0]
-                .children
-                .iter()
-                .take(2)
-                .enumerate()
-                .map(|(id, entry)| InspectAction {
-                    entry,
-                    id,
-                    confirmation: None,
-                })
-                .collect::<Vec<_>>();
             let view = InspectView {
                 title: "Settings",
                 scope: "This computer",
                 overview: "Effective values and sources",
                 entries: &sections,
             };
-            let Some(id) = picker::inspect_links(view, "", &actions, &style)? else {
-                return Ok(());
+            if !editing {
+                let open = picker::InspectAction {
+                    entry: &sections[0],
+                    id: 0,
+                    confirmation: None,
+                };
+                if picker::inspect_section(view, &[open], &style, &mut root)?.is_none() {
+                    return Ok(());
+                }
+                editing = true;
+            }
+            let editable = ["theme", "icons"];
+            let entries = &sections[0].children;
+            let actions = entries
+                .iter()
+                .take(editable.len())
+                .enumerate()
+                .map(|(id, entry)| picker::InspectAction {
+                    entry,
+                    id,
+                    confirmation: None,
+                })
+                .collect::<Vec<_>>();
+            let section = InspectView {
+                title: "Settings › Appearance & output",
+                entries,
+                ..view
+            };
+            let Some(id) = picker::inspect_section(section, &actions, &style, &mut appearance)?
+            else {
+                editing = false;
+                continue;
             };
             if let Some(setting) = SETTINGS.iter().find(|setting| setting.key == editable[id]) {
                 config.edit_appearance(setting, color, &style)?;
@@ -138,38 +159,45 @@ impl Config {
             .map(|value| (*value).into())
             .collect();
         labels.push(format!("Reset to default ({})", setting.default));
-        let Some(index) = picker::select(&format!("Choose {}", setting.key), &labels, style)?
-        else {
-            return Ok(());
-        };
-        let value = setting.choices().get(index).copied();
-        let mut preview = Self {
-            values: self.values.clone(),
-        };
-        if let Some(value) = value {
-            preview.values.insert(setting.key.into(), value.into());
-        } else {
-            preview.values.remove(setting.key);
-        }
-        let preview_style = Style::new(&preview, false, color);
-        let (effective, source) = preview.resolve(setting);
-        let label = format!("Save {} preference", setting.key);
-        let choices = ["Cancel".into(), label];
-        let overview = format!(
-            "{} Done · {} Error · Effective: {effective} ({source})",
-            preview_style.done_icon(),
-            preview_style.error_icon()
-        );
-        if picker::select_overview(
-            "Preview appearance",
-            setting.key,
-            &overview,
-            &choices,
-            &mut picker::SelectionState::default(),
-            &preview_style,
-        )? == Some(1)
-        {
-            Self::persist(setting, value, &preview_style)?;
+        let mut state = picker::SelectionState::default();
+        while let Some(index) = picker::select_overview(
+            &format!("Appearance & output › Choose {}", setting.key),
+            "This computer",
+            &format!("Current value: {}", self.get(setting.key)),
+            &labels,
+            &mut state,
+            style,
+        )? {
+            let value = setting.choices().get(index).copied();
+            let mut preview = Self {
+                values: self.values.clone(),
+            };
+            if let Some(value) = value {
+                preview.values.insert(setting.key.into(), value.into());
+            } else {
+                preview.values.remove(setting.key);
+            }
+            let preview_style = Style::new(&preview, false, color);
+            let (effective, source) = preview.resolve(setting);
+            let label = format!("Save {} preference", setting.key);
+            let choices = ["Cancel".into(), label];
+            let overview = format!(
+                "{} Done · {} Error · Effective: {effective} ({source})",
+                preview_style.done_icon(),
+                preview_style.error_icon()
+            );
+            if picker::select_overview(
+                "Preview appearance",
+                setting.key,
+                &overview,
+                &choices,
+                &mut picker::SelectionState::default(),
+                &preview_style,
+            )? == Some(1)
+            {
+                Self::persist(setting, value, &preview_style)?;
+                break;
+            }
         }
         Ok(())
     }

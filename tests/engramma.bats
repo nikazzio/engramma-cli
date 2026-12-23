@@ -442,6 +442,8 @@ complete_eng_zsh() {
 	[[ "$(complete_eng detach "")" == *"all"*"global"* ]]
 	[ "$(complete_eng --data-dir "$ENGRAMMA_DIR" sync "")" = $'global\ndemo' ]
 	[[ "$(complete_eng "")" == *"check"* ]]
+	[ "$(complete_eng app lo)" = log ]
+	[ "$(complete_eng_zsh app lo | grep -x log)" = log ]
 	[ "$(complete_eng sync --pr)" = "--prune" ]
 	[ "$(complete_eng status --sh)" = "--short" ]
 	[ "$(complete_eng sync demo --re)" = "--repo" ]
@@ -573,7 +575,7 @@ complete_eng_zsh() {
 
 @test "new refuses the names of commands and of the global part" {
 	local name
-	for name in sync check global all help; do
+	for name in sync check global all help app; do
 		run "$SYNC" new "$name"
 		[ "$status" -eq 2 ]
 		[[ "$output" == *"reserved"* ]]
@@ -584,10 +586,12 @@ complete_eng_zsh() {
 @test "help explains the terminal menu and direct commands in plain words" {
 	run "$SYNC" --help
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Run eng in a terminal to open the command menu."*"check"*"checks"* ]]
+	[[ "$output" == *"Run eng for a local check. Run eng app to open the terminal menu."*"check"*"checks"* ]]
 	[[ "$output" == *"Daily commands"*"Inspect and review"*"Workspaces and archive"*"Configuration and maintenance"* ]]
 	[[ "$output" == *"global"* ]]
 	[[ "$output" != *"drift"* && "$output" != *"projected"* ]]
+	run "$SYNC" app --help
+	[[ "$output" == *"Usage: eng app"*"Example: eng app sync"* ]]
 	run "$SYNC" check --help
 	[[ "$output" == *"--browse"* ]]
 	run "$SYNC" config --help

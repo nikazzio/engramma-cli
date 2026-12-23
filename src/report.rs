@@ -12,6 +12,10 @@ pub(crate) use summary::{
 };
 use unicode_width::UnicodeWidthStr;
 
+pub(crate) fn plural(count: usize, noun: &str) -> String {
+    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
+}
+
 pub(crate) fn verbose(config: &Config, requested: bool) -> bool {
     requested
         || config::variable("ENGRAMMA_VERBOSE").as_deref() == Some("1")
@@ -19,6 +23,9 @@ pub(crate) fn verbose(config: &Config, requested: bool) -> bool {
 }
 
 pub(crate) fn command_title(command: &str, detail: &str, style: &Style) {
+    if crate::picker::in_app() {
+        return;
+    }
     print!("{}  {}", style.brand(), style.title(command));
     if detail.is_empty() {
         println!();

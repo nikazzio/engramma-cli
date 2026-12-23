@@ -32,3 +32,4 @@ Type "co"
 Space
 Sleep 2s
 Screenshot docs/assets/agent-picker.png
+Sleep 1s

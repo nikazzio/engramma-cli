@@ -22,18 +22,16 @@ teardown() {
 	[ "$output" = "$(cat "$logs/2026-04-19-123457.log")" ]
 }
 
-@test "log opens the latest report and restores the terminal on Escape" {
-	run_in_terminal 100 '\e' 'timeout 6 "$SYNC" log'
+@test "log prints the latest report directly in a terminal" {
+	run_in_terminal 100 '' 'timeout 6 "$SYNC" log'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Latest log"*"check · studio · done with warnings"* ]]
-	[[ "$output" == *"Latest details"* ]]
-	[[ "$output" == *$'\e[?1049h'*$'\e[?1049l'* ]]
+	[[ "$output" == *"Latest details"* && "$output" != *$'\e[?1049h'* ]]
 }
 
 @test "log history opens an earlier run and returns to the history list" {
 	run_in_terminal 110 '\033[B\033[C\033[B\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" log browse'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Log history"*"check · studio"*"save · studio"*"Previous run"*"Log history"*$'\e[?1049l'* ]]
+	[[ "$output" == *"Run history"*"check · studio"*"save · studio"*"Previous run"*"Run history"*$'\e[?1049l'* ]]
 }
 
 @test "log browse can list stable IDs and log can reopen a legacy run by ID" {

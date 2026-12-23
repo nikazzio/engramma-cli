@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Prepare a throwaway home with fake data for the Engramma demo: an archive with
 # one workspace, a project remote and an archive remote that rejects the first
-# push. Source it, then run `eng`. Nothing outside the temporary directory is
+# push. Source it, then run `eng app`. Nothing outside the temporary directory is
 # touched. Used by scripts/demo.sh and scripts/demo.tape.
 
 # CDPATH would make cd print the directory into the path.

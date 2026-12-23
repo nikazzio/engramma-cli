@@ -294,8 +294,11 @@ pub(crate) fn browse_findings(
         });
     }
     let [problems, local, warnings, incomplete] = counts;
-    let mut overview =
-        format!("{problems} to fix · {local} local · {warnings} warnings · {repositories} repos");
+    let mut overview = format!(
+        "{problems} to fix · {local} local · {} · {}",
+        super::plural(warnings, "warning"),
+        super::plural(repositories, "repo")
+    );
     if incomplete > 0 {
         use std::fmt::Write as _;
         let _ = write!(overview, " · {incomplete} incomplete");
@@ -606,6 +609,10 @@ pub(crate) fn summary_outcome(
         ("all in place".into(), style.ok(style.ok_icon()))
     };
     let elapsed = elapsed.map_or_else(String::new, |time| format!("  · {}s", time.as_secs()));
+    log.line(&format!("\n {icon} {outcome}{elapsed}"));
+    if crate::picker::in_app() {
+        return;
+    }
     if verbose {
         let prefix = if failed { "done: " } else { "" };
         let row = format!(" {prefix}{outcome}{elapsed}");
@@ -631,7 +638,6 @@ pub(crate) fn summary_outcome(
             style.dim(&format!("log: {}", config::short(path)))
         );
     }
-    log.line(&format!("\n {icon} {outcome}{elapsed}"));
 }
 
 fn count(audits: &[Audit], status: &str) -> usize {

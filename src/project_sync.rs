@@ -474,34 +474,32 @@ pub(crate) fn run(
 }
 
 pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<()> {
-    use crate::workspace_picker::{Selection, WorkspaceSelectionState, select_for_sync};
+    use crate::workspace_picker::{Selection, navigate};
 
     let archive = archive::select(explicit)?;
     let choices = [
         "Choose a workspace".into(),
         "Sync all workspaces on this computer".into(),
     ];
-    while let Some(choice) = crate::picker::select("Sync", &choices, style)? {
+    let mut menu = crate::picker::SelectionState::default();
+    while let Some(choice) = crate::picker::select_saved("Sync", &choices, &mut menu, style)? {
         if choice == 1 {
             app_preview(&archive, Vec::new(), None, config, style)?;
             continue;
         }
-        let mut workspace = None;
-        let mut state = WorkspaceSelectionState::default();
-        loop {
-            match select_for_sync(&archive, config, style, workspace.as_deref(), &mut state)? {
-                Some(Selection::Archive(name)) => {
-                    crate::review::app(&archive, &name, config, style)?;
-                    workspace = Some(name);
+        navigate(
+            &archive,
+            config,
+            style,
+            "Choose a workspace",
+            true,
+            |selection| match selection {
+                Selection::Archive(name) => crate::review::app(&archive, name, config, style),
+                Selection::Target(name, repo) => {
+                    app_preview(&archive, vec![name], repo.as_deref(), config, style)
                 }
-                Some(Selection::Target(name, repo)) => {
-                    app_preview(&archive, vec![&name], repo.as_deref(), config, style)?;
-                    workspace = Some(name);
-                }
-                None if workspace.is_some() => workspace = None,
-                None => break,
-            }
-        }
+            },
+        )?;
     }
     Ok(())
 }
@@ -582,11 +580,7 @@ fn run_selected(
             },
         ));
     }
-    args.screen = args.browse
-        || (interactive
-            && !style.plain
-            && config.get("progress") == "live"
-            && config::variable("TERM").is_some_and(|term| term != "dumb"));
+    args.screen = args.browse || args.select || args.confirmed_work.is_some();
     if args.names == ["global"] {
         return crate::workstation::apply(
             explicit,
@@ -715,7 +709,19 @@ fn run_selected(
     if args.json && !args.dry {
         run.write_json(&outcome, &log);
     }
-    outcome.map(|()| run.selection)
+    // The app already showed the failed or partial result. Closing it goes
+    // back to the selected target. The CLI and the recorded run keep the failure.
+    match outcome {
+        Err(error)
+            if crate::picker::in_app()
+                && run.finished
+                && error.code == 1
+                && error.message.is_empty() =>
+        {
+            Ok(run.selection)
+        }
+        other => other.map(|()| run.selection),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -733,7 +739,9 @@ fn sync(
     run: &mut SyncRun,
     guard: Option<fs::File>,
 ) -> Result<()> {
-    let activity = crate::activity::Activity::new(config, style, non_interactive);
+    let app = crate::picker::in_app();
+    let quiet = app || args.json;
+    let activity = crate::activity::Activity::new(config, style, non_interactive || app);
     let started = Instant::now();
     let progress = crate::project_progress::Progress::start(activity.enabled() && !args.screen);
     let git = Repository::new(archive);
@@ -742,8 +750,7 @@ fn sync(
         false
     } else {
         let start = Instant::now();
-        let receive =
-            archive_sync::receive(archive, config, log, memory, &activity, cancel, args.json);
+        let receive = archive_sync::receive(archive, config, log, memory, &activity, cancel, quiet);
         if git.probe(&["rev-parse", "HEAD"])? != previous {
             run.archive_updated = true;
             run.changed.push("Archive updated from the remote".into());
@@ -788,7 +795,7 @@ fn sync(
     } else {
         false
     };
-    if args.json {
+    if quiet {
         crate::removed_links::report_to(archive, !args.dry, false, |line| {
             log.line(line);
             run.archive_findings.push(crate::log::sanitize(line));
@@ -798,7 +805,7 @@ fn sync(
     }
     cancel.check()?;
     let profile = ComputerProfile::load(archive, config, style)?;
-    if args.json {
+    if quiet {
         log.line(if args.dry {
             "Engramma · sync · --dry-run local preview"
         } else {
@@ -847,7 +854,7 @@ fn sync(
     }
     if !jobs.is_empty() {
         log.line(&format!("\n {} destinations   ok", style.ok_icon()));
-        if !args.json {
+        if !quiet {
             crate::report::block("destinations", "", &[], style, width, verbose, false);
         }
     }
@@ -856,7 +863,7 @@ fn sync(
         let path = config::short(directory);
         let config_path = config::short(&config::root().join("paths"));
         if args.dry {
-            if !args.json {
+            if !quiet {
                 println!(" save {path} in {config_path}");
             }
         } else {
@@ -892,7 +899,7 @@ fn sync(
             "in line with the remote reference",
         ));
     }
-    if !args.json {
+    if !quiet {
         crate::report::block(
             "archive",
             &config::short(archive),
@@ -921,7 +928,7 @@ fn sync(
             "   set up this computer: {} setup",
             crate::style::shell_path(&executable)
         ));
-        if !args.json {
+        if !quiet {
             println!(
                 "   {} {}",
                 style.dim("set up this computer:"),
@@ -935,7 +942,7 @@ fn sync(
             "update the configuration of this computer:"
         };
         log.line(&format!("   {hint} eng sync global"));
-        if !args.json {
+        if !quiet {
             println!(
                 "   {} {}",
                 style.dim(hint),
@@ -948,22 +955,26 @@ fn sync(
             "\n WORKSPACE {}",
             "━".repeat(width.saturating_sub(12))
         ));
-        if !args.json {
+        if !quiet {
             crate::report::section("WORKSPACE", style, width);
         }
     }
     let title = preview::title(args.dry);
-    let preview_target = args
-        .preview_action
-        .then(|| match (args.names.as_slice(), args.repo) {
-            ([workspace], Some(repo)) => format!("{workspace}/{repo}"),
-            ([workspace], None) => (*workspace).into(),
-            _ => "all workspaces on this computer".into(),
-        });
+    let target = match (args.names.as_slice(), args.repo) {
+        ([workspace], Some(repo)) => Some(format!("{workspace}/{repo}")),
+        ([workspace], None) => Some((*workspace).into()),
+        _ => None,
+    };
+    let preview_target = args.preview_action.then(|| {
+        target
+            .clone()
+            .unwrap_or_else(|| "all workspaces on this computer".into())
+    });
     let details = preview::scope(args.dry, jobs.len(), run.repositories.len());
-    let scope = preview_target
-        .as_ref()
-        .map_or_else(|| details.clone(), |target| format!("{target} · {details}"));
+    let scope = match preview_target.as_ref().or(target.as_ref()) {
+        Some(target) => format!("{target} · {details}"),
+        None => details,
+    };
     let open_browser =
         || crate::picker::ScanBrowser::open(title, scope.clone(), style, activity.enabled());
     let log_scope = if let (Some(name), Some(repo)) = (names.first(), args.repo) {
@@ -1230,8 +1241,14 @@ fn sync(
         }
         let prune = if !args.dry && !cancel.stopped() {
             let start = Instant::now();
-            let result =
-                crate::prune::apply(&mut audit, &branches, config, args.prune, non_interactive);
+            let result = crate::prune::apply(
+                &mut audit,
+                &branches,
+                config,
+                args.prune,
+                non_interactive,
+                style,
+            );
             if !branches.is_empty() {
                 log_operation(
                     log,
@@ -1269,7 +1286,7 @@ fn sync(
         }
         cancel.check()?;
         let deleted_branches = prune?;
-        if asks_prune && args.screen && job_index + 1 < jobs.len() {
+        if asks_prune && args.screen && (app || job_index + 1 < jobs.len()) {
             browser = Some(open_browser()?);
         }
         if args.json {
@@ -1297,8 +1314,8 @@ fn sync(
         }
         let archive_activity =
             crate::activity::Activity::new(config, style, non_interactive).with_scan(scan);
-        run.delivery.defer_output = browser.is_some() || args.json;
-        run.delivery.structured = args.json;
+        run.delivery.defer_output = browser.is_some() || quiet;
+        run.delivery.structured = quiet;
         let previous = git.probe(&["rev-parse", "HEAD"])?;
         let start = Instant::now();
         let sent = archive_sync::send(
@@ -1455,7 +1472,7 @@ fn sync(
             };
             let choice = preview.show(
                 browser,
-                preview_target.as_deref(),
+                &scope,
                 confirmation.as_deref(),
                 (!args.dry).then(|| log.id()).flatten(),
                 retry_stamp.is_some(),
@@ -1486,9 +1503,11 @@ fn sync(
                 Err(error) => Err(error),
             };
         }
-        println!(" {}  {overview}", style.title(title));
-        for message in &run.delivery.messages {
-            println!("{message}");
+        if !app {
+            println!(" {}  {overview}", style.title(title));
+            for message in &run.delivery.messages {
+                println!("{message}");
+            }
         }
         for audit in &summaries {
             if args.dry && !profile.agents.claude_memory {
@@ -1509,7 +1528,7 @@ fn sync(
             failed_repos.join(", ")
         );
     }
-    if !slow.is_empty() {
+    if !app && !slow.is_empty() {
         println!(
             " {}  over {slow_after}s  {}",
             style.title("slow repos"),

@@ -108,7 +108,7 @@ _eng() {
 	elif ((COMP_CWORD == offset)); then
 		words="app check sync setup init detach list tools integrations agents save note changes search diff resolve update new add log config status help global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == app ]]; then
-		((COMP_CWORD == offset + 1)) && words="sync check settings context search note help"
+		((COMP_CWORD == offset + 1)) && words="sync check log settings context search note help"
 	elif [[ "${COMP_WORDS[offset]}" == log ]]; then
 		((COMP_CWORD == offset + 1)) && words="browse $("$command" log browse --ids 2>/dev/null | cut -f1)"
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then

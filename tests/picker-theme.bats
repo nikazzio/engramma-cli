@@ -28,7 +28,7 @@ teardown() {
 @test "check opens the workspace and repository hierarchy and preserves its filter" {
 	echo draft >"$WORKSPACE/alpha/new.txt"
 	echo draft >"$WORKSPACE/beta/new.txt"
-	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo'
+	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo --browse'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Check diagnostics"*"Workspace · demo"*"Type to filter: beta"*"Checkout at check time"*"main · work only on this computer"*"Next step"*"demo/beta status --short"*"Type to filter: beta"* ]]
 	[[ "$output" == *"2 local"*"2 repos"* ]]
@@ -164,7 +164,7 @@ teardown() {
 }
 
 @test "verbose check details show checks that passed inside the interactive report" {
-	run_in_terminal 110 '\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo -v'
+	run_in_terminal 110 '\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo -v --browse'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Workspace diagnostics"*"Passed"*"localhost.demo.test in the hosts file"* ]]
 }
