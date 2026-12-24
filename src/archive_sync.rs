@@ -19,7 +19,9 @@ pub(crate) fn receive(
 ) -> Result<bool> {
     let git = Repository::new(archive);
     let message = |line: &str| {
-        if structured {
+        if crate::picker::in_app() {
+            // The app reports the outcome on its own screen.
+        } else if structured {
             eprintln!("{line}");
         } else {
             println!("{line}");
@@ -267,7 +269,7 @@ pub(crate) fn send(
                     .is_ok_and(|current| current == stamp)
             });
             return Err(Error::fail(if progress.retry_stamp.is_some() {
-                "Archive push failed. Local commits were kept. Use Retry push or eng save --push-only."
+                "Archive push failed. Local commits were kept. Send them again with eng save --push-only."
             } else {
                 "Archive push failed. Local commits were kept. Check the Git push destination before retrying."
             }));

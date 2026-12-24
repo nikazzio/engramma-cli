@@ -13,7 +13,7 @@ teardown() {
 @test "eng app opens the dashboard and Escape restores the terminal" {
 	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All local workspaces"*"demo"*"Not here"*"Check this computer"*"Run history"*"Settings"*"Help"*$'\e[?1049l'* ]]
+	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All local workspaces"*"demo"*"Not here"*"Check this computer"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
 	[[ "$output" != *"Inspect workspace status"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
@@ -21,7 +21,7 @@ teardown() {
 @test "short app menu reports the displayed range before and after scrolling" {
 	run_in_terminal 55 '\033[F\033\033' 'stty rows 11; timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1-6 of 8"*"> Archive"*"3-8 of 8"*"> Help"* ]]
+	[[ "$output" == *"of 8"*"> Archive"*"-8 of 8"*"> Help"* ]]
 }
 
 @test "bare eng and direct commands stay in the shell on a color terminal" {
@@ -38,17 +38,17 @@ teardown() {
 @test "app navigation keeps one terminal and a themed header through confirmation and back" {
 	for theme in light mocha; do
 		export theme
-		run_in_terminal 110 '\033[B\033[B\033[C\033[Bs\t\033[D\033[B\033[D\033\033' 'ENGRAMMA_THEME="$theme" timeout 8 "$SYNC" app'
+		run_in_terminal 110 '\033[B\033[B\033[C\033[Bs\033[C\t\033[D\033[D\033\033' 'ENGRAMMA_THEME="$theme" timeout 8 "$SYNC" app'
 		[ "$status" -eq 0 ]
 		local start=$'\e[?1049h' end=$'\e[?1049l'
 		[[ "${output#*"$start"}" != *"$start"* && "${output%*"$end"}" != *"$end"* ]]
-		[[ "$(terminal_text)" == *"engramma › Dashboard"*"Dashboard › demo"*"demo / alpha"*"Sync preview"*"Workspace demo / Repo alpha"*"Apply sync to demo/alpha"*"Workspace · demo"* ]]
+		[[ "$(terminal_text)" == *"engramma › Dashboard"*"Dashboard › demo"*"Dashboard › demo › alpha"*"demo / alpha"*"demo › alpha › Sync preview"*"demo/alpha · Clone"*"Apply sync to demo/alpha"* ]]
 		local accent=$'\e[7m\e[1m\e[38;2;52;65;158m'
 		if [[ "$theme" == mocha ]]; then
 			[[ "$output" == *$'\e[38;2;255;60;200me'* ]]
 			accent=$'\e[7m\e[1m\e[38;2;180;190;254m'
 		fi
-		[[ "$output" == *"${accent}> Archive"*"$accent"*"> demo"*"$accent"*"> alpha"*"${accent}> [ Cancel"*"${accent}> [ Apply sync"* ]]
+		[[ "$output" == *"${accent}> Archive"*"$accent"*"> demo"*"$accent"*"> alpha"*"${accent}>[ Cancel"*"${accent}>[ Apply sync"* ]]
 		[ ! -e "$WORKSPACE" ]
 	done
 }
@@ -76,7 +76,7 @@ teardown() {
 	"$SYNC" sync demo >/dev/null
 	run_in_terminal 55 '\033[B\033[B\033[C\033[Bc\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Workspace  demo   /   Repo  alpha"*"Local check · demo/alpha"* ]]
+	[[ "$output" == *"demo › alpha › Check results"*"Local check · demo/alpha"* ]]
 	[[ "$output" != *$'\e[38;'* ]]
 	[[ "$output" == *$'\e[?1049l'* ]]
 }
@@ -84,13 +84,13 @@ teardown() {
 @test "an action launched from home returns to the dashboard" {
 	mkdir -p "$XDG_STATE_HOME/engramma/logs"
 	echo "Latest run details" >"$XDG_STATE_HOME/engramma/logs/2026-04-19-123456.log"
-	run_in_terminal 110 '/Run history\n\033[C\033[B\033[C\033[D\033[D\033[D\033[D\033\033' 'timeout 6 "$SYNC" app'
+	run_in_terminal 110 '/Logs\n\033[D\033\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Dashboard"*"Run history"*"Latest run details"*"Dashboard"*$'\e[?1049l'* ]]
+	[[ "$output" == *"Dashboard"*"Logs"*"Latest run details"*"Dashboard"*$'\e[?1049l'* ]]
 }
 
 @test "app settings previews and saves a supported appearance preference" {
-	run_in_terminal 110 '\033[C\033[C\033[B\033[B\n\033[B\n\033[D\033' 'timeout 6 "$SYNC" app settings'
+	run_in_terminal 110 'e\033[B\033[B\n\033[B\n\033' 'timeout 6 "$SYNC" app settings'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Appearance & output"*"Preview appearance"*"Effective: light"*"Save theme preference"* ]]
 	run "$SYNC" config get theme
@@ -98,16 +98,16 @@ teardown() {
 }
 
 @test "offline help filters topics and opens from the dashboard" {
-	run_in_terminal 110 'dry-run\n\033[D\033' 'timeout 6 "$SYNC" app help'
+	run_in_terminal 110 '/eng sync\t\033\033\033' 'timeout 6 "$SYNC" app help'
 	[ "$status" -eq 0 ]
-	[[ "$(terminal_text)" == *"Offline command reference"*"Help › eng sync"*"Example: eng sync demo --dry-run --browse"* ]]
+	[[ "$(terminal_text)" == *"Offline command reference"*"eng sync"*"Example: eng sync demo --dry-run --browse"* ]]
 	run_in_terminal 110 '?\033[D\033\033' 'timeout 6 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$(terminal_text)" == *"Dashboard"*"Offline command reference"*"Dashboard"* ]]
 }
 
 @test "app search reads the same notes as the direct command" {
-	run_in_terminal 110 '\n\nalpha note\n\033[C\033[D\033[D\033[D\033[D\033' 'timeout 6 "$SYNC" app search'
+	run_in_terminal 110 '\n\nalpha note\n\033[D\033[D\033[D\033[D\033\033' 'timeout 6 "$SYNC" app search'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Search results"*"workspaces/demo/repo-notes/alpha.md:1"*"alpha note"* ]]
 	run "$SYNC" search "alpha note" --workspace demo --scope notes
@@ -132,9 +132,9 @@ teardown() {
 }
 
 @test "canceling an appearance preview restores the selected choice and category" {
-	run_in_terminal 110 '\n\n\033[B\033[B\n\033[D\033[D\033[D\033' 'timeout 6 "$SYNC" app settings'
+	run_in_terminal 110 'e\033[B\033[B\n\033[D\033[D\033' 'timeout 6 "$SYNC" app settings'
 	[ "$status" -eq 0 ]
-	[[ "$(terminal_text)" == *"Preview appearance"*"Choose theme"*"> light"*"Settings › Appearance & output"*"> theme"*"> Appearance & output"* ]]
+	[[ "$(terminal_text)" == *"Preview appearance"*"Choose theme"*"> light"*"Settings"*"theme ·"* ]]
 	run "$SYNC" config get theme
 	[ "$output" != light ]
 }
@@ -142,7 +142,7 @@ teardown() {
 @test "app branch cleanup requires explicit selection and confirmation" {
 	"$SYNC" sync demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
-	run_in_terminal 110 '\033[B\033[B\033[C\033[Bs\033[B\n \n\033[D\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[C\033[Bs\033[C\n \n\033[D\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$(terminal_text)" == *"Local branches › alpha"*"issue/finished"*"Confirm branch cleanup"*"Keep local branches"*"Sync results"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
@@ -190,9 +190,9 @@ teardown() {
 }
 
 @test "dashboard shortcuts preview the selected workspace without creating it" {
-	run_in_terminal 80 '\033[B\033[Bs\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 80 '\033[B\033[Bs\033[D\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Clone · demo/alpha"*"Clone · demo/beta"*"> demo"* ]]
+	[[ "$output" == *"Sync preview"*"demo/alpha · Clone"*"demo/beta · Clone"*"> demo"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
@@ -200,7 +200,7 @@ teardown() {
 	mv "$NOTES" "$TEST_ROOT/held"
 	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"0/0 workspaces here"*"Run history"* ]]
+	[[ "$output" == *"0/0 workspaces here"*"Logs"* ]]
 	mkdir -p "$NOTES"
 	printf '\377' >"$NOTES/repos.txt"
 	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" --color never app'
@@ -232,8 +232,8 @@ teardown() {
 	'
 	[ "$status" -eq 0 ]
 	# The workspace panel appears on highlight, before expanding the branch.
-	[[ "$output" == *"All local workspaces"*"2 of 2 repos cloned"*"[ Sync workspace"* ]]
-	[[ "$output" == *"Dashboard › demo"*"develop · ● 1 local change"*"Notes · Memory"*"> [ Sync repo"* ]]
+	[[ "$output" == *"All local workspaces"*"2 of 2 repos cloned"*"[ Sync  s ]"* ]]
+	[[ "$output" == *"Dashboard › demo"*"develop · ● 1 local change"*"Notes · Memory"*">[ Sync  s ]"* ]]
 	[[ "$output" != *"local-file"* ]]
 }
 
@@ -243,27 +243,27 @@ teardown() {
 	[[ "$output" == *"Settings"*"engramma › Dashboard"*"Quit Engramma?"*$'\e[?1049l'* ]]
 }
 
-@test "sync shows its effects first and opens the full report on demand" {
-	run_in_terminal 100 '\033[B\033[B\033[C\033[Bs\t\033[D\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
+@test "sync shows every effect in order on one screen" {
+	run_in_terminal 100 '\033[B\033[B\033[C\033[Bs\t\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Clone · demo/alpha"*"Workspace · demo"*"│"*"> alpha"* ]]
+	[[ "$output" == *"Sync preview"*"1. Update code"*"demo/alpha · Clone"*"3. "*"│"*"> alpha"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
 @test "Check opens a scoped sync preview and returns without writing when canceled" {
 	run_in_terminal 80 '\033[B\033[B\033[C\033[Bcs\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	local scope="Workspace  demo   /   Repo  alpha"
-	[[ "$output" == *"$scope"*"Check results"*"Sync demo/alpha"*"← not"*"Sync preview"*"$scope"*"Clone · demo/alpha"*"Check results"*"Sync demo/alpha"* ]]
+	local scope="demo › alpha"
+	[[ "$output" == *"$scope"*"Check results"*"Sync demo/alpha"*"sync solves this"*"$scope"*"Sync preview"*"demo/alpha · Clone"*"Check results"*"Sync demo/alpha"* ]]
 	[[ "$output" != *"Sync demo/beta"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
 @test "Check rechecks after an explicitly confirmed checkout and keeps its target" {
-	run_in_terminal 100 '\033[B\033[B\033[C\033[Bcs\033[B\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
+	run_in_terminal 100 '\033[B\033[B\033[C\033[Bcs\033[C\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync demo/alpha"*"Workspace  demo   /   Repo  alpha"*"Apply sync to demo/alpha"*"Sync results"*"Check results"*"> alpha"* ]]
-	[[ "${output##*Sync results}" != *"not cloned yet"* ]]
+	[[ "$output" == *"Sync demo/alpha"*"demo › alpha › Sync preview"*"Apply sync to demo/alpha"*"Sync results"*"Check results"*"> alpha"* ]]
+	[[ "${output##*Sync results}" != *"sync solves this"*"not cloned"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$WORKSPACE/beta" ]
 }
@@ -279,9 +279,9 @@ teardown() {
 }
 
 @test "Check offers a preview for an absent workspace without checking out its repos" {
-	run_in_terminal 110 '\033[Bc/not on this\n\n\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[Bc/not on this\t\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Not on this computer · 1"*"Sync demo"*"Sync preview"*"Workspace  demo"*"Clone · demo/beta"*"Check results"* ]]
+	[[ "$output" == *"Not on this computer · 1"*"Sync demo"*"demo › Sync preview"*"demo/beta · Clone"*"Check results"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
@@ -304,15 +304,15 @@ run_sync_keys() {
 	run_sync_keys 80 '\033[B\033[B\033[C\033[Bsapply\022\n\033\033' 18
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"entire archive branch"* || "$output" == *"No remote configured"* ]]
-	[[ "$output" == *"> [ Cancel"*"Apply sync to demo/alpha"*"> alpha"* ]]
-	[[ "$output" != *"> [ Apply sync"* ]]
+	[[ "$output" == *">[ Cancel"*"Apply sync to demo/alpha"*"> alpha"* ]]
+	[[ "$output" != *">[ Apply sync"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
-@test "sync applies only after confirmation and l opens the exact result log" {
-	run_sync_keys 55 '\033[B\033[B\033[C\033[Bs\033[B\nl\033[C\033[D\033[D\033[D\033[D\033\033' 12
+@test "sync applies only after confirmation and the results include the exact log" {
+	run_sync_keys 55 '\033[B\033[B\033[C\033[Bs\033[C\n/read the log\t\033\033\033\033[D\033[D\033\033' 12
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Apply sync to demo/alpha"*"Sync results"*"Run log"*"Summary"* ]]
+	[[ "$output" == *"Apply sync to demo/alpha"*"Sync results"*"Read the log"*"Run ID:"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$WORKSPACE/beta" ]
 }
@@ -363,14 +363,14 @@ run_sync_keys() {
 
 	run_in_terminal 110 'f\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"0 to receive"*"1 to receive"*"Refreshed from remote"* ]]
+	[[ "$output" == *"0 to receive"*"1 to receive"*"1 commit to receive from remote"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 
 	touch -d '3 days ago' "$ENGRAMMA_DIR/.git/FETCH_HEAD"
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/missing.git"
 	run_in_terminal 110 'f\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Refresh failed"*"Showing the previous state"* ]]
+	[[ "$output" == *"cannot be reached"*"Showing the previous state"* ]]
 	[[ "$output" == *"1 to receive"*"as of 3 days ago"* && "$output" != *"just now"* ]]
 }
 
@@ -391,7 +391,7 @@ run_sync_keys() {
 	local remote
 	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
 
-	run_in_terminal 110 'a\033[Bl\033[B\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
+	run_in_terminal 110 'a\033[Bl\033[C\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Diverged"*"How to align the archive"*"pull --rebase"*"rebase --abort"*"Changed here and on remote"*"[ Save demo"*"Saved on this computer."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]

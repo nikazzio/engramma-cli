@@ -1,6 +1,6 @@
 use crate::{
     Error, Result,
-    picker::{self, InspectEntry, InspectView},
+    picker::{self, Finding, InspectEntry, Pane, findings::Report},
     style::Style,
 };
 
@@ -39,7 +39,15 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("agents", "eng agents"),
     ("integrations", "eng integrations"),
-    ("diff <workspace>", "eng diff studio"),
+    (
+        "diff <workspace | global> [--patch]",
+        "eng diff studio --patch",
+    ),
+    ("receive [-n]", "eng receive --dry-run"),
+    (
+        "repair <workspace> <repo> [-n]",
+        "eng repair studio catalog-api",
+    ),
     ("resolve <workspace>", "eng resolve studio"),
     (
         "note <workspace> [repo] <text>",
@@ -47,8 +55,9 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("changes <workspace>", "eng changes studio"),
     ("update", "eng update"),
+    // Installed agent plugins look for the exact text "[--require-push]" here.
     (
-        "save <workspace | global> [<message>] [--require-push] or save --push-only [--run <id>]",
+        "save <workspace | global> [<message>] [--require-push] [--no-push] or save --push-only [--run <id>]",
         "eng save demo \"Update the notes\"",
     ),
     (
@@ -97,20 +106,51 @@ pub(crate) fn show(name: &str) -> Result<()> {
     Ok(())
 }
 
+fn report(style: &Style) -> Report<'static, ()> {
+    Report {
+        title: "Help",
+        summary: (
+            Style::dim,
+            "Offline command reference. Every command works from the shell too.".into(),
+        ),
+        findings: COMMANDS
+            .iter()
+            .map(|(syntax, _)| {
+                let topic = topic(syntax.split(' ').next().expect("command name"));
+                Finding {
+                    group: "Commands".into(),
+                    mark: (Style::command, style.suggestion().into()),
+                    label: topic.title.clone(),
+                    attention: false,
+                    panes: vec![Pane {
+                        title: topic.title,
+                        lines: topic.lines,
+                    }],
+                    buttons: Vec::new(),
+                }
+            })
+            .collect(),
+        decision: Vec::new(),
+    }
+}
+
 pub(crate) fn app(style: &Style) -> Result<()> {
-    let entries = COMMANDS
+    picker::findings::open(&report(style), &mut 0, style).map(|_| ())
+}
+
+/// Opens the topic that explains the current screen.
+pub(crate) fn open(title: &str, style: &Style) -> Result<()> {
+    if title == "Help" {
+        return Ok(());
+    }
+    let topic = for_screen(title).map_or_else(|| "eng app".into(), |topic| topic.title);
+    let report = report(style);
+    let mut cursor = report
+        .findings
         .iter()
-        .map(|(syntax, _)| topic(syntax.split(' ').next().expect("command name")))
-        .collect::<Vec<_>>();
-    picker::inspect(
-        InspectView {
-            title: "Help",
-            scope: "Offline command reference",
-            overview: "Filter by command or keyword. Open a topic for usage and examples.",
-            entries: &entries,
-        },
-        style,
-    )
+        .position(|finding| finding.label == topic)
+        .unwrap_or_default();
+    picker::findings::open(&report, &mut cursor, style).map(|_| ())
 }
 
 pub(crate) fn for_screen(title: &str) -> Option<InspectEntry> {
@@ -119,11 +159,11 @@ pub(crate) fn for_screen(title: &str) -> Option<InspectEntry> {
         "sync"
     } else if heading.contains("check") {
         "check"
-    } else if heading.starts_with("log") || heading.starts_with("run history") {
+    } else if heading.starts_with("log") || heading.starts_with("logs") {
         "log"
     } else if heading.starts_with("settings") {
         "config"
-    } else if heading == "review archive changes" {
+    } else if heading.starts_with("archive") {
         "save"
     } else if heading.starts_with("search") {
         "search"
@@ -155,7 +195,7 @@ fn topic(command: &str) -> InspectEntry {
             "Read effective local settings and where they come from. Change one value with set or remove a local override with unset. Environment variables take precedence."
         }
         "save" => {
-            "Commit workspace or global changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --push-only to send commits already saved."
+            "Commit workspace or global changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."
         }
         "search" => {
             "Find matching lines in archived instructions, notes and memory. Narrow the search with --workspace or --scope."
@@ -185,7 +225,15 @@ fn topic(command: &str) -> InspectEntry {
         "integrations" => {
             "Show the integrations available in the archive and active on this computer."
         }
-        "diff" => "Review archive files to save, send or receive.",
+        "diff" => {
+            "Review archive files to save, send or receive. Add --patch to read the differences."
+        }
+        "receive" => {
+            "Update the archive on this computer from its remote. Projects stay as they are. With --dry-run it refreshes the remote state and lists what would arrive."
+        }
+        "repair" => {
+            "Point a checkout at the repository address registered in the archive. Engramma verifies that both hold the same project. Files, branches and commits stay as they are."
+        }
         "changes" => {
             "Show the files that changed since the last review and record the current review point."
         }

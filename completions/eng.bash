@@ -106,7 +106,7 @@ _eng() {
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="app check sync setup init detach list tools integrations agents save note changes search diff resolve update new add log config status help global $workspaces"
+		words="app check sync setup init detach list tools integrations agents save note changes search diff receive repair resolve update new add log config status help global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == app ]]; then
 		((COMP_CWORD == offset + 1)) && words="sync check log settings context search note help"
 	elif [[ "${COMP_WORDS[offset]}" == log ]]; then

@@ -8,7 +8,7 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 
 ## Terminal home
 
-Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Right opens a workspace. Enter moves to the buttons of the selected row, and each button also has a shortcut: `s` syncs, `c` checks, `a` reviews the archive and `f` refreshes its remote state. Press Esc twice to quit.
+Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Right opens a workspace. Tab moves to the command bar and Enter runs a command. Each command also has a shortcut: `s` syncs, `c` checks, `a` reviews the archive and `f` refreshes its remote state. Press Esc twice to quit.
 
 `eng app sync` and `eng app check` open the same tree. A sync shows its effects on code and archive first. Nothing changes until you choose **Apply sync**.
 
@@ -50,6 +50,8 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng sync [ws...]` | Receive the archive, clone or update the selected repositories, and link workspace context. Then commit workspace changes and push the archive branch. Without a name, includes workspaces already present here. |
 | `eng sync <ws> --repo <folder>` | Sync one registered project checkout and its own context. |
 | `eng sync [ws] --select` | Choose a workspace or repository. Review the selected scope before applying. Add `--dry-run` to preview it. |
+| `eng receive [-n]` | Update the archive from its remote without touching projects. With `-n`, refresh the remote state and list what would arrive. |
+| `eng repair <ws> <repo> [-n]` | Point a checkout at the address registered in the archive, after verifying that both hold the same project. Files, branches and commits stay as they are. |
 | `eng sync global` | Receive the archive and apply workstation configuration. |
 | `eng session-start` | Run the configured Claude Code session action. In `check` mode it reports incoming commits. In `update` mode it attempts a fast-forward. |
 | `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-data`. |
@@ -101,7 +103,10 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | Option | Applies to | Effect |
 |---|---|---|
 | `--data-dir <dir>` | Before any command | Use another archive for this run. |
-| `-n`, `--dry-run` | Init, sync, setup, detach | Preview using local state. |
+| `-n`, `--dry-run` | Init, sync, setup, detach, repair | Preview using local state. |
+| `-n`, `--dry-run` | Receive | Refresh the remote state without changing the archive files. |
+| `--patch` | Diff | Print the differences of each file. |
+| `--no-push` | Save | Commit on this computer without sending. |
 | `--uninstall` | Detach all | Remove unchanged files recorded by Engramma during installation. |
 | `--wizard` | Setup | Open interactive setup. With `-n`, stop after preview. |
 | `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
@@ -167,7 +172,7 @@ Run `eng log` to print the latest run or `eng log browse` to pick an earlier run
 
 In interactive history, select a run to open **Summary**, **Details**, or **Warnings and errors**. Run `eng log browse --ids` to list run IDs, `eng log <id>` to read a specific summary, or `eng log <id> --verbose` for its details. An ID refers to one run in the default local log rotation. When several operations run in the same second, their IDs remain distinct.
 
-For a failed archive push with a recorded destination, **Send recorded commits** in the sync result or **Run history** sends the recorded commits without repeating checkout or staging work. If the archive branch, commits, or push destination changed, press `a` in the app to review the current state. After an interrupted push, refresh references to check delivery before retrying.
+For a failed archive push with a recorded destination, **Send recorded commits** in the sync result or **Logs** sends the recorded commits without repeating checkout or staging work. If the archive branch, commits, or push destination changed, press `a` in the app to review the current state. After an interrupted push, refresh references to check delivery before retrying.
 
 The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap. Recent logs are readable by their owner and omit URLs and raw Git or installer output. See [Configuration](configuration.md).
 
@@ -183,7 +188,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 
 | Format | Fields |
 |---|---|
-| `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, `message`, and `suggestion` (the readable remediation hint or null), and `repos` with `section`, `repo`, `status`, and `message` (null when absent) |
+| `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, `message`, `suggestion` (the readable remediation hint or null) and `solved_by` (`sync`, `repair` or null), and `repos` with `section`, `repo`, `status`, and `message` (null when absent) |
 | `engramma.search` | `query`, `truncated` and `matches` with `workspace`, `scope`, `path`, `line` and `snippet` |
 | `engramma.list` | `workspaces` with `name`, `directory`, `present`, and `repos` with `directory`, `url`, `branch` (`null` for automatic), and `cloned` |
 | `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local`), `archive_has_upstream`, optional `workspace_path_override`, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. |

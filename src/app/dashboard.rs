@@ -202,11 +202,7 @@ fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
     item.in_header = true;
     let mut actions = vec![Button::new("a", "Review, save or send", Action::Review)];
     if overview.branch.is_some() {
-        actions.push(Button::new(
-            "f",
-            format!("Refresh state from {}", overview.host()),
-            Action::Refresh,
-        ));
+        actions.push(Button::new("f", "Refresh state", Action::Refresh));
     }
     item.with_actions(actions, reason.map(|reason| (Action::Review, reason)))
 }
@@ -225,10 +221,10 @@ fn notes_line(count: usize, style: &Style) -> Line {
     }
 }
 
-fn target_actions(scope: &str) -> Vec<Button<Action>> {
+fn target_actions() -> Vec<Button<Action>> {
     vec![
-        Button::new("s", format!("Sync {scope}"), Action::Sync),
-        Button::new("c", format!("Check {scope}"), Action::Check),
+        Button::new("s", "Sync", Action::Sync),
+        Button::new("c", "Check", Action::Check),
         Button::new("a", "Review archive", Action::Review),
     ]
 }
@@ -351,7 +347,7 @@ fn dashboard(
                     )
                 })
             };
-            rows.push(item.with_actions(target_actions("workspace"), advice));
+            rows.push(item.with_actions(target_actions(), advice));
             for (repo, state) in work.repos.iter().zip(states) {
                 if state == CheckoutState::Cloned {
                     jobs.push(ScanJob {
@@ -479,7 +475,7 @@ fn repository(
             item.badges = vec![(Style::warn, format!("{} Check", style.warning_icon()))];
         }
     }
-    item.with_actions(target_actions("repo"), advice)
+    item.with_actions(target_actions(), advice)
 }
 
 pub(super) fn home(
@@ -540,10 +536,11 @@ pub(super) fn home(
         };
         let result = match (action, item) {
             (Action::Rescan, _) => continue,
-            (Action::Refresh, _) => review::refresh(
+            (Action::Refresh, _) => crate::receive::app(
                 archive.as_deref().unwrap(),
                 &config,
                 overview.as_ref().map_or("remote", Overview::host),
+                true,
                 &style,
             )
             .map(|notice| home.notice = Some(notice)),
@@ -619,11 +616,15 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
     }
     std::thread::spawn(move || {
         for job in jobs {
-            let valid = matches!(checkout::validate(&job.path, &job.url), Ok(None));
-            let mut update = if valid {
-                checkout_summary(&job.path, &style)
-            } else {
-                unavailable("check the checkout and its origin", &style)
+            let mut update = match checkout::validate(&job.path, &job.url) {
+                Ok(None) => checkout_summary(&job.path, &style),
+                Ok(Some(checkout::Problem::DifferentOrigin(_))) => {
+                    unavailable("points to another repository address", &style)
+                }
+                Ok(Some(checkout::Problem::MissingOrigin)) => {
+                    unavailable("has no origin address", &style)
+                }
+                _ => unavailable("not the expected checkout", &style),
             };
             update.index = job.index;
             // Row 1 adds up every workspace.

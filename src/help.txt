@@ -14,13 +14,18 @@ Daily commands
   save <ws | global>       save and push archive changes without updating repos
                            Use save --push-only to retry the current archive branch.
                            Add --run <id> to retry the recorded commits from a failed run.
+                           Add --no-push to keep the commit on this computer.
+  receive                  update the archive from its remote without touching repos
+                           -n refreshes the remote state and lists what would arrive
   note <ws> [repo] <text>  append a personal note to the archive
 
 Inspect and review
   status                   summarize Git state and what still needs to be sent
                            -v for project details, --browse to inspect a project,
                            --short for a prompt or status line
-  diff <ws>                show which archive files would be saved, sent or received
+  diff <ws | global>       show which archive files would be saved, sent or received
+                           --patch also prints the differences
+  repair <ws> <repo>       use the registered address when a checkout has another origin
   resolve <ws>             review conflicting local and archive copies
   changes <ws>             show files changed since the last review
   list [ws]                list workspaces, directories and repositories
@@ -67,7 +72,8 @@ Options
   --scope <scope>      with search: all, instructions, notes or memory
   --limit <n>          with search: maximum number of matches (default 30)
   --non-interactive    avoid interactive questions
-  -n, --dry-run        show what it would do without doing it (init, sync, setup, detach)
+  -n, --dry-run        show what it would do without doing it
+                       (init, sync, setup, detach, repair, receive)
   --uninstall          with detach all: also remove the untouched installation files
                        that Engramma recorded on this computer
   -v, --verbose        also show the checks that passed

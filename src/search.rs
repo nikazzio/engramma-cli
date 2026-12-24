@@ -1,6 +1,6 @@
 use crate::{
     Error, Result, archive,
-    picker::{self, InspectEntry, InspectView},
+    picker::{self, Finding, Pane, findings::Report},
     style::Style,
 };
 use serde_json::json;
@@ -54,36 +54,37 @@ fn search_terms(
     let prompt = format!("Search terms · {scope} · {source}");
     while let Some(query) = picker::input("Search", &prompt, style)? {
         let (matches, truncated) = search(dir, &query, workspace, SCOPES[index], 30)?;
-        let entries = matches
+        let findings = matches
             .into_iter()
             .map(|item| {
                 let location = format!("{}:{}", item.path, item.line);
-                InspectEntry {
+                Finding {
+                    group: format!("{} · {}", item.workspace, item.scope),
+                    mark: (Style::command, style.suggestion().into()),
                     label: format!("{} · {}", location, item.snippet),
-                    title: location.clone(),
-                    tone: Style::text,
                     attention: false,
-                    lines: vec![(Style::dim, location), (Style::text, item.snippet)],
-                    children: Vec::new(),
+                    panes: vec![Pane {
+                        title: location,
+                        lines: vec![(Style::text, item.snippet)],
+                    }],
+                    buttons: Vec::new(),
                 }
             })
-            .collect::<Vec<_>>();
+            .collect::<Vec<Finding<()>>>();
         let count = if truncated {
             "First 30 matches · Narrow the search for more specific results".into()
-        } else if entries.is_empty() {
+        } else if findings.is_empty() {
             "No matches found".into()
         } else {
-            format!("{} matches", entries.len())
+            format!("{} matches", findings.len())
         };
-        picker::inspect(
-            InspectView {
-                title: "Search results",
-                scope,
-                overview: &format!("{count} · {query}"),
-                entries: &entries,
-            },
-            style,
-        )?;
+        let report = Report {
+            title: "Search results",
+            summary: (Style::text, format!("{count} · {query} · {scope}")),
+            findings,
+            decision: Vec::new(),
+        };
+        picker::findings::open(&report, &mut 0, style)?;
     }
     Ok(())
 }

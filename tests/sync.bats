@@ -1283,7 +1283,7 @@ GIT
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$before" ]
 }
 
-@test "a wrong origin blocks sync before project changes, with or without a workspace name" {
+@test "a wrong origin leaves that checkout untouched while the rest of the workspace syncs" {
 	mkdir -p "$WORKSPACE"
 	git clone --quiet "$(remote_path beta)" "$WORKSPACE/alpha"
 	git -C "$WORKSPACE/alpha" switch --quiet -c local
@@ -1298,16 +1298,21 @@ GIT
 	run "$SYNC" sync demo --dry-run
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"different origin"* ]]
+	run "$SYNC" sync demo --repo alpha
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"different origin"*"eng repair demo alpha"* ]]
+	[ ! -e "$WORKSPACE/beta" ]
 	run "$SYNC" sync demo
 	[ "$status" -eq 1 ]
+	[[ "$output" == *"different origin"* ]]
 	run "$SYNC" sync
 	[ "$status" -eq 1 ]
 	[ "$(current_branch alpha)" = local ]
 	[ "$(git -C "$WORKSPACE/alpha" show-ref)" = "$before_refs" ]
 	[ "$(cat "$WORKSPACE/alpha/.git/info/exclude")" = "$before_excludes" ]
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
-	[ ! -e "$WORKSPACE/docs" ]
-	[ ! -e "$WORKSPACE/beta" ]
+	[ -e "$WORKSPACE/docs" ]
+	[ -d "$WORKSPACE/beta/.git" ]
 }
 
 @test "sync accepts a linked checkout and an origin alias proven by Git configuration" {

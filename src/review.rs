@@ -320,6 +320,7 @@ pub(crate) fn diff(
     dir: &Path,
     workspace: &str,
     agents: &AgentProfile,
+    patch: bool,
     style: &Style,
 ) -> Result<()> {
     let ArchiveChanges { local, history, .. } = archive_changes(dir, workspace, agents)?;
@@ -382,6 +383,68 @@ pub(crate) fn diff(
             });
         }
     }
+    if patch {
+        print_differences(dir, workspace, agents, style)?;
+    }
+    Ok(())
+}
+
+/// The same differences that the app shows in the archive review.
+fn print_differences(dir: &Path, area: &str, agents: &AgentProfile, style: &Style) -> Result<()> {
+    let overview = Overview::load(dir, agents.claude_memory)?;
+    let mut groups: Vec<(&str, Side, &File)> = overview
+        .area_files(area)
+        .iter()
+        .map(|file| {
+            let side = Side::Local {
+                untracked: file.untracked,
+            };
+            ("save", side, file)
+        })
+        .collect();
+    if let Some(branch) = &overview.branch {
+        groups.extend(branch.outgoing.iter().map(|f| ("send", Side::Outgoing, f)));
+        groups.extend(
+            branch
+                .incoming
+                .iter()
+                .map(|f| ("receive", Side::Incoming, f)),
+        );
+    }
+    for (label, side, file) in groups {
+        let path = crate::log::sanitize(&file.path);
+        println!(
+            "\n  {} {}",
+            style.title(&path),
+            style.dim(&format!("({label})"))
+        );
+        let entry = Entry {
+            side,
+            area: area.into(),
+            path: file.path.clone(),
+        };
+        for line in difference(dir, &entry) {
+            // Notes can hold any bytes. Never let them drive the terminal.
+            let clean = |text: &str| {
+                text.chars()
+                    .filter(|letter| !letter.is_control())
+                    .collect::<String>()
+            };
+            println!(
+                "  {}",
+                match line {
+                    Diff::Same(_, number, text) =>
+                        style.text(&format!("{number:>4}   {}", clean(&text))),
+                    Diff::Removed(number, text) =>
+                        style.error(&format!("{number:>4} - {}", clean(&text))),
+                    Diff::Added(number, text) =>
+                        style.ok(&format!("{number:>4} + {}", clean(&text))),
+                    Diff::Gap => style.rule("     ..."),
+                    Diff::Note(text) => style.dim(&clean(&text)),
+                }
+            );
+        }
+    }
     Ok(())
 }
 
@@ -390,6 +453,7 @@ enum Action {
     SaveAndSend,
     Save,
     Send,
+    Receive,
     Refresh,
 }
 
@@ -402,6 +466,8 @@ enum Side {
     Incoming,
     /// Guidance shown before the files when both histories moved on.
     Steps,
+    /// Log of the operation that just finished.
+    Log,
 }
 
 struct Entry {
@@ -427,7 +493,7 @@ fn difference(archive: &Path, entry: &Entry) -> Vec<Diff> {
         Side::Local { untracked: false } => args.extend(["HEAD", "--", &pathspec]),
         Side::Outgoing => args.extend(["@{upstream}...HEAD", "--", &pathspec]),
         Side::Incoming => args.extend(["HEAD...@{upstream}", "--", &pathspec]),
-        Side::Steps => return Vec::new(),
+        Side::Steps | Side::Log => return Vec::new(),
     }
     // With --no-index Git exits with 1 when it finds a difference.
     match git.command(&args).env("GIT_OPTIONAL_LOCKS", "0").output() {
@@ -448,6 +514,7 @@ pub(crate) fn app(
     let _scope = crate::picker::scope("Archive", None, None);
     let mut cursor = None;
     let mut notice = None;
+    let mut last: Option<(Line, String)> = None;
     loop {
         let profile = crate::profile::ComputerProfile::load(archive, config, style)?;
         // Take the snapshots before listing the files. Whatever changes from here
@@ -548,6 +615,20 @@ pub(crate) fn app(
                 add(file, Side::Incoming, "", group);
             }
         }
+        if let Some(((tone, text), _)) = &last {
+            items.push(Item {
+                group: "Last operation".into(),
+                mark: (*tone, style.preview().into()),
+                label: "Read the log".into(),
+                title: text.clone(),
+                note: None,
+            });
+            entries.push(Entry {
+                side: Side::Log,
+                area: String::new(),
+                path: String::new(),
+            });
+        }
         let mut position = cursor.take().unwrap_or_else(|| {
             focus
                 .and_then(|(workspace, repo)| {
@@ -577,28 +658,30 @@ pub(crate) fn app(
                 let area = &entry.area;
                 if sends {
                     buttons.push(
-                        Button::new(
-                            "w",
-                            format!("Save {area} and send to {host}"),
-                            Action::SaveAndSend,
-                        )
-                        .suggested("only here for now"),
+                        Button::new("w", format!("Save {area} and send"), Action::SaveAndSend)
+                            .suggested("only here for now"),
                     );
                 }
-                let local = Button::new(
-                    "l",
-                    format!("Save {area} on this computer only"),
-                    Action::Save,
-                );
+                let local = Button::new("l", format!("Save {area} here only"), Action::Save);
                 buttons.push(if sends {
                     local
                 } else {
                     local.suggested("not saved yet")
                 });
             }
+            if let Some(branch) = &overview.branch
+                && branch.behind > 0
+                && !overview.diverged()
+            {
+                buttons.push(
+                    Button::new("g", format!("Receive from {host}"), Action::Receive).suggested(
+                        format!("{} waiting", crate::report::plural(branch.behind, "commit")),
+                    ),
+                );
+            }
             if let Some(branch) = can_send {
                 let label = format!(
-                    "Send {} to {host}",
+                    "Send {}",
                     crate::report::plural(branch.ahead, "saved commit")
                 );
                 let send = Button::new("p", label, Action::Send);
@@ -609,16 +692,17 @@ pub(crate) fn app(
                 });
             }
             if overview.branch.is_some() {
-                buttons.push(Button::new(
-                    "f",
-                    format!("Refresh state from {host}"),
-                    Action::Refresh,
-                ));
+                buttons.push(Button::new("f", "Refresh state", Action::Refresh));
             }
             buttons
         };
         let load = |index: usize| match entries[index].side {
             Side::Steps => alignment_steps(archive, &overview),
+            Side::Log => last
+                .iter()
+                .flat_map(|(_, log)| log.lines())
+                .map(|line| Diff::Note(line.into()))
+                .collect(),
             _ => difference(archive, &entries[index]),
         };
         let view = Review {
@@ -634,7 +718,33 @@ pub(crate) fn app(
         cursor = Some(position);
         let outcome = match action {
             Action::Refresh => {
-                notice = Some(refresh(archive, config, overview.host(), style)?);
+                notice = Some(crate::receive::app(archive, config, host, true, style)?);
+                continue;
+            }
+            Action::Receive => {
+                let count = overview.branch.as_ref().map_or(0, |branch| branch.behind);
+                let effects = Pane {
+                    title: format!(
+                        "Receive {} from {host} · fast-forward",
+                        crate::report::plural(count, "commit")
+                    ),
+                    lines: vec![
+                        (
+                            Style::text,
+                            "Updates the whole archive on this computer. A part of it would leave the archive between two versions.".into(),
+                        ),
+                        (
+                            Style::text,
+                            "Project code stays as it is. Linked notes and rules change at once.".into(),
+                        ),
+                    ],
+                };
+                if !plan::confirm("Receive", &[effects], "Receive the archive", style)? {
+                    continue;
+                }
+                let line = crate::receive::app(archive, config, host, false, style)?;
+                last = crate::log::latest().map(|log| (line.clone(), log));
+                notice = Some(line);
                 continue;
             }
             Action::SaveAndSend | Action::Save => {
@@ -665,7 +775,10 @@ pub(crate) fn app(
                 } else {
                     crate::save::reviewed_locally
                 };
-                save(archive, area, &snapshots[area.as_str()], config, style)
+                let screen = progress(title, format!("{area} · {host}"), style)?;
+                let outcome = save(archive, area, &snapshots[area.as_str()], config, style);
+                drop(screen);
+                outcome
             }
             Action::Send => {
                 let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
@@ -677,13 +790,31 @@ pub(crate) fn app(
                 )? {
                     continue;
                 }
-                crate::save::retry_push(archive, config, style, Some(("global", &branch_snapshot)))
+                let screen = progress("Send commits", host.into(), style)?;
+                let outcome = crate::save::retry_push(
+                    archive,
+                    config,
+                    style,
+                    Some(("global", &branch_snapshot)),
+                );
+                drop(screen);
+                outcome
             }
         };
         let committed = !matches!(action, Action::Send)
             && Repository::new(archive).probe(&["rev-parse", "HEAD"])? != branch_snapshot.head;
-        notice = Some(match outcome {
-            Err(error) if error.code == 130 => return Err(error),
+        let line: Line = match outcome {
+            Err(error) if error.code == 130 => (
+                Style::warn,
+                if committed {
+                    format!(
+                        "{} Interrupted. Saved on this computer. Refresh the state to see whether {host} received it.",
+                        style.warning_icon()
+                    )
+                } else {
+                    format!("{} Interrupted", style.warning_icon())
+                },
+            ),
             Err(error) => {
                 let reason = crate::log::sanitize(&error.message);
                 let reason = reason.trim().trim_start_matches("✗ ");
@@ -713,8 +844,18 @@ pub(crate) fn app(
                     _ => format!("{} Sent to {host}.", style.ok_icon()),
                 },
             ),
-        });
+        };
+        last = crate::log::latest().map(|log| (line.clone(), log));
+        notice = Some(line);
     }
+}
+
+fn progress(
+    title: &'static str,
+    scope: String,
+    style: &Style,
+) -> Result<crate::picker::ScanBrowser> {
+    crate::picker::ScanBrowser::open(title, scope, style, true)
 }
 
 fn saving(files: &[File]) -> Pane {
@@ -793,50 +934,4 @@ fn alignment_steps(archive: &Path, overview: &Overview) -> Vec<Diff> {
     }
     add("Return here and send the archive.".into(), &mut lines);
     lines
-}
-
-/// Updates the last known remote state. Files and commits on this computer stay as they are.
-pub(crate) fn refresh(
-    archive: &Path,
-    config: &config::Config,
-    host: &str,
-    style: &Style,
-) -> Result<Line> {
-    let git = Repository::new(archive);
-    if !git.has_upstream()? {
-        return Ok((
-            Style::warn,
-            format!("{} No remote configured", style.warning_icon()),
-        ));
-    }
-    let cancel = crate::cancellation::Cancellation::new()?;
-    let screen = crate::picker::ScanBrowser::open(
-        "Refresh",
-        "Reads the archive remote. Your files stay as they are.".into(),
-        style,
-        true,
-    )?;
-    screen.progress().phase(format!("Contacting {host}"));
-    let outcome = crate::archive::lock(archive).and_then(|_lock| {
-        git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), &cancel)
-    });
-    drop(screen);
-    Ok(match outcome {
-        Ok(true) => (
-            Style::ok,
-            format!("{} Refreshed from {host}", style.ok_icon()),
-        ),
-        Err(error) if error.code == 130 => (Style::warn, "Refresh canceled".into()),
-        Err(error) if !error.message.is_empty() => (
-            Style::warn,
-            format!("{} {}", style.warning_icon(), error.message),
-        ),
-        _ => (
-            Style::warn,
-            format!(
-                "{} Refresh failed. Check network and SSH key. Showing the previous state.",
-                style.warning_icon()
-            ),
-        ),
-    })
 }

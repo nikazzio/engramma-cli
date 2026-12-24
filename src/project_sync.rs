@@ -174,6 +174,8 @@ enum SelectionOutcome {
     #[default]
     Closed,
     Confirmed(Vec<Work>),
+    /// Correct the address of this `workspace/repo` before syncing.
+    Repair(String),
     Changed,
 }
 
@@ -503,8 +505,18 @@ pub(crate) fn app_preview(
             style,
             false,
         )?;
-        let SelectionOutcome::Confirmed(work) = selection else {
-            return Ok(false);
+        let work = match selection {
+            SelectionOutcome::Confirmed(work) => work,
+            SelectionOutcome::Repair(name) => {
+                // Read the plan again: the repaired checkout can take part now.
+                if let Some((workspace, repo)) = name.split_once('/')
+                    && let Some(line) = crate::repair::app(archive, workspace, repo, config, style)?
+                {
+                    crate::picker::plan::acknowledge("Repair origin", line, style)?;
+                }
+                continue;
+            }
+            _ => return Ok(false),
         };
         let result = run_selected(
             None,
@@ -811,7 +823,7 @@ fn sync(
         })
         .collect();
     let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
-    let problems = activity.during("destinations", |detail| {
+    let validation = activity.during("destinations", |detail| {
         detail("Checking for conflicting paths");
         project_destinations::validate_selected(
             archive,
@@ -822,10 +834,24 @@ fn sync(
             args.repo,
         )
     })?;
-    if !problems.is_empty() {
-        return Err(Error::fail(problems.join("\n")));
+    if !validation.problems.is_empty() {
+        return Err(Error::fail(validation.problems.join("\n")));
     }
-    if !jobs.is_empty() {
+    // One wrong checkout must not stop the others. Syncing just that one has
+    // nothing left to do, so it stops before any change.
+    let blocked = validation.checkouts;
+    if args.repo.is_some()
+        && !args.dry
+        && let Some((name, checkout)) = blocked.first_key_value()
+        && let Some((workspace, repo)) = name.split_once('/')
+    {
+        return Err(Error::fail(format!(
+            "{name}: {}\n  next step: {}",
+            checkout.message(),
+            checkout.suggestion(workspace, repo)
+        )));
+    }
+    if !jobs.is_empty() && blocked.is_empty() {
         log.line(&format!("\n {} destinations   ok", style.ok_icon()));
         if !quiet {
             crate::report::block("destinations", "", &[], style, width, verbose, false);
@@ -973,6 +999,7 @@ fn sync(
         probes: &probes,
         mode,
         review: None,
+        blocked: &blocked,
     };
     let mut failures = false;
     let mut summaries = Vec::new();
@@ -983,8 +1010,21 @@ fn sync(
         .unwrap_or(30);
     let total = run.repositories.len();
     progress.repository_count(0, total);
-    for (job_index, job) in jobs.iter().enumerate() {
+    for (job_index, selected) in jobs.iter().enumerate() {
         cancel.check()?;
+        let is_blocked = |repo: &ProjectRepository| {
+            blocked.contains_key(&format!("{}/{}", selected.name, repo.folder))
+        };
+        let job = &Work {
+            name: selected.name.clone(),
+            directory: selected.directory.clone(),
+            repos: selected
+                .repos
+                .iter()
+                .filter(|repo| !is_blocked(repo))
+                .cloned()
+                .collect(),
+        };
         let count = job.repos.len();
         let mut planned_repositories = Vec::new();
         if args.dry
@@ -1075,6 +1115,26 @@ fn sync(
                         "done"
                     },
                 );
+                for repo in selected.repos.iter().filter(|repo| is_blocked(repo)) {
+                    let name = format!("{}/{}", job.name, repo.folder);
+                    let path = job.directory.join(&repo.folder);
+                    let start = audit.items.len();
+                    audit.blocked_checkout(&repo.folder, &blocked[&name]);
+                    if let Some(preview) = &mut preview {
+                        preview.repository(&audit, repo, false, start);
+                    }
+                    if args.json {
+                        let notices = &audit.items[start..];
+                        planned_repositories.push(if args.dry {
+                            preview::repository_json(repo, &path, false, notices)
+                        } else {
+                            preview::repository_result_json(repo, &path, false, notices)
+                        });
+                    }
+                    log.line(&format!(" {name} · skipped · {}", blocked[&name].message()));
+                    run.completed.insert(name.clone());
+                    failed_repos.push(name);
+                }
                 let mut branches = Vec::new();
                 for (index, repo) in job.repos.iter().enumerate() {
                     if cancel.stopped() {
@@ -1164,11 +1224,7 @@ fn sync(
                         report(&repo.folder, "", index + 1);
                         progress.repository_count(run.completed.len(), total);
                         if let Some(scan) = &scan {
-                            scan.phase(format!(
-                                "{} {}/{total} repositories",
-                                if args.dry { "Planned" } else { "Completed" },
-                                run.completed.len()
-                            ));
+                            scan.count(run.completed.len(), total);
                         }
                         audit.items[git_start..]
                             .iter()
@@ -1270,7 +1326,7 @@ fn sync(
             run.json_workspaces.push(workspace);
         }
         if let Some(preview) = &mut preview {
-            preview.workspace(&audit, count > 0, deleted_branches);
+            preview.workspace(&audit, !selected.repos.is_empty(), deleted_branches);
         } else {
             failures |= crate::report::sync_audit(
                 &audit, style, log, width, verbose, args.repo, !args.json,
@@ -1432,10 +1488,6 @@ fn sync(
         let overview = preview.overview();
         if let Some(browser) = browser {
             if let Some(target) = &preview_target {
-                let blocked = summaries.is_empty()
-                    || summaries
-                        .iter()
-                        .any(|audit| audit.items.iter().any(|item| item.status == "problem"));
                 let state = Overview::load(archive, profile.agents.claude_memory)?;
                 let files = names
                     .iter()
@@ -1445,26 +1497,31 @@ fn sync(
                             archive_overview::in_repo(&file.path, names[0], repo)
                         })
                     })
-                    .map(|file| {
-                        (
-                            file.change.tone(),
-                            format!("{} {}", file.change.mark(), file.path),
-                        )
-                    })
+                    .map(|file| (file.change.tone(), file.change.mark(), file.path.clone()))
                     .collect();
                 let target = preview::Target {
                     name: target,
                     files,
                     overview: &state,
-                    blocked,
+                    blocked: summaries.is_empty() || (args.repo.is_some() && !blocked.is_empty()),
+                    repair: blocked
+                        .iter()
+                        .find(|(_, checkout)| checkout.repairable())
+                        .map(|(name, _)| name.as_str()),
                     changed: args.updated_preview,
                 };
                 browse_result = preview
                     .confirm(browser, &scope, &target, style)
-                    .map(|apply| {
-                        if apply {
+                    .map(|decision| match decision {
+                        preview::Decision::Apply => {
                             run.selection = SelectionOutcome::Confirmed(jobs);
                         }
+                        preview::Decision::Repair => {
+                            if let Some(name) = target.repair {
+                                run.selection = SelectionOutcome::Repair(name.to_owned());
+                            }
+                        }
+                        preview::Decision::Cancel => {}
                     });
             } else {
                 browse_result = show_results(
@@ -1528,7 +1585,7 @@ fn sync(
     }
 }
 
-/// Keeps the results open after a retry or a look at the log.
+/// Keeps the results open after a retry.
 fn show_results(
     browser: crate::picker::ScanBrowser,
     preview: &preview::Preview,
@@ -1541,35 +1598,30 @@ fn show_results(
     let mut notice = None;
     let mut cursor = 0;
     loop {
-        let outcome = log.map(|log| preview::Outcome {
-            log: log.id().is_some(),
-            retry: retry.is_some(),
-        });
-        let report = preview.report(scope, outcome.as_ref(), notice.take(), style);
+        let mut report = preview.report(scope, retry.is_some(), notice.take(), style);
+        report.findings.extend(
+            log.and_then(RunLog::path)
+                .and_then(|path| crate::log::finding(path, style)),
+        );
         let choice = match browser.take() {
             Some(browser) => browser.findings(&report, &mut cursor, style)?,
             None => crate::picker::findings::open(&report, &mut cursor, style)?,
         };
-        match (choice, log) {
-            (Some(preview::Choice::Log), Some(log)) => {
-                if let Some(path) = log.path() {
-                    crate::log::show_run(path, style)?;
-                }
-            }
-            (Some(preview::Choice::Retry), Some(log)) => {
-                let Some(stamp) = retry else { continue };
-                if !crate::log::confirm_retry(log.id().unwrap_or("this run"), style)? {
-                    continue;
-                }
-                let result = crate::save::retry_recorded_push(archive, config, style, stamp);
-                if result.is_ok() {
-                    log.clear_retry();
-                    retry = None;
-                }
-                notice = Some(crate::log::retry_result(result, style)?);
-            }
-            _ => return Ok(()),
+        let (Some(preview::Choice::Retry), Some(log), Some(stamp)) = (choice, log, retry) else {
+            return Ok(());
+        };
+        if !crate::log::confirm_retry(log.id().unwrap_or("this run"), style)? {
+            continue;
         }
+        let screen =
+            crate::picker::ScanBrowser::open("Send commits", "Archive".into(), style, true)?;
+        let result = crate::save::retry_recorded_push(archive, config, style, stamp);
+        drop(screen);
+        if result.is_ok() {
+            log.clear_retry();
+            retry = None;
+        }
+        notice = Some(crate::log::retry_result(result, style)?);
     }
 }
 

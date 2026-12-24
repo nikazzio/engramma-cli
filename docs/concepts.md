@@ -42,6 +42,6 @@ Use `eng sync global` to apply workstation settings, shared skills, and agent pl
 ## What Engramma protects
 
 - Local check and preview use local Git references and write a diagnostic log. `eng check --refresh` can refresh the archive’s remote references.
-- Remotes and overlapping destinations are checked before project jobs start. A detached checkout stays on its commit. A branch with local work is preserved.
+- Remotes and overlapping destinations are checked before project jobs start. Overlapping destinations stop the sync. A checkout that points to another remote is skipped and reported. A detached checkout stays on its commit. A branch with local work is preserved.
 - When a local copy differs from the archive, Engramma reports the conflict. Memory adoption verifies a backup before replacing the directory with a link.
 - Engramma excludes personal project files through Git’s local excludes and protects files already tracked by the team.

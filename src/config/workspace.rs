@@ -11,7 +11,7 @@ pub(crate) struct Workspace {
     pub(crate) repos: Vec<Repository>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Repository {
     pub(crate) folder: String,
     pub(crate) url: String,

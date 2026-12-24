@@ -40,7 +40,7 @@ Engramma resolves a workspace directory in this order. It uses `--path`, then th
 
 ### Destination checks
 
-After receiving the archive, sync validates the manifests and checks that each existing checkout, including a worktree, has the expected origin. Git URL rewrites and local paths that resolve to the same remote are accepted. Check and dry-run perform the comparison locally.
+After receiving the archive, sync validates the manifests and checks that each existing checkout, including a worktree, has the expected origin. Git URL rewrites and local paths that resolve to the same remote are accepted. Check and dry-run perform the comparison locally. A checkout with an unexpected origin is skipped, and the other repositories are updated.
 
 Workspaces can be nested or share a directory when their managed destinations are distinct. If two workspaces claim the same checkout, instructions, notes, or memory, Engramma reports the path and owners before changing the selected projects. This includes owners outside the selection.
 

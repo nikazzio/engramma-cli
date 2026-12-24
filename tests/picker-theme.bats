@@ -61,7 +61,7 @@ teardown() {
 	run_in_terminal 100 '\t\033' 'timeout 6 "$SYNC" check demo --browse --plain'
 	[ "$status" -eq 0 ]
 	local opening=$'\e[?1049h' closing=$'\e[?1049l'
-	[[ "$output" == *"$opening"*"Scanning"*'----'*"Check diagnostics"*"1/1 visible"*"Attention only"*"$closing"*"Checked 1 workspace · 2 repositories"* ]]
+	[[ "$output" == *"$opening"*"Running"*'----'*"Check diagnostics"*"1/1 visible"*"Attention only"*"$closing"*"Checked 1 workspace · 2 repositories"* ]]
 	[[ "${output#*"$opening"}" != *"$opening"* ]]
 }
 
@@ -107,7 +107,7 @@ teardown() {
 	use_slow_fetch 5
 	export TEST_ROOT
 	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/slow/fetching" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" check demo --refresh --browse"; echo "exit $?"'
-	[[ "$output" == *$'\e[?1049h'*"Scanning"*$'\e[?25h\e[?1049l'*"exit 130"* ]]
+	[[ "$output" == *$'\e[?1049h'*"Running"*$'\e[?25h\e[?1049l'*"exit 130"* ]]
 	[[ "$output" != *"visible"* ]]
 }
 
@@ -135,15 +135,15 @@ teardown() {
 	refs="$(git -C "$WORKSPACE/alpha" show-ref)"
 	use_slow_fetch 0
 
-	run_in_terminal 110 '\t\t\033[C\033[D\033[B\033[C\033[D\033[B\033[C\033[D\033[B\033[C\033[D\033[D\033' 'ENGRAMMA_VERBOSE=0 timeout 8 "$SYNC" sync demo --dry-run --browse --plain'
+	run_in_terminal 110 '!!\033[B\033[B\033[B\033[B\033[D\033' 'ENGRAMMA_VERBOSE=0 timeout 8 "$SYNC" sync demo --dry-run --browse --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"$opening"*"Scanning"*"Sync preview"*"Attention only"* ]]
+	[[ "$output" == *"$opening"*"Running"*"Sync preview"*"Attention only"* ]]
 	[[ "${output#*"$opening"}" != *"$opening"* ]]
 	[[ "$output" == *"1 skipped · 1 clone · 1 update · 1 remote check"* ]]
 	[[ "$output" == *"demo/alpha"*"would fast-forward develop"* ]]
 	[[ "$output" == *"demo/beta"*"files with uncommitted changes: update skipped"*"Next step"* ]]
 	[[ "$output" == *"demo/gamma"*"Would clone from the repository's configured origin."* ]]
-	[[ "$output" == *"demo/delta"*"No checkout change indicated by the local references."*"$closing"*"Sync preview"*"dry run finished"* ]]
+	[[ "$output" == *"demo/delta"*"No checkout change indicated"*"$closing"*"Sync preview"*"dry run finished"* ]]
 	[ ! -e "$TEST_ROOT/slow/fetching" ]
 	[ "$(git -C "$WORKSPACE/alpha" show-ref)" = "$refs" ]
 	[ "$(snapshot)" = "$before" ]

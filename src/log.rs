@@ -188,6 +188,8 @@ const COMMANDS: &[&str] = &[
     "save",
     "detach",
     "resolve",
+    "receive",
+    "repair",
 ];
 const SCOPE_PREFIX: &str = "Workspace scope · ";
 
@@ -254,6 +256,11 @@ fn metadata(body: &str) -> LogMetadata<'_> {
     }
     metadata.outcome = metadata.recorded_outcome.or(metadata.outcome);
     metadata
+}
+
+/// Text of the most recent run, for the screen that started it.
+pub(crate) fn latest() -> Option<String> {
+    file_body(recent(&directory()).first()?).ok()
 }
 
 /// Latest recorded check and sync for a workspace or one of its repositories.
@@ -483,8 +490,7 @@ fn summary(path: &Path, body: &str) -> Vec<String> {
     );
     if retry_token(path).is_some() {
         lines.push(
-            "Next step: Send recorded commits from Run history. They are already saved here."
-                .into(),
+            "Next step: Send recorded commits from Logs. They are already saved here.".into(),
         );
     }
     lines
@@ -640,7 +646,7 @@ pub(crate) fn browse(
             return Ok(());
         }
         let report = Report {
-            title: "Run history",
+            title: "Logs",
             summary: notice.take().unwrap_or_else(|| {
                 (
                     Style::text as picker::TextStyle,
@@ -655,6 +661,7 @@ pub(crate) fn browse(
                 .iter()
                 .map(|(path, body)| run_finding(path, body, style))
                 .collect(),
+            decision: Vec::new(),
         };
         if picker::findings::open(&report, &mut cursor, style)?.is_none() {
             return Ok(());
@@ -669,15 +676,17 @@ pub(crate) fn browse(
     }
 }
 
-pub(crate) fn show_run(path: &Path, style: &Style) -> Result<()> {
-    let mut finding = run_finding(path, &file_body(path)?, style);
-    finding.buttons.clear();
-    let report = Report {
-        title: "Run log",
-        summary: (Style::text, finding.label.clone()),
-        findings: vec![finding],
-    };
-    picker::findings::open(&report, &mut 0, style).map(|_| ())
+/// Row that lets a report show the log of the run it describes.
+pub(crate) fn finding<A>(path: &Path, style: &Style) -> Option<Finding<A>> {
+    let run = run_finding(path, &file_body(path).ok()?, style);
+    Some(Finding {
+        group: "Log".into(),
+        mark: (Style::dim, style.preview().into()),
+        label: "Read the log of this run".into(),
+        attention: false,
+        panes: run.panes,
+        buttons: Vec::new(),
+    })
 }
 
 /// The same question wherever a recorded push can be sent again.

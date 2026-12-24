@@ -8,7 +8,7 @@ use crate::{
 
 // The menu and direct shortcuts share the same actions and navigation.
 const TOOLS: &[(&str, &str)] = &[
-    ("Run history", "log"),
+    ("Logs", "log"),
     ("Settings", "settings"),
     ("Search & notes", "context"),
     ("Help", "help"),

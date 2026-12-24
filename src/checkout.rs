@@ -13,6 +13,62 @@ pub(crate) enum Problem {
     DifferentOrigin(String),
 }
 
+/// A checkout that Engramma leaves alone because it may be another project.
+pub(crate) struct Blocked {
+    pub(crate) path: PathBuf,
+    pub(crate) expected: String,
+    pub(crate) problem: Problem,
+}
+
+impl Blocked {
+    /// The address can be corrected in place with `eng repair`.
+    pub(crate) fn repairable(&self) -> bool {
+        matches!(
+            self.problem,
+            Problem::MissingOrigin | Problem::DifferentOrigin(_)
+        )
+    }
+
+    pub(crate) fn message(&self) -> String {
+        let expected = display_url(&self.expected);
+        match &self.problem {
+            Problem::LinkedDestination => "clone destination linked elsewhere".into(),
+            Problem::InvalidCheckout => "the destination is not the root of a Git checkout".into(),
+            Problem::MissingOrigin => {
+                format!("origin missing, the archive registers {expected}")
+            }
+            Problem::DifferentOrigin(origin) => format!(
+                "different origin: this folder points to {}, the archive registers {expected}",
+                display_url(origin)
+            ),
+        }
+    }
+
+    pub(crate) fn suggestion(&self, workspace: &str, repo: &str) -> String {
+        if self.repairable() {
+            format!("eng repair {workspace} {repo}")
+        } else {
+            format!(
+                "move {} elsewhere, then eng sync {workspace} --repo {repo}",
+                crate::config::short(&self.path)
+            )
+        }
+    }
+}
+
+/// Removes the user and password an address may carry.
+pub(crate) fn display_url(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let end = rest.find('/').unwrap_or(rest.len());
+            let (host, path) = rest.split_at(end);
+            let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+            format!("{scheme}://{host}{path}")
+        }
+        None => url.into(),
+    }
+}
+
 fn text(output: &[u8]) -> String {
     String::from_utf8_lossy(output)
         .trim_end_matches('\n')

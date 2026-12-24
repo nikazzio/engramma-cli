@@ -1,7 +1,8 @@
-//! Archive review: files on the left, the selected difference and its buttons on the right.
+//! Archive review: files on the left, the selected difference on the right.
 use super::{
     Button, Header, Key, Line, Terminal, button, draw, fit,
-    layout::{beside, painted, pane_widths},
+    frame::{Areas, Body, Focus, bar, scroll, window},
+    layout::{beside, list_row, painted, pane_widths},
     wait_for_key,
 };
 use crate::{Result, style::Style};
@@ -215,13 +216,11 @@ pub(crate) fn review<A: Copy>(
     let header = Header::new("Archive", " ", " ");
     let mut loaded: Option<(usize, Vec<Diff>)> = None;
     let mut offset = 0usize;
-    let mut focus: Option<usize> = None;
-    // The difference fills the window, also on terminals without room for two panels.
-    let mut zoom = false;
+    let mut focus = Focus::List;
     let mut notice = notice;
     *cursor = (*cursor).min(view.items.len().saturating_sub(1));
     loop {
-        let (height, width) = terminal.size();
+        let size @ (height, width) = terminal.size();
         let columns = width.saturating_sub(1);
         let buttons = (view.buttons)(*cursor);
         let mut rows = header.title_rows(height, columns, style);
@@ -232,16 +231,18 @@ pub(crate) fn review<A: Copy>(
                     .map(|line| painted(line, columns, style)),
             );
         }
-        if let Some((tone, text)) = &notice {
-            if !header.tall(height, columns) {
-                rows.truncate(rows.len().max(2) - 1);
-            }
-            rows.push(tone(style, &fit(text, columns)));
-        }
+        let (tone, text) = notice.clone().unwrap_or((
+            Style::dim,
+            "Compare the files, then choose what to save, send or receive.".into(),
+        ));
+        rows.push(tone(style, &fit(&text, columns)));
         if height >= 7 {
             rows.push(style.brand_rule(columns));
         }
-        let page = height.saturating_sub(rows.len() + 1).max(1);
+        let commands = bar(&buttons, focus, height, columns, style);
+        let page = height
+            .saturating_sub(rows.len() + commands.len() + 1)
+            .max(1);
         if loaded.as_ref().is_none_or(|(index, _)| index != cursor) {
             loaded = Some((
                 *cursor,
@@ -259,174 +260,110 @@ pub(crate) fn review<A: Copy>(
             let left = (columns / 3).clamp(26, 40);
             (left, columns - left - 3)
         });
-        let body_width = if zoom {
-            columns
-        } else {
-            split.map_or(columns, |(_, right)| right)
-        };
-        let body = render(diff, body_width, style);
-        let action_rows = if zoom {
-            Vec::new()
-        } else {
-            button::rows(&buttons, focus, body_width, style)
-        };
-        let reserved = if action_rows.is_empty() {
-            0
-        } else {
-            action_rows.len() + 2
-        };
-        let heading = 1 + usize::from(item.is_some_and(|item| item.note.is_some()));
-        let space =
-            page.saturating_sub(heading + if split.is_some() || zoom { reserved } else { 0 });
-        offset = offset.min(body.len().saturating_sub(space));
-        let mut pane = Vec::new();
-        if let Some(item) = item {
-            let position = if body.len() > space {
-                format!(
-                    " · {}-{} of {}",
-                    offset + 1,
-                    (offset + space).min(body.len()),
-                    body.len()
-                )
-            } else {
-                String::new()
-            };
-            let name = fit(&item.title, body_width.saturating_sub(position.width()));
-            pane.push(format!("{}{}", style.title(&name), style.dim(&position)));
-            if let Some((tone, text)) = &item.note {
-                pane.push(tone(style, &fit(text, body_width)));
-            }
-            pane.extend(body.iter().skip(offset).take(space).cloned());
-        } else {
-            pane.push(style.ok(&fit(
-                &format!("{} Everything is saved and sent.", style.ok_icon()),
-                body_width,
-            )));
+        let left = split.map_or(columns, |(left, _)| left);
+        let right = split.map_or(columns, |(_, right)| right);
+        let mut body = Vec::new();
+        if let Some((tone, text)) = item.and_then(|item| item.note.as_ref()) {
+            body.push(tone(style, &fit(text, right)));
         }
+        if item.is_some() {
+            body.extend(render(diff, right, style));
+        }
+        let title = item.map_or_else(
+            || format!("{} Everything is saved and sent", style.ok_icon()),
+            |item| item.title.clone(),
+        );
 
-        let list = |list_width: usize, room: usize| {
-            let mut lines: Vec<String> = Vec::new();
-            let mut selected = 0;
-            let mut group = "";
-            for (index, item) in view.items.iter().enumerate() {
-                if item.group != group {
-                    group = &item.group;
-                    lines.push(style.title(&fit(group, list_width)));
-                }
-                let active = index == *cursor;
-                let (tone, mark) = &item.mark;
-                if active {
-                    selected = lines.len();
-                    let text = fit(&format!("> {mark} {}", item.label), list_width);
-                    let gap = " ".repeat(list_width.saturating_sub(text.width()));
-                    lines.push(if focus.is_none() {
-                        style.focus(&format!("{text}{gap}"))
-                    } else {
-                        style.text(&text)
-                    });
-                } else {
-                    let label = fit(&item.label, list_width.saturating_sub(4));
-                    lines.push(format!("  {} {}", tone(style, mark), style.text(&label)));
-                }
+        let mut list: Vec<String> = Vec::new();
+        let mut selected = 0;
+        let mut group = "";
+        for (index, item) in view.items.iter().enumerate() {
+            if item.group != group {
+                group = &item.group;
+                list.push(style.title(&fit(group, left)));
             }
-            if lines.is_empty() {
-                lines.push(style.dim("No changes"));
+            if index == *cursor {
+                selected = list.len();
             }
-            let start = (selected + 1).saturating_sub(room);
-            lines.into_iter().skip(start).take(room).collect::<Vec<_>>()
-        };
-        if zoom {
-            rows.extend(pane.into_iter().take(page));
-        } else if let Some((left, _)) = split {
-            pane.resize(page.saturating_sub(reserved), String::new());
-            if !action_rows.is_empty() {
-                pane.extend([String::new(), style.title("Actions")]);
-                pane.extend(action_rows);
-            }
-            let list = list(left, page);
-            for index in 0..page {
-                rows.push(beside(
-                    list.get(index).map_or("", String::as_str),
-                    left,
-                    pane.get(index).map_or("", String::as_str),
-                    style,
-                ));
-            }
-        } else if focus.is_some() {
-            if page > action_rows.len() {
-                rows.push(style.title("Actions"));
-            }
-            let skip = (focus.unwrap_or_default() + 1).saturating_sub(page);
-            rows.extend(action_rows.into_iter().skip(skip).take(page));
-        } else {
-            let room = if page >= 11 { page / 2 } else { page };
-            rows.extend(list(columns, room));
-            if room < page {
-                rows.push(style.horizontal_rule(columns));
-                rows.extend(pane.into_iter().take(page - room - 1));
-            }
+            list.push(list_row(
+                &item.mark,
+                &item.label,
+                left,
+                index == *cursor,
+                focus == Focus::List,
+                style,
+            ));
         }
+        if list.is_empty() {
+            list.push(style.dim("No changes"));
+        }
+        let start = (selected + 1).saturating_sub(page);
+        let list = list.into_iter().skip(start).take(page).collect();
+
+        let areas = Areas {
+            detail: item.is_some() && (split.is_none() || body.len() >= page),
+            actions: buttons.len(),
+            first_action: button::first(&buttons),
+        };
+        if focus == Focus::Detail && !areas.detail {
+            focus = Focus::List;
+        }
+        let detail = window(Some(title), &body, &mut offset, page, right, focus, style);
+        Body {
+            list,
+            detail,
+            split,
+            focus,
+            page,
+            style,
+        }
+        .render(&mut rows);
+        rows.extend(commands);
         rows.truncate(height.saturating_sub(1).max(1));
         rows.resize(height.saturating_sub(1), String::new());
-        let footer = if zoom {
-            "↑↓ Scroll · ← Back".to_owned()
-        } else if focus.is_some() {
-            "↑↓ Choose · Enter Run · ← Back".into()
-        } else {
-            let keys = buttons
-                .iter()
-                .map(|button| button.key)
-                .collect::<Vec<_>>()
-                .join("/");
+        let footer = if focus == Focus::List {
             format!(
-                "↑↓ Files · → Full difference · Enter Actions · {keys} Shortcuts · PgUp/PgDn Scroll · ← Back"
+                "↑↓ Files · {} · PgUp/PgDn Scroll · ← Back",
+                areas.hint(focus)
             )
+        } else {
+            areas.hint(focus).into()
         };
         rows.push(style.dim(&fit(&footer, columns)));
         rows.truncate(height);
         draw(&mut terminal.file, &mut previous, rows)?;
-        let key = wait_for_key(&mut terminal, (height, width))?;
+        let key = wait_for_key(&mut terminal, size)?;
         if matches!(key, Key::Idle) {
             continue;
         }
         notice = None;
-        if zoom {
-            match key {
-                Key::Left | Key::Cancel => zoom = false,
-                Key::Up => offset = offset.saturating_sub(1),
-                Key::Down => offset += 1,
-                Key::PageUp => offset = offset.saturating_sub(space),
-                Key::PageDown => offset += space,
-                Key::Home => offset = 0,
-                Key::End => offset = body.len(),
-                _ => {}
-            }
-            continue;
-        }
         if let Some(action) = button::pressed(&buttons, &key) {
             return Ok(Some((action, *cursor)));
         }
-        if let Some(index) = focus {
-            match key {
-                Key::Left | Key::Cancel => focus = None,
-                Key::Enter | Key::Right => return Ok(Some((buttons[index].action, *cursor))),
-                _ => focus = Some(button::moved(index, buttons.len(), &key)),
-            }
+        if let (Focus::Actions(index), Key::Enter) = (focus, &key) {
+            return Ok(Some((buttons[index].action, *cursor)));
+        }
+        if areas.travel(&mut focus, &key) {
             continue;
         }
+        if focus == Focus::Detail {
+            scroll(&mut offset, page, &key);
+            continue;
+        }
+        let last = view.items.len().saturating_sub(1);
         match key {
             Key::Left | Key::Cancel => return Ok(None),
             Key::Up => *cursor = cursor.saturating_sub(1),
-            Key::Down => *cursor = (*cursor + 1).min(view.items.len().saturating_sub(1)),
+            Key::Down => *cursor = (*cursor + 1).min(last),
             Key::Home => *cursor = 0,
-            Key::End => *cursor = view.items.len().saturating_sub(1),
-            Key::PageUp => offset = offset.saturating_sub(space),
-            Key::PageDown => offset += space,
-            Key::Right if item.is_some() => {
-                zoom = true;
-                offset = 0;
+            Key::End => *cursor = last,
+            Key::PageUp | Key::PageDown => scroll(&mut offset, page, &key),
+            Key::Enter => {
+                notice = Some((
+                    Style::text,
+                    "Enter runs a command from the bar. Press Tab to reach it.".into(),
+                ));
             }
-            Key::Enter if !buttons.is_empty() => focus = Some(button::first(&buttons)),
             _ => {}
         }
     }

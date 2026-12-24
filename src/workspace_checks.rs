@@ -14,8 +14,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Who can solve a finding. Without a value it needs the user.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fix {
+    Sync,
+    Repair,
+}
+
+impl Fix {
+    /// Command name, the same in the CLI, in JSON and in the app.
+    pub(crate) fn command(self) -> &'static str {
+        match self {
+            Self::Sync => "sync",
+            Self::Repair => "repair",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Notice {
+    pub(crate) fix: Option<Fix>,
     pub(crate) missing_checkout: bool,
     pub(crate) section: Option<&'static str>,
     pub(crate) area: Option<&'static str>,
@@ -34,6 +52,7 @@ impl Notice {
     ) -> Self {
         Self {
             missing_checkout: false,
+            fix: None,
             section: None,
             area: None,
             repo: repo.map(str::to_owned),
@@ -80,6 +99,28 @@ impl Audit {
         message: impl Into<String>,
     ) {
         self.items.push(Notice::new(repo, status, message));
+    }
+
+    pub(crate) fn blocked_checkout(&mut self, repo: &str, blocked: &crate::checkout::Blocked) {
+        let mut item = Notice::new(Some(repo), "problem", blocked.message());
+        item.fix = blocked.repairable().then_some(Fix::Repair);
+        item.suggestion = Some(blocked.suggestion(&self.name, repo));
+        self.items.push(item.clone());
+        if self.mode == Mode::Check {
+            item.status = "error";
+            self.repos.push(item);
+        }
+    }
+
+    /// A problem that `eng sync` solves for this workspace.
+    pub(crate) fn sync_solves(&mut self, repo: Option<&str>, message: impl Into<String>) {
+        let mut item = Notice::new(repo, "problem", message);
+        item.fix = Some(Fix::Sync);
+        item.suggestion = Some(repo.map_or_else(
+            || format!("eng sync {}", self.name),
+            |repo| format!("eng sync {} --repo {repo}", self.name),
+        ));
+        self.items.push(item);
     }
 
     pub(crate) fn mark_area(&mut self, start: usize, area: &'static str) {
@@ -219,7 +260,11 @@ impl Audit {
                         _ => None,
                     };
                     let (ok, message) = links::describe(state, label, link, adopt);
-                    self.notice(repo, if ok { "fine" } else { "problem" }, message);
+                    if replaceable && !ok && self.mode == Mode::Check && self.name != "global" {
+                        self.sync_solves(repo, message);
+                    } else {
+                        self.notice(repo, if ok { "fine" } else { "problem" }, message);
+                    }
                     if let Some(suggestion) = suggestion {
                         self.suggest(suggestion);
                     }
@@ -318,7 +363,7 @@ pub(crate) fn report_lock(audit: &mut Audit, repo: Option<&str>, directory: &Pat
     }
     match (audit.mode, crate::save::stale_index_lock(directory)) {
         (_, None) => audit.notice(repo, "info", format!("git is working right now ({})", config::short(&file))),
-        (Mode::Check, Some(_)) => audit.notice(repo, "problem", "git lock left by an interrupted operation: commit and checkout fail (eng sync removes it)"),
+        (Mode::Check, Some(_)) => audit.sync_solves(repo, "git lock left by an interrupted operation: commit and checkout fail (eng sync removes it)"),
         (Mode::Dry, Some(_)) => audit.notice(repo, "planned", format!("git lock left by an interrupted operation: would remove {}", config::short(&file))),
         (Mode::Apply, Some(_)) => {
             if audit.stopped() {
@@ -341,6 +386,8 @@ pub(crate) struct Inspector<'a> {
     pub(crate) probes: &'a SshProbes,
     pub(crate) mode: Mode,
     pub(crate) review: Option<crate::style::Style>,
+    /// Checkouts that may be another project. Nothing is read from or written to them.
+    pub(crate) blocked: &'a crate::project_destinations::BlockedCheckouts,
 }
 
 impl Inspector<'_> {
@@ -362,6 +409,7 @@ impl Inspector<'_> {
             probes,
             mode,
             review,
+            blocked,
         } = *self;
         let notes = archive.join("workspaces").join(name);
         let mut workspace = Workspace::read(&notes, name, config, paths)?;
@@ -377,6 +425,22 @@ impl Inspector<'_> {
             repos: Vec::new(),
             memory: Vec::new(),
         };
+        // Their archive files stay registered, so only the checkout is left out.
+        let registered = workspace
+            .repos
+            .iter()
+            .map(|repo| repo.folder.clone())
+            .collect::<Vec<_>>();
+        workspace.repos.retain(|repo| {
+            let Some(blocked) = blocked.get(&format!("{name}/{}", repo.folder)) else {
+                return true;
+            };
+            if mode == Mode::Check {
+                audit.blocked_checkout(&repo.folder, blocked);
+            }
+            false
+        });
+        let blocked_items = audit.items.len();
         let mut reported = 0;
         let mut stage = |task: &str, audit: &Audit| {
             for item in &audit.items[reported..] {
@@ -395,7 +459,7 @@ impl Inspector<'_> {
         environment(&mut audit, &notes)?;
         workspace_environment::node(&mut audit, &workspace.repos)?;
         probes.report(&mut audit, &workspace.repos);
-        section(&mut audit, 0, "environment");
+        section(&mut audit, blocked_items, "environment");
         stage("notes", &audit);
         if audit.stopped() {
             return Ok(audit);
@@ -405,7 +469,7 @@ impl Inspector<'_> {
             if !workspace.directory.is_dir() {
                 let path = config::short(&workspace.directory);
                 match mode {
-                    Mode::Check => audit.notice(None, "problem", format!("{path} does not exist")),
+                    Mode::Check => audit.sync_solves(None, format!("{path} does not exist")),
                     Mode::Dry => audit.notice(None, "planned", format!("mkdir {path}")),
                     Mode::Apply if audit.stopped() => return Ok(audit),
                     Mode::Apply => match fs::create_dir_all(&workspace.directory) {
@@ -480,7 +544,7 @@ impl Inspector<'_> {
                 );
             }
             let registered = std::iter::once("_workspace")
-                .chain(workspace.repos.iter().map(|repo| repo.folder.as_str()))
+                .chain(registered.iter().map(String::as_str))
                 .collect();
             crate::memory_inventory::unregistered(&mut audit, &memory, &registered);
         }

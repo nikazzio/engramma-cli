@@ -1,34 +1,19 @@
-//! One screen with the effects of a write and the buttons to cancel or apply it.
+//! Confirmation of a write: its effects above, Cancel and the command in the bar.
 use super::{
-    Button, Header, Key, Terminal, button, draw, fit,
+    Button, Header, Key, Terminal, draw, fit,
+    frame::{Areas, Focus, bar, scroll},
     layout::{Pane, pane_rows},
     wait_for_key,
 };
 use crate::{Result, style::Style};
 
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Choice {
-    Cancel,
-    Apply,
-    Details,
-}
-
-pub(crate) struct Plan<'a> {
-    pub(crate) title: &'a str,
-    pub(crate) panes: &'a [Pane],
-    pub(crate) apply: Option<&'a str>,
-    pub(crate) details: bool,
-}
-
 /// Asks before a write. The focus starts on Cancel.
 pub(crate) fn confirm(title: &str, panes: &[Pane], apply: &str, style: &Style) -> Result<bool> {
-    let plan = Plan {
-        title,
-        panes,
-        apply: Some(apply),
-        details: false,
-    };
-    Ok(show(&mut Terminal::open(true)?, &plan, style)? == Choice::Apply)
+    let buttons = [
+        Button::new("Esc", "Cancel", false),
+        Button::new("", apply, true),
+    ];
+    show(title, panes, &buttons, style)
 }
 
 /// Shows an outcome that needs to be read before going on.
@@ -37,31 +22,21 @@ pub(crate) fn acknowledge(title: &str, line: super::Line, style: &Style) -> Resu
         title: title.into(),
         lines: vec![line],
     }];
-    let plan = Plan {
+    show(
         title,
-        panes: &panes,
-        apply: None,
-        details: false,
-    };
-    show(&mut Terminal::open(true)?, &plan, style).map(|_| ())
+        &panes,
+        &[Button::new("Esc", "Continue", false)],
+        style,
+    )
+    .map(|_| ())
 }
 
-pub(super) fn show(terminal: &mut Terminal, plan: &Plan<'_>, style: &Style) -> Result<Choice> {
-    let header = Header::new(plan.title, " ", " ");
+fn show(title: &str, panes: &[Pane], buttons: &[Button<bool>], style: &Style) -> Result<bool> {
+    let mut terminal = Terminal::open(true)?;
+    let header = Header::new(title, " ", " ");
     let mut previous = Vec::new();
-    let mut focus = 0usize;
-    let close = if plan.apply.is_some() || plan.details {
-        "Cancel"
-    } else {
-        "Continue"
-    };
-    let mut buttons = vec![Button::new("Esc", close, Choice::Cancel)];
-    if let Some(label) = plan.apply {
-        buttons.push(Button::new("", label, Choice::Apply));
-    }
-    if plan.details {
-        buttons.push(Button::new("Tab", "Show details", Choice::Details));
-    }
+    let mut chosen = 0usize;
+    let mut offset = 0usize;
     loop {
         let size @ (height, width) = terminal.size();
         let columns = width.saturating_sub(1);
@@ -69,31 +44,58 @@ pub(super) fn show(terminal: &mut Terminal, plan: &Plan<'_>, style: &Style) -> R
         if height >= 9 {
             rows.push(style.brand_rule(columns));
         }
-        let page = height.saturating_sub(rows.len() + 1);
-        // Never accept a write whose effects do not fit on the screen.
-        let enough = page >= buttons.len() + 4 && columns >= 24;
+        let commands = bar(buttons, Focus::Actions(chosen), height, columns, style);
+        let page = height.saturating_sub(rows.len() + commands.len() + 1);
+        let body = pane_rows(panes, columns, style);
+        // Never accept a write when its effects have no room on the screen.
+        let enough = page >= 3 && columns >= 24;
         if enough {
-            let actions = button::rows(&buttons, Some(focus), columns, style);
-            rows.extend(pane_rows(plan.panes, actions, columns, page, style));
+            offset = offset.min(body.len().saturating_sub(page));
+            let mut shown = body
+                .iter()
+                .skip(offset)
+                .take(page)
+                .cloned()
+                .collect::<Vec<_>>();
+            shown.resize(page, String::new());
+            rows.extend(shown);
+            rows.extend(commands);
         } else {
-            focus = 0;
+            chosen = 0;
         }
         rows.resize(height.saturating_sub(1), String::new());
+        let more = if body.len() > page {
+            "↑↓ Read more · "
+        } else {
+            ""
+        };
         rows.push(style.dim(&fit(
-            if enough {
-                "↑↓ Choose · Enter Confirm · Esc Cancel"
+            &if enough {
+                format!("{more}←→ Choose · Enter Confirm · Esc Cancel")
             } else {
-                "Enlarge the terminal to continue · Esc Cancel"
+                "Enlarge the terminal to continue · Esc Cancel".into()
             },
             columns,
         )));
         draw(&mut terminal.file, &mut previous, rows)?;
-        match wait_for_key(terminal, size)? {
-            Key::Left | Key::Cancel => return Ok(Choice::Cancel),
-            Key::Enter if enough => return Ok(buttons[focus].action),
-            Key::Tab if plan.details => return Ok(Choice::Details),
-            key if enough => focus = button::moved(focus, buttons.len(), &key),
-            _ => {}
+        let areas = Areas {
+            detail: false,
+            actions: buttons.len(),
+            first_action: 0,
+        };
+        match wait_for_key(&mut terminal, size)? {
+            Key::Cancel => return Ok(false),
+            Key::Enter if enough => return Ok(buttons[chosen].action),
+            Key::Tab => chosen = (chosen + 1) % buttons.len(),
+            Key::Left if chosen == 0 => return Ok(false),
+            key @ (Key::Left | Key::Right) => {
+                let mut focus = Focus::Actions(chosen);
+                areas.travel(&mut focus, &key);
+                if let Focus::Actions(index) = focus {
+                    chosen = index;
+                }
+            }
+            key => scroll(&mut offset, page, &key),
         }
     }
 }

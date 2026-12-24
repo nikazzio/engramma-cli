@@ -1,7 +1,7 @@
 use super::{Config, SETTINGS, Setting, short};
 use crate::{
     Result, archive,
-    picker::{self, InspectEntry, InspectView},
+    picker::{self, Button, Finding, Pane, findings::Report},
     style::Style,
 };
 
@@ -23,51 +23,65 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
 ];
 
-fn entry(title: String) -> InspectEntry {
-    InspectEntry {
-        label: title.clone(),
-        title,
-        tone: Style::text,
-        attention: false,
-        lines: Vec::new(),
-        children: Vec::new(),
-    }
-}
+/// Settings the app can change. The others show the command that changes them.
+const EDITABLE: [&str; 2] = ["theme", "icons"];
 
 impl Config {
     pub(crate) fn app(explicit: Option<&str>, color: Option<&str>) -> Result<()> {
-        let mut root = picker::SelectionState::default();
-        let mut appearance = picker::SelectionState::default();
-        let mut editing = false;
+        let mut cursor = 0;
         loop {
             let config = Self::load()?;
             let style = Style::new(&config, false, color);
-            let mut sections = Vec::new();
-            for &(label, keys) in GROUPS {
-                let mut group = entry(label.into());
-                for key in keys {
-                    if let Some(setting) = SETTINGS.iter().find(|setting| setting.key == *key) {
-                        let (value, source) = config.resolve(setting);
-                        let mut item = entry(format!("{key} · {value}"));
-                        item.lines.extend([
-                            (
-                                Style::text as picker::TextStyle,
-                                format!("Effective value: {value}"),
-                            ),
+            let row = |group: &str, label: String, title: &str, lines| Finding {
+                group: group.into(),
+                mark: (
+                    Style::command as picker::TextStyle,
+                    style.suggestion().into(),
+                ),
+                label,
+                attention: false,
+                panes: vec![Pane {
+                    title: title.into(),
+                    lines,
+                }],
+                buttons: Vec::new(),
+            };
+            let mut findings = Vec::new();
+            for &(group, keys) in GROUPS {
+                for setting in keys
+                    .iter()
+                    .filter_map(|key| SETTINGS.iter().find(|setting| setting.key == *key))
+                {
+                    let (value, source) = config.resolve(setting);
+                    let mut item = row(
+                        group,
+                        format!("{} · {value}", setting.key),
+                        setting.key,
+                        vec![
+                            (Style::text, format!("Effective value: {value}")),
                             (Style::text, format!("Source: {source}")),
                             (Style::dim, setting.description.into()),
-                        ]);
-                        group.children.push(item);
+                            (Style::text, String::new()),
+                            (
+                                Style::command,
+                                format!("eng config set {} <value>", setting.key),
+                            ),
+                        ],
+                    );
+                    if EDITABLE.contains(&setting.key) {
+                        item.buttons = vec![Button::new("e", "Change", setting.key)];
                     }
+                    findings.push(item);
                 }
-                sections.push(group);
             }
             if let Ok(dir) = archive::select(explicit) {
-                let mut item = entry("Active archive".into());
-                item.lines.push((Style::text, short(&dir)));
-                sections[1].children.insert(0, item);
+                findings.push(row(
+                    "This computer",
+                    "Active archive".into(),
+                    "Active archive",
+                    vec![(Style::file, short(&dir))],
+                ));
                 if let Ok(profile) = crate::profile::ComputerProfile::load(&dir, &config, &style) {
-                    let mut item = entry("Active agents and integrations".into());
                     let agents = match profile.agents.selected.as_deref() {
                         Some(agents) => agents,
                         None if crate::agents::implicit_codex(&dir, &profile.agents)? => {
@@ -76,77 +90,51 @@ impl Config {
                         None => "claude",
                     };
                     let integrations = profile.active_integrations().collect::<Vec<_>>().join(", ");
-                    item.lines.extend([
-                        (
-                            Style::text as picker::TextStyle,
-                            format!("Agents: {agents}"),
-                        ),
-                        (
-                            Style::text,
-                            format!(
-                                "Claude memory: {}",
-                                if profile.agents.claude_memory {
-                                    "on"
-                                } else {
-                                    "off"
-                                }
+                    findings.push(row(
+                        "This computer",
+                        "Active agents and integrations".into(),
+                        "Active agents and integrations",
+                        vec![
+                            (Style::text, format!("Agents: {agents}")),
+                            (
+                                Style::text,
+                                format!(
+                                    "Claude memory: {}",
+                                    if profile.agents.claude_memory {
+                                        "on"
+                                    } else {
+                                        "off"
+                                    }
+                                ),
                             ),
-                        ),
-                        (
-                            Style::text,
-                            format!(
-                                "Integrations: {}",
-                                if integrations.is_empty() {
-                                    "none"
-                                } else {
-                                    &integrations
-                                }
+                            (
+                                Style::text,
+                                format!(
+                                    "Integrations: {}",
+                                    if integrations.is_empty() {
+                                        "none"
+                                    } else {
+                                        &integrations
+                                    }
+                                ),
                             ),
-                        ),
-                    ]);
-                    sections[2].children.insert(0, item);
+                        ],
+                    ));
                 }
             }
-            let view = InspectView {
+            let report = Report {
                 title: "Settings",
-                scope: "This computer",
-                overview: "Effective values and sources",
-                entries: &sections,
+                summary: (
+                    Style::dim,
+                    "Effective values on this computer and where they come from.".into(),
+                ),
+                findings,
+                decision: Vec::new(),
             };
-            if !editing {
-                let open = picker::InspectAction {
-                    entry: &sections[0],
-                    id: 0,
-                    confirmation: None,
-                };
-                if picker::inspect_section(view, &[open], &style, &mut root)?.is_none() {
-                    return Ok(());
-                }
-                editing = true;
-            }
-            let editable = ["theme", "icons"];
-            let entries = &sections[0].children;
-            let actions = entries
-                .iter()
-                .take(editable.len())
-                .enumerate()
-                .map(|(id, entry)| picker::InspectAction {
-                    entry,
-                    id,
-                    confirmation: None,
-                })
-                .collect::<Vec<_>>();
-            let section = InspectView {
-                title: "Settings › Appearance & output",
-                entries,
-                ..view
+            let Some(key) = picker::findings::open(&report, &mut cursor, &style)? else {
+                return Ok(());
             };
-            let Some(id) = picker::inspect_section(section, &actions, &style, &mut appearance)?
-            else {
-                editing = false;
-                continue;
-            };
-            if let Some(setting) = SETTINGS.iter().find(|setting| setting.key == editable[id]) {
+            if let Some(setting) = SETTINGS.iter().find(|setting| setting.key == key) {
                 config.edit_appearance(setting, color, &style)?;
             }
         }

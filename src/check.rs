@@ -32,6 +32,13 @@ pub(crate) fn app_report(
                 )
                 .map(|_| ())?,
                 CheckAction::Again => {}
+                CheckAction::Repair(workspace, repo) => {
+                    if let Some(line) =
+                        crate::repair::app(&archive, &workspace, &repo, config, style)?
+                    {
+                        crate::picker::plan::acknowledge("Repair origin", line, style)?;
+                    }
+                }
                 CheckAction::Review(workspace) => {
                     crate::review::app(&archive, Some((&workspace, None)), config, style)?
                 }
@@ -39,7 +46,14 @@ pub(crate) fn app_report(
                     if !crate::log::confirm_retry(run.id(), style)? {
                         continue;
                     }
+                    let screen = crate::picker::ScanBrowser::open(
+                        "Send commits",
+                        "Archive".into(),
+                        style,
+                        true,
+                    )?;
                     let line = crate::log::retry_result(run.send(&archive, config, style), style)?;
+                    drop(screen);
                     crate::picker::plan::acknowledge("Send commits", line, style)?
                 }
             },
@@ -361,6 +375,7 @@ fn run_once(
     let _cursor = crate::project_progress::Progress::start(progress.enabled() && !browse);
     let show_details = !json_output && !browse && verbose;
     let mut groups = Vec::new();
+    let mut blocked = project_destinations::BlockedCheckouts::new();
     let paths = progress.during("destinations", |detail| -> Result<_> {
         detail("Looking up workspace directories");
         let paths = if names == ["global"] {
@@ -378,7 +393,7 @@ fn run_once(
         }
         if !names.is_empty() && names != ["global"] {
             detail("Checking for conflicting paths");
-            let problems = project_destinations::validate_selected(
+            let validation = project_destinations::validate_selected(
                 dir,
                 &names,
                 config,
@@ -386,8 +401,9 @@ fn run_once(
                 &profile.agents,
                 repo,
             )?;
-            if !problems.is_empty() {
-                groups.push(("destinations", problems));
+            blocked = validation.checkouts;
+            if !validation.problems.is_empty() {
+                groups.push(("destinations", validation.problems));
             }
         }
         Ok(paths)
@@ -508,6 +524,7 @@ fn run_once(
             probes: &probes,
             mode: workspace_checks::Mode::Check,
             review: None,
+            blocked: &blocked,
         };
         for &name in &names {
             cancel.check()?;
@@ -616,7 +633,8 @@ fn run_once(
             results.extend(audit.items.iter().filter(|notice| notice.safe_message.as_deref() != Some("")).map(|notice| {
                 json!({
                     "section": audit.name, "detail": detail, "repo": notice.repo,
-                    "status": notice.status, "message": style.message(&notice.message), "suggestion": notice.suggestion
+                    "status": notice.status, "message": style.message(&notice.message), "suggestion": notice.suggestion,
+                    "solved_by": notice.fix.map(workspace_checks::Fix::command)
                 })
             }));
             repos.extend(audit.repos.iter().map(|notice| json!({
@@ -653,7 +671,17 @@ fn run_once(
                 drop(browser);
                 Ok(None)
             } else if crate::picker::in_app() {
-                crate::report::check_findings(browser, &audits, &scope_label, targets, style)
+                {
+                    let entry = log.path().and_then(|path| crate::log::finding(path, style));
+                    crate::report::check_findings(
+                        browser,
+                        &audits,
+                        &scope_label,
+                        targets,
+                        entry,
+                        style,
+                    )
+                }
             } else {
                 crate::report::browse_findings(
                     browser,

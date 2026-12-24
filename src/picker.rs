@@ -4,6 +4,7 @@ pub(crate) mod board;
 mod button;
 pub(crate) mod changes;
 pub(crate) mod findings;
+mod frame;
 mod layout;
 pub(crate) mod plan;
 mod scan;
@@ -13,7 +14,7 @@ pub(crate) use button::Button;
 pub(crate) use findings::Finding;
 pub(crate) use layout::Pane;
 use layout::{Header, MenuBody, fit};
-pub(crate) use scan::{ScanBrowser, ScanProgress};
+pub(crate) use scan::{ScanBrowser, ScanProgress, phase};
 pub(crate) use terminal::{AppSession, in_app, scope};
 use terminal::{Key, Terminal, draw, wait_for_key};
 
@@ -126,19 +127,10 @@ pub(crate) struct InspectView<'a> {
     pub(crate) entries: &'a [InspectEntry],
 }
 
-pub(crate) fn inspect(view: InspectView<'_>, style: &Style) -> Result<()> {
-    inspect_in(&mut Terminal::open(true)?, view, style)
-}
-
 pub(crate) struct InspectAction<'a> {
     pub(crate) entry: &'a InspectEntry,
     pub(crate) id: usize,
     pub(crate) confirmation: Option<&'a str>,
-}
-
-fn inspect_in(terminal: &mut Terminal, view: InspectView<'_>, style: &Style) -> Result<()> {
-    inspect_menu(terminal, view, "", &[], style)?;
-    Ok(())
 }
 
 fn inspect_menu(
@@ -156,15 +148,6 @@ fn inspect_menu(
         style,
         &mut SelectionState::default(),
     )
-}
-
-pub(crate) fn inspect_section(
-    view: InspectView<'_>,
-    actions: &[InspectAction<'_>],
-    style: &Style,
-    state: &mut SelectionState,
-) -> Result<Option<usize>> {
-    inspect_saved(&mut Terminal::open(true)?, view, "", actions, style, state)
 }
 
 fn inspect_saved(
@@ -620,7 +603,7 @@ fn menu_with_state(
                 query.push(letter);
                 *cursor = 0;
             }
-            Key::Enter | Key::Tab | Key::Left | Key::Right | Key::Idle => {}
+            Key::Enter | Key::Tab | Key::BackTab | Key::Left | Key::Right | Key::Idle => {}
         }
     }
 }

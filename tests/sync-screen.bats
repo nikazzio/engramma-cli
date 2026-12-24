@@ -77,16 +77,16 @@ teardown() {
 }
 
 @test "app sync shows an absent checkout and previews it without applying" {
-	run_in_terminal 110 '/alpha\n\n\033[D\033\033\033' 'timeout 6 "$SYNC" app sync'
+	run_in_terminal 110 '/alpha\t\n\033[D\033[D\033\033\033' 'timeout 6 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"demo"*"Not here"*"/ alpha · 1 matches"*"Not cloned"*"> [ Sync repo"*"Sync preview"*"Clone · demo/alpha"*"Apply sync to demo/alpha"*"/ alpha · 1 matches"* ]]
+	[[ "$output" == *"demo"*"Not here"*"/ alpha · 1 matches"*"Not cloned"*">[ Sync  s ]"*"Sync preview"*"demo/alpha · Clone"*"Apply sync to demo/alpha"*"/ alpha · 1 matches"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
 @test "app sync applies the selected checkout after reviewing the same preview" {
-	run_in_terminal 110 '\033[B\033[B\033[C\033[B\n\n\033[B\n\033[D\033[D\033\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[C\033[B\t\n\033[C\n\033[D\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Clone · demo/alpha"*"Apply sync to demo/alpha"*"Sync results"* ]]
+	[[ "$output" == *"Sync preview"*"demo/alpha · Clone"*"Apply sync to demo/alpha"*"Sync results"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$WORKSPACE/beta" ]
 }
@@ -104,9 +104,9 @@ teardown() {
 	git -C "$TEST_ROOT/other-computer" commit -qam 'Register gamma'
 	git -C "$TEST_ROOT/other-computer" push -q
 
-	run_in_terminal 120 '\033[B\033[Bs\033[B\n\033[D\033\033' 'timeout 9 "$SYNC" app sync'
+	run_in_terminal 120 '\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Apply sync to demo"*"Scope changed"*"Clone · demo/gamma"*"Apply sync to demo"* ]]
+	[[ "$output" == *"Apply sync to demo"*"Scope changed"*"demo/gamma · Clone"*"Apply sync to demo"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
@@ -146,7 +146,7 @@ teardown() {
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
 	"$SYNC" note demo alpha "Send this note"
 
-	run_in_terminal 110 'aw\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 'aw\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1. Save on this computer · commit 1 file"*"2. Send to remote · push 1 commit"*"Save demo and send to remote"*"Saved on this computer and sent to remote"* ]]
 	[ ! -e "$WORKSPACE" ]
@@ -167,7 +167,7 @@ teardown() {
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	"$SYNC" note demo alpha "Keep this edit local"
 
-	run_in_terminal 110 'ap\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 'ap\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Send 1 saved commit"*"Send to remote · push 1 commit"*"Sent to remote."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
@@ -191,7 +191,7 @@ prepare_rejected_push() {
 
 @test "app retry keeps the sync target visible and returns to the selected repository" {
 	prepare_rejected_push
-	run_in_terminal 55 '\033[B\033[B\033[C\033[Bs\033[B\np\033[B\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
+	run_in_terminal 55 '\033[B\033[B\033[C\033[Bs\033[C\np\033[C\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync results"*"demo/alpha"*"Send the commits of run"*"Archive push confirmed"*"> alpha"* ]]
 	[[ "$output" != *"warning: could not open directory"* && "$output" != *"save --push-only  "* ]]
@@ -200,7 +200,7 @@ prepare_rejected_push() {
 
 @test "sync results can retry a rejected push without repeating the checkout" {
 	prepare_rejected_push
-	run_in_terminal 120 '\033[B\n\033[B\np\033[B\n\033' 'timeout 9 "$SYNC" sync demo --select'
+	run_in_terminal 120 '\033[B\n\033[B\np\033[C\n\033' 'timeout 9 "$SYNC" sync demo --select'
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Sync results"*"Send recorded commits"*"Archive push confirmed"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
@@ -209,10 +209,10 @@ prepare_rejected_push() {
 }
 
 @test "sync results open the exact run log and its summary" {
-	run_in_terminal 120 '\033[B\n\033[B\nl\033[C\033[D\033[D\033[D' 'timeout 8 "$SYNC" sync demo --select'
+	run_in_terminal 120 '\033[B\n\033[B\n/read the log\t\033\033\033' 'timeout 8 "$SYNC" sync demo --select'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync results"*"Open run log"* ]]
-	[[ "$output" == *"Run log"*"Run ID:"*"Scope: demo/alpha"*"Outcome: Completed"* ]]
+	[[ "$output" == *"Sync results"*"Read the log of this run"* ]]
+	[[ "$output" == *"Sync results"*"Run ID:"*"Scope: demo/alpha"*"Outcome: Completed"* ]]
 }
 
 @test "an implicit terminal report falls back without a controlling terminal" {
@@ -236,7 +236,7 @@ prepare_rejected_push() {
 	export TEST_ROOT
 	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
 		{ printf "\n\033[B\n"; for ((i=0; i<100; i++)); do
-			if test -f "$TEST_ROOT/sync-terminal" && grep -q "Open run log" "$TEST_ROOT/sync-terminal"; then
+			if test -f "$TEST_ROOT/sync-terminal" && grep -q "Read the log" "$TEST_ROOT/sync-terminal"; then
 				printf "\003"
 				break
 			fi
@@ -253,7 +253,7 @@ prepare_rejected_push() {
 	export TEST_ROOT
 	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
 		{ printf "\n\033[B\n"; for ((i=0; i<100; i++)); do
-			if test -f "$TEST_ROOT/sync-terminal" && grep -q "Open run log" "$TEST_ROOT/sync-terminal"; then
+			if test -f "$TEST_ROOT/sync-terminal" && grep -q "Read the log" "$TEST_ROOT/sync-terminal"; then
 				kill -INT "$(cat "$TEST_ROOT/eng.pid")"
 				break
 			fi
@@ -291,7 +291,7 @@ exec "$REAL_GIT" "$@"
 GIT
 	chmod +x "$TEST_ROOT/shim/git"
 	export PATH="$TEST_ROOT/shim:$PATH"
-	run_in_terminal 110 'ap\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 'ap\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[[ "$output" == *"push destination changed"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
 	[ "$(git -C "$OTHER" rev-parse HEAD)" = "$initial" ]
@@ -316,7 +316,7 @@ review_archive() {
 		{ printf "aw"; for ((i=0; i<200; i++)); do
 			if grep -q "1. Save on this computer" "$TEST_ROOT/frame" 2>/dev/null; then
 				echo "Unseen text" >>"$NOTES/repo-notes/alpha.md"
-				printf "\033[B\n\033[D\033\033"
+				printf "\033[C\n\033[D\033\033"
 				break
 			fi
 			sleep 0.05
@@ -340,7 +340,7 @@ exec "$REAL_GIT" "$@"
 GIT
 	chmod +x "$TEST_ROOT/shim/git"
 	export PATH="$TEST_ROOT/shim:$PATH"
-	run_in_terminal 160 'aw\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 160 'aw\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Saved on this computer, not sent"*"A file changed while saving."*"To send · 1"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
@@ -356,7 +356,7 @@ GIT
 	[ "$(find "$ENGRAMMA_DIR/.git/objects" -type f | sort)" = "$objects" ]
 	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
 
-	run_in_terminal 120 'al\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 120 'al\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Nothing is sent to"*"Saved on this computer. Not sent to"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 1 ]

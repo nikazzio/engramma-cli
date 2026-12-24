@@ -20,16 +20,18 @@ struct Arguments<'a> {
     area: &'a str,
     message: Option<&'a str>,
     require_push: bool,
-    /// Set only by the app when the branch cannot be sent.
+    /// Commits on this computer and stops there.
     commit_only: bool,
 }
 
 fn arguments<'a>(input: &[&'a str]) -> Result<Arguments<'a>> {
     let mut require_push = false;
+    let mut commit_only = false;
     let mut positionals = Vec::new();
     for &arg in input {
         match arg {
             "--require-push" => require_push = true,
+            "--no-push" => commit_only = true,
             "-n" | "--dry-run" => {
                 return Err(Error::usage(
                     "save",
@@ -45,6 +47,12 @@ fn arguments<'a>(input: &[&'a str]) -> Result<Arguments<'a>> {
             }
             _ => positionals.push(arg),
         }
+    }
+    if require_push && commit_only {
+        return Err(Error::usage(
+            "save",
+            "--require-push and --no-push cannot be combined",
+        ));
     }
     let [area, rest @ ..] = positionals.as_slice() else {
         return Err(Error::usage(
@@ -62,7 +70,7 @@ fn arguments<'a>(input: &[&'a str]) -> Result<Arguments<'a>> {
         area,
         message: rest.first().copied().filter(|message| !message.is_empty()),
         require_push,
-        commit_only: false,
+        commit_only,
     })
 }
 
@@ -178,6 +186,7 @@ fn retry(
             ));
         }
     }
+    crate::picker::phase("Sending the archive branch");
     crate::report::command_title("save --push-only", &config::short(dir), style);
     let mut log = RunLog::start(config);
     log.line("Engramma · save · retry push");
@@ -218,8 +227,7 @@ pub(crate) fn reviewed_workspace(
     config: &Config,
     style: &Style,
 ) -> Result<()> {
-    let mut args = arguments(&[workspace])?;
-    args.require_push = true;
+    let args = arguments(&[workspace, "--require-push"])?;
     reviewed(dir, &args, changes, config, style)
 }
 
@@ -231,8 +239,7 @@ pub(crate) fn reviewed_locally(
     config: &Config,
     style: &Style,
 ) -> Result<()> {
-    let mut args = arguments(&[workspace])?;
-    args.commit_only = true;
+    let args = arguments(&[workspace, "--no-push"])?;
     reviewed(dir, &args, changes, config, style)
 }
 
@@ -245,6 +252,7 @@ fn reviewed(
 ) -> Result<()> {
     let _locked = archive::lock(dir)?;
     let profile = ComputerProfile::load(dir, config, style)?;
+    crate::picker::phase("Comparing the files with the review");
     if &crate::review::snapshot(dir, args.area, &profile.agents)? != changes {
         return Err(Error::fail(
             "Files changed after you opened the review. Nothing was saved or sent. Check them again below.",
@@ -395,6 +403,9 @@ fn save(
         if !app {
             println!(" {}", style.dim(&format!("nothing to save in {area}")));
         }
+        if args.commit_only {
+            return Ok(());
+        }
         if !args.require_push {
             if !git.has_upstream()? {
                 return Ok(());
@@ -414,6 +425,7 @@ fn save(
             .probe(&["rev-parse", "--verify", "HEAD"])?
             .map(|value| String::from_utf8_lossy(&value).trim_end().to_owned())
             .or_else(|| archive_push::empty_tree(&git));
+        crate::picker::phase(format!("Saving {area} on this computer"));
         let mut add = vec!["add", "-A", "--"];
         add.extend_from_slice(&paths);
         if git.run(&add).is_err() || hooks::commit(&git, message, &paths).is_err() {
@@ -446,6 +458,12 @@ fn save(
         ));
     }
     if args.commit_only {
+        if !app {
+            println!(
+                "   not sent · send: {}",
+                style.command("eng save --push-only")
+            );
+        }
         return Ok(());
     }
     if !git.has_upstream()? {
@@ -466,6 +484,7 @@ fn save(
         }
         return Ok(());
     }
+    crate::picker::phase("Sending the archive branch");
     let pushed = archive_push::push(dir, log, memory, &crate::cancellation::Cancellation::new()?)?;
     if courier {
         let message = if pushed.success && pushed.confirmed {

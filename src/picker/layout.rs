@@ -127,7 +127,22 @@ impl Header {
 
     /// Breadcrumb and target, for screens that draw their own facts below.
     pub fn title_rows(&self, height: usize, columns: usize, style: &Style) -> Vec<String> {
-        let title = breadcrumb(&self.title, columns);
+        let path = self.target.as_ref().map(|(workspace, repo)| {
+            let target = repo
+                .as_ref()
+                .map_or_else(|| workspace.clone(), |repo| format!("{workspace} › {repo}"));
+            match self.title.split_once(" › ") {
+                Some((app, screen)) => format!("{app} › {target} › {screen}"),
+                None => format!("{} › {target}", self.title),
+            }
+        });
+        let in_path = path
+            .as_ref()
+            .is_some_and(|path| path.width() + 2 <= columns);
+        let title = match path {
+            Some(path) if in_path => path,
+            _ => breadcrumb(&self.title, columns),
+        };
         let mut rows = Vec::new();
         if let Some(banner) = &self.banner
             && self.tall(height, columns)
@@ -153,7 +168,9 @@ impl Header {
         } else {
             style.title(&title)
         });
+        // Long names get a row of their own, shortened one by one.
         if let Some((name, repo)) = &self.target
+            && !in_path
             && height >= 8
         {
             rows.push(target_line(name, repo.as_deref(), columns, style));
@@ -255,50 +272,53 @@ pub(super) fn painted(line: &[super::Line], columns: usize, style: &Style) -> St
     row
 }
 
+/// A marked row. The highlight follows the focus, the marker stays on the row.
+pub(super) fn list_row(
+    (tone, mark): &super::Line,
+    label: &str,
+    width: usize,
+    active: bool,
+    focused: bool,
+    style: &Style,
+) -> String {
+    if active {
+        let text = fit(&format!("> {mark} {label}"), width);
+        let gap = " ".repeat(width.saturating_sub(text.width()));
+        if focused {
+            style.focus(&format!("{text}{gap}"))
+        } else {
+            style.title(&text)
+        }
+    } else {
+        let label = fit(label, width.saturating_sub(3 + mark.width()));
+        format!("  {} {}", tone(style, mark), style.text(&label))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Pane {
     pub(crate) title: String,
     pub(crate) lines: Vec<super::Line>,
 }
 
-/// Buttons keep their place: facts are shortened first when the panel is small.
-pub(super) fn pane_rows(
-    panes: &[Pane],
-    buttons: Vec<String>,
-    width: usize,
-    height: usize,
-    style: &Style,
-) -> Vec<String> {
-    let reserved = if buttons.is_empty() {
-        0
-    } else {
-        buttons.len() + 2
-    };
-    let room = height.saturating_sub(reserved);
+pub(super) fn pane_rows(panes: &[Pane], width: usize, style: &Style) -> Vec<String> {
     let mut rows = Vec::new();
     for pane in panes {
         if !rows.is_empty() {
-            if rows.len() + 3 > room {
-                break;
-            }
             rows.push(String::new());
         }
-        rows.push(style.title(&fit(&pane.title, width)));
+        if !pane.title.is_empty() {
+            rows.push(style.title(&fit(&pane.title, width)));
+        }
         for (tone, text) in &pane.lines {
+            if text.is_empty() {
+                rows.push(String::new());
+            }
             for part in report::wrap_words(text, width) {
                 rows.push(tone(style, &fit(&part, width)));
             }
         }
     }
-    rows.truncate(room);
-    if !buttons.is_empty() {
-        if room > 0 {
-            rows.push(String::new());
-        }
-        rows.push(style.title("Actions"));
-        rows.extend(buttons);
-    }
-    rows.truncate(height);
     rows
 }
 

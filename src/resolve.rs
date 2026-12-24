@@ -66,6 +66,7 @@ pub(crate) fn run(
         agents: &profile.agents,
         probes: &SshProbes::default(),
         mode: Mode::Check,
+        blocked: &project_destinations::BlockedCheckouts::new(),
         review: (interactive && io::stdin().is_terminal() && io::stdout().is_terminal())
             .then_some(*style),
     };

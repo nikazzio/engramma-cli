@@ -1,18 +1,18 @@
-//! Report shared by Check, Sync and Run history: grouped rows on the left, the
-//! explanation and buttons of the selected row on the right.
+//! Report shared by Check, Sync, Logs, Settings and Help: grouped rows on the left,
+//! the full explanation on the right and the commands of the row in the bar.
 use super::{
     Button, Header, Key, Line, Pane, Terminal, button, draw, fit,
-    layout::{beside, pane_rows, pane_widths},
+    frame::{Areas, Body, Focus, bar, scroll, window},
+    layout::{list_row, pane_rows, pane_widths},
     wait_for_key,
 };
 use crate::{Result, style::Style};
-use unicode_width::UnicodeWidthStr;
 
 pub(crate) struct Finding<A> {
     pub(crate) group: String,
     pub(crate) mark: Line,
     pub(crate) label: String,
-    /// Kept when Tab hides the rows that are fine.
+    /// Kept when the list shows only the rows that need attention.
     pub(crate) attention: bool,
     pub(crate) panes: Vec<Pane>,
     pub(crate) buttons: Vec<Button<A>>,
@@ -22,6 +22,9 @@ pub(crate) struct Report<'a, A> {
     pub(crate) title: &'a str,
     pub(crate) summary: Line,
     pub(crate) findings: Vec<Finding<A>>,
+    /// Commands for the whole report, such as Cancel and Apply. They replace the
+    /// commands of the rows, and the focus starts on the first one.
+    pub(crate) decision: Vec<Button<A>>,
 }
 
 /// Returns the pressed button. The cursor stays valid for the next visit.
@@ -39,29 +42,29 @@ pub(super) fn show<A: Copy>(
     position: &mut usize,
     style: &Style,
 ) -> Result<Option<A>> {
-    let Report {
-        title,
-        summary,
-        findings,
-    } = report;
-    let header = Header::new(title, " ", " ");
+    let findings = &report.findings;
+    let deciding = !report.decision.is_empty();
+    let header = Header::new(report.title, " ", " ");
     let mut previous = Vec::new();
     let mut cursor = *position;
     let mut offset = 0usize;
-    let mut focus: Option<usize> = None;
+    let mut focus = if deciding {
+        Focus::Actions(0)
+    } else {
+        Focus::List
+    };
     let mut filter: Option<String> = None;
-    let mut zoom = false;
     let mut attention_only = false;
+    let mut hint = false;
     let can_filter = findings.iter().any(|finding| finding.attention);
     loop {
         let size @ (height, width) = terminal.size();
         let columns = width.saturating_sub(1);
         let mut rows = header.title_rows(height, columns, style);
-        rows.push((summary.0)(style, &fit(&summary.1, columns)));
+        rows.push((report.summary.0)(style, &fit(&report.summary.1, columns)));
         if height >= 9 {
             rows.push(style.brand_rule(columns));
         }
-        let page = height.saturating_sub(rows.len() + 1).max(1);
         let query = filter.as_deref().unwrap_or("").to_lowercase();
         let matches = findings
             .iter()
@@ -77,10 +80,21 @@ pub(super) fn show<A: Copy>(
         cursor = cursor.min(matches.len().saturating_sub(1));
         let selected = matches.get(cursor).map(|&index| &findings[index]);
         *position = matches.get(cursor).copied().unwrap_or_default();
-        let buttons = selected.map_or(&[][..], |finding| finding.buttons.as_slice());
-        let split = pane_widths(columns).filter(|_| !zoom);
+        let buttons = if deciding {
+            report.decision.as_slice()
+        } else {
+            selected.map_or(&[][..], |finding| finding.buttons.as_slice())
+        };
+        let commands = bar(buttons, focus, height, columns, style);
+        let page = height
+            .saturating_sub(rows.len() + commands.len() + 1)
+            .max(1);
+        // Never accept a decision when its effects have no room on the screen.
+        let enough = !deciding || (page >= 3 && columns >= 24);
 
+        let split = pane_widths(columns);
         let left = split.map_or(columns, |(left, _)| left);
+        let right = split.map_or(columns, |(_, right)| right);
         let mut list = Vec::new();
         let mut line_of_cursor = 0;
         let mut group = "";
@@ -91,169 +105,150 @@ pub(super) fn show<A: Copy>(
             )));
         }
         if attention_only {
-            list.push(style.title(&fit("Attention only · Tab shows all", left)));
+            list.push(style.title(&fit("Attention only · ! shows all", left)));
         }
-        for (position, &index) in matches.iter().enumerate() {
-            let finding = &findings[index];
+        for (index, &finding) in matches.iter().enumerate() {
+            let finding = &findings[finding];
             if finding.group != group {
                 group = &finding.group;
                 list.push(style.title(&fit(group, left)));
             }
-            let (tone, mark) = &finding.mark;
-            if position == cursor {
+            if index == cursor {
                 line_of_cursor = list.len();
-                let text = fit(&format!("> {mark} {}", finding.label), left);
-                let gap = " ".repeat(left.saturating_sub(text.width()));
-                list.push(if focus.is_none() {
-                    style.focus(&format!("{text}{gap}"))
-                } else {
-                    style.text(&text)
-                });
-            } else {
-                let label = fit(&finding.label, left.saturating_sub(4));
-                list.push(format!("  {} {}", tone(style, mark), style.text(&label)));
             }
+            list.push(list_row(
+                &finding.mark,
+                &finding.label,
+                left,
+                index == cursor,
+                focus == Focus::List,
+                style,
+            ));
         }
         let first = (line_of_cursor + 1).saturating_sub(page);
-        let list = list.into_iter().skip(first).take(page).collect::<Vec<_>>();
+        let list = list.into_iter().skip(first).take(page).collect();
 
-        let pane_width = split.map_or(columns, |(_, right)| right);
-        let mut full = 0;
-        let mut pane = |room: usize, actions: Vec<String>| {
-            let Some(finding) = selected else {
-                return Vec::new();
-            };
-            let reserved = if actions.is_empty() {
-                0
-            } else {
-                actions.len() + 2
-            };
-            let body = pane_rows(&finding.panes, Vec::new(), pane_width, usize::MAX, style);
-            let room = room.saturating_sub(reserved);
-            full = body.len();
-            offset = offset.min(full.saturating_sub(room));
-            let mut shown = body.into_iter().skip(offset).take(room).collect::<Vec<_>>();
-            if !actions.is_empty() {
-                shown.extend([String::new(), style.title("Actions")]);
-                shown.extend(actions);
-            }
-            shown
+        // The first panel title stays visible while the text scrolls.
+        let mut panes = selected.map_or_else(Vec::new, |finding| finding.panes.clone());
+        let title = panes
+            .first_mut()
+            .map(|pane| std::mem::take(&mut pane.title));
+        let body = pane_rows(&panes, right, style);
+        let areas = Areas {
+            detail: selected.is_some() && (split.is_none() || body.len() >= page),
+            actions: buttons.len(),
+            first_action: if deciding { 0 } else { button::first(buttons) },
         };
-        if zoom {
-            rows.extend(pane(page, Vec::new()));
-        } else if split.is_some() {
-            let pane = pane(page, button::rows(buttons, focus, pane_width, style));
-            for index in 0..page {
-                rows.push(beside(
-                    list.get(index).map_or("", String::as_str),
-                    left,
-                    pane.get(index).map_or("", String::as_str),
-                    style,
-                ));
-            }
-        } else if let Some(index) = focus {
-            rows.push(style.title("Actions"));
-            let skip = (index + 2).saturating_sub(page);
-            rows.extend(
-                button::rows(buttons, focus, columns, style)
-                    .into_iter()
-                    .skip(skip),
-            );
-        } else {
-            rows.extend(list);
+        if (focus == Focus::Detail && !areas.detail)
+            || matches!(focus, Focus::Actions(index) if index >= buttons.len())
+        {
+            focus = Focus::List;
         }
+        let detail = window(title, &body, &mut offset, page, right, focus, style);
+        Body {
+            list,
+            detail,
+            split,
+            focus,
+            page,
+            style,
+        }
+        .render(&mut rows);
+        rows.extend(commands);
         rows.truncate(height.saturating_sub(1).max(1));
         rows.resize(height.saturating_sub(1), String::new());
-        let keys = buttons
-            .iter()
-            .map(|button| button.key)
-            .collect::<Vec<_>>()
-            .join("/");
-        rows.push(style.dim(&fit(
-            &if zoom {
-                "↑↓ Scroll · ← Back".to_owned()
-            } else if focus.is_some() {
-                "↑↓ Choose · Enter Run · ← Back".into()
-            } else if filter.is_some() {
-                "Enter Actions · Esc Clear filter".into()
-            } else if buttons.is_empty() {
-                "↑↓ Results · Enter Full text · Tab Attention only · / Find · ← Back".into()
+        let footer = if !enough {
+            "Enlarge the terminal to continue · Esc Cancel".to_owned()
+        } else if hint {
+            "Enter runs a command from the bar. Press Tab to reach it.".into()
+        } else if filter.is_some() && focus == Focus::List {
+            format!("{} · Esc Clear filter", areas.hint(focus))
+        } else if focus == Focus::List {
+            let attention = if can_filter {
+                " · ! Attention only"
             } else {
-                format!(
-                    "↑↓ Results · Enter Actions · {keys} Shortcuts · → Full text · Tab Attention only · / Find · ← Back"
-                )
-            },
-            columns,
-        )));
+                ""
+            };
+            format!(
+                "↑↓ Move · {} · ← Back · / Find{attention}",
+                areas.hint(focus)
+            )
+        } else {
+            areas.hint(focus).into()
+        };
+        rows.push(style.dim(&fit(&footer, columns)));
         rows.truncate(height);
         draw(&mut terminal.file, &mut previous, rows)?;
         let key = wait_for_key(terminal, size)?;
         if matches!(key, Key::Idle) {
             continue;
         }
-        if zoom {
-            match key {
-                Key::Left | Key::Cancel => zoom = false,
-                Key::Up => offset = offset.saturating_sub(1),
-                Key::Down => offset = (offset + 1).min(full),
-                Key::PageUp | Key::Home => offset = 0,
-                Key::PageDown | Key::End => offset = full,
-                _ => {}
-            }
-            continue;
+        hint = false;
+        if deciding && matches!(key, Key::Cancel) {
+            return Ok(None);
         }
-        if let Some(index) = focus {
-            match key {
-                Key::Left | Key::Cancel => focus = None,
-                Key::Enter | Key::Right => return Ok(Some(buttons[index].action)),
-                _ => {
-                    if let Some(action) = button::pressed(buttons, &key) {
-                        return Ok(Some(action));
-                    }
-                    focus = Some(button::moved(index, buttons.len(), &key));
-                }
-            }
-            continue;
-        }
-        if let Some(text) = &mut filter {
-            match key {
+        if focus == Focus::List
+            && let Some(text) = &mut filter
+        {
+            let edited = match key {
                 Key::Text(letter) => {
                     text.push(letter);
-                    cursor = 0;
-                    continue;
+                    true
                 }
                 Key::Backspace => {
                     text.pop();
-                    cursor = 0;
-                    continue;
+                    true
                 }
                 Key::Left | Key::Cancel | Key::Clear => {
                     filter = None;
-                    cursor = 0;
-                    continue;
+                    true
                 }
-                _ => {}
+                _ => false,
+            };
+            if edited {
+                cursor = 0;
+                offset = 0;
+                continue;
             }
         } else if let Some(action) = button::pressed(buttons, &key) {
             return Ok(Some(action));
         }
-        offset = 0;
+        if let (Focus::Actions(index), Key::Enter) = (focus, &key) {
+            if enough {
+                return Ok(Some(buttons[index].action));
+            }
+            continue;
+        }
+        if areas.travel(&mut focus, &key) {
+            continue;
+        }
+        if focus == Focus::Detail {
+            scroll(&mut offset, page, &key);
+            continue;
+        }
+        let before = cursor;
         match key {
             Key::Left | Key::Cancel => return Ok(None),
+            Key::Enter => hint = !buttons.is_empty(),
+            Key::Help => crate::help::open(report.title, style)?,
             Key::Up => cursor = cursor.saturating_sub(1),
             Key::Down => cursor += 1,
             Key::PageUp => cursor = cursor.saturating_sub(page),
             Key::PageDown => cursor += page,
             Key::Home => cursor = 0,
             Key::End => cursor = matches.len().saturating_sub(1),
-            Key::Enter if !buttons.is_empty() => focus = Some(button::first(buttons)),
-            Key::Right | Key::Enter if selected.is_some() => zoom = true,
-            Key::Tab if can_filter => {
+            Key::Text('!') if can_filter => {
                 attention_only = !attention_only;
                 cursor = 0;
             }
             Key::Text('/') => filter = Some(String::new()),
             _ => {}
+        }
+        if matches!(key, Key::Help) {
+            previous.clear();
+        }
+        if cursor != before {
+            offset = 0;
         }
     }
 }

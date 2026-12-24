@@ -1,13 +1,14 @@
+//! Running operation: the steps done so far, the current one and its progress.
 use super::{
-    InspectAction, InspectView,
+    InspectView,
     findings::Report,
     inspect_menu,
-    layout::Header,
-    layout::fit,
+    layout::{Header, fit},
     terminal::{Terminal, draw, terminal_size},
 };
 use crate::{Result, style::Style};
 use std::{
+    cell::RefCell,
     fs::File,
     sync::{
         Arc, Mutex,
@@ -16,21 +17,118 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+
+struct Step {
+    name: String,
+    detail: String,
+    started: Instant,
+    elapsed: Option<Duration>,
+}
+
+#[derive(Default)]
+struct Steps {
+    list: Vec<Step>,
+    count: Option<(usize, usize)>,
+}
+
 #[derive(Clone, Default)]
-pub(crate) struct ScanProgress(Arc<Mutex<String>>);
+pub(crate) struct ScanProgress(Arc<Mutex<Steps>>);
 
 impl ScanProgress {
+    /// Text before the first dot names the step. The rest describes its progress.
     pub(crate) fn phase(&self, phase: String) {
-        if let Ok(mut current) = self.0.lock() {
-            *current = phase;
+        let Ok(mut steps) = self.0.lock() else {
+            return;
+        };
+        let (name, detail) = phase.split_once(" · ").unwrap_or((&phase, ""));
+        if let Some(last) = steps.list.last_mut() {
+            if last.name == name {
+                last.detail = detail.into();
+                return;
+            }
+            last.elapsed = Some(last.started.elapsed());
+        }
+        steps.list.push(Step {
+            name: name.into(),
+            detail: detail.into(),
+            started: Instant::now(),
+            elapsed: None,
+        });
+    }
+
+    pub(crate) fn count(&self, done: usize, total: usize) {
+        if let Ok(mut steps) = self.0.lock() {
+            steps.count = (total > 0).then_some((done, total));
         }
     }
 
-    fn current(&self) -> String {
-        self.0
-            .lock()
-            .map_or_else(|_| String::new(), |phase| phase.clone())
+    fn rows(&self, height: usize, columns: usize, marker: char, style: &Style) -> Vec<String> {
+        let Ok(steps) = self.0.lock() else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        if let Some((done, total)) = steps.count {
+            let width = columns.saturating_sub(12).min(40);
+            let filled = done.min(total) * width / total;
+            let (full, empty) = if style.ascii_icons() {
+                ("#", ".")
+            } else {
+                ("━", "─")
+            };
+            rows.push(format!(
+                "{}{} {}",
+                style.ok(&full.repeat(filled)),
+                style.rule(&empty.repeat(width - filled)),
+                style.text(&format!("{done}/{total}"))
+            ));
+            rows.push(String::new());
+        }
+        let room = height.saturating_sub(rows.len()).max(1);
+        for step in steps
+            .list
+            .iter()
+            .skip(steps.list.len().saturating_sub(room))
+        {
+            let seconds = step
+                .elapsed
+                .unwrap_or_else(|| step.started.elapsed())
+                .as_secs_f64();
+            if step.elapsed.is_some() {
+                let time = format!("  {seconds:.1}s");
+                rows.push(format!(
+                    "{} {}{}",
+                    style.ok(style.ok_icon()),
+                    style.text(&fit(&step.name, columns.saturating_sub(time.len() + 2))),
+                    style.dim(&time)
+                ));
+            } else {
+                let detail = if step.detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", step.detail)
+                };
+                rows.push(style.cyan(&fit(
+                    &format!("{marker} {}{detail}  {seconds:.0}s", step.name),
+                    columns,
+                )));
+            }
+        }
+        rows
     }
+}
+
+thread_local! {
+    static ACTIVE: RefCell<Option<ScanProgress>> = const { RefCell::new(None) };
+}
+
+/// Names the current step for the open progress screen. The CLI prints its own
+/// messages, so there this has no effect.
+pub(crate) fn phase(text: impl Into<String>) {
+    ACTIVE.with_borrow(|active| {
+        if let Some(progress) = active {
+            progress.phase(text.into());
+        }
+    });
 }
 
 pub(crate) struct ScanBrowser {
@@ -50,7 +148,8 @@ impl ScanBrowser {
         let mut file = terminal.file.try_clone()?;
         let header = Header::new(title, &scope, "Scanning");
         let progress = ScanProgress::default();
-        progress.phase("Preparing workspace information".into());
+        progress.phase("Preparing".into());
+        ACTIVE.set(Some(progress.clone()));
         let observer = progress.clone();
         let style = *style;
         let (stop, receiver) = mpsc::channel();
@@ -85,34 +184,10 @@ impl ScanBrowser {
     }
 
     fn finish_scan(&mut self) {
+        ACTIVE.set(None);
         if let Some((stop, worker)) = self.worker.take() {
             let _ = stop.send(());
             let _ = worker.join();
-        }
-    }
-
-    pub(crate) fn inspect(self, view: InspectView<'_>, style: &Style) -> Result<()> {
-        self.inspect_links(view, "", &[], style).map(|_| ())
-    }
-
-    /// Shows the effects of a write. Details open the full report and come back.
-    pub(crate) fn plan<A: Copy>(
-        mut self,
-        plan: &super::plan::Plan<'_>,
-        details: &Report<'_, A>,
-        style: &Style,
-    ) -> Result<bool> {
-        use super::plan::{Choice, show};
-        self.finish_scan();
-        self.terminal.enable_raw_input()?;
-        loop {
-            match show(&mut self.terminal, plan, style)? {
-                Choice::Cancel => return Ok(false),
-                Choice::Apply => return Ok(true),
-                Choice::Details => {
-                    super::findings::show(&mut self.terminal, details, &mut 0, style)?;
-                }
-            }
         }
     }
 
@@ -130,18 +205,12 @@ impl ScanBrowser {
         }
     }
 
-    pub(crate) fn inspect_links(
-        mut self,
-        view: InspectView<'_>,
-        title: &str,
-        actions: &[InspectAction<'_>],
-        style: &Style,
-    ) -> Result<Option<usize>> {
+    pub(crate) fn inspect(mut self, view: InspectView<'_>, style: &Style) -> Result<()> {
         self.finish_scan();
         self.terminal.enable_raw_input()?;
-        match inspect_menu(&mut self.terminal, view, title, actions, style) {
-            Err(error) if error.code == 130 => Ok(None),
-            result => result,
+        match inspect_menu(&mut self.terminal, view, "", &[], style) {
+            Err(error) if error.code == 130 => Ok(()),
+            result => result.map(|_| ()),
         }
     }
 }
@@ -167,20 +236,33 @@ fn scan_rows(
         height,
         columns,
         style,
-        &format!("Scanning · {}s", started.elapsed().as_secs()),
+        &format!("Running · {}s", started.elapsed().as_secs()),
     );
-    let first = rows.len();
+    let marker = if animate {
+        crate::activity::spinner(style, frame)
+    } else {
+        '·'
+    };
+    let room = height.saturating_sub(rows.len() + 1);
+    rows.extend(scan.rows(room, columns, marker, style));
     rows.resize(height, String::new());
-    if let Some(row) = rows.get_mut(first) {
-        let marker = if animate {
-            crate::activity::spinner(style, frame)
-        } else {
-            '·'
-        };
-        *row = style.cyan(&fit(&format!("{marker} {}", scan.current()), columns));
-    }
-    if height > first + 1 {
-        rows[height - 1] = style.dim(&fit("Ctrl+C cancel", columns));
-    }
+    rows[height - 1] = style.dim(&fit("Ctrl+C cancel", columns));
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_phases_update_one_step() {
+        let progress = ScanProgress::default();
+        for phase in ["studio · 0/3 repos", "studio · 1/3 repos", "Archive · push"] {
+            progress.phase(phase.into());
+        }
+        let steps = progress.0.lock().unwrap();
+        assert_eq!(steps.list.len(), 2);
+        assert_eq!(steps.list[0].detail, "1/3 repos");
+        assert!(steps.list[0].elapsed.is_some() && steps.list[1].elapsed.is_none());
+    }
 }

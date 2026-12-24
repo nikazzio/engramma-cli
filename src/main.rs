@@ -40,8 +40,10 @@ mod project_destinations;
 mod project_progress;
 mod project_sync;
 mod prune;
+mod receive;
 mod release_package;
 mod removed_links;
+mod repair;
 mod repo_state;
 mod report;
 mod repository_context;
@@ -273,6 +275,7 @@ impl<'a> Options<'a> {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
                     "--all" if command == "config" => {}
+                    "-p" | "--patch" if command == "diff" => {}
                     "--ids" | "-v" | "--verbose" if command == "log" => {}
                     "--short" => {
                         return Err(Error::usage(command, "--short only works with status"));
@@ -316,6 +319,8 @@ impl<'a> Options<'a> {
                 self.non_interactive,
                 self.json,
             ),
+            "repair" => repair::run(self.directory, args, &config, &style),
+            "receive" => receive::run(self.directory, args, &config, &style),
             "resolve" => resolve::run(
                 self.directory,
                 args,
@@ -423,7 +428,13 @@ impl<'a> Options<'a> {
                 Ok(())
             }
             "diff" | "changes" => {
-                let [workspace] = args else {
+                let patch = args.iter().any(|arg| matches!(*arg, "-p" | "--patch"));
+                let names = args
+                    .iter()
+                    .copied()
+                    .filter(|arg| !arg.starts_with('-'))
+                    .collect::<Vec<_>>();
+                let [workspace] = names[..] else {
                     return Err(Error::usage(
                         command,
                         format!("Invalid number of arguments for eng {command}"),
@@ -436,9 +447,11 @@ impl<'a> Options<'a> {
                     None
                 };
                 let profile = profile::ComputerProfile::load(&dir, &config, &style)?;
-                review::validate_workspace(&dir, command, workspace)?;
+                if command != "diff" || workspace != "global" {
+                    review::validate_workspace(&dir, command, workspace)?;
+                }
                 if command == "diff" {
-                    review::diff(&dir, workspace, &profile.agents, &style)
+                    review::diff(&dir, workspace, &profile.agents, patch, &style)
                 } else {
                     review::changes(&dir, &profile.archive_key, workspace, &style)
                 }

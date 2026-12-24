@@ -21,14 +21,14 @@ Show
 Sleep 2500ms
 Screenshot docs/assets/engramma-app.png
 
-# Open the workspace and move to the buttons of one repository.
+# Open the workspace and move to the commands of one repository.
 Down@350ms 5
 Sleep 800ms
 Right
 Sleep 800ms
 Down@350ms 2
 Sleep 1500ms
-Enter
+Tab
 Sleep 1500ms
 
 # Read the effects of a sync, then leave without applying it.
@@ -36,7 +36,7 @@ Type "s"
 Wait+Screen@30s /Apply sync to studio\/storefront/
 Sleep 3500ms
 Screenshot docs/assets/engramma-sync-preview.png
-Down
+Right
 Sleep 1500ms
 Escape
 Wait+Screen@30s /Esc Quit/

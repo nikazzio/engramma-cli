@@ -6,19 +6,43 @@ Inside a registered checkout, the app opens with that repository selected. Engra
 
 ## Move and run commands
 
+Every screen has the same parts: a list on the left, its details on the right and a command bar below. The breadcrumb names the selected workspace and repository. Narrow windows show the list or the details, one at a time.
+
 | Key | Effect |
 |---|---|
-| Up, Down | Move the `>` marker |
-| Right, Left | Open or close a workspace, or go back |
-| Enter | Focus the buttons of the selected row, then run the chosen one |
+| Up, Down | Move the `>` marker, or scroll the details |
+| Tab, Shift+Tab | Go to the details, the command bar and back to the list |
+| Right | Open a workspace. On other rows, go to the next part |
+| Left, Esc | Go back. On the dashboard, press Esc twice to quit |
+| Enter | Run the chosen command. In the tree, open or close a workspace |
 | `s` `c` `a` | Sync, check or review the archive for the selected row |
 | `f` | Refresh the archive state from its remote |
 | `r` | Scan local checkouts again |
-| `/` | Find a workspace or repository, including closed ones |
+| `/` | Find a row, including repositories in closed workspaces |
+| `!` | In a report, show only what needs attention |
 | `?` | Help |
-| Esc | Go back. On the dashboard, press it twice to quit |
 
-Every button shows its shortcut. An arrow marks the suggested next step and gives the reason, such as `← 2 files to save`. That button has the focus first. Select a workspace to target all its repositories. **All local workspaces** skips absent ones, and its check includes this computer.
+Each command shows its shortcut. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **All local workspaces** skips absent ones, and its check includes this computer.
+
+## The same commands in the shell
+
+The app and the CLI run the same operations on the same files.
+
+| In the app | In the shell |
+|---|---|
+| Check | `eng check <ws> [--repo <repo>]` |
+| Sync, before you apply | `eng sync <ws> [--repo <repo>] --dry-run` |
+| Apply sync | `eng sync <ws> [--repo <repo>]` |
+| Use registered address | `eng repair <ws> <repo>` |
+| Archive differences | `eng diff <ws> --patch` |
+| Save and send | `eng save <ws> --require-push` |
+| Save here only | `eng save <ws> --no-push` |
+| Send saved commits | `eng save --push-only` |
+| Refresh state | `eng receive --dry-run` |
+| Receive | `eng receive` |
+| Logs | `eng log browse` |
+
+After a sync, the app also repeats the check for the same target. In the shell, run `eng check`.
 
 ## Read the state at a glance
 
@@ -33,7 +57,7 @@ Every button shows its shortcut. An arrow marks the suggested next step and give
 
 In a window with at least 24 rows and 76 columns, the header of every screen shows where the archive is on this computer, its remote repository and branch, and what is waiting to be saved, sent or received. `as of 2 days ago` is the age of the last successful refresh.
 
-At 76 columns or wider, a panel on the right shows the facts for the selected row: checkout changes, archive files to save, and the latest recorded check and sync. Narrow terminals show the details below the list when they fit, and the buttons in place of the list. Repository counts use local Git references. ASCII icons are available in Settings.
+At 76 columns or wider, the details show the facts for the selected row: checkout changes, archive files to save, and the latest recorded check and sync. Repository counts use local Git references. ASCII icons are available in Settings.
 
 ## Save, send and sync
 
@@ -44,7 +68,7 @@ The archive is a Git repository on this computer with a copy on its remote, such
 | Save | commit | This computer only |
 | Send | push | The archive remote, for your other computers |
 | Receive | fetch and fast-forward | From the remote to this computer |
-| Refresh state | fetch | Updates the counts. Files and commits stay as they are |
+| Refresh | fetch | Updates the counts. Files and commits stay as they are |
 
 | Action | Contacts the remote | Changes files or commits |
 |---|---|---|
@@ -52,7 +76,8 @@ The archive is a Git repository on this computer with a copy on its remote, such
 | `f` Refresh state | Archive only | No |
 | `s` before you apply | No | No |
 | Apply sync | Archive and selected repositories | Receives, updates code, saves and sends |
-| Save on this computer only | No | One commit in the local archive |
+| Receive the archive | Archive only | Fast-forwards the archive. Project code stays as it is |
+| Save here only | No | One commit in the local archive |
 | Save and send | Archive only | One commit, then a push of the archive branch |
 | Send saved commits | Archive only | Pushes existing commits. Later edits stay local |
 
@@ -60,18 +85,21 @@ If a refresh fails, the previous state and its age stay on screen.
 
 ## Try the app on sample data
 
-From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive.
+From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
 
 ## Review the archive
 
-Press `a`. The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared configuration. The panel shows the previous text beside the current one. Narrow panels use one column. Press Right to give the difference the whole window.
+Press `a`. The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared configuration. The details show the previous text beside the current one. Narrow panels use one column.
 
 The buttons act on the area of the selected file, such as one workspace or the shared configuration:
 
 - **Save and send** commits the files here and pushes the archive branch. The branch can include earlier commits from other workspaces.
-- **Save on this computer only** commits the files and stops there.
+- **Save here only** commits the files and stops there.
 - **Send saved commits** pushes what you committed earlier.
+- **Receive** updates the whole archive on this computer without touching project code. It is available when the remote has new commits and this computer has none to send.
 - **Refresh state** updates the remote counts.
+
+While an operation runs, the screen lists its steps. When it ends, the **Last operation** row holds its log.
 
 Engramma saves exactly what you reviewed. If a file changes after you open the review, nothing is saved or sent, and the list shows the new text. If a file changes during the commit itself, the commit stays on this computer and is not sent. If a delivery fails, the commit also stays here and the message says so. Files outside workspaces and the shared configuration are listed, and you commit them with Git.
 
@@ -84,12 +112,14 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 ## Sync a workspace or repository
 
 1. Select the target and press `s`.
-2. Read the numbered steps: receive the archive, update the code, save the archive here, send it. **Show details** or Tab opens the full report. A missing repository is cloned from its configured remote.
+2. Read the numbered steps in the list: receive the archive, update the code, save the archive here, send it. Select a row for its details.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
-If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. A blocked sync has no apply button. After you close the results, the app checks the same target again and shows both outcomes on the dashboard.
+A repository that points to an unexpected address is skipped, and the others go on. **Fix address** corrects it from the same screen. When it is the only target, the sync starts after the correction.
 
-The results list one row per repository and one for the archive delivery. `l` opens the run log. After a rejected push, `p` sends the recorded commits again. If Sync offers local branch cleanup, Space selects branches and Enter opens a confirmation. Esc keeps the branches.
+If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. After you close the results, the app checks the same target again and shows both outcomes on the dashboard.
+
+The results list one row per repository and one for the archive delivery. The last row holds the log. After a rejected push, `p` sends the recorded commits again. If Sync offers local branch cleanup, Space selects branches and Enter opens a confirmation. Esc keeps the branches.
 
 ![Select a repository, read the numbered effects of a sync, then compare archive files side by side.](assets/engramma-app.gif)
 
@@ -101,21 +131,24 @@ The results list one row per repository and one for the archive delivery. `l` op
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or open **Check this computer** from the dashboard. A check reads local data only. The results are grouped by severity, and the last group lists what passed. Press `/` to find a result, Tab to hide what is fine, and Right to read the full text.
+Select a workspace or repository and press `c`, or open **Check this computer** from the dashboard. A check reads local data only. The results are grouped by severity, and the last groups list what passed and the log.
 
-The panel separates what the app can do from what is left to you:
+Each finding explains the problem and how to solve it:
 
-- **Actions** run in the app. A missing repository offers **Sync**, unsaved archive files offer **Review archive**, and a recorded push failure that still matches offers **Send recorded commits**. Writes ask for confirmation.
-- **Manual step** shows a command or an instruction to follow outside the app.
-- **Check again** repeats the check. The app also repeats it after an action.
+- **Sync solves this.** The **Sync** command repairs it: a missing clone, link, note or Git exclusion.
+- **It needs a decision.** For a checkout that points to another address, **Use registered address** corrects it after verifying that both addresses hold the same project.
+- **It needs a change from you.** The details show the command or the file to edit.
+- **Work that exists only here.** Uncommitted files and local branches stay as they are until you save or push them.
+
+**Check again** repeats the check. The app also repeats it after an action.
 
 Use `eng status` for direct CLI status. [Check and status commands](commands.md#inspect)
 
-Open **Run history** or run `eng app log`. Runs are grouped by day, and the panel shows the summary, any warnings and the log. Press Right for the full text. If a push failed, `p` sends the same commits without repeating the sync. From the CLI, list IDs with `eng log browse --ids`, read one with `eng log <id>`, or retry its failed push with `eng save --push-only --run <id>`. [Logs and troubleshooting](commands.md#read-the-log) · [Troubleshooting guide](troubleshooting.md)
+Open **Logs** or run `eng app log`. Runs are grouped by day. The details show the summary, any warnings and the full log. Press Tab to scroll them. If a push failed, `p` sends the same commits without repeating the sync. From the CLI, list IDs with `eng log browse --ids`, read one with `eng log <id>`, or retry its failed push with `eng save --push-only --run <id>`. [Logs and troubleshooting](commands.md#read-the-log) · [Troubleshooting guide](troubleshooting.md)
 
 ## Settings
 
-Open **Settings** to see effective values and their sources. In **Appearance & output**, select **theme** or **icons**, choose a value, then preview and save the preference. Use **Reset to default** to remove the local override. An environment variable can still take precedence. [Configuration](configuration.md)
+Open **Settings** to see effective values and their sources. Select **theme** or **icons**, press `e`, choose a value, then preview and save the preference. Use **Reset to default** to remove the local override. An environment variable can still take precedence. [Configuration](configuration.md)
 
 ## Find context and add notes
 

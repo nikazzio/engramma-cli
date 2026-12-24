@@ -24,7 +24,7 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 
 | Message | What to check |
 |---|---|
-| `different origin` | Compare the checkout’s fetch URL with its manifest entry. Sync leaves the selected projects in place. |
+| `different origin` | The checkout points to another address, so sync skips it and updates the others. Run `eng repair <ws> <repo>` when it is the same project. Move the folder elsewhere when it is another one, then sync to clone. Correct `repos.txt` when the registered address is wrong. |
 | `contested destination` | Read the reported owners and [correct the destination](archive-format.md#destination-checks). |
 | `local file differs from engramma's` | Compare the local and archive copies. Keep needed changes before replacing the local copy. |
 | `adoption interrupted` | Look at the saved original. Restore it to the path reported before retrying. |

@@ -61,7 +61,16 @@ git -C "$HOME/workspace/platform/gateway" fetch -q
 git -C "$HOME/workspace/platform/worker" remote set-url origin https://example.com/other/worker.git
 mkdir -p "$HOME/workspace/labs"
 
-if [[ "$mode" == diverged ]]; then
+if [[ "$mode" == incoming ]]; then
+	touch "$DEMO/remote.git/hooks/rejected-once"
+	git -C "$archive" push -q
+	git clone -q "$DEMO/remote.git" "$DEMO/desktop"
+	printf '# Gateway\n\nRestart it after a certificate change.\nThe staging certificate expires in March.\n' >"$DEMO/desktop/workspaces/platform/repo-notes/gateway.md"
+	commit "$DEMO/desktop" "Edit from the desktop"
+	git -C "$DEMO/desktop" push -q
+	rm "$DEMO/remote.git/hooks/rejected-once"
+	git -C "$archive" fetch -q
+elif [[ "$mode" == diverged ]]; then
 	git clone -q "$DEMO/remote.git" "$DEMO/desktop"
 	printf '# Storefront\n\nStaging uses port 7070.\nDeploy on Friday.\nAsk the design team before changing the checkout page.\n' >"$DEMO/desktop/workspaces/studio/repo-notes/storefront.md"
 	commit "$DEMO/desktop" "Edit from the desktop"

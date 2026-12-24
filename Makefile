@@ -21,7 +21,8 @@ rust-cli:
 endif
 
 # Opens this checkout's terminal app on sample data in a temporary home.
-# make app SAMPLE=diverged starts with new commits on both sides of the archive.
+# SAMPLE=incoming starts with a commit to receive, SAMPLE=diverged with new
+# commits on both sides of the archive.
 SAMPLE ?=
 app:
 	cargo build --locked

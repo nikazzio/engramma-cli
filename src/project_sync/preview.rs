@@ -3,7 +3,7 @@ use crate::{
     Result,
     archive_overview::Overview,
     config::{self, ProjectRepository},
-    picker::{Button, Finding, Line, Pane, ScanBrowser, TextStyle, findings::Report, plan::Plan},
+    picker::{Button, Finding, Line, Pane, ScanBrowser, TextStyle, findings::Report},
     style::Style,
     workspace_checks::{Audit, Notice},
 };
@@ -207,22 +207,25 @@ pub(super) struct Preview {
 
 pub(super) struct Target<'a> {
     pub(super) name: &'a str,
-    pub(super) files: Vec<Line>,
+    pub(super) files: Vec<(TextStyle, &'static str, String)>,
     pub(super) overview: &'a Overview,
+    /// Nothing in the selection can be synced.
     pub(super) blocked: bool,
+    /// First checkout whose address can be corrected from here.
+    pub(super) repair: Option<&'a str>,
     pub(super) changed: bool,
-}
-
-/// What the user can do after a real sync.
-pub(super) struct Outcome {
-    pub(super) log: bool,
-    pub(super) retry: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Choice {
-    Log,
     Retry,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Decision {
+    Cancel,
+    Apply,
+    Repair,
 }
 
 impl Preview {
@@ -276,10 +279,12 @@ impl Preview {
                     "No checkout change indicated by the local references.".into(),
                 ));
             }
-            lines.push((
-                Style::dim,
-                "A real sync checks the remote for updates.".into(),
-            ));
+            if action != Action::Blocked {
+                lines.push((
+                    Style::dim,
+                    "A real sync checks the remote for updates.".into(),
+                ));
+            }
         }
         for item in context() {
             append_notice(&mut lines, item, self.verbose);
@@ -395,178 +400,191 @@ impl Preview {
         )
     }
 
-    /// Code, archive and remote effects on one screen, followed by the buttons.
+    /// The effects in the order they happen. The decision covers all of them.
     pub(super) fn confirm(
         &self,
         browser: ScanBrowser,
         scope: &str,
         target: &Target<'_>,
         style: &Style,
-    ) -> Result<bool> {
-        let blocked = self.totals.contains_key(&Action::Blocked) || target.blocked;
-        let mut code = Vec::new();
-        for workspace in &self.workspaces {
-            if workspace.attention || workspace.repos.is_empty() {
-                code.push((
-                    if workspace.attention {
-                        Style::warn
-                    } else {
-                        Style::dim as TextStyle
-                    },
-                    format!("Workspace · {}", workspace.name),
-                ));
-            }
-            code.extend(workspace.repos.iter().map(|repo| {
-                (
-                    repo.action.tone(),
-                    format!(
-                        "{} {} · {}",
-                        repo.action.icon(style),
-                        repo.action.label(),
-                        repo.place
-                    ),
-                )
-            }));
-        }
-        const SHOWN: usize = 6;
-        let shorten = |lines: &mut Vec<Line>| {
-            if lines.len() > SHOWN {
-                let more = lines.len() + 1 - SHOWN;
-                lines.truncate(SHOWN - 1);
-                lines.push((Style::dim, format!("+ {more} more in Details")));
-            }
-        };
-        shorten(&mut code);
-        let mut files = target.files.clone();
-        let save = files.len();
-        shorten(&mut files);
+    ) -> Result<Decision> {
         let host = target.overview.host();
         let (ahead, behind) = target
             .overview
             .branch
             .as_ref()
             .map_or((0, 0), |branch| (branch.ahead, branch.behind));
-        let known = if behind > 0 {
-            format!("{} known", plural(behind, "commit"))
-        } else {
-            "nothing new known".into()
+        let remote = target.overview.branch.is_some();
+        let save = target.files.len();
+        let mut step = 0;
+        let mut group = |title: String| {
+            step += 1;
+            format!("{step}. {title}")
         };
+        let row = |group: String, mark: Line, label: String, lines: Vec<Line>| Finding {
+            group,
+            mark,
+            label: label.clone(),
+            attention: false,
+            panes: vec![Pane {
+                title: label,
+                lines,
+            }],
+            buttons: Vec::new(),
+        };
+        let mut findings = Vec::new();
+        if remote {
+            let (tone, label): (TextStyle, String) = if behind > 0 {
+                (
+                    Style::cyan,
+                    format!("{} known to arrive", plural(behind, "commit")),
+                )
+            } else {
+                (Style::dim, "Nothing new known".into())
+            };
+            findings.push(row(
+                group(format!("Receive the archive from {host} · pull")),
+                (tone, style.behind().into()),
+                label,
+                vec![(
+                    Style::text,
+                    format!(
+                        "{host} is checked again when you apply. State {}.",
+                        target.overview.freshness()
+                    ),
+                )],
+            ));
+        }
+        let code = group("Update code and links on this computer".into());
+        for mut finding in self.rows(&Vec::new, style) {
+            finding.group.clone_from(&code);
+            findings.push(finding);
+        }
+        let archive = group(format!(
+            "Save the archive on this computer · commit {}",
+            plural(save, "file")
+        ));
+        for (tone, mark, path) in &target.files {
+            findings.push(row(
+                archive.clone(),
+                (*tone, (*mark).into()),
+                path.clone(),
+                vec![(
+                    Style::text,
+                    "Compare it in Archive before syncing to read the difference.".into(),
+                )],
+            ));
+        }
+        if save == 0 {
+            findings.push(row(
+                archive,
+                (Style::dim, style.ok_icon().into()),
+                "Nothing to save".into(),
+                Vec::new(),
+            ));
+        }
         let commits = ahead + usize::from(save > 0);
-        let send: Line = if target.overview.diverged() {
+        let (send, mark, label, detail): (String, TextStyle, String, &str) = if !remote {
             (
+                group("Nothing is sent".into()),
                 Style::warn,
-                format!(
-                    "{} Paused: both sides have new commits. Review the archive.",
-                    style.warning_icon()
-                ),
+                "No remote configured".into(),
+                "The archive stays on this computer.",
+            )
+        } else if target.overview.diverged() {
+            (
+                group(format!("Send the archive to {host} · push")),
+                Style::warn,
+                "Paused: both sides have new commits".into(),
+                "Open Archive to read how to align them.",
             )
         } else if commits > 0 {
             (
+                group(format!("Send the archive to {host} · push")),
+                Style::warn,
+                plural(commits, "commit"),
+                "A push delivers the entire archive branch, including commits from other workspaces.",
+            )
+        } else {
+            (
+                group(format!("Send the archive to {host} · push")),
+                Style::dim,
+                "Nothing to send".into(),
+                "",
+            )
+        };
+        findings.push(row(
+            send,
+            (mark, style.ahead().into()),
+            label,
+            vec![(Style::text, detail.into())],
+        ));
+
+        let skipped = self
+            .totals
+            .get(&Action::Blocked)
+            .copied()
+            .unwrap_or_default();
+        let summary: Line = if target.changed {
+            (
+                Style::warn as TextStyle,
+                format!(
+                    "{} Scope changed: the archive changed the selection. Review it again.",
+                    style.warning_icon()
+                ),
+            )
+        } else if target.blocked {
+            (
+                Style::error,
+                format!("{} Sync cannot start. {scope}", style.error_icon()),
+            )
+        } else if skipped > 0 {
+            (
                 Style::warn,
                 format!(
-                    "{} {} from the entire archive branch",
-                    style.ahead(),
-                    plural(commits, "commit")
+                    "{} {} skipped, the rest goes on. {scope}",
+                    style.warning_icon(),
+                    plural(skipped, "repo")
                 ),
             )
         } else {
-            (Style::dim, "Nothing to send.".into())
+            (
+                Style::text,
+                format!("Nothing changes until you apply. {scope}"),
+            )
         };
-        let mut panes = Vec::new();
-        if target.changed {
-            panes.push(Pane {
-                title: "Scope changed".into(),
-                lines: vec![(
-                    Style::warn,
-                    "The archive changed the selected repositories. Review them again.".into(),
-                )],
-            });
+        let mut decision = vec![Button::new("Esc", "Cancel", Decision::Cancel)];
+        if !target.blocked {
+            decision.push(Button::new(
+                "",
+                format!("Apply sync to {}", target.name),
+                Decision::Apply,
+            ));
         }
-        if blocked {
-            panes.push(Pane {
-                title: "Blocked".into(),
-                lines: vec![(
-                    Style::error,
-                    "Fix the problems listed in Details, then sync again.".into(),
-                )],
-            });
-        }
-        let mut step = 0;
-        let mut numbered = |title: String, lines: Vec<Line>| {
-            step += 1;
-            panes.push(Pane {
-                title: format!("{step}. {title}"),
-                lines,
-            });
-        };
-        if target.overview.branch.is_some() {
-            numbered(
-                format!("Receive the archive from {host} · pull"),
-                vec![(
-                    if behind > 0 { Style::cyan } else { Style::dim },
-                    format!("{known} · {}", target.overview.freshness()),
-                )],
+        if let Some(name) = target.repair {
+            decision.push(
+                Button::new("o", format!("Fix address of {name}"), Decision::Repair)
+                    .suggested("this repo points to another address"),
             );
         }
-        numbered("Update code on this computer".into(), code);
-        if save == 0 {
-            files.push((Style::dim, "No archive files to save.".into()));
-        }
-        numbered(
-            format!(
-                "Save the archive on this computer · commit {}",
-                plural(save, "file")
-            ),
-            files,
-        );
-        if target.overview.branch.is_some() {
-            numbered(format!("Send the archive to {host} · push"), vec![send]);
-        } else {
-            panes.push(Pane {
-                title: "Nothing is sent".into(),
-                lines: vec![(
-                    Style::warn,
-                    format!("{} No remote configured", style.warning_icon()),
-                )],
-            });
-        }
-        let apply = format!("Apply sync to {}", target.name);
-        browser.plan(
-            &Plan {
-                title: title(true),
-                panes: &panes,
-                apply: (!blocked).then_some(apply.as_str()),
-                details: true,
-            },
-            &self.report(scope, None, None, style),
-            style,
-        )
+        // Start from the row that needs a decision.
+        let mut cursor = findings
+            .iter()
+            .position(|finding| finding.attention && skipped > 0)
+            .unwrap_or_default();
+        let report = Report {
+            title: title(true),
+            summary,
+            findings,
+            decision,
+        };
+        Ok(browser
+            .findings(&report, &mut cursor, style)?
+            .unwrap_or(Decision::Cancel))
     }
 
-    /// The same rows serve as preview details and as results.
-    pub(super) fn report(
-        &self,
-        scope: &str,
-        outcome: Option<&Outcome>,
-        notice: Option<Line>,
-        style: &Style,
-    ) -> Report<'static, Choice> {
-        let buttons = || {
-            let mut buttons = Vec::new();
-            let Some(outcome) = outcome else {
-                return buttons;
-            };
-            if outcome.retry {
-                buttons.push(
-                    Button::new("p", "Send recorded commits", Choice::Retry)
-                        .suggested("the push failed"),
-                );
-            }
-            if outcome.log {
-                buttons.push(Button::new("l", "Open run log", Choice::Log));
-            }
-            buttons
-        };
+    /// One row per repository, then the files and links of its workspace.
+    fn rows<A>(&self, buttons: &dyn Fn() -> Vec<Button<A>>, style: &Style) -> Vec<Finding<A>> {
         let mut findings = Vec::new();
         for workspace in &self.workspaces {
             let group = format!(
@@ -591,7 +609,7 @@ impl Preview {
                 findings.push(Finding {
                     group,
                     mark: status_mark(workspace.attention, style),
-                    label: "Workspace files and links".into(),
+                    label: format!("{} · files and links", workspace.name),
                     attention: workspace.attention,
                     panes: vec![Pane {
                         title: workspace.name.clone(),
@@ -601,6 +619,28 @@ impl Preview {
                 });
             }
         }
+        findings
+    }
+
+    /// Results of a real sync, or the static preview opened from the CLI.
+    pub(super) fn report(
+        &self,
+        scope: &str,
+        retry: bool,
+        notice: Option<Line>,
+        style: &Style,
+    ) -> Report<'static, Choice> {
+        let buttons = || {
+            if retry {
+                vec![
+                    Button::new("p", "Send recorded commits", Choice::Retry)
+                        .suggested("the push failed"),
+                ]
+            } else {
+                Vec::new()
+            }
+        };
+        let mut findings = self.rows(&buttons, style);
         if let Some((lines, attention)) = &self.delivery {
             let delivery = Finding {
                 group: "Archive".into(),
@@ -634,6 +674,7 @@ impl Preview {
             title: title(self.dry),
             summary,
             findings,
+            decision: Vec::new(),
         }
     }
 }

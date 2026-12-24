@@ -1,6 +1,7 @@
-//! Dashboard layout: the tree on the left, facts and buttons for the selection on the right.
+//! Dashboard: the tree on the left, facts on the right and the commands in the bar.
 use super::{
     Button, Header, Key, Line, Terminal, button, draw, fit,
+    frame::{Areas, Body, Focus, bar, scroll, window},
     layout::{Pane, pane_rows, pane_widths, target_line},
     wait_for_key,
 };
@@ -154,7 +155,7 @@ fn legend(style: &Style) -> String {
 }
 
 /// The label keeps its place and the badges line up on the right edge.
-fn list_row(label: &str, badges: &[Line], width: usize, focused: bool, style: &Style) -> String {
+fn tree_row(label: &str, badges: &[Line], width: usize, focused: bool, style: &Style) -> String {
     let marks = badges
         .iter()
         .map(|(_, text)| text.as_str())
@@ -198,8 +199,8 @@ pub(crate) fn select<'a, T>(
     let mut diagnostics: Vec<_> = items.iter().map(|_| Diagnostic::default()).collect();
     let mut scanning = true;
     let mut quitting = false;
-    // Which button has the focus. None keeps the focus on the tree.
-    let mut operation: Option<usize> = None;
+    let mut focus = Focus::List;
+    let mut offset = 0usize;
     let (action, index) = loop {
         let (height, width) = terminal.size();
         let columns = width.saturating_sub(1);
@@ -220,12 +221,8 @@ pub(crate) fn select<'a, T>(
         }
         let widths = pane_widths(columns);
         let split = widths.is_some();
+        let right = widths.map_or(columns, |(_, right)| right);
         let left = widths.map_or(columns, |(left, _)| left);
-        let below = if !split && height >= 17 {
-            (height / 3).min(9)
-        } else {
-            0
-        };
         let query = state.filter.as_deref().unwrap_or("").to_lowercase();
         let matches = items
             .iter()
@@ -248,20 +245,18 @@ pub(crate) fn select<'a, T>(
             .and_then(|(_, row)| row.location.as_ref())
             .map(|(name, repo)| (name.as_str(), repo.as_deref()));
         header.title = match location {
-            Some((name, _))
-                if state.expanded.contains(name)
-                    || selected.is_some_and(|(_, r)| r.kind != Kind::Workspace) =>
-            {
-                format!("{title} › {name}")
-            }
-            _ => title.clone(),
+            Some((name, Some(repo))) => format!("{title} › {name} › {repo}"),
+            Some((name, None)) => format!("{title} › {name}"),
+            None => title.clone(),
         };
 
         let mut rows = header.title_rows(height, columns, style);
         if height >= 8 {
             // Without a side panel this line names the target of every shortcut.
             rows.push(match (location, &state.notice) {
-                (Some((name, repo)), None) if !split => target_line(name, repo, columns, style),
+                (Some((name, repo)), None) if header.title.width() + 2 > columns => {
+                    target_line(name, repo, columns, style)
+                }
                 (_, Some((tone, text))) => tone(style, &fit(text, columns)),
                 _ if scanning => {
                     style.dim(&fit(&format!("{inventory} · Scanning local Git…"), columns))
@@ -272,23 +267,20 @@ pub(crate) fn select<'a, T>(
         if height >= 7 {
             rows.push(style.brand_rule(columns));
         }
+        let commands = bar(
+            selected.map_or(&[][..], |(_, row)| row.actions.as_slice()),
+            focus,
+            height,
+            columns,
+            style,
+        );
         let show_legend = height >= 26 && columns >= 75;
         let page = height
-            .saturating_sub(rows.len() + 1 + below + if show_legend { 2 } else { 0 })
+            .saturating_sub(rows.len() + commands.len() + 1 + usize::from(show_legend))
             .max(1);
 
         let mut list: Vec<String> = Vec::new();
-        let choosing = operation.is_some();
-        if let (Some(focus), false, Some((_, row))) = (operation, split, selected) {
-            // Narrow terminals show the buttons in place of the tree.
-            let buttons = button::rows(&row.actions, Some(focus), columns, style);
-            if page > buttons.len() {
-                list.push(style.title(&fit(&row.label, columns)));
-            }
-            let start = (focus + 1).saturating_sub(page - list.len());
-            let room = page - list.len();
-            list.extend(buttons.into_iter().skip(start).take(room));
-        } else {
+        {
             let filtering = state.filter.is_some();
             let status = match &state.filter {
                 Some(filter) => Some(format!("/ {filter} · {count} matches")),
@@ -349,11 +341,11 @@ pub(crate) fn select<'a, T>(
                 };
                 let mut badges = row.badges.clone();
                 badges.extend(diagnostics[index].badges(row.kind, style));
-                list.push(list_row(
+                list.push(tree_row(
                     &format!("{prefix}{} {}", if active { ">" } else { " " }, row.label),
                     &badges,
                     left,
-                    active && !choosing,
+                    active && focus == Focus::List,
                     style,
                 ));
             }
@@ -362,75 +354,62 @@ pub(crate) fn select<'a, T>(
             }
         }
 
-        let mut pane = Vec::new();
-        if let Some((index, row)) = selected
-            && (split || below > 0)
-        {
-            let (pane_width, pane_height) =
-                widths.map_or_else(|| (columns, below - 1), |(_, right)| (right, page));
-            let buttons = if split {
-                button::rows(&row.actions, operation, pane_width, style)
-            } else {
-                Vec::new()
-            };
+        let mut title = None;
+        let mut body = Vec::new();
+        if let Some((index, row)) = selected {
             // Local Git facts follow the path, before notes and past runs.
             let mut panes = row.panes.clone();
             if row.in_header && header.tall(height, columns) {
                 panes.remove(0);
             }
-            if let Some(first) = panes.first_mut()
-                && !diagnostics[index].lines.is_empty()
-            {
-                first
-                    .lines
-                    .splice(1..1, diagnostics[index].lines.iter().cloned());
+            if let Some(first) = panes.first_mut() {
+                if !diagnostics[index].lines.is_empty() {
+                    first
+                        .lines
+                        .splice(1..1, diagnostics[index].lines.iter().cloned());
+                }
+                title = Some(std::mem::take(&mut first.title));
             }
-            pane = pane_rows(&panes, buttons, pane_width, pane_height, style);
+            body = pane_rows(&panes, right, style);
         }
-        for i in 0..page {
-            let line = list.get(i).cloned().unwrap_or_default();
-            if split {
-                rows.push(super::layout::beside(
-                    &line,
-                    left,
-                    pane.get(i).map_or("", String::as_str),
-                    style,
-                ));
-            } else {
-                rows.push(line);
-            }
+        let areas = Areas {
+            detail: selected.is_some() && (!split || body.len() >= page),
+            actions: selected.map_or(0, |(_, row)| row.actions.len()),
+            first_action: selected.map_or(0, |(_, row)| button::first(&row.actions)),
+        };
+        if focus == Focus::Detail && !areas.detail {
+            focus = Focus::List;
         }
-        if below > 0 {
-            rows.push(style.horizontal_rule(columns));
-            rows.extend(pane);
+        let detail = window(title, &body, &mut offset, page, right, focus, style);
+        Body {
+            list,
+            detail,
+            split: widths,
+            focus,
+            page,
+            style,
         }
+        .render(&mut rows);
+        rows.extend(commands);
         if show_legend {
-            rows.resize(height - 3, String::new());
-            rows.push(style.horizontal_rule(columns));
             rows.push(style.dim(&fit(&legend(style), columns)));
         }
+        rows.truncate(height.saturating_sub(1).max(1));
         rows.resize(height.saturating_sub(1), String::new());
 
-        let actions = selected.map_or(&[][..], |(_, row)| row.actions.as_slice());
         let footer = if quitting {
             "Quit Engramma?  Esc again to quit · Any other key stays".to_owned()
-        } else if choosing {
-            "↑↓ Choose · Enter Run · ← Back".into()
+        } else if focus != Focus::List {
+            areas.hint(focus).into()
         } else if state.filter.is_some() {
-            "Enter Open · Esc Clear filter".into()
-        } else if actions.is_empty() {
+            format!("{} · Esc Clear filter", areas.hint(focus))
+        } else if areas.actions == 0 {
             "Enter Open · / Find · ? Help · Esc Quit".into()
         } else {
-            let keys = actions
-                .iter()
-                .map(|button| format!("{} {}", button.key, short(button.action)))
-                .collect::<Vec<_>>()
-                .join(" · ");
-            if columns < 75 {
-                format!("Enter Actions · {keys} · Esc Quit")
-            } else {
-                format!("Enter Actions · {keys} · Esc Quit · ←→ Tree · / Find · r Rescan · ? Help")
-            }
+            format!(
+                "↑↓ Move · {} · Esc Quit · ←→ Tree · / Find · f Refresh · r Rescan · ? Help",
+                areas.hint(focus)
+            )
         };
         let footer = fit(&footer, columns);
         rows.push(if quitting {
@@ -456,18 +435,25 @@ pub(crate) fn select<'a, T>(
             quitting = false;
             continue;
         }
-        if let Some(focus) = operation {
-            let (index, row) = selected.expect("action requires selection");
-            match key {
-                Key::Left | Key::Cancel => operation = None,
-                Key::Enter | Key::Right => break (row.actions[focus].action, index),
-                _ => {
-                    if let Some(action) = button::pressed(&row.actions, &key) {
-                        break (action, index);
-                    }
-                    operation = Some(button::moved(focus, row.actions.len(), &key));
-                }
+        if let (Focus::Actions(action), Key::Enter, Some((index, row))) = (focus, &key, selected) {
+            break (row.actions[action].action, index);
+        }
+        if focus != Focus::List {
+            if let Some((index, row)) = selected
+                && let Some(action) = button::pressed(&row.actions, &key)
+            {
+                break (action, index);
             }
+            if !areas.travel(&mut focus, &key) && focus == Focus::Detail {
+                scroll(&mut offset, page, &key);
+            }
+            continue;
+        }
+        offset = 0;
+        let workspace = selected.is_some_and(|(_, row)| row.kind == Kind::Workspace);
+        let tool = selected.is_some_and(|(_, row)| row.actions.is_empty());
+        // Right opens a branch first and moves to the next area otherwise.
+        if !(matches!(key, Key::Right) && (workspace || tool)) && areas.travel(&mut focus, &key) {
             continue;
         }
         match key {
@@ -520,12 +506,14 @@ pub(crate) fn select<'a, T>(
                     continue;
                 };
                 match key {
-                    Key::Right if row.kind == Kind::Workspace => {
+                    Key::Right | Key::Enter if row.kind == Kind::Workspace => {
                         if let Some((name, _)) = &row.location {
                             let opened = state.expanded.insert(name.clone());
                             if state.filter.take().is_some() {
                                 state.cursor =
                                     items[..index].iter().filter(|r| state.visible(r)).count();
+                            } else if !opened && matches!(key, Key::Enter) {
+                                state.expanded.remove(name);
                             } else if !opened {
                                 state.cursor += 1;
                             }
@@ -534,7 +522,12 @@ pub(crate) fn select<'a, T>(
                     Key::Enter | Key::Right if row.actions.is_empty() => {
                         break (Action::Open, index);
                     }
-                    Key::Enter | Key::Right => operation = Some(button::first(&row.actions)),
+                    Key::Enter => {
+                        state.notice = Some((
+                            Style::text,
+                            "Enter runs a command from the bar. Press Tab to reach it.".into(),
+                        ));
+                    }
                     Key::Text('r') => break (Action::Rescan, index),
                     Key::Text('f') if items[0].kind == Kind::Archive => {
                         break (Action::Refresh, index);
@@ -550,18 +543,6 @@ pub(crate) fn select<'a, T>(
         }
     };
     Ok(Some((action, &items[index].target)))
-}
-
-fn short(action: Action) -> &'static str {
-    match action {
-        Action::Rescan => "Rescan",
-        Action::Refresh => "Refresh",
-        Action::Review => "Archive",
-        Action::Open => "Open",
-        Action::Check => "Check",
-        Action::Sync => "Sync",
-        Action::Help => "Help",
-    }
 }
 
 /// Facts share one label column in every panel.

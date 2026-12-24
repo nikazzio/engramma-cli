@@ -215,6 +215,8 @@ pub(crate) enum CheckAction {
     },
     Review(String),
     Retry(crate::log::RecordedRetry),
+    /// Workspace and repository whose address does not match the archive.
+    Repair(String, String),
     Again,
 }
 
@@ -344,9 +346,13 @@ pub(crate) fn check_findings(
     audits: &[Audit],
     scope: &str,
     targets: CheckTargets<'_>,
+    log: Option<crate::picker::Finding<usize>>,
     style: &Style,
 ) -> crate::Result<Option<CheckAction>> {
-    use crate::picker::{Button, Finding, Pane};
+    use crate::{
+        picker::{Button, Finding, Pane},
+        workspace_checks::Fix,
+    };
     let CheckTargets {
         missing,
         workspaces,
@@ -403,16 +409,24 @@ pub(crate) fn check_findings(
                         || audit.name.clone(),
                         |repo| format!("{}/{repo}", audit.name),
                     );
-                    let button = Button::new("s", format!("Sync {target}"), actions.len());
-                    buttons.push(if absent(item) {
-                        button.suggested("not cloned yet")
+                    if let (Some(Fix::Repair), Some(repo)) = (item.fix, repo) {
+                        buttons.push(
+                            Button::new("o", "Use registered address", actions.len())
+                                .suggested("then sync can update this repo"),
+                        );
+                        actions.push(CheckAction::Repair(audit.name.clone(), repo.to_owned()));
                     } else {
-                        button
-                    });
-                    actions.push(CheckAction::Preview {
-                        workspace: audit.name.clone(),
-                        repo: repo.map(str::to_owned),
-                    });
+                        let button = Button::new("s", format!("Sync {target}"), actions.len());
+                        buttons.push(if item.fix == Some(Fix::Sync) {
+                            button.suggested("sync solves this")
+                        } else {
+                            button
+                        });
+                        actions.push(CheckAction::Preview {
+                            workspace: audit.name.clone(),
+                            repo: repo.map(str::to_owned),
+                        });
+                    }
                 } else if audit.name == "engramma" && status != "warning" {
                     if let Some(retry) = retry {
                         buttons.push(Button::new("p", "Send recorded commits", retry));
@@ -424,7 +438,6 @@ pub(crate) fn check_findings(
                         first.reason = Some("next step".into());
                     }
                 }
-                let solved = buttons.iter().any(|button| button.reason.is_some());
                 buttons.push(Button::new("c", "Check again", again));
                 let path = item.repo.as_ref().map_or_else(
                     || audit.directory.clone(),
@@ -439,13 +452,48 @@ pub(crate) fn check_findings(
                     title: place.clone(),
                     lines,
                 }];
+                let how: Vec<(TextStyle, String)> = match (item.fix, status) {
+                    (Some(Fix::Sync), _) => vec![(
+                        Style::ok,
+                        "Sync solves this. It shows every change before applying it.".into(),
+                    )],
+                    (Some(Fix::Repair), _) => vec![
+                        (
+                            Style::text,
+                            "Sync leaves this folder alone, because it could update the wrong project.".into(),
+                        ),
+                        (
+                            Style::ok,
+                            "Same project at another address: use the registered address here.".into(),
+                        ),
+                        (
+                            Style::text,
+                            "Another project: move the folder elsewhere, then sync clones the registered one.".into(),
+                        ),
+                        (
+                            Style::text,
+                            "Wrong address in the archive: correct repos.txt of this workspace.".into(),
+                        ),
+                    ],
+                    (None, "local") => vec![(
+                        Style::text,
+                        "Work that exists only here. Sync leaves it alone. Save, commit or push it when you are ready.".into(),
+                    )],
+                    (None, "problem") => vec![(
+                        Style::warn,
+                        "Sync does not solve this. It needs a change from you.".into(),
+                    )],
+                    _ => Vec::new(),
+                };
+                if !how.is_empty() {
+                    panes.push(Pane {
+                        title: "How to solve it".into(),
+                        lines: how,
+                    });
+                }
                 if let Some(step) = &item.suggestion {
                     panes.push(Pane {
-                        title: if solved {
-                            "Same step in a terminal".into()
-                        } else {
-                            "Manual step, outside the app".into()
-                        },
+                        title: "From the shell".into(),
                         lines: vec![(Style::command, step.clone())],
                     });
                 }
@@ -528,6 +576,7 @@ pub(crate) fn check_findings(
             buttons: vec![Button::new("c", "Check again", again)],
         });
     }
+    findings.extend(log);
     if findings.is_empty() {
         findings.push(Finding {
             group: format!("{} Passed", style.ok_icon()),
@@ -558,6 +607,7 @@ pub(crate) fn check_findings(
         title: "Check results",
         summary,
         findings,
+        decision: Vec::new(),
     };
     let choice = browser.findings(&report, &mut 0, style)?;
     Ok(choice.map(|index| actions.swap_remove(index)))

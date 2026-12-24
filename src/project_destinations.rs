@@ -24,12 +24,22 @@ struct Claim {
     kind: Kind,
 }
 
+/// Checkouts to leave alone, by `workspace/repo`. The rest of the selection can go on.
+pub(crate) type BlockedCheckouts = BTreeMap<String, checkout::Blocked>;
+
+/// Problems stop the whole selection. A blocked checkout stops only itself.
+pub(crate) struct Validation {
+    pub(crate) problems: Vec<String>,
+    pub(crate) checkouts: BlockedCheckouts,
+}
+
 struct Scan<'a> {
     archive: &'a Path,
     selected: BTreeSet<&'a str>,
     repo: Option<&'a str>,
     claims: Vec<Claim>,
     problems: Vec<String>,
+    checkouts: BlockedCheckouts,
 }
 
 impl Scan<'_> {
@@ -253,20 +263,14 @@ impl Scan<'_> {
             if self.selected(&owner)
                 && let Some(problem) = checkout::validate(&repo, url)?
             {
-                let path = config::short(&repo);
-                let message = match problem {
-                    checkout::Problem::LinkedDestination => {
-                        "clone destination linked elsewhere".into()
-                    }
-                    checkout::Problem::InvalidCheckout => {
-                        "the destination is not the root of a Git checkout".into()
-                    }
-                    checkout::Problem::MissingOrigin => format!("origin missing, expected {url}"),
-                    checkout::Problem::DifferentOrigin(origin) => {
-                        format!("different origin, found {origin}, expected {url}")
-                    }
-                };
-                self.problems.push(format!("{path}: {message}"));
+                self.checkouts.insert(
+                    owner,
+                    checkout::Blocked {
+                        path: repo,
+                        expected: url.into(),
+                        problem,
+                    },
+                );
             }
         }
         Ok(())
@@ -428,7 +432,14 @@ pub(crate) fn validate(
     paths: &WorkspacePaths,
     agents: &AgentProfile,
 ) -> Result<Vec<String>> {
-    validate_selected(dir, selected, config, paths, agents, None)
+    let mut validation = validate_selected(dir, selected, config, paths, agents, None)?;
+    validation.problems.extend(
+        validation
+            .checkouts
+            .values()
+            .map(|blocked| format!("{}: {}", config::short(&blocked.path), blocked.message())),
+    );
+    Ok(validation.problems)
 }
 
 pub(crate) fn validate_selected(
@@ -438,13 +449,14 @@ pub(crate) fn validate_selected(
     paths: &WorkspacePaths,
     agents: &AgentProfile,
     repo: Option<&str>,
-) -> Result<Vec<String>> {
+) -> Result<Validation> {
     let mut scan = Scan {
         archive: dir,
         selected: selected.iter().copied().collect(),
         repo,
         claims: Vec::new(),
         problems: Vec::new(),
+        checkouts: BlockedCheckouts::new(),
     };
     let claude = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
     for name in archive::workspaces(dir)? {
@@ -460,7 +472,10 @@ pub(crate) fn validate_selected(
         scan.workspace(&name, &notes, &root, agents, &claude)?;
     }
     scan.problems.extend(scan.conflicts());
-    Ok(scan.problems)
+    Ok(Validation {
+        problems: scan.problems,
+        checkouts: scan.checkouts,
+    })
 }
 
 pub(crate) fn suggested_repo_folder(url: &str) -> String {

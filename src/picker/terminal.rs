@@ -206,6 +206,7 @@ impl Terminal {
             b"5~" => Key::PageUp,
             b"6~" => Key::PageDown,
             b"M" => Key::Enter,
+            b"Z" => Key::BackTab,
             _ => Key::Idle,
         })
     }
@@ -242,6 +243,7 @@ pub(super) enum Key {
     Idle,
     Enter,
     Tab,
+    BackTab,
     Cancel,
     Up,
     Down,

@@ -18,7 +18,7 @@ The installer verifies the release and starts the setup wizard. Create a private
 
 ## Use Engramma
 
-Run `eng` for a local check or `eng app` for the dashboard. Select a workspace or repository and press Enter for its actions, or use the shortcuts: `s` to sync, `c` to check, `a` to review the archive and `f` to refresh its remote state. In the app, saving commits on this computer and sending pushes to the archive remote. Inside a managed checkout the dashboard selects the repository. Press Esc twice to quit.
+Run `eng` for a local check or `eng app` for the dashboard. Select a workspace or repository and press Tab for its commands, or use the shortcuts: `s` to sync, `c` to check, `a` to review the archive and `f` to refresh its remote state. In the app, saving commits on this computer and sending pushes to the archive remote. Inside a managed checkout the dashboard selects the repository. Press Esc twice to quit.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">
