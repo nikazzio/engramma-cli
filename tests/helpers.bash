@@ -129,6 +129,7 @@ EOF
 # live zone (CI turns it off), typing the given input.
 # Compare visible breadcrumbs independently of theme transitions.
 terminal_text() {
+	# shellcheck disable=SC2154 # set by the run command of Bats
 	printf '%s' "$output" | sed -E $'s/\033\\[[0-9;]*m//g; s/ +/ /g'
 }
 

@@ -343,7 +343,9 @@ run_sync_keys() {
 }
 
 @test "sample app opens isolated data with the archive and its difference ready to review" {
-	run_in_terminal 120 'a\033[D\033\033' 'stty rows 35; ENG_TEST_BINARY="$SYNC" timeout 25 bash "$TEST_PROGRAM_ROOT/scripts/sample-app.sh"'
+	# The script belongs to the source checkout, not to the packaged program.
+	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
+	run_in_terminal 120 'a\033[D\033\033' 'stty rows 35; ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"'
 	[ "$status" -eq 0 ]
 	[[ "$(terminal_text)" == *"3 to save"*"1 to send"*"GitHub"*"example/notes · main"*"To save · global"*"To save · studio"*"To send · 1"*"+ Run focused tests first."* ]]
 }

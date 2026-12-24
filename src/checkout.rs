@@ -56,8 +56,13 @@ impl Blocked {
     }
 }
 
-/// Removes the user and password an address may carry.
+/// Removes the user and password an address may carry, and anything that could
+/// drive the terminal.
 pub(crate) fn display_url(url: &str) -> String {
+    let url = url
+        .chars()
+        .filter(|letter| !letter.is_control())
+        .collect::<String>();
     match url.split_once("://") {
         Some((scheme, rest)) => {
             let end = rest.find('/').unwrap_or(rest.len());
@@ -65,7 +70,7 @@ pub(crate) fn display_url(url: &str) -> String {
             let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
             format!("{scheme}://{host}{path}")
         }
-        None => url.into(),
+        None => url,
     }
 }
 

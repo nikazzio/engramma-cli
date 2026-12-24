@@ -72,6 +72,25 @@ incoming() {
 	[ "$status" -eq 2 ]
 }
 
+@test "repair reports a separate push address and applies the manifest checks of sync" {
+	wrong_origin
+	git -C "$WORKSPACE/alpha" config remote.origin.pushurl "$TEST_ROOT/fork.git"
+	run "$SYNC" repair demo alpha
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Push address"*"fork.git"*"stays as it is"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" remote get-url --push origin)" = "$TEST_ROOT/fork.git" ]
+
+	git init -q "$HOME/workspace/outside"
+	printf '../outside %s\n' "$(remote_path alpha)" >>"$NOTES/repos.txt"
+	run "$SYNC" repair demo ../outside
+	[ "$status" -ne 0 ]
+	[ -z "$(git -C "$HOME/workspace/outside" remote)" ]
+	printf 'alpha https://example.com/\033[31mred.git\n' >"$NOTES/repos.txt"
+	run "$SYNC" repair demo alpha
+	[ "$status" -ne 0 ]
+	[[ "$output" != *$'\033[31m'* ]]
+}
+
 @test "receive updates only the archive from the CLI and from the app" {
 	incoming
 	local head
