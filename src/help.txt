@@ -29,8 +29,9 @@ Inspect and review
   diff <ws | global>       show which archive files would be saved, sent or received
                            --patch also prints the differences
   repair <ws> <repo>       use the registered address when a checkout has another origin
-  resolve <ws>             review conflicting local and archive copies
-  changes <ws>             show files changed since the last review
+  conflicts <ws | global>  list files with different versions in the archive and on this
+                           computer, compare them and choose one
+  changes <ws>             show files changed since the last run and mark them as seen
   list [ws]                list workspaces, directories and repositories
   search <query>           search instructions, notes and memory
   log [browse | id]        print the latest log, browse history or open a run by ID
@@ -58,10 +59,9 @@ Options
   -h, --help           general help or help for a single command
   --version            program version, without reading the archive
   --local              with check or sync --dry-run: do not contact the remotes
-  -y, --yes            with sync: apply the plan without asking
+  -y, --yes            with sync, setup and detach: apply the plan without asking
   --browse             explicitly open check, status or workspace sync --dry-run details
   --select             with check or sync: choose a workspace or repository
-  --wizard             with setup: open the guided configuration in the terminal
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync
   --session-start <mode>  with setup: Claude Code hook, manual, off, check or update
@@ -70,14 +70,16 @@ Options
   --plain              static output without colours
   --color <when>       auto, always or never (default: color in eng config)
   --require-push       with save: report success only after Git confirms the push
-  --json               with check, list, search and workspace sync:
-                       JSON output (format version 1)
+  --json               with check, status, list, search, diff, sync, receive, save
+                       and repair: JSON output (format version 1)
   --workspace <ws>     with search: limit results to one workspace
   --scope <scope>      with search: all, instructions, notes or memory
   --limit <n>          with search: maximum number of matches (default 30)
-  --non-interactive    avoid interactive questions; sync applies its plan
+  --non-interactive    avoid interactive questions; sync, setup and detach
+                       apply their plan
   -n, --dry-run        show what it would do without doing it
-                       (init, sync, setup, detach, repair, receive)
+                       (init, sync, setup, detach, repair, receive,
+                       save, update, tools install)
   --uninstall          with detach all: also remove the untouched installation files
                        that Engramma recorded on this computer
   -v, --verbose        also show the checks that passed

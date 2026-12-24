@@ -36,6 +36,18 @@ impl Outcome {
         )
     }
 
+    fn name(&self) -> (&'static str, usize) {
+        match self {
+            Self::NoRemote => ("no_remote", 0),
+            Self::Unreachable => ("unreachable", 0),
+            Self::Current => ("current", 0),
+            Self::Waiting(count) => ("waiting", *count),
+            Self::Received(count) => ("received", *count),
+            Self::Diverged => ("diverged", 0),
+            Self::Kept(count) => ("kept_local_edits", *count),
+        }
+    }
+
     pub(crate) fn line(&self, host: &str, style: &Style) -> Line {
         let text = match self {
             Self::NoRemote => "No remote configured for the archive".into(),
@@ -138,6 +150,7 @@ pub(crate) fn run(
     words: &[&str],
     config: &Config,
     style: &Style,
+    json: bool,
 ) -> Result<()> {
     let refresh_only = match words {
         [] => false,
@@ -154,6 +167,26 @@ pub(crate) fn run(
     let profile = ComputerProfile::load(&archive, config, style)?;
     let overview = Overview::load(&archive, profile.agents.claude_memory)?;
     let (tone, text) = outcome.line(overview.host(), style);
+    if json {
+        let (name, commits) = outcome.name();
+        let files = overview
+            .branch
+            .iter()
+            .filter(|_| matches!(outcome, Outcome::Waiting(_)))
+            .flat_map(|branch| &branch.incoming)
+            .map(|file| serde_json::json!({"path": file.path, "change": file.change.name()}))
+            .collect::<Vec<_>>();
+        let result = if outcome.failed() {
+            Err(Error::fail(text.trim_start_matches(style.warning_icon())))
+        } else {
+            Ok(())
+        };
+        return crate::output::report(
+            "receive",
+            serde_json::json!({"outcome": name, "commits": commits, "files": files}),
+            result,
+        );
+    }
     println!(" {}", tone(style, &text));
     if matches!(outcome, Outcome::Waiting(_)) {
         for file in overview.branch.iter().flat_map(|branch| &branch.incoming) {

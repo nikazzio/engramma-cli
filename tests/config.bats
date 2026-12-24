@@ -146,11 +146,11 @@ teardown() {
 
 @test "setup writes the commented settings file once, and never over an existing one" {
 	rm -rf "$(dirname "$CONFIG")"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"settings file with every key commented"* ]]
 	grep -q '^# threads = 3' "$CONFIG"
 	echo "threads = 2" >"$CONFIG"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" != *"settings file with every key commented"* ]]
 	[ "$(cat "$CONFIG")" = "threads = 2" ]
 }

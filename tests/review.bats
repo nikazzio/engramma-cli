@@ -71,7 +71,7 @@ teardown() {
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" != "$original" ]
 }
 
-@test "resolve compares a detached document, preserves both originals after choosing the computer version" {
+@test "conflicts compares a detached document, preserves both originals after choosing the computer version" {
 	git clone --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
@@ -80,7 +80,7 @@ teardown() {
 	mkdir "$WORKSPACE/docs"
 	echo local >"$WORKSPACE/docs/guide.md"
 	exec {editor}>>"$NOTES/docs/guide.md"
-	run_in_terminal 90 'c\n' '"$SYNC" resolve demo'
+	run_in_terminal 90 'c\n' '"$SYNC" conflicts demo'
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = local ]
 	[ "$(cat "$NOTES/docs/guide.md")" = local ]
 	[[ "$output" == *'Original copies saved'* ]]

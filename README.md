@@ -14,7 +14,7 @@ Engramma runs on Linux and WSL on x86-64 and ARM64. The release includes the exe
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer verifies the release and starts the setup wizard. Create a private archive or connect an existing one. The [local demo](docs/getting-started.md#try-the-local-demo) uses sample data and local Git remotes.
+The installer verifies the release and starts the guided setup. Create a private archive or connect an existing one. The [local demo](docs/getting-started.md#try-the-local-demo) uses sample data and local Git remotes.
 
 ## Use Engramma
 

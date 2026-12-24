@@ -221,7 +221,18 @@ fn areas(dir: &Path, names: &[&str], config: &Config) -> Result<Vec<Area>> {
 
 pub(crate) fn run(dir: &Path, args: &[&str], config: &Config, style: &Style) -> Result<()> {
     let install = args.first() == Some(&"install");
-    let names = if install { &args[1..] } else { args };
+    let is_dry = |word: &&str| matches!(*word, "-n" | "--dry-run");
+    let dry = args.iter().any(is_dry);
+    if dry && !install {
+        return Err(Error::usage("tools", "--dry-run works with tools install"));
+    }
+    let names = args
+        .iter()
+        .copied()
+        .skip(usize::from(install))
+        .filter(|word| !is_dry(word))
+        .collect::<Vec<_>>();
+    let names = names.as_slice();
     let profile = ComputerProfile::load(dir, config, style)?;
     let areas = areas(dir, names, config)?;
     let Some(mise) = Mise::load() else {
@@ -281,6 +292,21 @@ pub(crate) fn run(dir: &Path, args: &[&str], config: &Config, style: &Style) -> 
     }
     if inventory.directories.is_empty() {
         println!(" {}", style.dim("nothing to install with mise"));
+    }
+    if dry {
+        for (directory, versions) in &inventory.directories {
+            println!(
+                " would install with mise in {}: {}",
+                config::short(directory),
+                versions.join(" ")
+            );
+        }
+        if !inventory.hints.is_empty() {
+            println!(" {} to install by hand:", inventory.hints.len());
+            inventory.show_hints(style);
+        }
+        println!(" Nothing changed.");
+        return Ok(());
     }
     for (directory, versions) in &inventory.directories {
         if mise.install(directory, versions).is_ok() {

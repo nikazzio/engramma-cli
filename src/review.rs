@@ -389,10 +389,60 @@ pub(crate) fn diff(
     Ok(())
 }
 
-/// The same differences that the app shows in the archive review.
-fn print_differences(dir: &Path, area: &str, agents: &AgentProfile, style: &Style) -> Result<()> {
+/// Files to save, send and receive, with their lines when requested.
+pub(crate) fn diff_json(dir: &Path, area: &str, agents: &AgentProfile, patch: bool) -> Result<()> {
     let overview = Overview::load(dir, agents.claude_memory)?;
-    let mut groups: Vec<(&str, Side, &File)> = overview
+    let files = transfers(&overview, area)
+        .into_iter()
+        .map(|(action, side, file)| {
+            let lines = patch.then(|| {
+                let entry = Entry {
+                    side,
+                    area: area.into(),
+                    path: file.path.clone(),
+                };
+                difference(dir, &entry)
+                    .into_iter()
+                    .map(|line| match line {
+                        Diff::Same(old, new, text) => serde_json::json!({
+                            "kind": "same", "old": old, "new": new, "text": text
+                        }),
+                        Diff::Removed(old, text) => serde_json::json!({
+                            "kind": "removed", "old": old, "new": null, "text": text
+                        }),
+                        Diff::Added(new, text) => serde_json::json!({
+                            "kind": "added", "old": null, "new": new, "text": text
+                        }),
+                        Diff::Gap => serde_json::json!({"kind": "gap"}),
+                        Diff::Note(text) => serde_json::json!({"kind": "note", "text": text}),
+                    })
+                    .collect::<Vec<_>>()
+            });
+            serde_json::json!({
+                "action": action,
+                "path": file.path,
+                "change": file.change.name(),
+                "lines": lines,
+            })
+        })
+        .collect::<Vec<_>>();
+    let branch = overview.branch.as_ref();
+    crate::output::report(
+        "diff",
+        serde_json::json!({
+            "area": area,
+            "to_send": branch.map(|branch| branch.ahead),
+            "to_receive": branch.map(|branch| branch.behind),
+            "refreshed": overview.fetched,
+            "files": files,
+        }),
+        Ok(()),
+    )
+}
+
+/// The files of the area to save. A push or a fast-forward covers the whole archive.
+fn transfers<'a>(overview: &'a Overview, area: &str) -> Vec<(&'static str, Side, &'a File)> {
+    let mut files: Vec<(&'static str, Side, &File)> = overview
         .area_files(area)
         .iter()
         .map(|file| {
@@ -403,15 +453,21 @@ fn print_differences(dir: &Path, area: &str, agents: &AgentProfile, style: &Styl
         })
         .collect();
     if let Some(branch) = &overview.branch {
-        groups.extend(branch.outgoing.iter().map(|f| ("send", Side::Outgoing, f)));
-        groups.extend(
+        files.extend(branch.outgoing.iter().map(|f| ("send", Side::Outgoing, f)));
+        files.extend(
             branch
                 .incoming
                 .iter()
                 .map(|f| ("receive", Side::Incoming, f)),
         );
     }
-    for (label, side, file) in groups {
+    files
+}
+
+/// The same differences that the app shows in the archive review.
+fn print_differences(dir: &Path, area: &str, agents: &AgentProfile, style: &Style) -> Result<()> {
+    let overview = Overview::load(dir, agents.claude_memory)?;
+    for (label, side, file) in transfers(&overview, area) {
         let path = crate::log::sanitize(&file.path);
         println!(
             "\n  {} {}",
@@ -706,6 +762,10 @@ pub(crate) fn app(
             _ => difference(archive, &entries[index]),
         };
         let view = Review {
+            title: "Archive",
+            hint: "Compare the files, then choose what to save, send or receive.",
+            empty: "Everything is saved and sent",
+            sides: ("Before", "Now"),
             flow: &|columns| overview.flow(columns, style),
             items: &items,
             buttons: &buttons,

@@ -50,7 +50,7 @@ Engramma can add a Claude Code hook that runs `eng session-start` each time a se
 | `off` | Nothing: Engramma removes the hook. |
 | `manual` | The default. Engramma neither adds nor removes the hook. A hook added by hand works as `update`. |
 
-The guided setup asks for the value and proposes `check`. To choose it later, or without the wizard:
+Setup asks for the value and proposes `check`. To choose it directly:
 
 ```bash
 eng config set session_start check   # add the hook on this computer

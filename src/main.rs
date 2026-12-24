@@ -13,6 +13,7 @@ mod cancellation;
 mod check;
 mod checkout;
 mod config;
+mod conflicts;
 mod context_health;
 mod destination;
 mod detach;
@@ -32,6 +33,7 @@ mod memory_inventory;
 mod memory_report;
 mod mise;
 mod note;
+mod output;
 mod picker;
 mod portability;
 mod profile;
@@ -48,7 +50,6 @@ mod repo_state;
 mod report;
 mod repository_context;
 mod repository_sync;
-mod resolve;
 mod review;
 mod save;
 mod search;
@@ -230,11 +231,14 @@ impl<'a> Options<'a> {
                 self.general_help();
                 return Ok(());
             }
+            ["help", "resolve"] => return help::show("conflicts"),
             ["help", name] => return help::show(name),
             ["help", ..] => return Err(Error::usage("", "Usage: eng help [command]")),
             _ => {}
         }
         let (command, args) = match words {
+            // Former name of the command.
+            ["resolve", rest @ ..] => ("conflicts", rest),
             [name, rest @ ..] if help::known(name) => (*name, rest),
             _ => ("", words),
         };
@@ -256,10 +260,23 @@ impl<'a> Options<'a> {
         if command.is_empty() && args.contains(&"--global") {
             return Err(Error::usage("", "Unknown option: --global"));
         }
-        if self.json && !matches!(command, "" | "check" | "list" | "search" | "sync") {
+        if self.json
+            && !matches!(
+                command,
+                "" | "check"
+                    | "diff"
+                    | "list"
+                    | "receive"
+                    | "repair"
+                    | "save"
+                    | "search"
+                    | "status"
+                    | "sync"
+            )
+        {
             return Err(Error::usage(
                 command,
-                "--json only works with check, list, search and workspace sync",
+                "--json works with check, diff, list, receive, repair, save, search, status and sync",
             ));
         }
         if matches!(
@@ -281,6 +298,7 @@ impl<'a> Options<'a> {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
                     "--all" if command == "config" => {}
                     "-p" | "--patch" if command == "diff" => {}
+                    "-n" | "--dry-run" if command == "tools" => {}
                     "--ids" | "-v" | "--verbose" if command == "log" => {}
                     "--short" => {
                         return Err(Error::usage(command, "--short only works with status"));
@@ -329,16 +347,16 @@ impl<'a> Options<'a> {
                 self.unattended,
                 self.json,
             ),
-            "repair" => repair::run(self.directory, args, &config, &style),
-            "receive" => receive::run(self.directory, args, &config, &style),
-            "resolve" => resolve::run(
+            "repair" => repair::run(self.directory, args, &config, &style, self.json),
+            "receive" => receive::run(self.directory, args, &config, &style, self.json),
+            "conflicts" => conflicts::run(
                 self.directory,
                 args,
                 &config,
                 &style,
-                !self.non_interactive && !self.plain,
+                terminal_prompt::interactive(self.non_interactive || self.plain),
             ),
-            "detach" => detach::run(self.directory, args, &config, &style),
+            "detach" => detach::run(self.directory, args, &config, &style, self.unattended),
             "update" => update::run(self.directory, args, &config, &style),
             "setup" => workstation::run(
                 self.directory,
@@ -347,9 +365,19 @@ impl<'a> Options<'a> {
                 &style,
                 self.plain,
                 self.non_interactive,
+                self.unattended,
             ),
-            "save" => save::run(self.directory, args, &config, &style, self.plain),
+            "save" => save::run(self.directory, args, &config, &style, self.plain, self.json),
             "status" => {
+                if self.json {
+                    if !args.is_empty() {
+                        return Err(Error::usage(
+                            command,
+                            "--json does not accept other status options",
+                        ));
+                    }
+                    return status::json(&archive::select(self.directory)?, &config, &style);
+                }
                 let interactive = terminal_prompt::interactive(self.non_interactive || self.plain)
                     && config::variable("TERM").is_some_and(|term| term != "dumb");
                 let mode = status::mode(args, interactive)?;
@@ -460,7 +488,9 @@ impl<'a> Options<'a> {
                 if command != "diff" || workspace != "global" {
                     review::validate_workspace(&dir, command, workspace)?;
                 }
-                if command == "diff" {
+                if self.json {
+                    review::diff_json(&dir, workspace, &profile.agents, patch)
+                } else if command == "diff" {
                     review::diff(&dir, workspace, &profile.agents, patch, &style)
                 } else {
                     review::changes(&dir, &profile.archive_key, workspace, &style)

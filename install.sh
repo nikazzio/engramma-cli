@@ -131,4 +131,4 @@ fi
 if $RUN_SETUP && { : <>/dev/tty; } 2>/dev/null; then
 	exec "$PROGRAM_DIR/bin/eng" setup --wizard </dev/tty
 fi
-printf 'Next step, in a terminal: %s setup --wizard\n' "$PROGRAM_DIR/bin/eng"
+printf 'Next step, in a terminal: %s setup\n' "$PROGRAM_DIR/bin/eng"

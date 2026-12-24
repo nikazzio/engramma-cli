@@ -39,7 +39,7 @@ EOF
 	mkdir -p "$WORKSPACE"
 	ln -s "$NOTES/docs" "$WORKSPACE/docs"
 	fail_publish "$WORKSPACE/docs"
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 1 ]
 	[ "$(readlink "$WORKSPACE/docs")" = "$NOTES/docs" ]
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = guide ]
@@ -49,7 +49,7 @@ EOF
 	git clone -q "$(remote_path alpha)" "$WORKSPACE/alpha"
 	echo "@$NOTES/repo-notes/alpha.md" >"$WORKSPACE/alpha/CLAUDE.local.md"
 	fail_publish "$WORKSPACE/alpha/CLAUDE.local.md"
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"note copy failed"* ]]
 	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
@@ -64,7 +64,7 @@ EOF
 	git -C "$repo" commit -qm "track import"
 	git -C "$repo" rm -q --cached CLAUDE.local.md
 	git -C "$repo" add -f local.txt
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"cannot detach a team file"* ]]
 	[ "$(cat "$repo/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
@@ -220,11 +220,11 @@ PYTHON
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
 	git -C "${NOTES%/workspaces/demo}" init -q
 	printf '%s\n' "${NOTES%/workspaces/demo}" >"$XDG_CONFIG_HOME/engramma/archive"
-	"$SYNC" setup
+	"$SYNC" setup --yes
 	mkdir -p "$WORKSPACE"
 	ln -s "$NOTES/docs" "$WORKSPACE/docs"
 	fail_publish "$WORKSPACE/docs"
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ "$status" -eq 1 ]
 	[ -f "$XDG_CONFIG_HOME/engramma/archive" ]
 	[ -L "$HOME/.local/bin/eng" ]

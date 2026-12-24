@@ -166,6 +166,7 @@ pub(crate) fn run(
     words: &[&str],
     config: &Config,
     style: &Style,
+    json: bool,
 ) -> Result<()> {
     let mut dry = false;
     let mut names = Vec::new();
@@ -186,6 +187,32 @@ pub(crate) fn run(
     };
     let archive = archive::select(explicit)?;
     let _lock = archive::lock(&archive)?;
+    if json {
+        let mut fields = serde_json::json!({
+            "workspace": name, "repo": repo, "current": null, "registered": null,
+            "push": null, "changed": false,
+        });
+        let outcome = inspect(&archive, name, repo, config, style).and_then(|blocked| {
+            let Some(blocked) = blocked else {
+                return Ok(());
+            };
+            let [current, registered] = addresses(&blocked);
+            fields["current"] = current.1.into();
+            fields["registered"] = registered.1.into();
+            fields["push"] = separate_push(&blocked)?.into();
+            if !blocked.repairable() {
+                return Err(refuse(&blocked, name, repo));
+            }
+            if !dry {
+                recorded(name, repo, config, || {
+                    apply(&blocked, &Cancellation::new()?)
+                })?;
+                fields["changed"] = true.into();
+            }
+            Ok(())
+        });
+        return crate::output::report("repair", fields, outcome);
+    }
     let Some(blocked) = inspect(&archive, name, repo, config, style)? else {
         println!(
             " {} {name}/{repo} already uses the registered address",

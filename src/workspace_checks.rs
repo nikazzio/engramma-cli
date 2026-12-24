@@ -19,6 +19,7 @@ use std::{
 pub(crate) enum Fix {
     Sync,
     Repair,
+    Conflicts,
 }
 
 impl Fix {
@@ -27,6 +28,7 @@ impl Fix {
         match self {
             Self::Sync => "sync",
             Self::Repair => "repair",
+            Self::Conflicts => "conflicts",
         }
     }
 }
@@ -34,6 +36,8 @@ impl Fix {
 #[derive(Clone)]
 pub(crate) struct Notice {
     pub(crate) fix: Option<Fix>,
+    /// Archive and computer versions of the same file.
+    pub(crate) conflicts: Vec<(PathBuf, PathBuf)>,
     pub(crate) missing_checkout: bool,
     pub(crate) section: Option<&'static str>,
     pub(crate) area: Option<&'static str>,
@@ -53,6 +57,7 @@ impl Notice {
         Self {
             missing_checkout: false,
             fix: None,
+            conflicts: Vec::new(),
             section: None,
             area: None,
             repo: repo.map(str::to_owned),
@@ -83,7 +88,6 @@ pub(crate) enum Mode {
 
 pub(crate) struct Audit {
     pub(crate) mode: Mode,
-    pub(crate) review: Option<crate::style::Style>,
     pub(crate) name: String,
     pub(crate) directory: PathBuf,
     pub(crate) items: Vec<Notice>,
@@ -112,12 +116,34 @@ impl Audit {
         }
     }
 
+    /// Name to use after `eng sync` and `eng conflicts`.
+    fn target(&self) -> &str {
+        if matches!(self.name.as_str(), "configuration" | "program") {
+            "global"
+        } else {
+            &self.name
+        }
+    }
+
+    pub(crate) fn conflict(
+        &mut self,
+        repo: Option<&str>,
+        message: impl Into<String>,
+        files: Vec<(PathBuf, PathBuf)>,
+    ) {
+        let mut item = Notice::new(repo, "problem", message);
+        item.fix = Some(Fix::Conflicts);
+        item.suggestion = Some(format!("eng conflicts {}", self.target()));
+        item.conflicts = files;
+        self.items.push(item);
+    }
+
     /// A problem that `eng sync` solves for this workspace.
     pub(crate) fn sync_solves(&mut self, repo: Option<&str>, message: impl Into<String>) {
         let mut item = Notice::new(repo, "problem", message);
         item.fix = Some(Fix::Sync);
         item.suggestion = Some(repo.map_or_else(
-            || format!("eng sync {}", self.name),
+            || format!("eng sync {}", self.target()),
             |repo| format!("eng sync {} --repo {repo}", self.name),
         ));
         self.items.push(item);
@@ -176,39 +202,7 @@ impl Audit {
             return;
         }
         match links::inspect(archive, target, link) {
-            Ok(mut state) => {
-                if let Some(style) = self.review
-                    && target.starts_with(archive.join("workspaces").join(&self.name))
-                {
-                    match &mut state {
-                        links::State::Divergent
-                            if crate::resolve::conflict(target, link, &style) =>
-                        {
-                            self.notice(
-                                repo,
-                                "done",
-                                format!("Copies agree: {}", config::short(link)),
-                            );
-                            return;
-                        }
-                        links::State::Directory { different, .. } => {
-                            different.retain(|file| {
-                                let local = link.join(file);
-                                if crate::resolve::conflict(&target.join(file), &local, &style) {
-                                    self.notice(
-                                        repo,
-                                        "done",
-                                        format!("Copies agree: {}", config::short(&local)),
-                                    );
-                                    false
-                                } else {
-                                    true
-                                }
-                            });
-                        }
-                        _ => {}
-                    }
-                }
+            Ok(state) => {
                 let replaceable = match &state {
                     links::State::Missing | links::State::IdenticalFile => true,
                     links::State::Directory {
@@ -267,8 +261,18 @@ impl Audit {
                         }),
                         _ => None,
                     };
+                    let conflicts = match &state {
+                        links::State::Divergent => vec![(target.to_owned(), link.to_owned())],
+                        links::State::Directory { different, .. } => different
+                            .iter()
+                            .map(|file| (target.join(file), link.join(file)))
+                            .collect(),
+                        _ => Vec::new(),
+                    };
                     let (ok, message) = links::describe(state, label, link, adopt);
-                    if replaceable && !ok && self.mode == Mode::Check && self.name != "global" {
+                    if !conflicts.is_empty() {
+                        self.conflict(repo, message, conflicts);
+                    } else if replaceable && !ok && self.mode == Mode::Check {
                         self.sync_solves(repo, message);
                     } else {
                         self.notice(repo, if ok { "fine" } else { "problem" }, message);
@@ -393,7 +397,6 @@ pub(crate) struct Inspector<'a> {
     pub(crate) agents: &'a AgentProfile,
     pub(crate) probes: &'a SshProbes,
     pub(crate) mode: Mode,
-    pub(crate) review: Option<crate::style::Style>,
     /// Checkouts that may be another project. Nothing is read from or written to them.
     pub(crate) blocked: &'a crate::project_destinations::BlockedCheckouts,
 }
@@ -416,7 +419,6 @@ impl Inspector<'_> {
             agents,
             probes,
             mode,
-            review,
             blocked,
         } = *self;
         let notes = archive.join("workspaces").join(name);
@@ -426,7 +428,6 @@ impl Inspector<'_> {
         }
         let mut audit = Audit {
             mode,
-            review,
             name: name.into(),
             directory: workspace.directory.clone(),
             items: Vec::new(),

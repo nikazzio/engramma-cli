@@ -90,14 +90,14 @@ teardown() {
 	[ -d "$WORKSPACE/alpha/.git" ]
 }
 
-@test "an archive created through init is guided once and the wizard can be reopened" {
+@test "an archive created through init is guided every time and keeps the previous choices" {
 	"$SYNC" init >/dev/null
 	run_in_terminal 110 '\nnone\ny\n\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Selected archive: ~/engramma-data"* ]]
-	run_in_terminal 110 '' '"$SYNC" setup --plain'
+	run_in_terminal 110 '\n\nq\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" != *"Engramma guided setup"* ]]
+	[[ "$output" == *"Engramma guided setup"*"Agents [none, b back, q cancel]"* ]]
 	run_in_terminal 110 'q\n' '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Engramma guided setup"*"Setup cancelled"* ]]
@@ -110,9 +110,9 @@ teardown() {
 	run "$SYNC" setup --wizard --non-interactive
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"needs an interactive terminal"* ]]
-	run_in_terminal 110 '' '"$SYNC" setup --agents none --plain'
-	[ "$status" -eq 1 ]
-	[[ "$output" != *"Engramma guided setup"* ]]
+	run_in_terminal 110 'n\n' '"$SYNC" setup --agents none --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"Engramma guided setup"* && "$output" == *"Apply the setup? [y/N]"* ]]
 }
 
 @test "the wizard asks again for a path that is not absolute" {

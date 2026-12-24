@@ -8,6 +8,13 @@ use super::{
 };
 use crate::{Result, style::Style};
 
+/// A value to pick directly in the details of a row.
+pub(crate) struct Choice<A> {
+    pub(crate) label: String,
+    pub(crate) current: bool,
+    pub(crate) action: A,
+}
+
 pub(crate) struct Finding<A> {
     pub(crate) group: String,
     pub(crate) mark: Line,
@@ -16,6 +23,8 @@ pub(crate) struct Finding<A> {
     pub(crate) attention: bool,
     pub(crate) panes: Vec<Pane>,
     pub(crate) buttons: Vec<Button<A>>,
+    /// Values of a setting. The details become a list to choose from.
+    pub(crate) choices: Vec<Choice<A>>,
 }
 
 pub(crate) struct Report<'a, A> {
@@ -25,6 +34,8 @@ pub(crate) struct Report<'a, A> {
     /// Commands for the whole report, such as Cancel and Apply. They replace the
     /// commands of the rows, and the focus starts on the first one.
     pub(crate) decision: Vec<Button<A>>,
+    /// Opens on the values of the selected row, after one was applied.
+    pub(crate) choosing: bool,
 }
 
 /// Returns the pressed button. The cursor stays valid for the next visit.
@@ -50,12 +61,16 @@ pub(super) fn show<A: Copy>(
     let mut offset = 0usize;
     let mut focus = if deciding {
         Focus::Actions(0)
+    } else if report.choosing {
+        Focus::Detail
     } else {
         Focus::List
     };
     let mut filter: Option<String> = None;
     let mut attention_only = false;
     let mut hint = false;
+    // Position among the values. None starts from the one in use.
+    let mut option: Option<usize> = None;
     let can_filter = findings.iter().any(|finding| finding.attention);
     loop {
         let size @ (height, width) = terminal.size();
@@ -85,7 +100,24 @@ pub(super) fn show<A: Copy>(
         } else {
             selected.map_or(&[][..], |finding| finding.buttons.as_slice())
         };
-        let commands = bar(buttons, focus, height, columns, style);
+        let choices = selected.map_or(&[][..], |finding| finding.choices.as_slice());
+        let current = choices.iter().position(|choice| choice.current);
+        let picked = option
+            .or(current)
+            .unwrap_or_default()
+            .min(choices.len().saturating_sub(1));
+        let commands = if choices.is_empty() {
+            bar(buttons, focus, height, columns, style)
+        } else {
+            let mut rows = bar::<A>(&[], focus, height, columns, style);
+            if let Some(row) = rows.iter_mut().find(|row| row.contains("No commands")) {
+                *row = style.command(&fit(
+                    "  Tab moves to the values. Enter applies the selected one.",
+                    columns,
+                ));
+            }
+            rows
+        };
         let page = height
             .saturating_sub(rows.len() + commands.len() + 1)
             .max(1);
@@ -133,9 +165,41 @@ pub(super) fn show<A: Copy>(
         let title = panes
             .first_mut()
             .map(|pane| std::mem::take(&mut pane.title));
-        let body = pane_rows(&panes, right, style);
+        let mut body = pane_rows(&panes, right, style);
+        if !choices.is_empty() {
+            let mut rows = choices
+                .iter()
+                .enumerate()
+                .map(|(index, choice)| {
+                    let mark = if choice.current {
+                        style.present()
+                    } else {
+                        style.absent()
+                    };
+                    list_row(
+                        &(
+                            if choice.current {
+                                Style::ok
+                            } else {
+                                Style::dim
+                            },
+                            mark.into(),
+                        ),
+                        &choice.label,
+                        right,
+                        focus == Focus::Detail && index == picked,
+                        true,
+                        style,
+                    )
+                })
+                .collect::<Vec<_>>();
+            rows.push(String::new());
+            rows.append(&mut body);
+            body = rows;
+        }
         let areas = Areas {
-            detail: selected.is_some() && (split.is_none() || body.len() >= page),
+            detail: selected.is_some()
+                && (split.is_none() || body.len() >= page || !choices.is_empty()),
             actions: buttons.len(),
             first_action: if deciding { 0 } else { button::first(buttons) },
         };
@@ -159,6 +223,8 @@ pub(super) fn show<A: Copy>(
         rows.resize(height.saturating_sub(1), String::new());
         let footer = if !enough {
             "Enlarge the terminal to continue · Esc Cancel".to_owned()
+        } else if focus == Focus::Detail && !choices.is_empty() {
+            "↑↓ Choose · Enter Apply · ← Back".into()
         } else if hint {
             "Enter runs a command from the bar. Press Tab to reach it.".into()
         } else if filter.is_some() && focus == Focus::List {
@@ -217,6 +283,25 @@ pub(super) fn show<A: Copy>(
             if enough {
                 return Ok(Some(buttons[index].action));
             }
+            continue;
+        }
+        if focus == Focus::Detail && !choices.is_empty() {
+            let last = choices.len() - 1;
+            let next = match key {
+                Key::Enter => return Ok(Some(choices[picked].action)),
+                Key::Up => picked.saturating_sub(1),
+                Key::Down => (picked + 1).min(last),
+                Key::Home => 0,
+                Key::End => last,
+                _ => {
+                    if areas.travel(&mut focus, &key) {
+                        option = None;
+                    }
+                    continue;
+                }
+            };
+            option = Some(next);
+            offset = 0;
             continue;
         }
         if areas.travel(&mut focus, &key) {

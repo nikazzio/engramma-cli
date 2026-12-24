@@ -2,7 +2,7 @@
 
 - Implement CLI behavior in Rust 1.100.1 (edition 2024). Linux and WSL releases use static musl builds for x86-64 and ARM64. Keep program files separate from private archives.
 - Use Bash and Python for installation, packaging, development tools and tests. Keep terminal demos on the compiled Rust executable. The archived Bash implementation is available on `archive/bash-beta6`.
-- Keep the terminal app and the CLI on the same operations. Every app action needs a command with the same effect and a case in `tests/parity.bats`.
+- Keep the terminal app and the CLI on the same operations. Every app action needs a command with the same effect and a case in `tests/parity.bats`. Every command belongs to one of the lists of rules in `tests/commands.bats`.
 - Read `README.md`, `CONTRIBUTING.md` and the relevant pages of `docs/` before changing behavior.
 - Keep native Claude memory as the first supported memory workflow. Codex configuration exists; broader agent memory support needs its own proposal and tests.
 - Use fake archives and isolated HOME, XDG and Claude directories for tests. Never run setup, sync or migration against the maintainer's live archives to verify a change.

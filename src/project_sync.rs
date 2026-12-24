@@ -504,6 +504,26 @@ pub(crate) fn run(
     let run = |words: &[&str], args: Arguments<'_>| {
         run_selected(explicit, None, words, args, config, style, non_interactive)
     };
+    if args.json && args.names == ["global"] {
+        let apply = !args.dry && (args.yes || unattended);
+        let (audits, outcome) =
+            crate::workstation::sync_global(explicit, !apply, args.verbose, config, style)?;
+        let waiting = !args.dry && !apply;
+        return crate::output::report(
+            "sync-global",
+            serde_json::json!({
+                "applied": apply,
+                "next_step": waiting
+                    .then_some("Nothing changed. Repeat with --yes to apply this plan."),
+                "results": crate::report::results(&audits, style),
+            }),
+            if waiting {
+                Err(Error::fail(""))
+            } else {
+                outcome
+            },
+        );
+    }
     if args.json && !args.dry && !args.yes && !unattended {
         // JSON cannot ask, so it answers with the plan.
         args.dry = true;
@@ -513,8 +533,9 @@ pub(crate) fn run(
         return run(words, args).map(|_| ());
     }
     if args.names == ["global"] {
-        run(&[words, &["--dry-run"]].concat(), args.clone())?;
-        if approved("this computer")? {
+        let plan = run(&[words, &["--dry-run"]].concat(), args.clone()).map(|_| ());
+        crate::terminal_prompt::planned(plan)?;
+        if crate::terminal_prompt::approved("Apply sync to this computer?")? {
             run(words, args)?;
         }
         return Ok(());
@@ -538,7 +559,7 @@ pub(crate) fn run(
             ([], _) => "all workspaces on this computer".into(),
             (names, _) => names.join(", "),
         };
-        if !approved(&scope)? {
+        if !crate::terminal_prompt::approved(&format!("Apply sync to {scope}?"))? {
             return Ok(());
         }
         let apply = Arguments {
@@ -550,26 +571,6 @@ pub(crate) fn run(
         }
         println!("\n The archive changed the selection. This is the new plan.");
     }
-}
-
-/// Asks on the terminal. Without one, the plan is the whole answer.
-fn approved(scope: &str) -> Result<bool> {
-    if !crate::terminal_prompt::interactive(false) {
-        println!("\n Nothing changed. Apply this plan with --yes.");
-        return Err(Error::fail(""));
-    }
-    // Earlier steps handled Ctrl+C themselves. While waiting it has to stop the command.
-    let always = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let handler =
-        signal_hook::flag::register_conditional_shutdown(signal_hook::consts::SIGINT, 130, always)?;
-    println!();
-    let answer = crate::terminal_prompt::read(&format!("Apply sync to {scope}? [y/N]"));
-    signal_hook::low_level::unregister(handler);
-    let accepted = matches!(answer?.as_str(), "y" | "yes");
-    if !accepted {
-        println!(" Nothing changed.");
-    }
-    Ok(accepted)
 }
 
 fn select_and_sync(
@@ -687,12 +688,6 @@ fn run_selected(
     style: &Style,
     non_interactive: bool,
 ) -> Result<SelectionOutcome> {
-    if args.json && args.names == ["global"] {
-        return Err(Error::usage(
-            "sync",
-            "--json is available for workspace sync",
-        ));
-    }
     let interactive = crate::terminal_prompt::interactive(non_interactive);
     if (args.browse || args.select) && !interactive {
         return Err(Error::usage(
@@ -715,7 +710,7 @@ fn run_selected(
                 .collect::<Vec<_>>(),
             config,
             style,
-            crate::terminal_prompt::interactive(non_interactive),
+            crate::terminal_prompt::interactive(non_interactive) && !args.yes,
             crate::workstation::Operation::SyncGlobal,
         )
         .map(|()| SelectionOutcome::Closed);
@@ -1168,7 +1163,6 @@ fn sync(
         agents: &profile.agents,
         probes: &probes,
         mode,
-        review: None,
         blocked: &blocked,
     };
     let mut failures = false;

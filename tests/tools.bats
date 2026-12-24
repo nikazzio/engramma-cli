@@ -97,14 +97,14 @@ teardown() {
 	printf '#!/bin/sh\necho "mkdir -p %s && cp %s %s"\n' "$(dirname "$ENGRAMMA_MISE")" "$stub" "$ENGRAMMA_MISE" >"$TEST_ROOT/bin/curl"
 	chmod +x "$TEST_ROOT/bin/curl"
 
-	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'y\n' "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'y\ny\n' "$SYNC" sync global
 	[[ "$output" == *"install it now"* ]]
 	[ -x "$ENGRAMMA_MISE" ]
 	[[ "$output" == *"mise installed"* ]]
 }
 
 @test "detach turns the mise.toml of a workspace into a copy" {
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 0 ]
 	[ ! -L "$WORKSPACE/mise.toml" ]
 	grep -q 'php = "8.3"' "$WORKSPACE/mise.toml"

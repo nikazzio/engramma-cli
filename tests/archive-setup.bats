@@ -37,7 +37,7 @@ teardown() {
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	mkdir -p "$HOME/.local/bin"
 	ln -s /bin/true "$HOME/.local/bin/claude"
-	run "$SYNC" setup "file://$SOURCE" "$HOME/data" --agents claude --session-start check
+	run "$SYNC" setup --yes "file://$SOURCE" "$HOME/data" --agents claude --session-start check
 	[ "$status" -eq 0 ]
 	[ "$("$SYNC" config get session_start)" = check ]
 	grep -q 'engramma session-start' "$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -104,7 +104,7 @@ teardown() {
 }
 
 @test "setup with an archive folder remembers it and runs the setup" {
-	run "$SYNC" setup "$SOURCE"
+	run "$SYNC" setup --yes "$SOURCE"
 	[ "$status" -eq 0 ]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$SOURCE" ]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$(realpath "$SYNC")" ]
@@ -120,7 +120,7 @@ teardown() {
 
 @test "setup with a folder that is not an archive saves nothing" {
 	mkdir -p "$TEST_ROOT/plain"
-	run "$SYNC" setup "$TEST_ROOT/plain"
+	run "$SYNC" setup --yes "$TEST_ROOT/plain"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Invalid archive"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
@@ -130,14 +130,14 @@ teardown() {
 	mkdir -p "$XDG_CONFIG_HOME/engramma" "$TEST_ROOT/other/workspaces"
 	git -C "$TEST_ROOT/other" init --quiet
 	printf '%s\n' "$TEST_ROOT/other" >"$ARCHIVE_CONFIG"
-	run "$SYNC" setup "$SOURCE"
+	run "$SYNC" setup --yes "$SOURCE"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"another archive is already saved"* ]]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$TEST_ROOT/other" ]
 }
 
 @test "setup with a Git address clones the archive and remembers it" {
-	run "$SYNC" setup "file://$SOURCE" "$HOME/data"
+	run "$SYNC" setup --yes "file://$SOURCE" "$HOME/data"
 	[ "$status" -eq 0 ]
 	[ -d "$HOME/data/workspaces/demo" ]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/data" ]
@@ -149,7 +149,7 @@ teardown() {
 	echo x >"$TEST_ROOT/not-archive/file"
 	git -C "$TEST_ROOT/not-archive" add -A
 	git -C "$TEST_ROOT/not-archive" commit --quiet -m x
-	run "$SYNC" setup "file://$TEST_ROOT/not-archive" "$HOME/data"
+	run "$SYNC" setup --yes "file://$TEST_ROOT/not-archive" "$HOME/data"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"is not an Engramma archive"* ]]
 	[ ! -e "$HOME/data" ]
@@ -160,14 +160,14 @@ teardown() {
 @test "setup with an address refuses a folder that is not empty" {
 	mkdir -p "$HOME/data"
 	echo keep >"$HOME/data/mine.txt"
-	run "$SYNC" setup "file://$SOURCE" "$HOME/data"
+	run "$SYNC" setup --yes "file://$SOURCE" "$HOME/data"
 	[ "$status" -eq 1 ]
 	[ "$(ls -A "$HOME/data")" = "mine.txt" ]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 }
 
 @test "setup with something that is neither a folder nor an address fails" {
-	run "$SYNC" setup "does-not-exist"
+	run "$SYNC" setup --yes "does-not-exist"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"neither a directory nor a Git address"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
@@ -196,12 +196,12 @@ teardown() {
 }
 
 @test "detach all forgets its saved archive only after success" {
-	"$SYNC" setup "$SOURCE"
+	"$SYNC" setup --yes "$SOURCE"
 	run "$SYNC" detach all --dry-run
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"would forget the archive"* ]]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$SOURCE" ]
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ "$status" -eq 0 ]
 	[ ! -e "$ARCHIVE_CONFIG" ]
 	[ -d "$SOURCE/.git" ]
@@ -210,9 +210,9 @@ teardown() {
 }
 
 @test "detaching an alternate archive preserves the default archive and commands" {
-	"$SYNC" setup "$SOURCE"
+	"$SYNC" setup --yes "$SOURCE"
 	git clone -q "$SOURCE" "$TEST_ROOT/second"
-	run "$SYNC" --data-dir "$TEST_ROOT/second" detach all
+	run "$SYNC" --data-dir "$TEST_ROOT/second" detach --yes all
 	[ "$status" -eq 0 ]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$SOURCE" ]
 	[ -L "$HOME/.local/bin/eng" ]

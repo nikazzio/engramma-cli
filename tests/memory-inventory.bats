@@ -130,7 +130,7 @@ EOF
 }
 
 @test "disabled memory and unknown scopes show the reasons for each exclusion" {
-	"$SYNC" setup --agents none >/dev/null
+	"$SYNC" setup --yes --agents none >/dev/null
 	mkdir -p "$NOTES/memory/outside-archive"
 	printf 'unlinked note\n' >"$NOTES/memory/outside-archive/old.md"
 

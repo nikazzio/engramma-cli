@@ -68,6 +68,7 @@ fn search_terms(
                         lines: vec![(Style::text, item.snippet)],
                     }],
                     buttons: Vec::new(),
+                    choices: Vec::new(),
                 }
             })
             .collect::<Vec<Finding<()>>>();
@@ -83,6 +84,7 @@ fn search_terms(
             summary: (Style::text, format!("{count} · {query} · {scope}")),
             findings,
             decision: Vec::new(),
+            choosing: false,
         };
         picker::findings::open(&report, &mut 0, style)?;
     }

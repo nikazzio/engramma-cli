@@ -215,7 +215,7 @@ fn guide(
                     };
                     match answer.as_str() {
                         "" => break,
-                        "check" | "update" | "off" => {
+                        "check" | "update" | "off" | "manual" => {
                             choice.session = answer;
                             break;
                         }
@@ -524,11 +524,23 @@ fn choose_source(
             agents = "none".into();
         }
         let mut memory = false;
+        let mut integrations = String::new();
+        let mut configured = false;
         if matches!(source, Source::Reuse | Source::Local) {
             let key = storage::path_hash(&directory)?;
             let profile = config.agent_profile(&directory, &key, style)?;
             agents = profile.selected.unwrap_or("claude".into());
             memory = profile.claude_memory;
+            configured = config::root().join("agent-profiles").join(&key).exists();
+            if config::root()
+                .join("integration-profiles")
+                .join(&key)
+                .exists()
+            {
+                integrations = crate::integrations::Selection::load(&key, style)?
+                    .value()
+                    .into();
+            }
         }
         let session = config.get("session_start");
         return Ok(Some(Choice {
@@ -536,12 +548,12 @@ fn choose_source(
             directory,
             agents,
             memory,
-            session: if session == "manual" {
+            session: if session == "manual" && !configured {
                 "check".into()
             } else {
                 session
             },
-            integrations: String::new(),
+            integrations,
             ssh,
         }));
     }

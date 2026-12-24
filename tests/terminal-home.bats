@@ -13,7 +13,7 @@ teardown() {
 @test "eng app opens the dashboard and Escape restores the terminal" {
 	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All local workspaces"*"demo"*"Not here"*"Check this computer"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
+	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All local workspaces"*"demo"*"Not here"*"This computer"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
 	[[ "$output" != *"Inspect workspace status"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
@@ -89,12 +89,21 @@ teardown() {
 	[[ "$output" == *"Dashboard"*"Logs"*"Latest run details"*"Dashboard"*$'\e[?1049l'* ]]
 }
 
-@test "app settings previews and saves a supported appearance preference" {
-	run_in_terminal 110 'e\033[B\033[B\n\033[B\n\033' 'timeout 6 "$SYNC" app settings'
+@test "app settings lists the values beside each setting and applies the chosen one" {
+	run_in_terminal 110 '\t\033[B\033[B\n\033[D\033' 'timeout 6 "$SYNC" app settings'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Appearance & output"*"Preview appearance"*"Effective: light"*"Save theme preference"* ]]
+	[[ "$output" == *"Appearance & output"*"mocha"*"light"*"theme = light"* ]]
 	run "$SYNC" config get theme
 	[ "$output" = light ]
+	run_in_terminal 110 '\t\033[F\n\033[D\033' 'timeout 6 "$SYNC" app settings'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Reset to default (auto)"*"theme = auto"* ]]
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	run_in_terminal 110 '/session\t\033[B\033[B\n\033[D\033\033' 'timeout 6 "$SYNC" app settings'
+	[ "$status" -eq 0 ]
+	run "$SYNC" config get session_start
+	[ "$output" = check ]
+	grep -q "session-start" "$ENGRAMMA_CLAUDE_HOME/settings.json"
 }
 
 @test "offline help filters topics and opens from the dashboard" {
@@ -131,12 +140,11 @@ teardown() {
 	! grep -q 'Not saved' "$ENGRAMMA_DIR/workspaces/demo/repo-notes/alpha.md"
 }
 
-@test "canceling an appearance preview restores the selected choice and category" {
-	run_in_terminal 110 'e\033[B\033[B\n\033[D\033[D\033' 'timeout 6 "$SYNC" app settings'
+@test "leaving the values of a setting without Enter changes nothing" {
+	run_in_terminal 110 '\t\033[B\033[B\033[D\033' 'timeout 6 "$SYNC" app settings'
 	[ "$status" -eq 0 ]
-	[[ "$(terminal_text)" == *"Preview appearance"*"Choose theme"*"> light"*"Settings"*"theme ·"* ]]
 	run "$SYNC" config get theme
-	[ "$output" != light ]
+	[ "$output" = auto ]
 }
 
 @test "app branch cleanup requires explicit selection and confirmation" {

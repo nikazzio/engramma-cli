@@ -111,7 +111,7 @@ fn cell(number: usize, sign: &str, text: &str, width: usize) -> Vec<String> {
 
 const SIDE_BY_SIDE: usize = 64;
 
-fn render(diff: &[Diff], width: usize, style: &Style) -> Vec<String> {
+fn render(diff: &[Diff], width: usize, (before, now): (&str, &str), style: &Style) -> Vec<String> {
     let mut rows = Vec::new();
     // New and deleted files have one side only, so they use the whole width.
     let compared = diff.iter().any(|line| matches!(line, Diff::Same(..)))
@@ -121,9 +121,9 @@ fn render(diff: &[Diff], width: usize, style: &Style) -> Vec<String> {
     let mut index = 0;
     if let Some(column) = columns {
         rows.push(beside(
-            &style.title("     Before"),
+            &style.title(&format!("     {before}")),
             column,
-            &style.title("     Now"),
+            &style.title(&format!("     {now}")),
             style,
         ));
     }
@@ -198,6 +198,12 @@ fn render(diff: &[Diff], width: usize, style: &Style) -> Vec<String> {
 }
 
 pub(crate) struct Review<'a, A> {
+    pub(crate) title: &'a str,
+    pub(crate) hint: &'a str,
+    /// Shown when there is nothing to compare.
+    pub(crate) empty: &'a str,
+    /// Names of the left and right versions.
+    pub(crate) sides: (&'a str, &'a str),
     pub(crate) flow: &'a dyn Fn(usize) -> Vec<Vec<Line>>,
     pub(crate) items: &'a [Item],
     pub(crate) buttons: &'a dyn Fn(usize) -> Vec<Button<A>>,
@@ -213,7 +219,7 @@ pub(crate) fn review<A: Copy>(
 ) -> Result<Option<(A, usize)>> {
     let mut terminal = Terminal::open(true)?;
     let mut previous = Vec::new();
-    let header = Header::new("Archive", " ", " ");
+    let header = Header::new(view.title, " ", " ");
     let mut loaded: Option<(usize, Vec<Diff>)> = None;
     let mut offset = 0usize;
     let mut focus = Focus::List;
@@ -231,10 +237,7 @@ pub(crate) fn review<A: Copy>(
                     .map(|line| painted(line, columns, style)),
             );
         }
-        let (tone, text) = notice.clone().unwrap_or((
-            Style::dim,
-            "Compare the files, then choose what to save, send or receive.".into(),
-        ));
+        let (tone, text) = notice.clone().unwrap_or((Style::dim, view.hint.into()));
         rows.push(tone(style, &fit(&text, columns)));
         if height >= 7 {
             rows.push(style.brand_rule(columns));
@@ -267,10 +270,10 @@ pub(crate) fn review<A: Copy>(
             body.push(tone(style, &fit(text, right)));
         }
         if item.is_some() {
-            body.extend(render(diff, right, style));
+            body.extend(render(diff, right, view.sides, style));
         }
         let title = item.map_or_else(
-            || format!("{} Everything is saved and sent", style.ok_icon()),
+            || format!("{} {}", style.ok_icon(), view.empty),
             |item| item.title.clone(),
         );
 

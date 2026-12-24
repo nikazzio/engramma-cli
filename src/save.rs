@@ -32,12 +32,6 @@ fn arguments<'a>(input: &[&'a str]) -> Result<Arguments<'a>> {
         match arg {
             "--require-push" => require_push = true,
             "--no-push" => commit_only = true,
-            "-n" | "--dry-run" => {
-                return Err(Error::usage(
-                    "save",
-                    "--dry-run only works with init, sync, setup and detach",
-                ));
-            }
             "--" => return Err(Error::usage("save", "Unexpected --")),
             flag if flag.starts_with('-') => {
                 return Err(Error::usage(
@@ -125,12 +119,144 @@ pub(crate) fn remove_stale_index_lock(dir: &Path) -> bool {
     }) && fs::remove_file(lock).is_ok()
 }
 
+/// What a save would commit and send, without changing the archive.
+fn preview(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+    json: bool,
+) -> Result<()> {
+    use crate::{archive_overview::Overview, report::plural};
+    let args = match words {
+        ["--push-only"] => None,
+        ["--push-only", ..] => {
+            return Err(Error::usage(
+                "save",
+                "--dry-run does not work with --run. Use eng log <id> to read the run",
+            ));
+        }
+        words => Some(arguments(words)?),
+    };
+    let dir = archive::select(explicit)?;
+    if let Some(args) = &args
+        && args.area != "global"
+    {
+        crate::review::validate_workspace(&dir, "save", args.area)?;
+    }
+    let profile = ComputerProfile::load(&dir, config, style)?;
+    let overview = Overview::load(&dir, profile.agents.claude_memory)?;
+    let files = args
+        .as_ref()
+        .map_or(&[][..], |args| overview.area_files(args.area));
+    let sends = args.as_ref().is_none_or(|args| !args.commit_only);
+    let commits = overview
+        .branch
+        .as_ref()
+        .filter(|_| sends)
+        .map(|branch| branch.ahead + usize::from(!files.is_empty()));
+    if json {
+        let files = files
+            .iter()
+            .map(|file| serde_json::json!({"path": file.path, "change": file.change.name()}))
+            .collect::<Vec<_>>();
+        return crate::output::report(
+            "save-preview",
+            serde_json::json!({"files": files, "to_send": commits}),
+            Ok(()),
+        );
+    }
+    println!("\n {}", style.title("Save plan"));
+    if args.is_some() {
+        println!(
+            " 1. Save on this computer · {}",
+            if files.is_empty() {
+                "nothing to commit".into()
+            } else {
+                format!("commit {}", plural(files.len(), "file"))
+            }
+        );
+        for file in files {
+            println!(
+                "   {} {}",
+                file.change.tone()(style, file.change.mark()),
+                crate::log::sanitize(&file.path)
+            );
+        }
+    }
+    let step = if args.is_some() { "2" } else { "1" };
+    match commits {
+        Some(0) => println!(" {step}. Send to {} · nothing to push", overview.host()),
+        Some(count) => println!(
+            " {step}. Send to {} · push {} from the entire archive branch",
+            overview.host(),
+            plural(count, "commit")
+        ),
+        None if sends => println!(" {step}. Nothing is sent: no remote configured"),
+        None => println!(" {step}. Nothing is sent: the commit stays on this computer"),
+    }
+    if overview.diverged() && sends {
+        println!(
+            "   {} Both sides have new commits. The push would be refused.",
+            style.warning()
+        );
+    }
+    println!("\n Nothing changed.");
+    Ok(())
+}
+
 pub(crate) fn run(
     explicit: Option<&str>,
     inputs: &[&str],
     config: &Config,
     style: &Style,
     plain: bool,
+    json: bool,
+) -> Result<()> {
+    let is_dry = |word: &&str| matches!(*word, "-n" | "--dry-run");
+    if inputs.iter().any(is_dry) {
+        let words = inputs
+            .iter()
+            .copied()
+            .filter(|word| !is_dry(word))
+            .collect::<Vec<_>>();
+        return preview(explicit, &words, config, style, json);
+    }
+    if !json {
+        return save_words(explicit, inputs, config, style, plain, true);
+    }
+    let dir = archive::select(explicit)?;
+    let git = Repository::new(&dir);
+    let head = || -> Result<Option<String>> {
+        Ok(git
+            .probe(&["rev-parse", "HEAD"])?
+            .map(|head| String::from_utf8_lossy(&head).trim().to_owned()))
+    };
+    let before = head()?;
+    let outcome = {
+        let _silence = crate::output::Silence::stdout()?;
+        save_words(explicit, inputs, config, style, plain, false)
+    };
+    let commit = head()?.filter(|after| Some(after) != before.as_ref());
+    let to_send = if git.has_upstream()? {
+        Some(git.commit_count("@{upstream}..HEAD")?)
+    } else {
+        None
+    };
+    crate::output::report(
+        "save",
+        serde_json::json!({"commit": commit, "to_send": to_send}),
+        outcome,
+    )
+}
+
+fn save_words(
+    explicit: Option<&str>,
+    inputs: &[&str],
+    config: &Config,
+    style: &Style,
+    plain: bool,
+    display_failure: bool,
 ) -> Result<()> {
     if inputs == ["--push-only"] {
         let dir = archive::select(explicit)?;
@@ -143,7 +269,19 @@ pub(crate) fn run(
     let dir = archive::select(explicit)?;
     let _locked = archive::lock(&dir)?;
     let profile = ComputerProfile::load(&dir, config, style)?;
-    let outcome = run_in_archive(&dir, &args, &profile, config, style, plain, true, None);
+    let outcome = run_in_archive(
+        &dir,
+        &args,
+        &profile,
+        config,
+        style,
+        plain,
+        display_failure,
+        None,
+    );
+    if !display_failure {
+        return outcome;
+    }
     outcome.map_err(|error| Error {
         message: String::new(),
         code: error.code,

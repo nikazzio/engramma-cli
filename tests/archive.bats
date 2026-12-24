@@ -47,7 +47,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[ -f "$ARCHIVE/workspaces/saved-project/repos.txt" ]
 	[ ! -e "$ENGRAMMA_DIR/workspaces/saved-project" ]
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$(realpath "$SYNC")" ]
 	run "$HOME/.local/bin/eng" list
@@ -104,14 +104,14 @@ teardown() {
 	[[ "$output" == *"set up this computer: "* ]]
 	[ ! -e "$HOME/.local/bin/eng" ]
 
-	run "$program/bin/eng" setup
+	run "$program/bin/eng" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$program/bin/eng" ]
 	[ "$(readlink "$HOME/.local/share/bash-completion/completions/eng")" = "$program/completions/eng.bash" ]
 	local memory
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
 	[ "$(readlink "$memory")" = "$ARCHIVE/workspaces/demo/memory/alpha" ]
-	run "$HOME/.local/bin/eng" detach all
+	run "$HOME/.local/bin/eng" detach --yes all
 	[ "$status" -eq 0 ]
 	[ ! -L "$memory" ]
 	[ "$(cat "$memory/MEMORY.md")" = "- alpha memory" ]
@@ -211,7 +211,7 @@ teardown() {
 @test "setup without an archive installs the commands and still reports the missing archive" {
 	rm "$XDG_CONFIG_HOME/engramma/archive"
 	unset ENGRAMMA_DIR
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Archive not configured"* ]]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$(realpath "$SYNC")" ]

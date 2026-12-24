@@ -24,7 +24,6 @@ Engramma reports the names of required Docker Compose variables that are missing
 ## Detach Engramma
 
 ```bash
-eng detach all -n
 eng detach all
 ```
 
@@ -35,7 +34,6 @@ Use `eng detach <workspace>` for one workspace or `eng detach global` for workst
 ## Uninstall Engramma
 
 ```bash
-eng detach all --uninstall --dry-run
 eng detach all --uninstall
 ```
 

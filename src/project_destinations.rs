@@ -425,23 +425,6 @@ pub(crate) fn enabled_file(profile: &AgentProfile, name: &str) -> bool {
     }
 }
 
-pub(crate) fn validate(
-    dir: &Path,
-    selected: &[&str],
-    config: &Config,
-    paths: &WorkspacePaths,
-    agents: &AgentProfile,
-) -> Result<Vec<String>> {
-    let mut validation = validate_selected(dir, selected, config, paths, agents, None)?;
-    validation.problems.extend(
-        validation
-            .checkouts
-            .values()
-            .map(|blocked| format!("{}: {}", config::short(&blocked.path), blocked.message())),
-    );
-    Ok(validation.problems)
-}
-
 pub(crate) fn validate_selected(
     dir: &Path,
     selected: &[&str],

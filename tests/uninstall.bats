@@ -56,6 +56,10 @@ install_fixture() {
 	[ "$(snapshot)" = "$before" ]
 
 	run "$eng" detach all --uninstall
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Nothing changed. Apply this plan with --yes."* ]]
+	[ "$(snapshot)" = "$before" ]
+	run "$eng" detach all --uninstall --yes
 	[ "$status" -eq 0 ]
 	[ ! -e "$settings" ]
 	[ ! -L "$mise" ]
@@ -95,7 +99,7 @@ install_fixture() {
 	ln -sfn "$GLOBAL/claude/settings.json" "$mise"
 	local manual_command="$(realpath "$BATS_TEST_DIRNAME/../bin")"
 	ln -sfn "$manual_command" "$HOME/.local/bin/eng"
-	run "$SYNC" detach all --uninstall
+	run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"kept"*"copilot-instructions.md"* ]]
 	grep -q 'my changes' "$instructions"
@@ -118,7 +122,7 @@ fi
 exec /bin/rm "$@"
 STUB
 	chmod +x "$TEST_ROOT/rm"
-	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
+	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"cannot remove"* ]]
 	[ -f "$settings" ]
@@ -126,7 +130,7 @@ STUB
 	[ -L "$HOME/.local/bin/eng" ]
 	[ -f "$XDG_CONFIG_HOME/engramma/archive" ]
 
-	run "$SYNC" detach all --uninstall
+	run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 0 ]
 	[ ! -e "$settings" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
@@ -140,11 +144,11 @@ STUB
 	# Detaching the workspace notes fails after the recorded files are handled.
 	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/cp"
 	chmod +x "$TEST_ROOT/cp"
-	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
+	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 1 ]
 	[ "$(readlink "$mise")" = "$GLOBAL/claude/settings.json" ]
 
-	run "$SYNC" detach all --uninstall
+	run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$mise")" = "$GLOBAL/claude/settings.json" ]
 	[ ! -L "$WORKSPACE/docs" ]
@@ -168,7 +172,7 @@ fi
 exec /bin/rm "$@"
 STUB
 	chmod +x "$TEST_ROOT/rm"
-	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
+	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 0 ]
 	grep -q late "$settings"
 }
@@ -186,7 +190,7 @@ if [[ "${@: -2:1}" == "$UNINSTALL_SETTINGS" ]]; then
 fi
 STUB
 	chmod +x "$TEST_ROOT/mv"
-	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach all --uninstall
+	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"changed during the uninstall"* ]]
 	grep -q late "$settings"
@@ -195,7 +199,7 @@ STUB
 
 @test "after uninstall another clone of the archive can be installed" {
 	install_fixture
-	"$SYNC" detach all --uninstall >/dev/null
+	"$SYNC" detach --yes all --uninstall >/dev/null
 	local clone="$TEST_ROOT/clone"
 	git clone -q "$(remote_path archive)" "$clone"
 
@@ -209,7 +213,7 @@ STUB
 	install_fixture
 	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json"
 	printf '{"theme":"dark","userSetting":true}\n' >"$settings"
-	"$SYNC" detach all --uninstall >/dev/null
+	"$SYNC" detach --yes all --uninstall >/dev/null
 	local clone="$TEST_ROOT/clone"
 	git clone -q "$(remote_path archive)" "$clone"
 
@@ -230,7 +234,7 @@ STUB
 	[[ "$output" == *"installation record unreadable"* ]]
 	[[ "$output" != *"symlink -> copia"* ]]
 
-	run "$SYNC" detach all --uninstall
+	run "$SYNC" detach --yes all --uninstall
 	chmod 700 "$registry"
 	[ "$status" -ne 0 ]
 	[[ "$output" == *"installation record unreadable"* ]]
@@ -244,7 +248,7 @@ STUB
 	local alternate="$TEST_ROOT/alt"
 	git clone -q "$(remote_path archive)" "$alternate"
 
-	run "$SYNC" --data-dir "$alternate" detach all --uninstall
+	run "$SYNC" --data-dir "$alternate" detach --yes all --uninstall
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"select the active archive"* ]]
 	[ -L "$HOME/.local/bin/eng" ]

@@ -465,6 +465,7 @@ impl Preview {
                 lines,
             }],
             buttons: Vec::new(),
+            choices: Vec::new(),
         };
         let mut findings = Vec::new();
         if remote {
@@ -637,6 +638,7 @@ impl Preview {
             summary,
             findings,
             decision,
+            choosing: false,
         }
     }
 
@@ -660,6 +662,7 @@ impl Preview {
                         lines: repo.lines.clone(),
                     }],
                     buttons: buttons(),
+                    choices: Vec::new(),
                 });
             }
             if workspace.lines.len() > 1 || workspace.repos.is_empty() {
@@ -673,6 +676,7 @@ impl Preview {
                         lines: workspace.lines.clone(),
                     }],
                     buttons: buttons(),
+                    choices: Vec::new(),
                 });
             }
         }
@@ -709,6 +713,7 @@ impl Preview {
                     lines: lines.clone(),
                 }],
                 buttons: buttons(),
+                choices: Vec::new(),
             };
             // A failed delivery comes first: it is the one thing left to do.
             if *attention {
@@ -732,6 +737,7 @@ impl Preview {
             summary,
             findings,
             decision: Vec::new(),
+            choosing: false,
         }
     }
 }

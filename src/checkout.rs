@@ -176,3 +176,58 @@ pub(crate) fn validate(repo: &Path, expected: &str) -> Result<Option<Problem>> {
     }
     Ok(Some(Problem::DifferentOrigin(origin)))
 }
+
+/// Local Git facts of a checkout, from the references already on this computer.
+pub(crate) struct Counts {
+    pub(crate) branch: String,
+    pub(crate) changed: usize,
+    pub(crate) ahead: usize,
+    pub(crate) behind: usize,
+}
+
+// Porcelain v2 with -z keeps unusual file names out of the branch headers.
+pub(crate) fn counts(path: &Path) -> Option<Counts> {
+    let output = Repository::new(path)
+        .command(&[
+            "-c",
+            "core.fsmonitor=false",
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--untracked-files=normal",
+        ])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let mut records = output
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|r| !r.is_empty());
+    let (mut changed, mut ahead, mut behind) = (0, 0, 0);
+    let mut branch = String::new();
+    while let Some(record) = records.next() {
+        if let Some(name) = record.strip_prefix(b"# branch.head ") {
+            branch = String::from_utf8_lossy(name).into_owned();
+        } else if let Some(counts) = record.strip_prefix(b"# branch.ab +") {
+            if let Some((here, there)) = String::from_utf8_lossy(counts).split_once(" -") {
+                ahead = here.parse().unwrap_or(0);
+                behind = there.parse().unwrap_or(0);
+            }
+        } else if !record.starts_with(b"# ") {
+            changed += 1;
+            if record.starts_with(b"2 ") {
+                records.next();
+            }
+        }
+    }
+    Some(Counts {
+        branch,
+        changed,
+        ahead,
+        behind,
+    })
+}

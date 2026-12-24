@@ -80,7 +80,7 @@ _eng() {
 		else
 			case "${COMP_WORDS[offset]}" in
 				save)
-					words+=" --require-push --push-only"
+					words+=" -n --dry-run --json --no-push --require-push --push-only"
 					[[ "${COMP_WORDS[offset + 1]}" == --push-only ]] && words+=" --run"
 					;;
 				log)
@@ -91,22 +91,26 @@ _eng() {
 					fi
 					;;
 				sync) words+=" -v --verbose -n --dry-run -y --yes --local --browse --json --select --path --repo -j --jobs --prune" ;;
-				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --session-start --integrations" ;;
+				setup) words+=" -v --verbose -y --yes -n --dry-run --agents --claude-memory --session-start --integrations" ;;
 				detach)
-					words+=" -v --verbose -n --dry-run"
+					words+=" -v --verbose -y --yes -n --dry-run"
 					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
 					;;
 				init) words+=" -n --dry-run" ;;
 				check) words+=" -v --verbose --local --browse --select --repo --json" ;;
 				global) words+=" -v --verbose --local --browse --json" ;;
 				list) words+=" --json" ;;
+				diff) words+=" --patch --json" ;;
+				receive | repair) words+=" -n --dry-run --json" ;;
+				tools | update) words+=" -n --dry-run" ;;
+				conflicts) words+=" --keep" ;;
 				search) words+=" --workspace --scope --limit --json" ;;
-				status) words+=" --browse --short -v --verbose" ;;
+				status) words+=" --json --browse --short -v --verbose" ;;
 				config) words+=" --all" ;;
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="app check sync setup init detach list tools integrations agents save note changes search diff receive repair resolve update new add log config status help global $workspaces"
+		words="app check sync setup init detach list tools integrations agents save note changes search diff receive repair conflicts update new add log config status help global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == app ]]; then
 		((COMP_CWORD == offset + 1)) && words="sync check log settings context search note help"
 	elif [[ "${COMP_WORDS[offset]}" == log ]]; then
@@ -116,7 +120,7 @@ _eng() {
 	elif [[ "${COMP_WORDS[offset]}" == tools ]]; then
 		words="global $workspaces"
 		((COMP_CWORD == offset + 1)) && words="install $words"
-	elif [[ "${COMP_WORDS[offset]}" =~ ^(save|sync|check)$ ]]; then
+	elif [[ "${COMP_WORDS[offset]}" =~ ^(save|sync|check|diff|conflicts)$ ]]; then
 		words="global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(init|setup)$ ]]; then
 		mapfile -t COMPREPLY < <(compgen -d -- "$current")

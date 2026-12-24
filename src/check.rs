@@ -32,6 +32,12 @@ pub(crate) fn app_report(
                 )
                 .map(|_| ())?,
                 CheckAction::Again => {}
+                CheckAction::Conflicts(target) => {
+                    crate::conflicts::app(&archive, &target, config, style)?
+                }
+                CheckAction::Computer => {
+                    crate::workstation::app(explicit, config, style)?;
+                }
                 CheckAction::Repair(workspace, repo) => {
                     if let Some(line) =
                         crate::repair::app(&archive, &workspace, &repo, config, style)?
@@ -556,7 +562,6 @@ fn run_once(
             agents: &profile.agents,
             probes: &probes,
             mode: workspace_checks::Mode::Check,
-            review: None,
             blocked: &blocked,
         };
         for (&name, work) in names.iter().zip(&works) {
@@ -624,7 +629,6 @@ fn run_once(
     for (section, problems) in &groups {
         let mut item = Audit {
             mode: workspace_checks::Mode::Check,
-            review: None,
             name: section.to_string(),
             directory: dir.to_owned(),
             items: Vec::new(),
@@ -675,16 +679,9 @@ fn run_once(
         let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
             json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
         })).collect::<Vec<_>>();
+        results.extend(crate::report::results(&audits, style));
         let mut repos = Vec::new();
         for audit in &audits {
-            let detail = config::short(&audit.directory);
-            results.extend(audit.items.iter().filter(|notice| notice.safe_message.as_deref() != Some("")).map(|notice| {
-                json!({
-                    "section": audit.name, "detail": detail, "repo": notice.repo,
-                    "status": notice.status, "message": style.message(&notice.message), "suggestion": notice.suggestion,
-                    "solved_by": notice.fix.map(workspace_checks::Fix::command)
-                })
-            }));
             repos.extend(audit.repos.iter().map(|notice| json!({
                 "section": audit.name, "repo": notice.repo, "status": notice.status, "message": style.message(&notice.message)
             })));
@@ -853,7 +850,6 @@ fn archive_inspection(
     let git = Repository::new(dir);
     let mut audit = Audit {
         mode: workspace_checks::Mode::Check,
-        review: None,
         name: if include_computer {
             "engramma"
         } else {

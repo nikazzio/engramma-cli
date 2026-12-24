@@ -41,7 +41,7 @@ releases() {
 	run bash "$INSTALLER" --no-setup
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Engramma 0.1.0-beta.4 installed in $PROGRAM"* ]]
-	[[ "$output" == *"Next step, in a terminal: $PROGRAM/bin/eng setup --wizard"* ]]
+	[[ "$output" == *"Next step, in a terminal: $PROGRAM/bin/eng setup"* ]]
 	[ "$(cat "$PROGRAM/VERSION")" = 0.1.0-beta.4 ]
 	[ -x "$PROGRAM/bin/eng" ]
 	[ -z "$(find "$XDG_DATA_HOME/engramma" -maxdepth 1 -name '.engramma-install-*')" ]

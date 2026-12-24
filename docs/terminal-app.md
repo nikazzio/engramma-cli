@@ -34,6 +34,8 @@ The app and the CLI run the same operations on the same files.
 | Sync, before you apply | `eng sync <ws> [--repo <repo>] --dry-run` |
 | Apply sync | `eng sync <ws> [--repo <repo>]`, then `y`, or `--yes` |
 | Use registered address | `eng repair <ws> <repo>` |
+| Sync, on This computer | `eng sync global` |
+| Choose version | `eng conflicts <ws>` or `eng conflicts global` |
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
 | Save here only | `eng save <ws> --no-push` |
@@ -41,6 +43,7 @@ The app and the CLI run the same operations on the same files.
 | Refresh state | `eng receive --dry-run` |
 | Receive | `eng receive` |
 | Logs | `eng log browse` |
+| Settings | `eng config set <key> <value>` or `eng config unset <key>` |
 
 After a sync, the app also repeats the check for the same target. In the shell, run `eng check`.
 
@@ -132,12 +135,13 @@ The results list one row per repository and one for the archive delivery. The la
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or open **Check this computer** from the dashboard. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
+Select a workspace or repository and press `c`, or select **This computer** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
 
 Each finding explains the problem and how to solve it:
 
 - **Sync solves this.** The **Sync** command handles it: new commits to receive, a missing clone, link, note or Git exclusion.
 - **It needs a decision.** For a checkout that points to another address, **Use registered address** corrects it after verifying that both addresses hold the same project.
+- **The same file has two versions.** **Choose version** shows the archive and the computer version side by side and keeps the one you pick. Both are saved first.
 - **It needs a change from you.** The details show the command or the file to edit.
 - **Work that exists only here.** Uncommitted files and local branches stay as they are until you save or push them.
 
@@ -149,7 +153,7 @@ Open **Logs** or run `eng app log`. Runs are grouped by day. The details show th
 
 ## Settings
 
-Open **Settings** to see effective values and their sources. Select **theme** or **icons**, press `e`, choose a value, then preview and save the preference. Use **Reset to default** to remove the local override. An environment variable can still take precedence. [Configuration](configuration.md)
+Open **Settings** to see effective values and their sources. Select a setting to see its possible values on the right, with the one in use marked. Press Tab, choose a value and press Enter to apply it. **Reset to default** removes the local value. Settings with a free value, such as a number, show the `eng config set` command. An environment variable can still take precedence. [Configuration](configuration.md)
 
 ## Find context and add notes
 

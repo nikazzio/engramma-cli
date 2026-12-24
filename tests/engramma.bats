@@ -29,7 +29,7 @@ push_from_other_computer() {
 @test "downloads the commits of the other computer before syncing" {
 	push_from_other_computer "from the other computer"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"engramma: fast-forward of 1 commit"*"from"* ]]
 	[[ "$output" == *"fast-forward of 1 commit"*"from upstream"* ]]
@@ -64,13 +64,13 @@ push_from_other_computer() {
 
 @test "reports changes of engramma not saved or not sent" {
 	echo "new note" >>"$NOTES/docs/guide.md"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"1 uncommitted file"* ]]
 	[[ "$output" == *"eng save demo"* ]]
 	[[ "$output" != *"push engramma:"* ]]
 
 	git -C "$ENGRAMMA_DIR" commit --quiet -am "note"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"1 commit"*"not pushed to the remote"* ]]
 	[[ "$output" == *"push engramma:"* ]]
 	[[ "$output" != *"eng save demo"* ]]
@@ -79,18 +79,18 @@ push_from_other_computer() {
 @test "does not stop when the remote of engramma cannot be reached" {
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/missing.git"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"git fetch failed"* ]]
 }
 
 @test "links the engramma command and removes it when detaching" {
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$(readlink "$HOME/.local/bin/engramma")" = "$(realpath "$SYNC")" ]
 
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$(readlink "$HOME/.local/bin/engramma")" ]
 
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ ! -e "$HOME/.local/bin/engramma" ]
 	[ ! -L "$HOME/.local/bin/engramma" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
@@ -193,7 +193,7 @@ push_from_other_computer() {
 	[ "$status" -eq 2 ]
 	run "$SYNC" status demo
 	[ "$status" -eq 2 ]
-	run "$SYNC" status --json
+	run "$SYNC" status --json --verbose
 	[ "$status" -eq 2 ]
 
 	run bash -c '"$1" --data-dir "$2" status 2>/dev/null' _ "$SYNC" "$TEST_ROOT/missing"
@@ -204,7 +204,7 @@ push_from_other_computer() {
 }
 
 @test "status lists the work not saved or not sent in every workspace, without changing anything" {
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	"$SYNC" sync --yes demo >/dev/null
 	echo "change" >"$WORKSPACE/alpha/new.txt"
 	git -C "$WORKSPACE/beta" switch --quiet -c local-only
@@ -220,7 +220,7 @@ push_from_other_computer() {
 }
 
 @test "status says when everything is saved and sent" {
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	"$SYNC" sync --yes demo >/dev/null
 
 	run "$SYNC" check
@@ -232,18 +232,18 @@ push_from_other_computer() {
 	local data="$HOME/.local/share"
 	local program="$TEST_PROGRAM_ROOT"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$(readlink "$data/bash-completion/completions/eng")" = "$program/completions/eng.bash" ]
 	[ "$(readlink "$data/bash-completion/completions/engramma")" = "$program/completions/eng.bash" ]
 	[ "$(readlink "$data/zsh/site-functions/_eng")" = "$program/completions/_eng" ]
 
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ ! -L "$data/bash-completion/completions/eng" ]
 	[ ! -L "$data/zsh/site-functions/_eng" ]
 }
 
 @test "in zsh check says how to put the completion of eng in fpath" {
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	rm "$HOME/.zshenv"
 
 	# A commented line or a mention outside fpath does not count.
@@ -271,7 +271,7 @@ link_global_profile() {
 	git -C "$ENGRAMMA_DIR" add -A
 	git -C "$ENGRAMMA_DIR" commit --quiet -m "global profile"
 	git -C "$ENGRAMMA_DIR" push --quiet
-	"$SYNC" setup >/dev/null || true
+	"$SYNC" setup --yes >/dev/null || true
 	[ "$(readlink "$HOME/.profile-test")" = "$ENGRAMMA_DIR/global/shell/profile" ]
 }
 
@@ -315,7 +315,7 @@ remove_global_profile_on_other_computer() {
 	[[ "$output" == *"~/.profile-test would become an independent copy of its last version"* ]]
 	[ -L "$HOME/.profile-test" ]
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"shell/profile: removed from engramma, ~/.profile-test is now an independent copy of its last version"* ]]
 	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
 }
@@ -358,7 +358,7 @@ remove_global_profile_on_other_computer() {
 
 @test "the commands pointing to a copy of the program that no longer exists move to this one" {
 	local program="$TEST_PROGRAM_ROOT"
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	ln -sfn "$TEST_ROOT/deleted-clone/bin/eng" "$HOME/.local/bin/eng"
 	ln -sfn "$TEST_ROOT/deleted-clone/completions/_eng" "$HOME/.local/share/zsh/site-functions/_eng"
 
@@ -366,7 +366,7 @@ remove_global_profile_on_other_computer() {
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"points to $TEST_ROOT/deleted-clone/bin/eng, which no longer exists"* ]]
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"no longer exists, now points to $SYNC"* ]]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$SYNC" ]
 	[ "$(readlink "$HOME/.local/share/zsh/site-functions/_eng")" = "$program/completions/_eng" ]
@@ -375,7 +375,7 @@ remove_global_profile_on_other_computer() {
 	mkdir -p "$TEST_ROOT/other/bin"
 	touch "$TEST_ROOT/other/bin/eng"
 	ln -sfn "$TEST_ROOT/other/bin/eng" "$HOME/.local/bin/eng"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$TEST_ROOT/other/bin/eng" ]
 	[[ "$output" == *"point to another copy of the program"* ]]
 }
@@ -484,10 +484,7 @@ complete_eng_zsh() {
 	[ "$(git -C "$ENGRAMMA_DIR" show --name-only --format= HEAD | wc -l)" -eq 3 ]
 }
 
-@test "save, new and add refuse options instead of storing them as data" {
-	run "$SYNC" save demo --dry-run
-	[ "$status" -eq 2 ]
-	[[ "$output" == *"--dry-run only works"* ]]
+@test "new and add refuse options instead of storing them as data" {
 	run "$SYNC" new trial -n
 	[ "$status" -eq 2 ]
 	[ ! -e "$ENGRAMMA_DIR/workspaces/trial" ]

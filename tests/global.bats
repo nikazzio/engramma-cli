@@ -21,7 +21,7 @@ teardown() {
 }
 
 @test "links the global configuration on a fresh machine, without a workspace" {
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"global files"* ]]
 	[[ "$output" != *"command not found"* ]]
@@ -53,7 +53,7 @@ teardown() {
 	run "$SYNC" sync --yes global demo
 	[ "$status" -eq 2 ]
 
-	run "$SYNC" detach global
+	run "$SYNC" detach --yes global
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/settings.json")" = '{"theme": "dark"}' ]
@@ -90,7 +90,7 @@ teardown() {
 	git clone -q --bare "$ENGRAMMA_DIR" "$remote"
 	git -C "$ENGRAMMA_DIR" remote add origin "$remote"
 	git -C "$ENGRAMMA_DIR" push -qu origin main
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	"$SYNC" sync --yes demo >/dev/null
 	git clone -q "$remote" "$publisher"
 	echo '{"theme": "light"}' >"$publisher/global/claude/settings.json"
@@ -114,11 +114,11 @@ teardown() {
 }
 
 @test "a second global run changes nothing" {
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	local before
 	before="$(snapshot)"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(snapshot)" = "$before" ]
 }
@@ -141,7 +141,7 @@ teardown() {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	cp "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/settings.json")" = "$GLOBAL/claude/settings.json" ]
 }
@@ -150,10 +150,10 @@ teardown() {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"theme": "light"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"a program replaced the symlink with a different file"* ]]
-	[[ "$output" == *"eng setup in an interactive terminal: diff of claude/settings.json and choice of the copy to keep"* ]]
+	[[ "$output" == *"eng conflicts global"* ]]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/settings.json")" = '{"theme": "light"}' ]
 	[ "$(cat "$GLOBAL/claude/settings.json")" = '{"theme": "dark"}' ]
@@ -167,7 +167,7 @@ teardown() {
 	echo '{"theme":"computer-private-value"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	echo 'demo-tool # printf "installer-private-value\ninstaller-private-value-long\n" && cp /bin/true ~/.local/bin/demo-tool' >"$GLOBAL/requires.txt"
 	echo 'other-tool # echo other-private-value' >>"$GLOBAL/requires.txt"
-	run_in_terminal 64 'y\nn\nd\ns\n' '"$SYNC" setup --plain'
+	run_in_terminal 64 'y\ny\nn\nd\ns\n' '"$SYNC" sync global --plain'
 	grep -Eq '^[[:space:]]+installer-private-value[[:space:]]+\[' <<<"$output"
 	grep -Eq '^[[:space:]]+installer-private-value-long[[:space:]]*$' <<<"$output"
 	[[ "$output" == *"computer-private-value"* ]]
@@ -184,7 +184,7 @@ teardown() {
 	echo '{"theme": "light"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	chmod 444 "$GLOBAL/claude/settings.json"
 
-	run_in_terminal 120 'c\n' "$SYNC" setup
+	run_in_terminal 120 'y\nc\n' "$SYNC" sync global
 	chmod 644 "$GLOBAL/claude/settings.json"
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/settings.json")" = '{"theme": "light"}' ]
@@ -197,7 +197,7 @@ teardown() {
 	mkdir -p "$XDG_STATE_HOME/engramma"
 	echo "not a directory" >"$XDG_STATE_HOME/engramma/backup"
 
-	run_in_terminal 120 'e\n' "$SYNC" setup
+	run_in_terminal 120 'y\ne\n' "$SYNC" sync global
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/settings.json")" = '{"theme": "light"}' ]
 	[[ "$output" == *"backup failed"* ]]
@@ -207,7 +207,7 @@ teardown() {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	ln -s /tmp/elsewhere.json "$ENGRAMMA_CLAUDE_HOME/settings.json"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"not to engramma: leaving it alone"* ]]
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/settings.json")" = /tmp/elsewhere.json ]
 }
@@ -215,7 +215,7 @@ teardown() {
 @test "uses a custom configuration folder" {
 	export XDG_CONFIG_HOME="$TEST_ROOT/config-elsewhere"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$XDG_CONFIG_HOME/mise/config.toml")" = "$GLOBAL/mise/config.toml" ]
 }
@@ -223,7 +223,7 @@ teardown() {
 @test "reports a file listed in links.txt that engramma does not have" {
 	echo 'missing.json ${CLAUDE_HOME}/missing.json' >>"$GLOBAL/links.txt"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"missing.json: listed in global/links.txt but missing from global/"* ]]
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME/missing.json" ]
@@ -232,7 +232,7 @@ teardown() {
 @test "rejects a destination with an unknown placeholder" {
 	echo 'claude/settings.json ${PWD}/settings.json' >"$GLOBAL/links.txt"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"placeholder not allowed"* ]]
 }
@@ -251,9 +251,9 @@ EOF
 }
 
 @test "detach-all turns the global links into independent copies" {
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 
@@ -341,7 +341,7 @@ EOF2
 EOF2
 	fake_command "$HOME/.claude/hooks/present.sh"
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/tool-hook.sh: file does not exist, tool installs it"* ]]
 	[[ "$output" == *"reinstall the hooks of tool: curl https://example.test/tool | sh"* ]]
@@ -351,7 +351,7 @@ EOF2
 
 @test "reports a shell that does not activate mise" {
 	rm "$HOME/.zshrc"
-	"$SYNC" setup >/dev/null || true
+	"$SYNC" setup --yes >/dev/null || true
 
 	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -364,7 +364,7 @@ EOF2
 }
 
 @test "recognises a mise activation written with a quoted path or without a shell and ignores a commented one" {
-	"$SYNC" setup >/dev/null || true
+	"$SYNC" setup --yes >/dev/null || true
 
 	# shellcheck disable=SC2016 # the line is written as the user writes it
 	echo '# eval "$(mise activate zsh)"' >"$HOME/.zshrc"
@@ -399,7 +399,7 @@ EOF2
 @test "reports a shell that does not run the zoxide init" {
 	fake_command "$TEST_ROOT/bin/zoxide"
 	echo 'zoxide' >"$GLOBAL/requires.txt"
-	"$SYNC" setup >/dev/null || true
+	"$SYNC" setup --yes >/dev/null || true
 
 	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -414,7 +414,7 @@ EOF2
 @test "recognises a zoxide init written with a quoted path" {
 	fake_command "$TEST_ROOT/bin/zoxide"
 	echo 'zoxide' >"$GLOBAL/requires.txt"
-	"$SYNC" setup >/dev/null || true
+	"$SYNC" setup --yes >/dev/null || true
 
 	# shellcheck disable=SC2016 # the line is written as the user writes it
 	echo 'eval "$("$HOME/.local/bin/zoxide" init zsh)"' >>"$HOME/.zshrc"
@@ -442,7 +442,7 @@ EOF2
 	[[ "$output" == *"shell_snapshot is on"* ]]
 	[[ "$output" == *"project_doc_fallback_filenames is missing"* ]]
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(sed -n 3p "$HOME/.codex/config.toml")" = 'project_doc_fallback_filenames = ["CLAUDE.md"]' ]
 	[ "$(sed -n 5p "$HOME/.codex/config.toml")" = '[tui]' ]
@@ -513,7 +513,7 @@ EOF2
 	echo 'codex' >"$GLOBAL/requires.txt"
 	ln -s "$ENGRAMMA_DIR/skills/old" "$HOME/.agents/skills/old"
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[[ "$output" == *"skill old (~/.agents): is no longer in engramma, symlink removed"* ]]
 	[ ! -L "$HOME/.agents/skills/old" ]
 }
@@ -534,7 +534,7 @@ EOF2
 	[[ "$output" == *"global AGENTS.md"*"out of date with the global rules"* ]]
 	[ "$(cat "$HOME/.codex/AGENTS.md")" = '@BOOST.md' ]
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
 	grep -q '^boost report' "$HOME/.codex/AGENTS.md"
@@ -542,7 +542,7 @@ EOF2
 	! grep -q 'Always pipe' "$HOME/.codex/AGENTS.md"
 
 	echo '# Updated rules' >"$GLOBAL/claude/CLAUDE.md"
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	grep -q '^# Updated rules' "$HOME/.codex/AGENTS.md"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 0 ]
@@ -557,7 +557,7 @@ EOF2
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	printf '# Boost\n\nboost report\n' >"$HOME/.codex/BOOST.md"
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
 	! grep -q 'boost' "$HOME/.codex/AGENTS.md"
@@ -573,7 +573,7 @@ EOF2
 	printf '<!-- Scritto da engramma da ~/archive/CLAUDE.md: non modificare qui. -->\n\n# Old rules\n' >"$HOME/.codex/AGENTS.md"
 	chmod 640 "$HOME/.codex/AGENTS.md"
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"written by hand"* ]]
 	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
@@ -610,13 +610,13 @@ EOF2
 
 	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[[ "$output" != *"not installed in Codex"* ]]
-	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[[ "$output" != *"codex plugin add"* ]]
 	! grep -qx 'plugin list --json' "$TEST_ROOT/codex-calls"
 	! grep -q '^plugin add' "$TEST_ROOT/codex-calls"
 
 	echo 'plugin other@team git@example.com:team/plugins.git' >>"$GLOBAL/codex/plugins.txt"
-	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	grep -qx 'plugin add other@team' "$TEST_ROOT/codex-calls"
 	! grep -qx 'plugin add plugin@team' "$TEST_ROOT/codex-calls"
 }
@@ -625,7 +625,7 @@ EOF2
 	fake_codex_plugins
 	touch "$TEST_ROOT/codex-down"
 
-	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[[ "$output" == *"Codex plugins not checked"* ]]
 	[[ "$output" != *"not installed in Codex"* ]]
 	! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
@@ -635,7 +635,7 @@ EOF2
 	fake_codex_plugins
 	for failure in list-down list-partial; do
 		touch "$TEST_ROOT/$failure"
-		TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+		TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 		[[ "$output" == *"Codex plugins not checked"* ]]
 		! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
 		rm "$TEST_ROOT/$failure"
@@ -650,13 +650,13 @@ EOF2
 	# shellcheck disable=SC2016 # expanded when the command runs
 	echo 'skill sample  # mkdir -p "$HOME/.agents/skills/sample"  ## then restart Codex' >"$GLOBAL/codex/plugins.txt"
 
-	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'n\n' "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'y\nn\n' "$SYNC" sync global
 	[[ "$output" == *'Run: mkdir -p "$HOME/.agents/skills/sample" ?'* ]]
 	[ ! -e "$HOME/.agents/skills/sample" ]
 	[[ "$output" == *"skill sample missing in Codex"* ]]
 	[[ "$output" == *"then restart Codex"* ]]
 
-	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'y\n' "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'y\ny\n' "$SYNC" sync global
 	[ -d "$HOME/.agents/skills/sample" ]
 	[[ "$output" == *"skill sample installed"* ]]
 	[[ "$output" == *"then restart Codex"* ]]
@@ -669,7 +669,7 @@ EOF2
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	echo 'path ~/.codex/component  # touch ~/.codex/component  ## approve its hook' >"$GLOBAL/codex/plugins.txt"
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ ! -e "$HOME/.codex/component" ]
 	[[ "$output" == *"touch ~/.codex/component · approve its hook"* ]]
 }
@@ -683,7 +683,7 @@ EOF2
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	echo '# My instructions' >"$HOME/.codex/AGENTS.md"
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"global AGENTS.md: ~/.codex/AGENTS.md written by hand, not overwriting it"* ]]
 	[ "$(cat "$HOME/.codex/AGENTS.md")" = '# My instructions' ]
@@ -698,7 +698,7 @@ EOF2
 	echo 'code-review-graph' >"$GLOBAL/integrations.txt"
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
-	PATH="$TEST_ROOT/bin:$PATH" "$SYNC" setup >/dev/null || true
+	PATH="$TEST_ROOT/bin:$PATH" "$SYNC" setup --yes >/dev/null || true
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -723,7 +723,7 @@ EOF2
 	[[ "$output" == *"MCP code-review-graph: would register it in Claude Code"* ]]
 	! grep -qs 'mcp add' "$TEST_ROOT/claude.log"
 
-	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup
+	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[[ "$output" == *"MCP code-review-graph registered in Claude Code"* ]]
 	grep -q "mcp add -s user code-review-graph -- $TEST_ROOT/bin/code-review-graph serve --auto-watch" "$TEST_ROOT/claude.log"
 }
@@ -762,7 +762,7 @@ json_value() {
 	[[ "$output" == *"enabledPlugins.a@m ← engramma, to apply"* ]]
 	[[ "$output" == *"enabledPlugins.b@m -> engramma, to adopt"* ]]
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	for file in "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"; do
@@ -777,7 +777,7 @@ json_value() {
 	# A change made on this computer goes into engramma, one made in engramma comes here.
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["theme"] = "light"; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); del d["enabledPlugins"]["a@m"]; json.dump(d, open(p, "w"))' "$GLOBAL/claude/settings.json"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"light"' ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["enabledPlugins"]')" = '{"b@m": true}' ]
@@ -786,11 +786,11 @@ json_value() {
 @test "leaves a setting changed on both sides as it is and says how to choose" {
 	use_merged_settings
 	echo '{"theme": "dark"}' >"$GLOBAL/claude/settings.json"
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	echo '{"theme": "light"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	echo '{"theme": "blue"}' >"$GLOBAL/claude/settings.json"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"theme: conflict, changed on both sides"* ]]
 	[[ "$output" == *"eng setup in an interactive terminal: resolve the conflicts in claude/settings.json"* ]]
@@ -807,7 +807,7 @@ json_value() {
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"is still a symlink"* ]]
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	same_settings_but_local_folders "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -819,7 +819,7 @@ json_value() {
 @test "the session start merges the Claude settings and says what changed" {
 	use_merged_settings
 	echo '{"theme": "dark", "enabledPlugins": {}}' >"$GLOBAL/claude/settings.json"
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	echo '{"theme": "dark", "enabledPlugins": {"new@m": true}}' >"$GLOBAL/claude/settings.json"
 
 	run "$SYNC" session-start
@@ -835,11 +835,11 @@ json_value() {
 	command -v script >/dev/null || skip "script not installed"
 	use_merged_settings
 	echo '{"theme": "dark"}' >"$GLOBAL/claude/settings.json"
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	echo '{"theme": "light"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	echo '{"theme": "blue"}' >"$GLOBAL/claude/settings.json"
 
-	run bash -c 'printf "e\n" | script -qec "\"$SYNC\" setup" /dev/null'
+	run bash -c 'printf "y\ne\n" | script -qec "\"$SYNC\" sync global" /dev/null'
 	[[ "$output" == *"theme"*"changed on both sides"* ]]
 	[[ "$output" == *"keep [c] this computer · [e] engramma · [s] skip?"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"blue"' ]
@@ -854,7 +854,7 @@ json_value() {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"theme": "dark", "local": true}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"settings merge failed"* ]]
 	[[ "$output" != *"local -> engramma"* ]]
@@ -867,7 +867,7 @@ json_value() {
 	[ "$(cat "$base")" = blocked ]
 
 	mv "$base" "$base.old"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["local"]')" = true ]
 }
@@ -879,13 +879,13 @@ json_value() {
 	echo blocked >"$base"
 	ln -s "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"settings conversion failed"* ]]
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/settings.json")" = "$GLOBAL/claude/settings.json" ]
 
 	mv "$base" "$base.old"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	same_settings_but_local_folders "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -893,23 +893,23 @@ json_value() {
 
 @test "alternating archives preserves settings and isolates merge bases by destination" {
 	use_merged_settings
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	local other="$TEST_ROOT/other"
 	mkdir -p "$other/workspaces" "$other/global/claude"
 	cp "$GLOBAL/links.txt" "$other/global/links.txt"
 	echo '{"theme": "blue"}' >"$other/global/claude/settings.json"
 
-	ENGRAMMA_DIR="$other" run "$SYNC" setup
+	ENGRAMMA_DIR="$other" run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"settings already managed from another source"* ]]
 	[ "$(json_value "$other/global/claude/settings.json" '["theme"]')" = '"blue"' ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
 
-	ENGRAMMA_DIR="$other" ENGRAMMA_CLAUDE_HOME="$HOME/.claude-other" run "$SYNC" setup
+	ENGRAMMA_DIR="$other" ENGRAMMA_CLAUDE_HOME="$HOME/.claude-other" run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$HOME/.claude-other/settings.json" '["theme"]')" = '"blue"' ]
 	echo '{"theme": "light"}' >"$GLOBAL/claude/settings.json"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
 	[ "$(json_value "$other/global/claude/settings.json" '["theme"]')" = '"blue"' ]
@@ -922,7 +922,7 @@ json_value() {
 	echo '{"theme": "original"}' >"$base"
 	echo '{"theme": "local"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"previous base without a verifiable source"* ]]
 	[ "$(json_value "$base" '["theme"]')" = '"original"' ]
@@ -930,13 +930,13 @@ json_value() {
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"dark"' ]
 
 	cp "$GLOBAL/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 }
 
 @test "merge diagnostics keep setting values out of check setup sync and verbose logs" {
 	use_merged_settings
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	local sentinel='demo-private-value-2026'
 	printf '{"theme":"%s"}\n' "$sentinel" >"$GLOBAL/claude/settings.json"
 	printf '{"theme":"local"}\n' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -959,7 +959,7 @@ json_value() {
 
 @test "an equivalent spelling of the source keeps the same settings merge base" {
 	use_merged_settings
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 
 	sed -i 's|^claude/|./claude/|' "$GLOBAL/links.txt"
 	echo '{"theme": "light"}' >"$GLOBAL/claude/settings.json"
@@ -969,7 +969,7 @@ json_value() {
 
 	sed -i 's|^./claude/|claude/|' "$GLOBAL/links.txt"
 	echo '{"theme": "blue"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"blue"' ]
 }
@@ -993,7 +993,7 @@ EOF2
 
 @test "an integration active everywhere keeps its hooks and files on this computer" {
 	use_integration_off_here
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$(readlink "$XDG_CONFIG_HOME/tool/config.toml")" = "$GLOBAL/tool/config.toml" ]
 	grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	[[ "$output" == *"tool-agent-state.sh: file does not exist"* ]]
@@ -1001,7 +1001,7 @@ EOF2
 
 @test "an integration off on this computer leaves out its hooks and files, kept in engramma" {
 	use_integration_off_here
-	run "$SYNC" setup --integrations other
+	run "$SYNC" setup --yes --integrations other
 	[ "$status" -eq 0 ]
 	[ ! -e "$XDG_CONFIG_HOME/tool/config.toml" ]
 	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -1023,9 +1023,9 @@ EOF2
 
 @test "turning an integration off detaches its files and removes its hooks here" {
 	use_integration_off_here
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ -L "$XDG_CONFIG_HOME/tool/config.toml" ]
-	run "$SYNC" setup --integrations other
+	run "$SYNC" setup --yes --integrations other
 	[ "$status" -eq 0 ]
 	[ ! -L "$XDG_CONFIG_HOME/tool/config.toml" ]
 	[ "$(cat "$XDG_CONFIG_HOME/tool/config.toml")" = 'key = 1' ]
@@ -1036,9 +1036,9 @@ EOF2
 @test "the files of an integration off here are not checked for absolute paths" {
 	use_integration_off_here
 	echo 'script = "/home/someone-else/tool/badges.py"' >"$GLOBAL/tool/config.toml"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"/home/someone-else/tool/badges.py"* ]]
-	run "$SYNC" setup --integrations other
+	run "$SYNC" setup --yes --integrations other
 	[[ "$output" != *"/home/someone-else/tool/badges.py"* ]]
 }
 
@@ -1048,7 +1048,7 @@ EOF2
 	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
 {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/helper-hook.sh"}]}]}}
 EOF2
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/helper-hook.sh: file does not exist, it comes with helper"* ]]
 	[[ "$output" == *"install helper: curl https://example.test/helper | sh"* ]]
 }
@@ -1056,7 +1056,7 @@ EOF2
 @test "a file marked later for an integration off here becomes an independent copy" {
 	use_integration_off_here
 	sed -i 's/  @tool$//' "$GLOBAL/links.txt"
-	"$SYNC" setup --integrations other >/dev/null
+	"$SYNC" setup --yes --integrations other >/dev/null
 	[ -L "$XDG_CONFIG_HOME/tool/config.toml" ]
 
 	sed -i 's#tool/config.toml$#tool/config.toml  @tool#' "$GLOBAL/links.txt"
@@ -1064,7 +1064,7 @@ EOF2
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"integration tool off on this computer, still linked in ~/.config/tool/config.toml"* ]]
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ ! -L "$XDG_CONFIG_HOME/tool/config.toml" ]
 	[ "$(cat "$XDG_CONFIG_HOME/tool/config.toml")" = 'key = 1' ]
 }
@@ -1074,7 +1074,7 @@ EOF2
 	# Linked, not merged: the settings Claude Code reads keep the compact line.
 	sed -i 's#  merge$##' "$GLOBAL/links.txt"
 	printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}, {"type": "command", "command": "~/.claude/hooks/active-missing.sh"}]}]}}\n' >"$GLOBAL/claude/settings.json"
-	run "$SYNC" setup --integrations other
+	run "$SYNC" setup --yes --integrations other
 	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/active-missing.sh: file does not exist"* ]]
 	[[ "$output" != *"tool-agent-state"* ]]
 }
@@ -1085,7 +1085,7 @@ EOF2
 	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
 {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}]}]}}
 EOF2
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"tool-agent-state.sh: file does not exist, it comes with terminal"* ]]
 	[[ "$output" == *"install terminal: install terminal"* ]]
 }
@@ -1096,7 +1096,7 @@ EOF2
 	cat >"$GLOBAL/claude/settings.json" <<'EOF2'
 {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/boost-hook-claude.sh"}]}]}}
 EOF2
-	run "$SYNC" setup --integrations none
+	run "$SYNC" setup --yes --integrations none
 	[ "$status" -eq 0 ]
 	! grep -q boost-hook-claude "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	grep -q boost-hook-claude "$GLOBAL/claude/settings.json"
@@ -1107,7 +1107,7 @@ EOF2
 	use_merged_settings
 	run "$SYNC" check
 	[[ "$output" != *"additionalDirectories"* ]]
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"archive folder added to Claude Code permissions.additionalDirectories"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$(realpath "$ENGRAMMA_DIR")\"]" ]
 	! grep -q additionalDirectories "$GLOBAL/claude/settings.json"
@@ -1116,14 +1116,14 @@ EOF2
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"not in permissions.additionalDirectories"* ]]
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" != *"archive folder added"* ]]
 }
 
 @test "the folders allowed to Claude Code stay on their own computer in both directions" {
 	use_merged_settings
 	echo '{"theme": "dark", "permissions": {"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)"]}}' >"$GLOBAL/claude/settings.json"
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	local here
 	here="$(realpath "$ENGRAMMA_DIR")"
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]')" = "{\"allow\": [\"Bash(ls:*)\"], \"additionalDirectories\": [\"$here\"]}" ]
@@ -1143,10 +1143,10 @@ EOF2
 	[[ "$output" == *"demo-tool"*"not installed"* ]]
 	[ ! -e "$HOME/.local/bin/demo-tool" ]
 
-	run_in_terminal 110 'y\n' '"$SYNC" setup'
+	run_in_terminal 110 'y\ny\n' '"$SYNC" sync global'
 	[[ "$output" == *"demo-tool"*"is missing: run"*"cp /bin/true"* ]]
 	[[ "$output" == *"demo-tool"*"installed with"* ]]
-	[[ "$output" != *"other-tool"*"is missing: run"* ]]
+	[[ "$output" != *"other-tool is missing: run"* ]]
 	[ -x "$HOME/.local/bin/demo-tool" ]
 }
 
@@ -1195,7 +1195,7 @@ CONFIG
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Would register the direct"* ]]
 	cmp "$file.before" "$file"
-	run "$SYNC" setup --agents codex
+	run "$SYNC" setup --yes --agents codex
 	[ "$status" -eq 0 ]
 	sed "5s|$shim|$tool|" "$file.before" >"$file.expected"
 	cmp "$file.expected" "$file"
@@ -1228,12 +1228,12 @@ CONFIG
 	echo 'code-review-graph' >"$GLOBAL/integrations.txt"
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$file"
-	run "$SYNC" setup --agents codex
+	run "$SYNC" setup --yes --agents codex
 	[ "$status" -eq 0 ]
 	grep -Fx "mcp add code-review-graph -- $tool serve --auto-watch" "$HOME/codex.log"
 	printf '[mcp_servers."code-review-graph"]\ncommand = "/opt/custom-wrapper"\n' >>"$file"
 	cp "$file" "$file.before"
-	run "$SYNC" setup --agents codex
+	run "$SYNC" setup --yes --agents codex
 	[ "$status" -eq 0 ]
 	cmp "$file.before" "$file"
 	[ "$(grep -c 'mcp add' "$HOME/codex.log")" -eq 1 ]

@@ -20,12 +20,12 @@ const COMMANDS: &[(&str, &str)] = &[
         "eng sync demo --dry-run --browse",
     ),
     (
-        "setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [--session-start <mode>] [--integrations <list>] [-n] [-v] or setup --wizard [-n]",
-        "eng setup --wizard",
+        "setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [--session-start <mode>] [--integrations <list>] [--yes | -n] [-v]",
+        "eng setup",
     ),
     ("init [<directory>] [-n]", "eng init ~/engramma-data"),
     (
-        "detach <workspace | global | all> [-n] [-v] [--uninstall with all]",
+        "detach <workspace | global | all> [--yes | -n] [-v] [--uninstall with all]",
         "eng detach all --uninstall --dry-run",
     ),
     ("list [workspace ...] [--json]", "eng list --json"),
@@ -34,30 +34,33 @@ const COMMANDS: &[(&str, &str)] = &[
         "eng search \"release checklist\" --scope notes",
     ),
     (
-        "tools [install] [workspace ... | global]",
+        "tools [workspace ... | global] or tools install [workspace ... | global] [-n]",
         "eng tools install global",
     ),
     ("agents", "eng agents"),
     ("integrations", "eng integrations"),
     (
-        "diff <workspace | global> [--patch]",
+        "diff <workspace | global> [--patch] [--json]",
         "eng diff studio --patch",
     ),
-    ("receive [-n]", "eng receive --dry-run"),
+    ("receive [-n] [--json]", "eng receive --dry-run"),
     (
-        "repair <workspace> <repo> [-n]",
+        "repair <workspace> <repo> [-n] [--json]",
         "eng repair studio catalog-api",
     ),
-    ("resolve <workspace>", "eng resolve studio"),
+    (
+        "conflicts <workspace | global> [--keep archive|computer <file>]",
+        "eng conflicts studio",
+    ),
     (
         "note <workspace> [repo] <text>",
         "eng note studio \"Review the release\"",
     ),
     ("changes <workspace>", "eng changes studio"),
-    ("update", "eng update"),
+    ("update [-n]", "eng update --dry-run"),
     // Installed agent plugins look for the exact text "[--require-push]" here.
     (
-        "save <workspace | global> [<message>] [--require-push] [--no-push] or save --push-only [--run <id>]",
+        "save <workspace | global> [<message>] [--require-push] [--no-push] [-n] [--json] or save --push-only [--run <id>]",
         "eng save demo \"Update the notes\"",
     ),
     (
@@ -77,16 +80,18 @@ const COMMANDS: &[(&str, &str)] = &[
         "eng config set threads 6",
     ),
     (
-        "status [--short | --verbose | --browse]",
+        "status [--short | --verbose | --browse | --json]",
         "eng status --short",
     ),
     ("session-start", "eng session-start"),
 ];
 
 pub(crate) fn known(name: &str) -> bool {
-    COMMANDS
-        .iter()
-        .any(|(syntax, _)| syntax.split(' ').next() == Some(name))
+    // The former name of conflicts still works, so no workspace can take it.
+    name == "resolve"
+        || COMMANDS
+            .iter()
+            .any(|(syntax, _)| syntax.split(' ').next() == Some(name))
 }
 
 pub(crate) fn show(name: &str) -> Result<()> {
@@ -129,10 +134,12 @@ fn report(style: &Style) -> Report<'static, ()> {
                         lines: topic.lines,
                     }],
                     buttons: Vec::new(),
+                    choices: Vec::new(),
                 }
             })
             .collect(),
         decision: Vec::new(),
+        choosing: false,
     }
 }
 
@@ -210,13 +217,13 @@ fn topic(command: &str) -> InspectEntry {
             "Register a Git repository inside an existing workspace. Sync downloads its checkout."
         }
         "setup" => {
-            "Connect or create an archive and prepare this computer. The Setup Wizard guides you through the choices."
+            "Connect or create an archive and choose agents, memory and integrations for this computer. In a terminal it asks one question at a time, starting from your current choices. With options it shows the plan and asks before applying it. Use --yes to apply without asking."
         }
         "detach" => {
-            "Replace managed context links with local copies. Use --dry-run to review what will change first."
+            "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes to apply without asking."
         }
         "tools" => {
-            "List required tools. Adding install asks Engramma to install the missing tools it supports."
+            "List the tools that the archive requires, installed or missing. Add install to get the missing ones through mise."
         }
         "update" => "Install a verified release of Engramma.",
         "init" => "Create and select a private archive.",
@@ -237,9 +244,11 @@ fn topic(command: &str) -> InspectEntry {
             "Point a checkout at the repository address registered in the archive. Engramma verifies that both hold the same project. Files, branches and commits stay as they are."
         }
         "changes" => {
-            "Show the files that changed since the last review and record the current review point."
+            "Show the files that changed since the last time you ran this command, then mark them as seen."
         }
-        "resolve" => "Compare conflicting local and archive copies and choose how to keep them.",
+        "conflicts" => {
+            "List the files that have one version in the archive and another on this computer. In a terminal, compare them and choose one. Both versions are saved first."
+        }
         "status" => {
             "Show the archive and checkout status according to the last known local and remote references."
         }

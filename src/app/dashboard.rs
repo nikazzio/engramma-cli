@@ -249,7 +249,7 @@ fn dashboard(
                         (Style::file, config::short(dir)),
                         (
                             Style::warn,
-                            "Status unavailable. Check this computer.".into(),
+                            "Status unavailable. Check This computer.".into(),
                         ),
                     ],
                 );
@@ -366,14 +366,23 @@ fn dashboard(
                 ));
             }
         }
-        rows.push(tool(
-            "Check this computer",
-            Target::Computer,
-            "Check workstation settings and integrations.",
-        ));
+        rows.push(
+            tool(
+                "This computer",
+                Target::Computer,
+                "Commands, agents, tools and the files linked from the shared configuration.",
+            )
+            .with_actions(
+                vec![
+                    Button::new("s", "Sync", Action::Sync),
+                    Button::new("c", "Check", Action::Check),
+                ],
+                None,
+            ),
+        );
     } else {
         rows.push(tool(
-            "Setup Wizard",
+            "Setup",
             Target::Setup,
             "Connect or create an archive.",
         ));
@@ -547,11 +556,32 @@ pub(super) fn home(
             (Action::Help, _) => super::open(session, "help", explicit, color),
             (_, Target::Section(section)) => super::open(session, section, explicit, color),
             (_, Target::Setup) => session.suspend(|| {
-                crate::workstation::run(explicit, &["--wizard"], &config, &style, false, false)
+                crate::workstation::run(
+                    explicit,
+                    &["--wizard"],
+                    &config,
+                    &style,
+                    false,
+                    false,
+                    false,
+                )
             }),
             (_, Target::Problem(message)) => {
                 super::report("Workspace", message, Style::error, &style)
             }
+            (Action::Sync, Target::Computer) => crate::workstation::app(explicit, &config, &style)
+                .and_then(|applied| {
+                    if applied {
+                        home.notice = Some(check::after_sync(
+                            explicit,
+                            Some("global"),
+                            None,
+                            &config,
+                            &style,
+                        )?);
+                    }
+                    Ok(())
+                }),
             (_, Target::Computer) => {
                 check::app_report(explicit, &["global", "--browse"], &config, &style)
             }
@@ -652,49 +682,16 @@ fn unavailable(message: &str, style: &Style) -> board::Update {
     }
 }
 
-// Porcelain v2 with -z keeps unusual file names out of the branch headers.
 fn checkout_summary(path: &Path, style: &Style) -> board::Update {
-    let status = Repository::new(path)
-        .command(&[
-            "-c",
-            "core.fsmonitor=false",
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "-z",
-            "--untracked-files=normal",
-        ])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output();
-    let Ok(output) = status else {
+    let Some(checkout::Counts {
+        branch,
+        changed,
+        ahead,
+        behind,
+    }) = checkout::counts(path)
+    else {
         return unavailable("status unavailable", style);
     };
-    if !output.status.success() {
-        return unavailable("status unavailable", style);
-    }
-    let mut records = output
-        .stdout
-        .split(|byte| *byte == 0)
-        .filter(|r| !r.is_empty());
-    let (mut changed, mut ahead, mut behind) = (0, 0, 0);
-    let mut branch = String::new();
-    while let Some(record) = records.next() {
-        if let Some(name) = record.strip_prefix(b"# branch.head ") {
-            branch = String::from_utf8_lossy(name).into_owned();
-        } else if let Some(counts) = record.strip_prefix(b"# branch.ab +") {
-            if let Some((here, there)) = String::from_utf8_lossy(counts).split_once(" -") {
-                ahead = here.parse().unwrap_or(0);
-                behind = there.parse().unwrap_or(0);
-            }
-        } else if !record.starts_with(b"# ") {
-            changed += 1;
-            if record.starts_with(b"2 ") {
-                records.next();
-            }
-        }
-    }
     let clean = changed + ahead + behind == 0;
     let counts = board::count_line(changed, ahead, behind, style);
     board::Update {

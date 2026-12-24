@@ -278,7 +278,7 @@ for row in rows:
 	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
 	cp "$HOME/.local/bin/claude" "$HOME/.local/bin/codex"
 	chmod +x "$HOME/.local/bin/"{claude,codex}
-	"$SYNC" setup --agents claude --claude-memory off >/dev/null
+	"$SYNC" setup --yes --agents claude --claude-memory off >/dev/null
 	run "$SYNC" check
 	[[ "$output" == *"v$(cat "$BATS_TEST_DIRNAME/../VERSION") · agents claude · Claude memory sync off · session start manual (hook off)"* ]]
 
@@ -287,7 +287,7 @@ for row in rows:
 	run "$SYNC" check
 	[[ "$output" == *"· session start manual (hook on)"* ]]
 
-	"$SYNC" setup --agents codex >/dev/null
+	"$SYNC" setup --yes --agents codex >/dev/null
 	run "$SYNC" check
 	[[ "$output" == *"· agents codex"* && "$output" != *"Claude memory sync"* ]]
 }

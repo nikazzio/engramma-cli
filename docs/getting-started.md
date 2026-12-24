@@ -1,6 +1,6 @@
 # Quickstart
 
-Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. The wizard checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
+Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. Setup checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
 
 ## 1. Install
 
@@ -18,17 +18,17 @@ less install.sh
 bash install.sh
 ```
 
-First, the interactive wizard shows three symbol samples. Pick the row your terminal displays clearly. Applying setup remembers the choice on this computer. Use `eng setup --wizard` to choose again. Plain mode and an explicit `ENGRAMMA_ICONS` skip the sample.
+First, `eng setup` shows three symbol samples. Pick the row your terminal displays clearly. Applying setup remembers the choice on this computer. Run `eng setup` again to change any choice. Plain mode and an explicit `ENGRAMMA_ICONS` skip the sample.
 
 At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The filter line shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
 
-![Filter agents by name in the Setup Wizard and use Space to select one.](assets/agent-picker.gif)
+![Filter agents by name during setup and use Space to select one.](assets/agent-picker.gif)
 
-The wizard first shows the Git identity the archive commits will use, or the two `git config --global` commands to set it.
+Setup first shows the Git identity the archive commits will use, or the two `git config --global` commands to set it.
 
-The wizard asks for:
+Setup asks for:
 
-1. **Archive.** Create one, attach an existing directory, or clone a private Git URL. Write a full path, starting with `/` or `~/`. New archives go to `~/engramma-data`. Before a clone over SSH, the wizard offers to create a key when `~/.ssh` has none and to load it into an agent when the agent holds no key; that agent lasts for the setup. Then it checks that the archive answers. If it does not, it shows your public key and the page where your Git host registers it, and lets you check again, go back or continue.
+1. **Archive.** Create one, attach an existing directory, or clone a private Git URL. Write a full path, starting with `/` or `~/`. New archives go to `~/engramma-data`. Before a clone over SSH, setup offers to create a key when `~/.ssh` has none and to load it into an agent when the agent holds no key; that agent lasts for the setup. Then it checks that the archive answers. If it does not, it shows your public key and the page where your Git host registers it, and lets you check again, go back or continue.
 2. **Agents.** Any combination of `claude`, `codex`, and `copilot`, or `none`.
 3. **Claude memory.** On or off, when Claude is selected. Off by default.
 4. **Session start.** When Claude is selected, what Engramma does when a Claude Code session starts on this computer: `check` (proposed) reports what changed in the archive without touching files, `update` also applies it, `off` does nothing. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start).
@@ -36,7 +36,7 @@ The wizard asks for:
 6. **Confirmation.** Review the archive and workstation settings. Press `y` to apply, `e` to edit, or Enter to cancel. SSH changes you approve during the access check take effect immediately. Cancelling setup keeps any keys you created and hosts you trusted.
 7. **First workspace.** Optionally sync one right away.
 
-Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. Setup ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
 
 ## 2. Connect the archive to a private remote
@@ -63,7 +63,7 @@ The first sync clones the repositories into the workspace directory and links th
 
 ## 4. Add a second computer
 
-Install Engramma there and choose **clone a private Git archive** in the wizard. Then run `eng sync studio`.
+Install Engramma there and choose **clone a private Git archive** in setup. Then run `eng sync studio`.
 
 The archive does not manage the shell, personal files outside it, or system packages. On a new computer:
 
@@ -95,7 +95,7 @@ From a source checkout, build the current code and open the terminal app on samp
 make app
 ```
 
-## Without the wizard
+## Without questions
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash -s -- --no-setup

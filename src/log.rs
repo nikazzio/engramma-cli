@@ -269,6 +269,10 @@ pub(crate) fn latest() -> Option<String> {
     file_body(recent(&directory()).first()?).ok()
 }
 
+pub(crate) fn latest_finding<A>(style: &Style) -> Option<Finding<A>> {
+    finding(recent(&directory()).first()?, style)
+}
+
 /// Latest recorded check and sync for a workspace or one of its repositories.
 pub(crate) struct LastRuns(Vec<LastRun>);
 
@@ -554,6 +558,7 @@ fn run_finding(path: &Path, body: &str, style: &Style) -> Finding<()> {
         } else {
             Vec::new()
         },
+        choices: Vec::new(),
     }
 }
 
@@ -668,6 +673,7 @@ pub(crate) fn browse(
                 .map(|(path, body)| run_finding(path, body, style))
                 .collect(),
             decision: Vec::new(),
+            choosing: false,
         };
         if picker::findings::open(&report, &mut cursor, style)?.is_none() {
             return Ok(());
@@ -692,6 +698,7 @@ pub(crate) fn finding<A>(path: &Path, style: &Style) -> Option<Finding<A>> {
         attention: false,
         panes: run.panes,
         buttons: Vec::new(),
+        choices: Vec::new(),
     })
 }
 

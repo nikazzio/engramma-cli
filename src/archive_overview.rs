@@ -32,6 +32,15 @@ impl Change {
         }
     }
 
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Modified => "modified",
+            Self::Deleted => "deleted",
+            Self::Unmerged => "unmerged",
+        }
+    }
+
     pub(crate) fn mark(self) -> &'static str {
         match self {
             Self::Added => "+",

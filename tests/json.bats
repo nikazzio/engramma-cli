@@ -68,10 +68,10 @@ json() {
 }
 
 @test "--json is refused by other commands and keeps help readable" {
-	run_json save demo --json
+	run_json note demo text --json
 	[ "$status" -eq 2 ]
 	[ -z "$output" ]
-	grep -q -- "--json only works with check, list, search and workspace sync" "$TEST_ROOT/stderr"
+	grep -q -- "--json works with check, diff, list, receive" "$TEST_ROOT/stderr"
 
 	run_json check --json --help
 	[ "$status" -eq 0 ]

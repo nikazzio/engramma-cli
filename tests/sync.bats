@@ -113,7 +113,7 @@ teardown() {
 	run "$SYNC" check demo
 	[[ "$output" != *"CLAUDE.local.md coexist"* ]]
 
-	"$SYNC" detach demo >/dev/null
+	"$SYNC" detach --yes demo >/dev/null
 	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "$(printf '@AGENTS.md\n\n%s' "$(cat "$NOTES/repo-notes/alpha.md")")" ]
 	run "$SYNC" sync --yes demo
 	[[ "$output" != *"has its own content"* ]]
@@ -723,14 +723,14 @@ setup_full_workspace() {
 	mkdir -p "$NOTES/repo-files/beta" "$ENGRAMMA_DIR/skills/example"
 	echo "services: {}" >"$NOTES/repo-files/beta/compose.yaml"
 	echo "skill" >"$ENGRAMMA_DIR/skills/example/SKILL.md"
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	"$SYNC" sync --yes demo >/dev/null
 }
 
 @test "detach replaces every engramma link of the workspace with an independent copy" {
 	setup_full_workspace
 
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 0 ]
 
 	[ ! -L "$WORKSPACE/docs" ]
@@ -748,7 +748,7 @@ setup_full_workspace() {
 @test "after detach-all engramma can be deleted without breaking anything" {
 	setup_full_workspace
 
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ "$status" -eq 0 ]
 	[ -z "$(engramma_links_under_home)" ]
 
@@ -773,32 +773,32 @@ setup_full_workspace() {
 	mkdir -p "$WORKSPACE" "$TEST_ROOT/elsewhere"
 	ln -s "$TEST_ROOT/elsewhere" "$WORKSPACE/docs"
 
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$WORKSPACE/docs")" = "$TEST_ROOT/elsewhere" ]
 }
 
 @test "detach is idempotent" {
 	setup_full_workspace
-	"$SYNC" detach demo >/dev/null
+	"$SYNC" detach --yes demo >/dev/null
 	before="$(snapshot)"
 
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 0 ]
 	[ "$(snapshot)" = "$before" ]
 }
 
 @test "detach refuses --check" {
-	run "$SYNC" detach --check demo
+	run "$SYNC" detach --yes --check demo
 	[ "$status" -eq 2 ]
 }
 
 @test "detach-all refuses a workspace name, --path or --skip" {
-	run "$SYNC" detach all --path "$HOME/elsewhere"
+	run "$SYNC" detach --yes all --path "$HOME/elsewhere"
 	[ "$status" -eq 2 ]
-	run "$SYNC" detach all demo
+	run "$SYNC" detach --yes all demo
 	[ "$status" -eq 2 ]
-	run "$SYNC" detach all --skip alpha
+	run "$SYNC" detach --yes all --skip alpha
 	[ "$status" -eq 2 ]
 }
 
@@ -807,7 +807,7 @@ setup_full_workspace() {
 	echo skill >"$ENGRAMMA_DIR/skills/example/SKILL.md"
 	"$SYNC" sync --yes demo --path "$HOME/dev/demo" >/dev/null
 
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ "$status" -eq 0 ]
 	[ ! -L "$HOME/dev/demo/docs" ]
 	[ "$(cat "$HOME/dev/demo/docs/guide.md")" = guide ]
@@ -830,7 +830,7 @@ setup_full_workspace() {
 }
 
 @test "without a workspace sync and check cover the workspaces present on this computer" {
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	run "$SYNC"
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"not yet on this computer"*"eng sync demo"* ]]
@@ -843,7 +843,7 @@ setup_full_workspace() {
 }
 
 @test "shows only changes and problems unless verbose" {
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	"$SYNC" sync --yes demo >/dev/null
 	ENGRAMMA_VERBOSE= run "$SYNC" check
 	[ "$status" -eq 0 ]
@@ -1025,7 +1025,7 @@ EOF
 	[[ "$output" == *"Missing number after -j"* ]]
 	run "$SYNC" sync --yes demo --jobs three
 	[ "$status" -eq 2 ]
-	run "$SYNC" setup --prune
+	run "$SYNC" setup --yes --prune
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"--jobs and --prune only work with sync"* ]]
 }
@@ -1109,7 +1109,7 @@ EOF
 	[ ! -e "$WORKSPACE/alpha/.claude/skills/layout" ]
 	[ ! -e "$WORKSPACE/alpha/.agents/skills/layout" ]
 	[ -z "$(git -C "$WORKSPACE/beta" status --porcelain)" ]
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 0 ]
 	[ ! -L "$WORKSPACE/beta/.agents/skills/layout" ]
 	[ ! -L "$WORKSPACE/beta/.claude/skills/layout" ]
@@ -1426,7 +1426,7 @@ GIT
 	ln -s "$other" "$foreign"
 	"$SYNC" sync --yes demo --path "$HOME/relocated" >/dev/null
 
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ "$status" -eq 0 ]
 	[ ! -L "$old" ]
 	[ "$(cat "$old/MEMORY.md")" = '- alpha memory' ]
@@ -1443,7 +1443,7 @@ GIT
 	printf '# Other workspace\n' >"$other/AGENTS.md"
 	"$SYNC" sync --yes demo other >/dev/null
 
-	run "$SYNC" detach other
+	run "$SYNC" detach --yes other
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$WORKSPACE/docs")" = "$NOTES/docs" ]
 	[ "$(readlink "$WORKSPACE/.claude")" = "$NOTES/.claude" ]

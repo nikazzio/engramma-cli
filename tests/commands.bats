@@ -1,0 +1,171 @@
+#!/usr/bin/env bats
+# Rules that every command follows. A new command has to be added to a list here.
+
+load helpers
+
+# Many changes at once: plan, question, --yes.
+PLANNED=("sync demo" "sync global" "setup" "detach demo" "detach all --uninstall")
+# One change, the one requested: --dry-run shows it.
+PREVIEWED=("save demo" "save demo --no-push" "save --push-only" "receive" "repair demo alpha" "tools install" "init \$TEST_ROOT/new")
+# Small additions to the archive or to local preferences.
+DIRECT=("note demo text" "new other" "add demo https://example.com/team/x.git" "config set theme light" "changes demo")
+# Nothing changes, not even the archive.
+READING=("check demo" "check" "status" "list" "search note" "diff demo" "diff demo --patch" "log" "config" "agents" "integrations" "tools" "conflicts demo" "conflicts global")
+# Checked elsewhere: a hook, the interactive app and the program update.
+OTHER=(app session-start update)
+
+setup() {
+	setup_sandbox
+	export ENGRAMMA_VERBOSE=0
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$ENGRAMMA_DIR" commit -q --allow-empty -m "Not sent yet"
+	echo change >>"$NOTES/docs/guide.md"
+}
+
+teardown() {
+	teardown_sandbox
+}
+
+everything() {
+	{
+		find "$HOME" "$TEST_ROOT/new" -path '*/.git' -prune -o -path '*/engramma/logs' -prune -o -printf '%P %y %l %s\n' 2>/dev/null |
+			grep -vxE '\.local(/state(/engramma)?)? d .*'
+		git -C "$ENGRAMMA_DIR" rev-parse HEAD
+		git -C "$ENGRAMMA_DIR" status --porcelain
+		git -C "$TEST_ROOT/archive.git" rev-parse HEAD
+		git -C "$WORKSPACE/alpha" config remote.origin.url
+	} | sort
+}
+
+command_words() {
+	eval "words=($1)"
+}
+
+@test "every command belongs to one list of rules" {
+	local names=" ${OTHER[*]} " entry
+	for entry in "${PLANNED[@]}" "${PREVIEWED[@]}" "${DIRECT[@]}" "${READING[@]}"; do
+		names+="${entry%% *} "
+	done
+	while read -r entry; do
+		[[ "$names" == *" $entry "* ]] || {
+			echo "Command without rules: $entry"
+			return 1
+		}
+	done < <(sed -n '/^const COMMANDS/,/^];/p' "$BATS_TEST_DIRNAME/../src/help.rs" | sed -nE 's/^ *\(?"([a-z-]+)[ "].*/\1/p' | grep -vx eng | sort -u)
+}
+
+@test "commands with many effects show a plan and change nothing without an approval" {
+	local entry before words
+	for entry in "${PLANNED[@]}"; do
+		command_words "$entry"
+		before="$(everything)"
+		run "$SYNC" "${words[@]}"
+		[ "$status" -eq 1 ] || { echo "$entry: $output"; return 1; }
+		[[ "$output" == *"Nothing changed. Apply this plan with --yes."* ]]
+		[ "$(everything)" = "$before" ] || { echo "Changed by: $entry"; return 1; }
+		run "$SYNC" "${words[@]}" --dry-run
+		[ "$(everything)" = "$before" ] || { echo "Changed by preview: $entry"; return 1; }
+		run "$SYNC" "${words[@]}" --dry-run --yes
+		[ "$status" -eq 2 ] || { echo "$entry accepts --dry-run with --yes"; return 1; }
+	done
+	run "$SYNC" detach demo --yes
+	[ "$status" -eq 0 ]
+	[ "$(everything)" != "$before" ]
+}
+
+@test "in a terminal a refused plan changes nothing" {
+	local entry before
+	before="$(everything)"
+	for entry in "detach demo" "setup --agents none" "sync global"; do
+		export entry
+		run_in_terminal 110 'n\n' 'timeout 10 "$SYNC" $entry'
+		[[ "$output" == *"[y/N]"*"Nothing changed"* ]] || { echo "$entry: $output"; return 1; }
+		[ "$(everything)" = "$before" ] || { echo "Changed by: $entry"; return 1; }
+	done
+}
+
+@test "commands with one effect can be previewed" {
+	local entry before words
+	for entry in "${PREVIEWED[@]}"; do
+		command_words "$entry"
+		before="$(everything)"
+		run "$SYNC" "${words[@]}" --dry-run
+		[ "$status" -eq 0 ] || { echo "$entry: $output"; return 1; }
+		[ "$(everything)" = "$before" ] || { echo "Changed by preview: $entry"; return 1; }
+	done
+	run "$SYNC" save demo --dry-run
+	[[ "$output" == *"commit 1 file"*"docs/guide.md"*"push 2 commits"* ]]
+}
+
+@test "reading commands change nothing" {
+	local entry before words
+	before="$(everything)"
+	for entry in "${READING[@]}"; do
+		command_words "$entry"
+		run "$SYNC" "${words[@]}"
+		[ "$status" -ne 2 ] || { echo "$entry: $output"; return 1; }
+		[ "$(everything)" = "$before" ] || { echo "Changed by: $entry"; return 1; }
+	done
+}
+
+@test "JSON output is one document whose status matches the exit code" {
+	local entry words code
+	for entry in "check demo" "status" "list" "search note" "diff demo --patch" "receive --dry-run" "receive" "repair demo alpha" "sync demo" "sync demo --yes" "sync global" "sync global --yes" "save demo --dry-run" "save demo" "save --push-only"; do
+		command_words "$entry"
+		code=0
+		"$SYNC" "${words[@]}" --json >"$TEST_ROOT/out" 2>/dev/null || code=$?
+		"$PYTHON" - "$TEST_ROOT/out" "$code" "$entry" <<'PY' || return 1
+import json, sys
+document = json.load(open(sys.argv[1]))
+assert document["format"].startswith("engramma."), sys.argv[3]
+assert document["version"] == 1, sys.argv[3]
+if "exit_status" in document:
+    assert document["exit_status"] == int(sys.argv[2]), (sys.argv[3], document)
+    assert document["ok"] == (int(sys.argv[2]) == 0), sys.argv[3]
+PY
+	done
+}
+
+@test "conflicts lists both versions, keeps the chosen one and saves the originals" {
+	rm "$WORKSPACE/docs"
+	mkdir "$WORKSPACE/docs"
+	echo "computer version" >"$WORKSPACE/docs/guide.md"
+	run "$SYNC" check demo --local --json
+	[[ "$output" == *'"suggestion": "eng conflicts demo"'*'"solved_by": "conflicts"'* ]]
+	run "$SYNC" conflicts demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"1 file in demo"*"docs/guide.md"*"--keep archive|computer"* ]]
+	run "$SYNC" conflicts demo --keep computer "$WORKSPACE/docs/guide.md"
+	[ "$status" -eq 0 ]
+	[ "$(cat "$NOTES/docs/guide.md")" = "computer version" ]
+	grep -rq change "$XDG_STATE_HOME/engramma/backup"
+	run "$SYNC" conflicts demo
+	[ "$status" -eq 0 ]
+	run "$SYNC" resolve demo
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"No conflicts in demo"* ]]
+
+	echo "archive version" >"$NOTES/docs/guide.md"
+	run_in_terminal 140 '\033[B\033[Bc/docs\tv\t\n\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Choose version"*"Archive"*"This computer"*"- archive version"*"+ computer version"*"Kept the version from the archive"* ]]
+	[ "$(cat "$WORKSPACE/docs/guide.md")" = "archive version" ]
+}
+
+@test "the app syncs this computer after showing the plan" {
+	[ ! -L "$HOME/.local/bin/eng" ]
+	run_in_terminal 140 '\033[B\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync preview"*"Will change"*"Apply sync to this computer"* ]]
+	[ ! -L "$HOME/.local/bin/eng" ]
+	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync results"*"Changed"* ]]
+	[ -L "$HOME/.local/bin/eng" ]
+}

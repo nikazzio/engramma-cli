@@ -228,6 +228,10 @@ pub(crate) enum CheckAction {
     Retry(crate::log::RecordedRetry),
     /// Workspace and repository whose address does not match the archive.
     Repair(String, String),
+    /// Files with two versions, in a workspace or in the shared configuration.
+    Conflicts(String),
+    /// Shared configuration of this computer.
+    Computer,
     Again,
 }
 
@@ -425,6 +429,27 @@ pub(crate) fn check_findings(
                 );
                 let message = style.message(&item.message);
                 let mut buttons = Vec::new();
+                let computer = matches!(audit.name.as_str(), "configuration" | "program");
+                if item.fix == Some(Fix::Conflicts) {
+                    buttons.push(
+                        Button::new("v", "Choose version", actions.len())
+                            .suggested("the same file has two versions"),
+                    );
+                    actions.push(CheckAction::Conflicts(if computer {
+                        "global".into()
+                    } else {
+                        audit.name.clone()
+                    }));
+                }
+                if computer {
+                    let button = Button::new("s", "Sync this computer", actions.len());
+                    buttons.push(if item.fix == Some(Fix::Sync) {
+                        button.suggested("sync solves this")
+                    } else {
+                        button
+                    });
+                    actions.push(CheckAction::Computer);
+                }
                 if workspace {
                     let repo = item.repo.as_deref().or(checked);
                     let target = repo.map_or_else(
@@ -497,6 +522,16 @@ pub(crate) fn check_findings(
                             "Wrong address in the archive: correct repos.txt of this workspace.".into(),
                         ),
                     ],
+                    (Some(Fix::Conflicts), _) => vec![
+                        (
+                            Style::text,
+                            "The archive and this computer have different versions of the same file. Sync cannot know which one is right.".into(),
+                        ),
+                        (
+                            Style::ok,
+                            "Compare them and choose one. Both are saved before the change.".into(),
+                        ),
+                    ],
                     (None, "local") => vec![(
                         Style::text,
                         "Work that exists only here. Sync leaves it alone. Save, commit or push it when you are ready.".into(),
@@ -526,6 +561,7 @@ pub(crate) fn check_findings(
                     attention: true,
                     panes,
                     buttons,
+                    choices: Vec::new(),
                 });
             }
         }
@@ -560,6 +596,7 @@ pub(crate) fn check_findings(
                 )],
             }],
             buttons,
+            choices: Vec::new(),
         });
     }
     for audit in audits {
@@ -596,6 +633,7 @@ pub(crate) fn check_findings(
                 lines,
             }],
             buttons: vec![Button::new("c", "Check again", again)],
+            choices: Vec::new(),
         });
     }
     findings.extend(log);
@@ -610,6 +648,7 @@ pub(crate) fn check_findings(
                 lines: vec![(Style::ok, "No diagnostics for this selection.".into())],
             }],
             buttons: vec![Button::new("c", "Check again", again)],
+            choices: Vec::new(),
         });
     }
     let summary = if let Some((tone, _)) = totals.first() {
@@ -630,9 +669,115 @@ pub(crate) fn check_findings(
         summary,
         findings,
         decision: Vec::new(),
+        choosing: false,
     };
     let choice = browser.findings(&report, &mut 0, style)?;
     Ok(choice.map(|index| actions.swap_remove(index)))
+}
+
+/// Plan or result of the shared configuration, grouped by what happens.
+pub(crate) fn computer_report(
+    audits: &[Audit],
+    dry: bool,
+    style: &Style,
+) -> crate::picker::findings::Report<'static, bool> {
+    use crate::picker::{Button, Finding, Pane};
+    let groups: [(&str, &str, TextStyle, &str); 5] = [
+        ("problem", "To fix", Style::error, style.error_icon()),
+        ("planned", "Will change", Style::cyan, style.done_icon()),
+        ("done", "Changed", Style::ok, style.done_icon()),
+        ("warning", "Warnings", Style::warn, style.warning_icon()),
+        ("fine", "Already in place", Style::ok, style.ok_icon()),
+    ];
+    let mut findings = Vec::new();
+    let mut totals = Vec::new();
+    for (status, heading, tone, icon) in groups {
+        let count = audits
+            .iter()
+            .flat_map(|audit| &audit.items)
+            .filter(|item| item.status == status)
+            .count();
+        if count == 0 {
+            continue;
+        }
+        totals.push(format!("{icon} {count} {}", heading.to_lowercase()));
+        for item in audits
+            .iter()
+            .flat_map(|audit| &audit.items)
+            .filter(|item| item.status == status)
+        {
+            let message = style.message(&item.message);
+            let mut lines: Vec<(TextStyle, String)> = vec![(tone, message.clone())];
+            if let Some(step) = &item.suggestion {
+                lines.extend([
+                    (Style::text as TextStyle, String::new()),
+                    (Style::command, step.clone()),
+                ]);
+            }
+            findings.push(Finding {
+                group: format!("{icon} {heading} · {count}"),
+                mark: (tone, icon.into()),
+                label: message,
+                attention: matches!(status, "problem" | "planned" | "warning"),
+                panes: vec![Pane {
+                    title: item.area.unwrap_or("this computer").into(),
+                    lines,
+                }],
+                buttons: Vec::new(),
+                choices: Vec::new(),
+            });
+        }
+    }
+    crate::picker::findings::Report {
+        title: if dry { "Sync preview" } else { "Sync results" },
+        summary: (
+            Style::text,
+            format!(
+                "{}{}",
+                if dry {
+                    "Nothing changes until you apply. "
+                } else {
+                    ""
+                },
+                totals.join("   ")
+            ),
+        ),
+        findings,
+        decision: if dry {
+            vec![
+                Button::new("Esc", "Cancel", false),
+                Button::new("", "Apply sync to this computer", true),
+            ]
+        } else {
+            Vec::new()
+        },
+        choosing: false,
+    }
+}
+
+/// Findings as JSON rows, the same for every command that reports them.
+pub(crate) fn results(audits: &[Audit], style: &Style) -> Vec<serde_json::Value> {
+    audits
+        .iter()
+        .flat_map(|audit| {
+            let detail = config::short(&audit.directory);
+            audit
+                .items
+                .iter()
+                .filter(|item| item.safe_message.as_deref() != Some(""))
+                .map(move |item| {
+                    serde_json::json!({
+                        "section": audit.name,
+                        "detail": detail,
+                        "repo": item.repo,
+                        "status": item.status,
+                        "message": style.message(&item.message),
+                        "suggestion": item.suggestion,
+                        "solved_by": item.fix.map(crate::workspace_checks::Fix::command),
+                    })
+                })
+        })
+        .collect()
 }
 
 fn browse_total(audits: &[Audit], status: &str) -> usize {

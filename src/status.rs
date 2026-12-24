@@ -453,3 +453,50 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     }
     Ok(())
 }
+
+/// The archive and every checkout on this computer, from local references.
+pub(crate) fn json(dir: &Path, config: &Config, style: &Style) -> Result<()> {
+    let profile = ComputerProfile::load(dir, config, style)?;
+    let overview = crate::archive_overview::Overview::load(dir, profile.agents.claude_memory)?;
+    let paths = config::workspace_paths()?;
+    let mut repositories = Vec::new();
+    for name in archive::workspaces(dir)? {
+        let work =
+            config::Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)?;
+        for repo in work
+            .repos
+            .iter()
+            .filter(|repo| repo.checkout_present(&work.directory))
+        {
+            let counts = crate::checkout::counts(&work.directory.join(&repo.folder));
+            repositories.push(serde_json::json!({
+                "workspace": name,
+                "repo": repo.folder,
+                "branch": counts.as_ref().map(|counts| &counts.branch),
+                "changed": counts.as_ref().map(|counts| counts.changed),
+                "to_send": counts.as_ref().map(|counts| counts.ahead),
+                "to_receive": counts.as_ref().map(|counts| counts.behind),
+            }));
+        }
+    }
+    let to_save = overview
+        .local
+        .iter()
+        .map(|(area, files)| (area.clone(), files.len().into()))
+        .collect::<serde_json::Map<_, _>>();
+    let branch = overview.branch.as_ref();
+    crate::output::report(
+        "status",
+        serde_json::json!({
+            "archive": {
+                "directory": dir,
+                "to_save": to_save,
+                "to_send": branch.map(|branch| branch.ahead),
+                "to_receive": branch.map(|branch| branch.behind),
+                "refreshed": overview.fetched,
+            },
+            "repositories": repositories,
+        }),
+        Ok(()),
+    )
+}

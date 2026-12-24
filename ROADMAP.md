@@ -16,14 +16,16 @@
 | Configuration | `eng config` values and origins, unknown keys and invalid values reported by `eng check` |
 | Documentation and packaging | Runnable demo script, strict documentation build, and first-use test from the extracted package |
 | Releases | release-please versions and changelog; the package is checked before the release and the site are published |
-| Machine-readable output | Versioned JSON for check, list and search, including partial results, local work, and checkout presence. |
+| Machine-readable output | Versioned JSON for check, status, list, search, diff, sync, receive, save and repair. The status in each document matches the exit code. |
+| Command rules | Every command is covered by a shared set of rules: a plan and a question before many changes, a preview for single changes, no writes from reading commands. |
+| App and CLI parity | Each app action and its command produce the same result on isolated archives. |
 
 ## Everyday use
 
-- `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
+- `eng diff`, `eng conflicts`, `eng note`, and `eng changes` support workspace review.
 - Archive commits scan for private keys and common provider credentials. `eng update` verifies release packages.
 - `eng search` finds context across workspaces. The MCP plugin can search and read that context.
-- `eng` prints a quick local check, and `eng check` also contacts the remotes. `eng sync` shows its plan and asks before applying it. `eng app` opens the dashboard or the current repository’s workspace. `make app` opens the current source on sample data. See the [navigation design](design/terminal-app.md). App screens share navigation, a fixed header and a themed selection marker. Use `--select` to choose a workspace or repository before running.
+- `eng` prints a quick local check, and `eng check` also contacts the remotes. `eng sync` shows its plan and asks before applying it. `eng app` opens the dashboard or the current repository’s workspace. `make app` opens the current source on sample data. See the [navigation design](design/terminal-app.md). App screens share a list, its details and a command bar. Use `--select` to choose a workspace or repository before running.
 - `eng log` prints the latest run. Use `eng log browse` to read earlier runs from the local rotation.
 - `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
 - The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.
@@ -58,6 +60,8 @@ The [beta.10 candidate](https://github.com/nikazzio/engramma-cli/pull/83) puts d
 - [x] Show the archive location, its remote, and local, outgoing and incoming changes in one header and one review with side-by-side differences. Refresh the remote state on request and explain diverged histories. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [x] Skip a checkout with an unexpected address without stopping the rest of a sync. Explain each finding and correct the address with `eng repair`. Receive the archive alone with `eng receive`. Cover every app action with an equivalent command and a parity test. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Compare the archive and every repository with their remotes in `eng check`, and keep `eng` and `--local` for a quick look. Show an up-to-date sync plan and ask before applying it, with `--yes` for agents and scripts. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Give every command the same rules: a plan and a question for `sync`, `setup` and `detach`, `--dry-run` for single changes and JSON for agents. Merge the wizard into `eng setup`, rename `eng resolve` to `eng conflicts`, and sync this computer and choose between file versions in the app. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Choose the value of a setting beside it, for every setting with a fixed list of values. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [x] Refresh the terminal recordings after the interaction review. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [ ] Review the daily workflows with users before merging. Verify dashboard navigation, startup inside a checkout, scoped actions and return from a preview at 55×12 with color disabled. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Verify Code Review Graph startup in Codex from a repository with an untrusted mise configuration. Repair shim-based registrations while preserving user settings and report startup failures in `eng check`. [#82](https://github.com/nikazzio/engramma-cli/issues/82)
@@ -68,15 +72,16 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 
 - [ ] Separate Sync execution from result presentation.
 - [ ] Separate Check diagnostics and action eligibility from report rendering.
-- [ ] Extend the beta.10 checkout model to remaining selectors and use typed action IDs in history. Remove behavior tied to English labels.
-- [ ] Share cursor, paging and filtering logic while preserving each screen’s keyboard shortcuts.
+- [ ] Identify report sections with types instead of their names, such as the archive and computer sections of a check.
+- [ ] Move the remaining pickers, such as search scope and note target, to the shared screen structure.
 
 ### Beta.11 — TOML, settings and dashboard
 
 - [ ] Define global and workspace TOML schemas, shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
 - [ ] Provide a one-time conversion with preview and backup. Preserve originals on failure and report invalid settings in `eng check`.
-- [ ] Extend the existing theme and icon editor to the remaining local settings. Show the effective value and source for each TOML setting in `eng config` and align help, theme and navigation with the terminal menu. [#75](https://github.com/nikazzio/engramma-cli/issues/75) · [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [ ] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [ ] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
+- [ ] Add workspaces and repositories, install missing tools and update Engramma from the terminal app. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [ ] Add a searchable command palette that preserves scope and confirmations. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [ ] Prepare the context panel for an optional companion while keeping targets, warnings and controls visible. Leave Tamagotchi behavior and animation for later. [#76](https://github.com/nikazzio/engramma-cli/issues/76)
 

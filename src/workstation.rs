@@ -30,6 +30,7 @@ struct Arguments<'a> {
     session: Option<&'a str>,
     memory: Option<&'a str>,
     wizard: bool,
+    yes: bool,
     dry: bool,
     verbose: bool,
 }
@@ -43,6 +44,7 @@ impl<'a> Arguments<'a> {
                 "-n" | "--dry-run" => options.dry = true,
                 "-v" | "--verbose" => options.verbose = true,
                 "--wizard" => options.wizard = true,
+                "-y" | "--yes" => options.yes = true,
                 "--agents" | "--claude-memory" | "--integrations" | "--session-start" => {
                     let value = words
                         .next()
@@ -97,6 +99,12 @@ impl<'a> Arguments<'a> {
                 }
                 argument => options.inputs.push(argument),
             }
+        }
+        if options.yes && options.dry {
+            return Err(Error::usage(
+                "setup",
+                "--yes and --dry-run cannot be combined",
+            ));
         }
         if options.inputs.len() > 2 {
             return Err(Error::usage(
@@ -337,8 +345,9 @@ pub(crate) fn run(
     style: &Style,
     plain: bool,
     non_interactive: bool,
+    unattended: bool,
 ) -> Result<()> {
-    let args = Arguments::parse(words)?;
+    let mut args = Arguments::parse(words)?;
     let interactive = crate::terminal_prompt::interactive(non_interactive);
     let requested = !args.inputs.is_empty()
         || args.agents.is_some()
@@ -351,31 +360,36 @@ pub(crate) fn run(
             "the guided setup needs an interactive terminal and no archive or agent options",
         ));
     }
-    let explicit_archive = explicit.is_some() || config::variable("ENGRAMMA_DATA_DIR").is_some();
-    let first = match archive::select(explicit) {
-        Ok(dir) => {
-            let path = storage::path_hash(&dir)
-                .ok()
-                .map(|key| config::root().join("agent-profiles").join(key));
-            dir.join("global/agents-defaults.txt").is_file()
-                && path.is_none_or(|path| !path.exists())
-        }
-        Err(_) => {
-            !explicit_archive
-                && archive_config::saved()?.is_none()
-                && config::variable("ENGRAMMA_DIR").is_none()
-        }
-    };
-    if args.wizard || (!requested && first && interactive && !args.dry && !explicit_archive) {
+    // Setup is guided when someone can answer. Options, --yes and --dry-run go
+    // straight to the plan. --wizard stays valid for the installer.
+    let direct = requested || args.yes || args.dry || explicit.is_some();
+    if args.wizard || (interactive && !direct) {
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
+    }
+    if !args.dry && !args.yes && !unattended {
+        args.dry = true;
+        crate::terminal_prompt::planned(execute(
+            explicit,
+            &args,
+            config,
+            style,
+            interactive,
+            Operation::Setup,
+            &mut Vec::new(),
+        ))?;
+        if !crate::terminal_prompt::approved("Apply the setup?")? {
+            return Ok(());
+        }
+        args.dry = false;
     }
     execute(
         explicit,
         &args,
         config,
         style,
-        interactive,
+        interactive && !args.yes,
         Operation::Setup,
+        &mut Vec::new(),
     )
 }
 
@@ -390,7 +404,6 @@ pub(crate) fn unavailable(
     let program = path.parent().unwrap_or(Path::new("/"));
     let mut audit = Audit {
         mode,
-        review: None,
         name: "program".into(),
         directory: program.to_owned(),
         items: Vec::new(),
@@ -437,7 +450,86 @@ pub(crate) fn apply(
 ) -> Result<()> {
     let mut args = Arguments::parse(words)?;
     args.dry |= matches!(operation, Operation::Preview);
-    execute(explicit, &args, config, style, interactive, operation)
+    execute(
+        explicit,
+        &args,
+        config,
+        style,
+        interactive,
+        operation,
+        &mut Vec::new(),
+    )
+}
+
+/// Findings on the files linked from the shared configuration.
+pub(crate) fn linked_files(archive: &Path, profile: &ComputerProfile) -> Result<Audit> {
+    let mut audit = Audit {
+        mode: Mode::Check,
+        name: "configuration".into(),
+        directory: archive.to_owned(),
+        items: Vec::new(),
+        repos: Vec::new(),
+        memory: Vec::new(),
+    };
+    global_links(&mut audit, archive, profile, false)?;
+    Ok(audit)
+}
+
+/// Plans or applies the shared configuration without printing. Used by the app
+/// and by the JSON output, which present the findings themselves.
+pub(crate) fn sync_global(
+    explicit: Option<&str>,
+    dry: bool,
+    verbose: bool,
+    config: &Config,
+    style: &Style,
+) -> Result<(Vec<Audit>, Result<()>)> {
+    let args = Arguments {
+        dry,
+        verbose,
+        ..Arguments::default()
+    };
+    let mut audits = Vec::new();
+    let outcome = {
+        let _silence = if crate::picker::in_app() {
+            crate::output::Silence::everything()?
+        } else {
+            crate::output::Silence::stdout()?
+        };
+        execute(
+            explicit,
+            &args,
+            config,
+            style,
+            false,
+            Operation::SyncGlobal,
+            &mut audits,
+        )
+    };
+    Ok((audits, outcome))
+}
+
+/// Shows the plan for this computer, asks, applies it and shows the result.
+pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<bool> {
+    let _scope = crate::picker::scope("This computer", None, None);
+    let open =
+        |title| crate::picker::ScanBrowser::open(title, "Shared configuration".into(), style, true);
+    let browser = open("Sync preview")?;
+    crate::picker::phase("Comparing the configuration");
+    let (audits, outcome) = sync_global(explicit, true, false, config, style)?;
+    crate::terminal_prompt::planned(outcome)?;
+    let plan = crate::report::computer_report(&audits, true, style);
+    if browser.findings(&plan, &mut 0, style)? != Some(true) {
+        return Ok(false);
+    }
+    let browser = open("Sync results")?;
+    crate::picker::phase("Applying the configuration");
+    let (audits, outcome) = sync_global(explicit, false, false, config, style)?;
+    crate::terminal_prompt::planned(outcome)?;
+    let mut result = crate::report::computer_report(&audits, false, style);
+    result.findings.extend(crate::log::latest_finding(style));
+    browser.findings(&result, &mut 0, style)?;
+    Ok(true)
 }
 
 fn execute(
@@ -447,6 +539,7 @@ fn execute(
     style: &Style,
     interactive: bool,
     operation: Operation,
+    collected: &mut Vec<Audit>,
 ) -> Result<()> {
     let command = if matches!(operation, Operation::SyncGlobal) {
         "sync global"
@@ -543,7 +636,6 @@ fn execute(
         name: "agent selection".into(),
         directory: archive.clone(),
         mode,
-        review: None,
         items: changes,
         repos: Vec::new(),
         memory: Vec::new(),
@@ -668,6 +760,7 @@ fn execute(
         verbose,
         width,
     );
+    collected.extend(audits);
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }
 
@@ -689,7 +782,6 @@ pub(crate) fn inspect(
 ) -> Result<Inspection> {
     let mut audit = Audit {
         mode,
-        review: None,
         name: "configuration".into(),
         directory: archive.to_owned(),
         items: Vec::new(),

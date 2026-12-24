@@ -416,12 +416,45 @@ fn copy_link(link: &Path, target: &Path) -> io::Result<()> {
     )))
 }
 
+/// Shows what would change and asks, unless the caller already approved it.
 pub(crate) fn run(
     explicit: Option<&str>,
     words: &[&str],
     config: &Config,
     style: &Style,
+    unattended: bool,
 ) -> Result<()> {
+    let yes = |word: &&str| matches!(*word, "-y" | "--yes");
+    let dry = words.iter().any(|word| matches!(*word, "-n" | "--dry-run"));
+    let approved = words.iter().any(yes);
+    let words = words
+        .iter()
+        .copied()
+        .filter(|word| !yes(word))
+        .collect::<Vec<_>>();
+    if dry && approved {
+        return Err(Error::usage(
+            "detach",
+            "--yes and --dry-run cannot be combined",
+        ));
+    }
+    if !dry && !approved && !unattended {
+        let plan = [&words[..], &["--dry-run"]].concat();
+        crate::terminal_prompt::planned(detach(explicit, &plan, config, style))?;
+        let question = if words.contains(&"--uninstall") {
+            "Detach everything and uninstall Engramma from this computer?".into()
+        } else {
+            let target = words.iter().find(|word| !word.starts_with('-'));
+            format!("Detach {}?", target.copied().unwrap_or("this selection"))
+        };
+        if !crate::terminal_prompt::approved(&question)? {
+            return Ok(());
+        }
+    }
+    detach(explicit, &words, config, style)
+}
+
+fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style) -> Result<()> {
     let started = std::time::Instant::now();
     let mut dry = false;
     let mut uninstall = false;
@@ -473,7 +506,6 @@ pub(crate) fn run(
         archive: &archive,
         audit: Audit {
             mode,
-            review: None,
             name: format!("detach {name}"),
             directory: archive.clone(),
             items: Vec::new(),
@@ -566,7 +598,6 @@ pub(crate) fn run(
                     name,
                     directory: workspace.directory,
                     mode,
-                    review: None,
                     items: tool.audit.items.split_off(start),
                     repos: std::mem::take(&mut tool.audit.repos),
                     memory: Vec::new(),
@@ -692,7 +723,6 @@ pub(crate) fn release_integration(
         archive,
         audit: Audit {
             mode: audit.mode,
-            review: None,
             name: String::new(),
             directory: archive.to_owned(),
             items: Vec::new(),
@@ -751,7 +781,6 @@ pub(crate) fn profile_transition(
         archive,
         audit: Audit {
             mode,
-            review: None,
             name: "agent selection".into(),
             directory: archive.to_owned(),
             items: Vec::new(),
