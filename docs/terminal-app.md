@@ -32,7 +32,7 @@ The app and the CLI run the same operations on the same files.
 |---|---|
 | Check | `eng check <ws> [--repo <repo>]` |
 | Sync, before you apply | `eng sync <ws> [--repo <repo>] --dry-run` |
-| Apply sync | `eng sync <ws> [--repo <repo>]` |
+| Apply sync | `eng sync <ws> [--repo <repo>]`, then `y`, or `--yes` |
 | Use registered address | `eng repair <ws> <repo>` |
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
@@ -72,9 +72,10 @@ The archive is a Git repository on this computer with a copy on its remote, such
 
 | Action | Contacts the remote | Changes files or commits |
 |---|---|---|
-| Open the app, `r`, `c` | No | No |
+| Open the app, `r` | No | No |
+| `c` Check | Archive and selected repositories | No. It updates Git references |
 | `f` Refresh state | Archive only | No |
-| `s` before you apply | No | No |
+| `s` before you apply | Archive and selected repositories | No. It updates Git references |
 | Apply sync | Archive and selected repositories | Receives, updates code, saves and sends |
 | Receive the archive | Archive only | Fast-forwards the archive. Project code stays as it is |
 | Save here only | No | One commit in the local archive |
@@ -111,7 +112,7 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 
 ## Sync a workspace or repository
 
-1. Select the target and press `s`.
+1. Select the target and press `s`. The app contacts the remotes to prepare the plan.
 2. Read the numbered steps in the list: receive the archive, update the code, save the archive here, send it. Select a row for its details.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
@@ -131,11 +132,11 @@ The results list one row per repository and one for the archive delivery. The la
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or open **Check this computer** from the dashboard. A check reads local data only. The results are grouped by severity, and the last groups list what passed and the log.
+Select a workspace or repository and press `c`, or open **Check this computer** from the dashboard. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
 
 Each finding explains the problem and how to solve it:
 
-- **Sync solves this.** The **Sync** command repairs it: a missing clone, link, note or Git exclusion.
+- **Sync solves this.** The **Sync** command handles it: new commits to receive, a missing clone, link, note or Git exclusion.
 - **It needs a decision.** For a checkout that points to another address, **Use registered address** corrects it after verifying that both addresses hold the same project.
 - **It needs a change from you.** The details show the command or the file to edit.
 - **Work that exists only here.** Uncommitted files and local branches stay as they are until you save or push them.

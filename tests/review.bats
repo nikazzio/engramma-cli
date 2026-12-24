@@ -75,7 +75,7 @@ teardown() {
 	git clone --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	rm "$WORKSPACE/docs"
 	mkdir "$WORKSPACE/docs"
 	echo local >"$WORKSPACE/docs/guide.md"
@@ -153,7 +153,7 @@ exec /usr/bin/git "$@"
 GIT
 	chmod +x "$TEST_ROOT/slow/git"
 	export PATH="$TEST_ROOT/slow:$PATH"
-	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/pushing" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" sync demo"; echo "exit $?"'
+	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/pushing" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" sync --yes demo"; echo "exit $?"'
 	[[ "$output" == *"exit 130"* ]]
 	[[ "$output" == *"Archive context committed on this computer"*"Archive push outcome unknown"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" -eq 1 ]

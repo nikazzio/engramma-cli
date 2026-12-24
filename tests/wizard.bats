@@ -83,7 +83,7 @@ teardown() {
 }
 
 @test "the wizard clones a remote to a path with spaces and syncs the chosen workspace" {
-	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n$HOME/my data\nnone\ny\ndemo\n" '"$SYNC" setup --wizard --plain'
+	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n$HOME/my data\nnone\ny\ndemo\ny\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"archive cloned"*"7. First workspace"* ]]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/my data" ]

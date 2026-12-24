@@ -248,6 +248,12 @@ fn metadata(body: &str) -> LogMetadata<'_> {
             "done with warnings" => Some((status, true)),
             _ if status.starts_with("Sync interrupted.") => Some(("Interrupted", true)),
             _ if numeric_problem(status) => Some((status, true)),
+            _ if status
+                .strip_suffix(" to sync")
+                .is_some_and(|count| count.parse::<usize>().is_ok()) =>
+            {
+                Some((status, true))
+            }
             _ => None,
         };
         if let Some(outcome) = outcome {

@@ -174,7 +174,7 @@ teardown() {
 }
 
 @test "help is available without archive and invalid arguments cannot install anything" {
-	run "$SYNC" sync --help
+	run "$SYNC" sync --yes --help
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Usage: eng sync"*"eng sync demo --dry-run"* ]]
 	run bash -c '"$1" setup --bad-option >"$2" 2>"$3"' _ "$SYNC" "$TEST_ROOT/out" "$TEST_ROOT/err"

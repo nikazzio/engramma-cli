@@ -15,7 +15,7 @@ teardown() {
 @test "the demo runs end to end with local remotes" {
 	run "$BATS_TEST_DIRNAME/../scripts/demo.sh"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"local preview"* ]]
+	[[ "$output" == *"Sync plan"* ]]
 	[[ "$output" == *"push failed"* ]]
 	[[ "$output" == *"1 commit already saved, to push to the remote"* ]]
 	[[ "$output" == *"pushed: the other computers receive it with eng sync"* ]]

@@ -23,7 +23,7 @@
 - `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
 - Archive commits scan for private keys and common provider credentials. `eng update` verifies release packages.
 - `eng search` finds context across workspaces. The MCP plugin can search and read that context.
-- `eng` prints a local check. `eng app` opens the dashboard or the current repository’s workspace. `make app` opens the current source on sample data. See the [navigation design](design/terminal-app.md). App screens share navigation, a fixed header and a themed selection marker. Use `--select` to choose a workspace or repository before running.
+- `eng` prints a quick local check, and `eng check` also contacts the remotes. `eng sync` shows its plan and asks before applying it. `eng app` opens the dashboard or the current repository’s workspace. `make app` opens the current source on sample data. See the [navigation design](design/terminal-app.md). App screens share navigation, a fixed header and a themed selection marker. Use `--select` to choose a workspace or repository before running.
 - `eng log` prints the latest run. Use `eng log browse` to read earlier runs from the local rotation.
 - `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
 - The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.
@@ -57,6 +57,7 @@ The [beta.10 candidate](https://github.com/nikazzio/engramma-cli/pull/83) puts d
 - [x] Align the direct Check and Sync menus with the dashboard. List targets directly and distinguish previews, executable actions and manual steps. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Show the archive location, its remote, and local, outgoing and incoming changes in one header and one review with side-by-side differences. Refresh the remote state on request and explain diverged histories. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [x] Skip a checkout with an unexpected address without stopping the rest of a sync. Explain each finding and correct the address with `eng repair`. Receive the archive alone with `eng receive`. Cover every app action with an equivalent command and a parity test. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Compare the archive and every repository with their remotes in `eng check`, and keep `eng` and `--local` for a quick look. Show an up-to-date sync plan and ask before applying it, with `--yes` for agents and scripts. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Refresh the terminal recordings after the interaction review. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [ ] Review the daily workflows with users before merging. Verify dashboard navigation, startup inside a checkout, scoped actions and return from a preview at 55×12 with color disabled. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Verify Code Review Graph startup in Codex from a repository with an untrusted mise configuration. Repair shim-based registrations while preserving user settings and report startup failures in `eng check`. [#82](https://github.com/nikazzio/engramma-cli/issues/82)

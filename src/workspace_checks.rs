@@ -123,6 +123,14 @@ impl Audit {
         self.items.push(item);
     }
 
+    /// New commits that `eng sync` receives. Nothing is wrong on this computer.
+    pub(crate) fn sync_updates(&mut self, repo: Option<&str>, message: impl Into<String>) {
+        self.sync_solves(repo, message);
+        if let Some(item) = self.items.last_mut() {
+            item.status = "planned";
+        }
+    }
+
     pub(crate) fn mark_area(&mut self, start: usize, area: &'static str) {
         for notice in &mut self.items[start..] {
             notice.area = Some(area);

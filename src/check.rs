@@ -5,7 +5,7 @@ use crate::{
     git::Repository,
     log::RunLog,
     profile::ComputerProfile,
-    project_destinations,
+    project_destinations, repository_sync,
     style::Style,
     workspace_checks::{self, Audit},
     workspace_environment::SshProbes,
@@ -76,7 +76,8 @@ pub(crate) fn after_sync(
     if let Some(repo) = repo {
         words.extend(["--repo", repo]);
     }
-    words.push("--browse");
+    // The sync has just contacted the remotes.
+    words.extend(["--local", "--browse"]);
     match run_once(explicit, &words, config, style, false, false, true) {
         Err(error) if error.code != 1 || !error.message.is_empty() => Err(error),
         _ => Ok(crate::log::LastRuns::read().after_sync(style)),
@@ -148,9 +149,16 @@ fn run_once(
         }
     }
     let browse = explicit_browse || select;
-    let refresh = args.contains(&"--refresh");
+    // --refresh is the default. It stays valid for existing scripts.
+    let refresh = !args.contains(&"--local");
+    if !refresh && args.contains(&"--refresh") {
+        return Err(Error::usage(
+            "check",
+            "--local and --refresh cannot be combined",
+        ));
+    }
     let source = if refresh {
-        "Check with remote refresh"
+        "Complete check"
     } else {
         "Local check"
     };
@@ -163,7 +171,7 @@ fn run_once(
     let mut words = args.iter().copied();
     while let Some(arg) = words.next() {
         match arg {
-            "--refresh" | "--browse" | "--select" | "-v" | "--verbose" => {}
+            "--local" | "--refresh" | "--browse" | "--select" | "-v" | "--verbose" => {}
             "--repo" => {
                 if repo.is_some() {
                     return Err(Error::usage("check", "--repo may be specified once"));
@@ -225,7 +233,7 @@ fn run_once(
                 crate::report::header(
                     &mut log,
                     "check",
-                    "local check",
+                    "local check · remotes not contacted",
                     None,
                     None,
                     config,
@@ -341,9 +349,9 @@ fn run_once(
             &mut log,
             "check",
             if refresh {
-                "check with remote refresh"
+                "complete check"
             } else {
-                "local check"
+                "local check · remotes not contacted"
             },
             Some(dir),
             Some(&profile),
@@ -417,11 +425,6 @@ fn run_once(
     let destinations_ok = groups.iter().all(|(name, _)| *name != "destinations");
     let mut audits = Vec::new();
     let mut actions = Vec::new();
-    let guard = if refresh {
-        Some(archive::lock(dir)?)
-    } else {
-        None
-    };
     cancel.check()?;
     if destinations_ok && (check_computer || refresh) {
         if show_details && check_computer {
@@ -495,6 +498,7 @@ fn run_once(
     }
     if destinations_ok && names != ["global"] {
         let mut repos = Vec::new();
+        let mut checkouts = Vec::new();
         if refresh {
             for name in &names {
                 repos.extend(
@@ -510,11 +514,40 @@ fn run_once(
             crate::report::section("WORKSPACE", style, width);
         }
         let probes = if refresh {
-            progress.during("Checking repository remote access", |_| {
-                SshProbes::run(repos.iter())
-            })
+            progress.during("Remote access", |_| SshProbes::run(repos.iter()))
         } else {
             SshProbes::default()
+        };
+        let mut works = Vec::new();
+        for &name in &names {
+            let mut work =
+                config::Workspace::read(&dir.join("workspaces").join(name), name, config, &paths)?;
+            work.repos.retain(|candidate| {
+                repo.is_none_or(|selected| candidate.folder == selected)
+                    && candidate.checkout_present(&work.directory)
+                    && !blocked.contains_key(&format!("{name}/{}", candidate.folder))
+            });
+            works.push(work);
+        }
+        for (work, name) in works.iter().zip(&names) {
+            checkouts.extend(work.repos.iter().map(|entry| repository_sync::Checkout {
+                name: format!("{name}/{}", entry.folder),
+                path: work.directory.join(&entry.folder),
+                url: &entry.url,
+            }));
+        }
+        let unreachable = if refresh {
+            progress.during("New commits in the repositories", |detail| {
+                detail("git fetch");
+                repository_sync::refresh(
+                    &checkouts,
+                    &probes,
+                    config.get("threads").parse().unwrap_or(3),
+                    &cancel,
+                )
+            })
+        } else {
+            std::collections::BTreeMap::new()
         };
         let inspector = workspace_checks::Inspector {
             archive: dir,
@@ -526,11 +559,27 @@ fn run_once(
             review: None,
             blocked: &blocked,
         };
-        for &name in &names {
+        for (&name, work) in names.iter().zip(&works) {
             cancel.check()?;
-            let audit = progress.workspace(name, |activity| {
+            let mut audit = progress.workspace(name, |activity| {
                 inspector.workspace_with_activity(name, repo, activity)
             })?;
+            for entry in &work.repos {
+                let failure = unreachable.get(&format!("{name}/{}", entry.folder));
+                if let Some(reason) = failure {
+                    audit.notice(
+                        Some(&entry.folder),
+                        "warning",
+                        format!("not compared with its remote: {reason}"),
+                    );
+                }
+                repository_sync::incoming(
+                    &mut audit,
+                    entry,
+                    &work.directory.join(&entry.folder),
+                    refresh && failure.is_none(),
+                )?;
+            }
             if show_details {
                 crate::report::check_workspace(&audit, style, width, true, true);
             }
@@ -538,7 +587,6 @@ fn run_once(
         }
     }
     cancel.check()?;
-    drop(guard);
     let elapsed = progress.elapsed();
     let problem_count = groups
         .iter()
@@ -826,13 +874,17 @@ fn archive_inspection(
         audit.items.push(workspace_checks::Notice::no_upstream());
     } else {
         let fetched = match refresh {
-            Some(cancel) => {
-                git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)?
-            }
+            // Another operation may hold the archive. Its state is then the last known one.
+            Some(cancel) => match archive::lock(dir) {
+                Ok(_lock) => {
+                    git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)?
+                }
+                Err(_) => false,
+            },
             None => false,
         };
         if refresh.is_some() && !fetched {
-            audit.notice(None, "warning", "git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)");
+            audit.notice(None, "warning", "git fetch failed: the archive was not compared with its remote (check network and SSH key)");
         } else {
             let behind = git.commit_count("HEAD..@{upstream}")?;
             let ahead = git.commit_count("@{upstream}..HEAD")?;
@@ -845,7 +897,11 @@ fn archive_inspection(
             if behind > 0 && ahead > 0 {
                 audit.notice(None, "problem", format!("engramma: {} only on this computer and {behind} only {remote}; a rebase is needed{suffix}", plural(ahead, "commit")));
             } else if behind > 0 {
-                audit.notice(None, "warning", format!("engramma: {} {remote} to download (eng sync updates the local copy{suffix})", plural(behind, "commit")));
+                audit.sync_updates(
+                    None,
+                    format!("{} to receive{suffix}", plural(behind, "commit")),
+                );
+                audit.suggest("eng sync, or eng receive for the archive alone");
             } else {
                 audit.notice(
                     None,

@@ -29,7 +29,7 @@ case "$1" in
 esac
 exit 0
 EOF
-	"$SYNC" sync demo >/dev/null || true
+	"$SYNC" sync --yes demo >/dev/null || true
 }
 
 teardown() {

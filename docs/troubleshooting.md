@@ -38,7 +38,7 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 |---|---|
 | SSH authentication failed | Load the appropriate key with `ssh-add`, then retry. |
 | A repository is skipped | Check for uncommitted files, an active branch, or detached HEAD. |
-| A sync was interrupted | Read the changed and pending items in the summary. If archive delivery is unconfirmed, run `eng check --refresh` before retrying. |
+| A sync was interrupted | Read the changed and pending items in the summary. If archive delivery is unconfirmed, run `eng check` before retrying. |
 | The default branch is wrong | Add the correct branch as the third field in `repos.txt`. |
 | A hostname is missing | Add the suggested entry to the hosts file. On WSL, this can be the Windows hosts file. |
 | mise is missing or inactive | Install and activate [mise](tools.md#set-up-mise) in your shell. |

@@ -36,6 +36,10 @@ The breadcrumb identifies the screen. A separate line shows the operation target
 - Show a persistent shortcut bar. Keep the right pane aligned through dashboard, workspace, target actions and report lists at 76 columns or wider. Stack the context below the list on narrower boards with at least 17 rows. Give full details and confirmations the whole width. Compact screens retain the current target, status, range and shortcuts. Color is supplementary to labels and the selection marker.
 - Confirm writes explicitly. Keep the existing confirmation if archive reception changes the reviewed selection. After an interrupted operation, show what completed and which actions are safe to retry.
 
+## Check and sync
+
+The quick look uses local data. A check answers whether this computer matches the archive and the remotes, so it fetches references and never says that all is in place when a remote was not reached. A sync plan starts from the same fresh references. The app and the CLI show the same steps and apply nothing before an answer or `--yes`.
+
 ## Confirmations and reports
 
 Show the effects of a write as numbered steps on one screen. The focus starts on Cancel and typed text has no effect. Hide the apply button when the steps do not fit or the sync is blocked.

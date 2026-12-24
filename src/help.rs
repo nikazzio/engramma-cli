@@ -12,11 +12,11 @@ const COMMANDS: &[(&str, &str)] = &[
         "eng app sync",
     ),
     (
-        "check [workspace ... | global] [--repo <folder> | --select] [--refresh] [-v] [--browse | --json]",
+        "check [workspace ... | global] [--repo <folder> | --select] [--local] [-v] [--browse | --json]",
         "eng check demo --json",
     ),
     (
-        "sync [workspace ... | global] [-n [--browse]] [--json] [-v] [--path <directory> | --repo <folder> | --select] [-j <number>] [--prune]",
+        "sync [workspace ... | global] [--yes | -n [--local] [--browse]] [--json] [-v] [--path <directory> | --repo <folder> | --select] [-j <number>] [--prune]",
         "eng sync demo --dry-run --browse",
     ),
     (
@@ -101,7 +101,9 @@ pub(crate) fn show(name: &str) -> Result<()> {
         println!(
             "\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync global."
         );
-        println!("For structured workspace output, add --json to sync or sync --dry-run.");
+        println!(
+            "For structured workspace output, add --json to sync --dry-run. To apply it, use sync --json --yes."
+        );
     }
     Ok(())
 }
@@ -183,10 +185,10 @@ fn topic(command: &str) -> InspectEntry {
     let description = match command {
         "app" => "Open the terminal app. Use eng without arguments for a local check in the shell.",
         "sync" => {
-            "Receive archive changes, update the selected checkouts and link their context. The app shows a local preview. Applying can update checkouts, save archive changes and push pending commits. A real sync checks the remote again."
+            "Contact the remotes, show the plan and ask before applying it: receive the archive, update the checkouts, link their context, save and send the archive. Use --yes to apply without asking. Without a terminal the plan is only shown."
         }
         "check" => {
-            "Diagnose this computer, a workspace or a repository. The default check uses local information. Use --refresh to contact the remotes and update their references."
+            "Compare this computer, a workspace or a repository with the archive and the remotes. It fetches references only: branches and files stay as they are. Add --local to skip the remotes. Findings say whether sync solves them or you have to."
         }
         "log" => {
             "Read a past run. Use browse --ids to list run IDs, or open a run by ID and add --verbose for its details."

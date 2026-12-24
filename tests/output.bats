@@ -16,15 +16,15 @@ log_files() {
 }
 
 @test "in a terminal sync leaves its summary after restoring the cursor" {
-	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" sync demo'
+	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *$'\e[?25l'*"all in place"*$'\e[?25h'* && "$output" != *$'\e[?1049h'* ]]
 }
 
 @test "the repository progress stays within the width of a narrow terminal" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	use_slow_fetch 1
-	run_in_terminal 40 '\033' 'timeout 8 "$SYNC" sync demo'
+	run_in_terminal 40 '\033' 'timeout 8 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	"$PYTHON" -c '
 import re
@@ -42,7 +42,7 @@ for row in rows:
 }
 
 @test "outside a terminal the output has no control codes, even with colors allowed" {
-	run env -u NO_COLOR "$SYNC" sync demo
+	run env -u NO_COLOR "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" != *$'\e'* ]]
 	[[ "$output" == *"all in place"* ]]
@@ -50,7 +50,7 @@ for row in rows:
 
 @test "Ctrl+C stops the zone, gives the cursor back and stops the repo jobs" {
 	command -v script >/dev/null || skip "script not installed"
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	use_slow_fetch 5
 	# Ctrl+C to engramma in the foreground, as the user presses it, once a fetch has
 	# started however slow the machine is. A command started with & would ignore it,
@@ -65,7 +65,7 @@ for row in rows:
 }
 
 @test "a question about merged branches stops the zone and is shown with its block" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/one
 	git -C "$WORKSPACE/beta" branch issue/two
 	git -C "$WORKSPACE/beta" switch --quiet -c feat/local
@@ -74,7 +74,7 @@ for row in rows:
 	git -C "$WORKSPACE/beta" switch --quiet main
 	git -C "$(remote_path beta)" branch --quiet -D feat/local
 
-	run_in_terminal 100 'c\nn\ny\n' 'timeout 6 "$SYNC" sync demo --plain'
+	run_in_terminal 100 'c\nn\ny\n' 'timeout 6 "$SYNC" sync --yes demo --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"left "*"feat/local"*": commits not on the remote"* ]]
 	git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/feat/local
@@ -87,7 +87,7 @@ for row in rows:
 }
 
 @test "every run leaves a full log without colors, with the lines hidden without -v" {
-	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" sync demo'
+	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	local log
 	log="$(log_files | tail -n 1)"
@@ -95,7 +95,7 @@ for row in rows:
 	grep -q 'all in place' "$log"
 	! grep -q $'\e' "$log"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[[ "$output" != *"localhost.demo.test in the hosts file"* ]]
 	grep -q 'localhost.demo.test in the hosts file' "$(log_files | tail -n 1)"
 }
@@ -107,7 +107,7 @@ for row in rows:
 	done
 	echo "broken $TEST_ROOT/remotes/missing.git" >>"$NOTES/repos.txt"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[ "$(log_files | wc -l)" -eq 20 ]
 	[[ "$output" == *"fatal"*"missing.git"* ]]
@@ -127,7 +127,7 @@ for row in rows:
 }
 
 @test "in a tall terminal the CLI stays inline and the preamble is printed once" {
-	run_in_terminal 100 '\033[C\033[D\033' 'stty rows 40; timeout 6 "$SYNC" sync demo'
+	run_in_terminal 100 '\033[C\033[D\033' 'stty rows 40; timeout 6 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
 	[ "$(grep -o 'WORKSPACE' <<<"$output" | wc -l)" -eq 1 ]
@@ -138,14 +138,14 @@ for row in rows:
 }
 
 @test "in a short terminal sync keeps the summary and restores the terminal" {
-	run_in_terminal 100 '\033' 'stty rows 14; timeout 6 "$SYNC" sync demo'
+	run_in_terminal 100 '\033' 'stty rows 14; timeout 6 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
 	[[ "$output" == *"all in place"* && "$output" != *$'\e[?1049h'* ]]
 }
 
 @test "compact check puts the outcome before the diagnostics" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo new >"$WORKSPACE/alpha/new.txt"
 
 	run "$SYNC" check
@@ -157,7 +157,7 @@ for row in rows:
 }
 
 @test "a named workspace shows local changes once under the repository" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo new >"$WORKSPACE/alpha/new.txt"
 
 	run "$SYNC" check demo
@@ -168,7 +168,7 @@ for row in rows:
 }
 
 @test "compact check groups identical diagnoses and keeps a next step" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo draft >"$WORKSPACE/alpha/new.txt"
 	echo draft >"$WORKSPACE/beta/new.txt"
 
@@ -189,7 +189,7 @@ for row in rows:
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[[ "$output" == *"skill absent missing in Codex"$'\n'*"> install-the-skill"* ]]
 	[[ "$output" == *" to fix"* ]]
-	[[ "$output" != *"eng sync fixes the automatic ones"* ]]
+	[[ "$output" != *"eng sync --yes fixes the automatic ones"* ]]
 }
 
 # ── standard and verbose output ──────────────────────────────────────────────
@@ -220,21 +220,21 @@ for row in rows:
 
 @test "icons are ASCII outside a terminal and follow ENGRAMMA_ICONS" {
 	run "$SYNC" check
-	[[ "$output" != *"✖"* && "$output" != *$'\xef\x80\x8d'* ]]
+	[[ "$output" != *"✚"* && "$output" != *$'\xef\x81\xa7'* ]]
 	run env ENGRAMMA_ICONS=unicode "$SYNC" check
-	[[ "$output" == *"✖"* ]]
+	[[ "$output" == *"✚"* ]]
 	run env ENGRAMMA_ICONS=nerd "$SYNC" check
-	[[ "$output" == *$'\xef\x80\x8d'* ]]
+	[[ "$output" == *$'\xef\x81\xa7'* ]]
 }
 
 @test "the configuration file picks the icon set and an unknown name falls back" {
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
 	printf 'icons = unicode\n' >"$XDG_CONFIG_HOME/engramma/config"
 	run "$SYNC" check
-	[[ "$output" == *"✖"* ]]
+	[[ "$output" == *"✚"* ]]
 	printf 'icons = emoji\n' >"$XDG_CONFIG_HOME/engramma/config"
 	run "$SYNC" check
-	[[ "$output" != *"✖"* ]]
+	[[ "$output" != *"✚"* ]]
 }
 
 @test "links to another copy of the program are one problem with its command" {
@@ -252,7 +252,7 @@ for row in rows:
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"log: ~/.local/state/engramma/logs/"* ]]
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	run "$SYNC" check demo
 	[[ "$output" != *"log: ~"* ]]
 }
@@ -265,7 +265,7 @@ for row in rows:
 }
 
 @test "warnings are visible and do not report an all-clear" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo dummy >"$WORKSPACE/alpha/local.txt"
 	run "$SYNC" check demo
 	[ "$status" -eq 0 ]
@@ -293,21 +293,21 @@ for row in rows:
 }
 
 @test "compact sync counts unchanged repositories and verbose sync lists them" {
-	"$SYNC" sync demo >/dev/null
-	run "$SYNC" sync demo
+	"$SYNC" sync --yes demo >/dev/null
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"2 repositories already up to date"* ]]
 	[[ "$output" != *"alpha  develop, already up to date"* ]]
 
-	run "$SYNC" sync demo -v
+	run "$SYNC" sync --yes demo -v
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"alpha"*"develop, already up to date"*"beta"*"main, already up to date"* ]]
 }
 
 @test "live sync shows concurrent fetches before marking repositories complete" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	use_slow_fetch 2
-	run_in_terminal 110 '\033' 'timeout 8 "$SYNC" sync demo'
+	run_in_terminal 110 '\033' 'timeout 8 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"0/2 repo"*"fetch 2"* ]]
 	[[ "$output" =~ Longest\ active:\ fetch\ (alpha|beta).*1s ]]
@@ -318,25 +318,25 @@ for row in rows:
 }
 
 @test "the summary lists what changed and groups the messages by kind, each place on its own line" {
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"changed ("*")"*"demo/alpha"*"demo/beta"* ]]
 
 	echo change >"$WORKSPACE/alpha/new.txt"
 	run "$SYNC" check
 	[[ "$output" != *"changed ("* ]]
-	[[ "$output" == *"local changes and outdated repos ("*$'\n'"   demo/alpha"$'\n'"     1 uncommitted file"* ]]
+	[[ "$output" == *"only on this computer ("*$'\n'"   demo/alpha"$'\n'"     1 uncommitted file"* ]]
 }
 
 @test "sync reports the branch of an unchanged selected repo" {
-	"$SYNC" sync demo >/dev/null
-	run "$SYNC" sync demo --repo alpha
+	"$SYNC" sync --yes demo >/dev/null
+	run "$SYNC" sync --yes demo --repo alpha
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"alpha  develop, already up to date"* ]]
 }
 
 @test "sync global keeps its command title" {
-	run "$SYNC" sync global --plain
+	run "$SYNC" sync --yes global --plain
 	[[ "$output" == *"sync global  ·"* ]]
 }
 

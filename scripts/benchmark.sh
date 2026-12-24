@@ -18,7 +18,7 @@ for count in 2 20; do
 	git -C "$HOME/engramma-data" commit -qm 'Prepare benchmark'
 	touch "$DEMO/remote.git/hooks/rejected-once"
 	git -C "$HOME/engramma-data" push -q
-	eng sync studio --plain >"$DEMO/warmup"
+	eng sync --yes studio --plain >"$DEMO/warmup"
 	for action in check sync; do
 		trace="$DEMO/git-trace"
 		: >"$trace"

@@ -221,7 +221,7 @@ push_from_other_computer() {
 	[ "$(cat "$ENGRAMMA_DIR/$file")" = 'local preferences' ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"on the remote not applied"* ]]
 	[ "$(cat "$ENGRAMMA_DIR/$file")" = 'local preferences' ]

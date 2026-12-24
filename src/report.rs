@@ -682,6 +682,7 @@ pub(crate) fn log_audit(audit: &Audit, log: &mut RunLog) {
             .map_or_else(String::new, |name| format!("{name}  "));
         let status = match item.status {
             "fine" | "current" => "OK",
+            "planned" if item.fix.is_some() => "SYNC",
             "planned" => "DRY",
             "error" => "FAIL",
             "problem" | "local" | "warning" => "WARN",

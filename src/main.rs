@@ -129,6 +129,8 @@ struct Options<'a> {
     color: Option<&'a str>,
     plain: bool,
     non_interactive: bool,
+    /// Asked by the user. JSON output also avoids questions but approves nothing.
+    unattended: bool,
     json: bool,
     help: bool,
     words: Vec<&'a str>,
@@ -158,7 +160,10 @@ impl<'a> Options<'a> {
                     break;
                 }
                 "--plain" => options.plain = true,
-                "--non-interactive" => options.non_interactive = true,
+                "--non-interactive" => {
+                    options.non_interactive = true;
+                    options.unattended = true;
+                }
                 "--json" => {
                     options.json = true;
                     options.plain = true;
@@ -305,7 +310,11 @@ impl<'a> Options<'a> {
             )),
             "check" | "" => check::run(
                 self.directory,
-                args,
+                &if command.is_empty() && !args.contains(&"--refresh") {
+                    [args, &["--local"]].concat()
+                } else {
+                    args.to_vec()
+                },
                 &config,
                 &style,
                 self.json,
@@ -317,6 +326,7 @@ impl<'a> Options<'a> {
                 &config,
                 &style,
                 self.non_interactive,
+                self.unattended,
                 self.json,
             ),
             "repair" => repair::run(self.directory, args, &config, &style),

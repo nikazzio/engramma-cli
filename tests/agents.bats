@@ -24,7 +24,7 @@ teardown() {
 
 @test "an existing archive retains its Claude configuration and automatic memory" {
 	"$SYNC" setup >/dev/null
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
 	[ -L "$(memory_dir_for "$WORKSPACE/alpha")" ]
@@ -57,7 +57,7 @@ teardown() {
 @test "Copilot alone receives its rules, skills and private project context" {
 	run "$SYNC" setup --agents copilot
 	[ "$status" -eq 0 ]
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	run "$SYNC" agents
 	[[ "$output" == *"claude   disabled"* && "$output" == *"copilot  active"* ]]
@@ -102,12 +102,12 @@ teardown() {
 	mkdir -p "$CODEX_HOME"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$CODEX_HOME/config.toml"
 	"$SYNC" setup --agents codex,copilot >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo "team rules" >"$WORKSPACE/alpha/AGENTS.md"
 	git -C "$WORKSPACE/alpha" add AGENTS.md
 	git -C "$WORKSPACE/alpha" commit --quiet -m "team rules"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
 	[ -f "$WORKSPACE/alpha/.engramma-notes.md" ]
@@ -129,7 +129,7 @@ teardown() {
 	git -C "$seed" add .engramma-workspace.md
 	git -C "$seed" commit -qm 'Team rule'
 	git -C "$seed" push -q "$(remote_path alpha)" develop
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"leaving the team's file untouched"* ]]
 	grep -qx '# Team rules' "$WORKSPACE/alpha/.engramma-workspace.md"
@@ -138,7 +138,7 @@ teardown() {
 
 @test "turning Claude memory off freezes linked copies in both active and old paths" {
 	"$SYNC" setup >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	local memory old="$ENGRAMMA_CLAUDE_HOME/projects/old-project/memory"
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
 	mkdir -p "${old%/*}"
@@ -151,13 +151,13 @@ teardown() {
 	cmp "$old/MEMORY.md" "$NOTES/memory/alpha/MEMORY.md"
 	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
 	printf 'new local memory\n' >>"$memory/MEMORY.md"
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	! grep -q 'new local memory' "$NOTES/memory/alpha/MEMORY.md"
 }
 
 @test "an existing failure during detach leaves memory enabled and untouched" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	local memory
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
 	printf '#!/bin/sh\nexit 1\n' >"$HOME/.local/bin/cp"
@@ -184,7 +184,7 @@ teardown() {
 	[[ "$output" == *"Claude memory excluded from the save of demo"* ]]
 	[[ "$(git -C "$TEST_ROOT/archive.git" show main:workspaces/demo/memory/alpha/MEMORY.md)" != *"memory to keep local"* ]]
 	printf 'second note\n' >>"$NOTES/repo-notes/alpha.md"
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Claude memory excluded from the save of demo"* ]]
 	[[ "$(git -C "$TEST_ROOT/archive.git" show main:workspaces/demo/repo-notes/alpha.md)" == *"second note"* ]]
@@ -194,7 +194,7 @@ teardown() {
 
 @test "detaching all preserves Copilot skills and context as local copies" {
 	"$SYNC" setup --agents copilot
-	"$SYNC" sync demo
+	"$SYNC" sync --yes demo
 	run "$SYNC" detach all
 	[ "$status" -eq 0 ]
 	[ ! -L "$COPILOT_HOME/skills/demo-workflow" ]
@@ -205,7 +205,7 @@ teardown() {
 
 @test "switching to Claude freezes Copilot context but keeps the workspace rules connected" {
 	"$SYNC" setup --agents copilot
-	"$SYNC" sync demo
+	"$SYNC" sync --yes demo
 	run "$SYNC" setup --agents claude --claude-memory off
 	[ "$status" -eq 0 ]
 	[ ! -L "$COPILOT_HOME/skills/demo-workflow" ]
@@ -237,19 +237,19 @@ teardown() {
 	mkdir -p "$NOTES/skills/alpha/layout"
 	echo layout >"$NOTES/skills/alpha/layout/SKILL.md"
 	"$SYNC" setup --agents copilot >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	local repo="$WORKSPACE/alpha"
 	[ -L "$repo/.agents/skills/layout" ]
 	[ ! -e "$repo/.claude/skills/layout" ]
 	"$SYNC" setup --agents claude,copilot >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	[ -L "$repo/.claude/skills/layout" ]
 	"$SYNC" setup --agents copilot >/dev/null
 	[ ! -L "$repo/.claude/skills/layout" ]
 	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = layout ]
 	[ -L "$repo/.agents/skills/layout" ]
 	"$SYNC" setup --agents claude,copilot >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	[ "$(readlink "$repo/.claude/skills/layout")" = "$NOTES/skills/alpha/layout" ]
 }
 
@@ -258,11 +258,11 @@ teardown() {
 	mkdir -p "$skill"
 	echo original >"$skill/SKILL.md"
 	"$SYNC" setup --agents claude,copilot >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	"$SYNC" setup --agents copilot >/dev/null
 	echo edited >"$repo/.claude/skills/layout/SKILL.md"
 	"$SYNC" setup --agents claude,copilot >/dev/null
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[ ! -L "$repo/.claude/skills/layout" ]
 	[ "$(cat "$repo/.claude/skills/layout/SKILL.md")" = edited ]

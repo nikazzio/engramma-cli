@@ -3,13 +3,16 @@ and links them to your projects, on every computer.
 
 Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
 
-Run eng for a local check. Run eng app to open the dashboard or current workspace.
+Run eng for a quick local check. Run eng app to open the dashboard or current workspace.
 Use eng app sync|check|log|settings|context|search|note|help to open a screen directly.
 
 Daily commands
-  check [ws | global]      checks this computer and its workspaces for problems.
+  check [ws | global]      checks this computer, its workspaces and what is new on
+                           the remotes, without changing files. --local skips them.
                            Use --select to choose a workspace or repository.
-  sync [ws | global]       receive the archive, update repos and link workspace context.
+  sync [ws | global]       show the plan, ask, then receive the archive, update repos,
+                           link workspace context and send the archive.
+                           Use --yes to apply without asking.
                            Use sync global to apply this computer's configuration.
   save <ws | global>       save and push archive changes without updating repos
                            Use save --push-only to retry the current archive branch.
@@ -54,7 +57,8 @@ Options
   --data-dir <dir>     before the command: use another archive for this run only
   -h, --help           general help or help for a single command
   --version            program version, without reading the archive
-  --refresh            with check: update the remote state and verify SSH
+  --local              with check or sync --dry-run: do not contact the remotes
+  -y, --yes            with sync: apply the plan without asking
   --browse             explicitly open check, status or workspace sync --dry-run details
   --select             with check or sync: choose a workspace or repository
   --wizard             with setup: open the guided configuration in the terminal
@@ -71,7 +75,7 @@ Options
   --workspace <ws>     with search: limit results to one workspace
   --scope <scope>      with search: all, instructions, notes or memory
   --limit <n>          with search: maximum number of matches (default 30)
-  --non-interactive    avoid interactive questions
+  --non-interactive    avoid interactive questions; sync applies its plan
   -n, --dry-run        show what it would do without doing it
                        (init, sync, setup, detach, repair, receive)
   --uninstall          with detach all: also remove the untouched installation files

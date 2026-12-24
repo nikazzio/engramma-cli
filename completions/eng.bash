@@ -75,7 +75,7 @@ _eng() {
 	if [[ "$current" == -* ]]; then
 		words="--version --plain --color --non-interactive -h --help"
 		if ((COMP_CWORD == offset)); then
-			words+=" -v --verbose --refresh --browse --json"
+			words+=" -v --verbose --local --browse --json"
 			((offset == 1)) && words+=" --data-dir"
 		else
 			case "${COMP_WORDS[offset]}" in
@@ -90,15 +90,15 @@ _eng() {
 						words+=" -v --verbose"
 					fi
 					;;
-				sync) words+=" -v --verbose -n --dry-run --browse --json --select --path --repo -j --jobs --prune" ;;
+				sync) words+=" -v --verbose -n --dry-run -y --yes --local --browse --json --select --path --repo -j --jobs --prune" ;;
 				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --session-start --integrations" ;;
 				detach)
 					words+=" -v --verbose -n --dry-run"
 					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
 					;;
 				init) words+=" -n --dry-run" ;;
-				check) words+=" -v --verbose --refresh --browse --select --repo --json" ;;
-				global) words+=" -v --verbose --refresh --browse --json" ;;
+				check) words+=" -v --verbose --local --browse --select --repo --json" ;;
+				global) words+=" -v --verbose --local --browse --json" ;;
 				list) words+=" --json" ;;
 				search) words+=" --workspace --scope --limit --json" ;;
 				status) words+=" --browse --short -v --verbose" ;;

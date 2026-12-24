@@ -164,7 +164,7 @@ incoming() {
 	wrong_origin
 	run "$SYNC" sync demo --dry-run --json
 	[[ "$output" == *'"checkout_action": "blocked"'*'"checkout_action": "clone"'* ]]
-	run "$SYNC" sync demo --plain
+	run "$SYNC" sync --yes demo --plain
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"different origin"*"eng repair demo alpha"* ]]
 	[ -d "$WORKSPACE/beta/.git" ]
@@ -182,7 +182,7 @@ incoming() {
 	run "$SYNC" check demo --json
 	[ "$status" -eq 1 ]
 	[[ "$output" == *'"solved_by": "sync"'* ]]
-	"$SYNC" sync demo --plain >/dev/null
+	"$SYNC" sync --yes demo --plain >/dev/null
 	run "$SYNC" check demo --json
 	[[ "$output" != *'"solved_by": "sync"'* ]]
 	rm -rf "$WORKSPACE/alpha"

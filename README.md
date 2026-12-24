@@ -18,7 +18,7 @@ The installer verifies the release and starts the setup wizard. Create a private
 
 ## Use Engramma
 
-Run `eng` for a local check or `eng app` for the dashboard. Select a workspace or repository and press Tab for its commands, or use the shortcuts: `s` to sync, `c` to check, `a` to review the archive and `f` to refresh its remote state. In the app, saving commits on this computer and sending pushes to the archive remote. Inside a managed checkout the dashboard selects the repository. Press Esc twice to quit.
+Run `eng` for a quick local check, `eng check` to compare with the remotes, or `eng app` for the dashboard. Select a workspace or repository and press Tab for its commands, or use the shortcuts: `s` to sync, `c` to check, `a` to review the archive and `f` to refresh its remote state. In the app, saving commits on this computer and sending pushes to the archive remote. Inside a managed checkout the dashboard selects the repository. Press Esc twice to quit.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">
@@ -28,9 +28,9 @@ Run `eng` for a local check or `eng app` for the dashboard. Select a workspace o
 Run the same operations directly when you know what you want to do. In these examples, `studio` is the workspace and `catalog-api` is one of its repositories.
 
 ```bash
-eng check studio                     # Find missing links or checkouts
+eng check studio                     # Find problems and new commits
 eng sync studio --repo catalog-api --dry-run  # Preview a single repository
-eng sync studio                      # Update the workspace and send archive changes
+eng sync studio                      # Show the plan, ask, then update and send
 eng log browse                       # Read earlier runs
 ```
 

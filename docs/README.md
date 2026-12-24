@@ -54,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
 <div markdown="1">
 <p class="eng-eyebrow">Preview</p>
 
-**See it before it happens.** Run any sync or setup with `--dry-run` first: it shows the planned changes. Use `eng diff studio` to see which archive files would move.
+**See it before it happens.** `eng sync` shows its plan and asks before applying it. Run setup with `--dry-run` for a preview. Use `eng diff studio` to see which archive files would move.
 </div>
 
 <div markdown="1">

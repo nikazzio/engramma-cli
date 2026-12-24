@@ -25,7 +25,7 @@ teardown() {
 }
 
 @test "bare eng and direct commands stay in the shell on a color terminal" {
-	for command in "" "check" "sync demo --dry-run" "sync demo --repo alpha" "sync"; do
+	for command in "" "check" "sync demo --dry-run" "sync --yes demo --repo alpha" "sync --yes"; do
 		export command
 		run_in_terminal 110 '' 'timeout 8 "$SYNC" $command'
 		[[ "$output" != *$'\e[?1049h'* ]]
@@ -66,17 +66,17 @@ teardown() {
 }
 
 @test "workspace chooser opens repository scope and checks just that checkout" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	run_in_terminal 110 '\033[C\033[B\033[C\033' 'timeout 6 "$SYNC" check --select'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Choose what to check"*"Entire workspace · demo"*"Repository · alpha"*"Check diagnostics"*"1 repo"* ]]
 }
 
 @test "app check reaches a scoped report in a short narrow colorless terminal" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	run_in_terminal 55 '\033[B\033[B\033[C\033[Bc\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"demo › alpha › Check results"*"Local check · demo/alpha"* ]]
+	[[ "$output" == *"demo › alpha › Check results"*"Complete check · demo/alpha"* ]]
 	[[ "$output" != *$'\e[38;'* ]]
 	[[ "$output" == *$'\e[?1049l'* ]]
 }
@@ -140,7 +140,7 @@ teardown() {
 }
 
 @test "app branch cleanup requires explicit selection and confirmation" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
 	run_in_terminal 110 '\033[B\033[B\033[C\033[Bs\033[C\n \n\033[D\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
@@ -149,7 +149,7 @@ teardown() {
 }
 
 @test "app opens the registered checkout from a subdirectory and returns to its dashboard row" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	mkdir -p "$WORKSPACE/beta/src"
 	cd "$WORKSPACE/beta/src"
 	run_in_terminal 110 'c\033[D\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
@@ -161,7 +161,7 @@ teardown() {
 }
 
 @test "dashboard does not infer a workspace from an unrelated checkout or changed origin" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" remote set-url origin "$(remote_path beta)"
 	git init -q "$WORKSPACE/alpha/other"
 	for dir in "$WORKSPACE/alpha" "$WORKSPACE/alpha/other"; do
@@ -174,7 +174,7 @@ teardown() {
 }
 
 @test "managed checkout detection respects local overrides and rejects two owners" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	mv "$WORKSPACE" "$HOME/moved"
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
 	echo "demo $HOME/moved" >"$XDG_CONFIG_HOME/engramma/paths"
@@ -215,7 +215,7 @@ teardown() {
 }
 
 @test "workspace and repository actions keep their contextual pane at 80 columns" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo edit >"$WORKSPACE/alpha/local-file"
 	# Wait for the background scan to populate the panel before opening actions.
 	command -v script >/dev/null || skip "script not installed"

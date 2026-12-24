@@ -76,7 +76,7 @@ failed_archive_run() {
 	"$SYNC" note demo alpha "Saved in the sync"
 	printf '#!/bin/sh\nexit 1\n' >"$push_remote/hooks/pre-receive"
 	chmod +x "$push_remote/hooks/pre-receive"
-	run bash -c 'stderr="$1"; shift; exec "$@" 2>"$stderr"' _ "$TEST_ROOT/retry.stderr" "$SYNC" sync demo --repo alpha --json
+	run bash -c 'stderr="$1"; shift; exec "$@" 2>"$stderr"' _ "$TEST_ROOT/retry.stderr" "$SYNC" sync --yes demo --repo alpha --json
 	[ "$status" -eq 1 ]
 	run_id="$("$PYTHON" -c 'import json,sys; print(json.loads(sys.argv[1])["log_id"])' "$output")"
 	[ -f "$logs/$run_id.retry" ]

@@ -40,7 +40,7 @@ teardown() {
 	[[ "$output" == *"global files"* ]]
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 
-	run "$SYNC" sync global
+	run "$SYNC" sync --yes global
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/settings.json")" = "$GLOBAL/claude/settings.json" ]
 	[ ! -e "$WORKSPACE" ]
@@ -50,7 +50,7 @@ teardown() {
 	run "$SYNC" check global
 	[ "$status" -eq 0 ]
 
-	run "$SYNC" sync global demo
+	run "$SYNC" sync --yes global demo
 	[ "$status" -eq 2 ]
 
 	run "$SYNC" detach global
@@ -62,11 +62,11 @@ teardown() {
 @test "first workspace sync previews and links project context without setting up the workstation" {
 	run "$SYNC" sync demo --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"git clone"* && "$output" == *"set up this computer: "* ]]
+	[[ "$output" == *"clones from"* && "$output" == *"set up this computer: "* ]]
 	[ ! -e "$WORKSPACE" ]
 	[ ! -e "$HOME/.local/bin/eng" ]
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"set up this computer: "* ]]
 	[ -L "$WORKSPACE/docs" ]
@@ -75,7 +75,7 @@ teardown() {
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
 	[ ! -e "$CONFIG/mise/config.toml" ]
 
-	run "$SYNC" sync global
+	run "$SYNC" sync --yes global
 	[ "$status" -eq 0 ]
 	[ -L "$HOME/.local/bin/eng" ]
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/settings.json")" = "$GLOBAL/claude/settings.json" ]
@@ -91,24 +91,24 @@ teardown() {
 	git -C "$ENGRAMMA_DIR" remote add origin "$remote"
 	git -C "$ENGRAMMA_DIR" push -qu origin main
 	"$SYNC" setup >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git clone -q "$remote" "$publisher"
 	echo '{"theme": "light"}' >"$publisher/global/claude/settings.json"
 	git -C "$publisher" commit -qam "change global theme"
 	git -C "$publisher" push -q
 
-	run "$SYNC" sync
+	run "$SYNC" sync --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"global updates received, to apply them: eng sync global"* ]]
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"light"' ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"update the configuration of this computer: eng sync global"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
 
-	run "$SYNC" sync global
+	run "$SYNC" sync --yes global
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
 }
@@ -265,7 +265,7 @@ EOF
 @test "does nothing global when engramma has no global folder" {
 	rm -rf "$GLOBAL"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"global files"* ]]
 }
@@ -472,12 +472,12 @@ EOF2
 	echo 'claude' >"$GLOBAL/requires.txt"
 	printf '{"enabledPlugins": {"plugin@team": true}, "extraKnownMarketplaces": {"team": {"source": {"source": "git", "url": "git@example.com:team/plugins.git"}, "autoUpdate": true}}}\n' >"$GLOBAL/claude/settings.json"
 
-	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync demo
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[ ! -e "$TEST_ROOT/added" ]
 
 	chmod 640 "$GLOBAL/claude/settings.json"
-	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync global
+	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync --yes global
 	[ -L "$HOME/.claude/settings.json" ]
 	[ "$(stat -c %a "$GLOBAL/claude/settings.json")" = 640 ]
 	[[ "$output" == *"marketplace team registered in Claude Code"* ]]
@@ -950,7 +950,7 @@ json_value() {
 		[[ "$output" != *"$sentinel"* ]]
 	done
 
-	run "$SYNC" sync demo --verbose
+	run "$SYNC" sync --yes demo --verbose
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"$sentinel"* && "$output" != *"theme: conflict"* ]]
 	run "$SYNC" log
@@ -963,7 +963,7 @@ json_value() {
 
 	sed -i 's|^claude/|./claude/|' "$GLOBAL/links.txt"
 	echo '{"theme": "light"}' >"$GLOBAL/claude/settings.json"
-	run "$SYNC" sync global
+	run "$SYNC" sync --yes global
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
 

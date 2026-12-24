@@ -28,7 +28,7 @@ Both clients use the same local MCP server. MCP is the interface through which a
 |---|---|---|
 | “Which projects do I have here?” | `list_workspaces` | Lists workspace and repository directories locally. |
 | “Is anything left to send?” | `archive_status` | Counts archive files to save and commits to push across all workspaces, locally. |
-| “Is this workspace healthy?” | `check_workspace` | Checks local links and checkouts. Engramma can write its usual check log. |
+| “Is this workspace healthy?” | `check_workspace` | Checks links and checkouts, and looks for new commits on the archive and repository remotes. It updates Git references only. Engramma can write its usual check log. |
 | “What would move if I synced?” | `preview_changes` | Shows files to save and branch changes using the last fetched references. |
 | “Find notes mentioning release across workspaces.” | `search_context` | Searches instructions, notes, and memory across all workspaces locally. |
 | “Read that note from the other workspace.” | `read_context` | Reads a single workspace instructions, note, or memory file by its relative archive path. |

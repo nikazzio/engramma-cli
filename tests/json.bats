@@ -22,7 +22,7 @@ json() {
 }
 
 @test "check --json prints only a versioned document on stdout" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	run_json check demo --json
 	[ "$status" -eq 0 ]
 	[ "$(json 'd["format"], d["version"], d["ok"], d["exit_status"], d["problems"]')" = "('engramma.check', 1, True, 0, 0)" ]
@@ -33,7 +33,7 @@ json() {
 }
 
 @test "check --json reports problems and local work with the exit status" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	rm "$WORKSPACE/docs"
 	echo draft >"$WORKSPACE/alpha/draft.txt"
 	run_json check demo --json
@@ -49,7 +49,7 @@ json() {
 	[ "$(json 'd["format"], d["version"], [w["name"] for w in d["workspaces"]]')" = "('engramma.list', 1, ['demo'])" ]
 	[ "$(json 'd["workspaces"][0]["present"], [r["cloned"] for r in d["workspaces"][0]["repos"]]')" = "(False, [False, False])" ]
 
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	run_json list demo --json
 	[ "$status" -eq 0 ]
 	[ "$(json 'd["workspaces"][0]["present"], [r["directory"] for r in d["workspaces"][0]["repos"]]')" = "(True, ['alpha', 'beta'])" ]
@@ -92,7 +92,7 @@ json() {
 }
 
 @test "sync dry-run JSON keeps local work visible and does not change it" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	printf 'draft\n' >"$WORKSPACE/alpha/draft.txt"
 	run_json sync demo --repo alpha --dry-run --json
 	[ "$status" -eq 0 ]
@@ -121,7 +121,7 @@ json() {
 	printf '#!/bin/sh\necho hook-output\n' >"$ENGRAMMA_DIR/.git/hooks/post-commit"
 	chmod +x "$ENGRAMMA_DIR/.git/hooks/post-commit"
 
-	run_json sync demo --repo alpha --json
+	run_json sync --yes demo --repo alpha --json
 	[ "$status" -eq 0 ]
 	[ "$(json 'd["format"], d["version"], d["archive"]["commit_created"], d["archive"]["push"]')" = "('engramma.sync', 1, True, 'confirmed')" ]
 	[ "$(json '[(r["name"], r["checkout_outcome"]) for w in d["workspaces"] for r in w["repos"]]')" = "[('alpha', 'cloned')]" ]
@@ -140,7 +140,7 @@ json() {
 	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
 	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
 
-	run_json sync demo --repo alpha --json
+	run_json sync --yes demo --repo alpha --json
 	[ "$status" -eq 1 ]
 	[ "$(json 'd["ok"], d["archive"]["commit_created"], d["archive"]["push"], d["remaining_repositories"]')" = "(False, True, 'failed', [])" ]
 	[ "$(json 'any("push failed" in item for item in d["archive"]["findings"])')" = True ]
@@ -149,11 +149,11 @@ json() {
 }
 
 @test "check --json reports context health warnings with suggestions" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	python3 -c 'import pathlib, sys; pathlib.Path(sys.argv[1]).write_text("\n".join(f"- line {i}" for i in range(205)) + "\n")' \
 		"$NOTES/memory/alpha/MEMORY.md"
 	printf '# Alpha\n@docs/missing.md\n' >"$WORKSPACE/alpha/AGENTS.md"
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 
 	run_json check demo --json
 	[ "$status" -eq 0 ]
@@ -179,7 +179,7 @@ json() {
 	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	unlink "$WORKSPACE/docs"
 	echo draft >"$WORKSPACE/alpha/draft.txt"
 	run_json check demo --refresh --json

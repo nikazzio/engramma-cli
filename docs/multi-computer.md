@@ -37,7 +37,7 @@ Sync fast-forwards the archive when possible. If both the local and remote branc
 
 Run `eng sync global` when you want to apply workstation settings, shared skills, or agent plugins. Workspace sync handles local project links and memory. Files already linked to the archive can reflect changes as soon as sync receives them.
 
-Before switching computers, run `eng check --refresh`. It refreshes the archive’s remote status and reports uncommitted work, stashes, and branches or commits that appear local. For project repositories it uses the Git references already available on this computer. A detached project checkout stays on its current commit during sync.
+Before switching computers, run `eng check`. It compares the archive and the repositories with their remotes and reports commits to receive, uncommitted work, stashes, and branches or commits that appear local. A detached project checkout stays on its commit.
 
 ## Update at Claude session start
 

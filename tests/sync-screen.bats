@@ -18,7 +18,7 @@ teardown() {
 }
 
 @test "workspace sync prints its summary without opening an alternate screen" {
-	run_in_terminal 110 '' 'timeout 6 "$SYNC" sync demo'
+	run_in_terminal 110 '' 'timeout 6 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	[[ "$output" != *$'\e[?1049h'* && "$output" == *"all in place"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
@@ -26,10 +26,10 @@ teardown() {
 }
 
 @test "workspace sync shows an inline prune prompt and honors decline" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
 
-	run_in_terminal 110 'n\n\033' 'timeout 6 "$SYNC" sync demo'
+	run_in_terminal 110 'n\n\033' 'timeout 6 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Delete these local branches"* && "$output" != *$'\e[?1049h'* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
@@ -62,7 +62,7 @@ teardown() {
 }
 
 @test "confirming a single repository in sync selection leaves its siblings untouched" {
-	run_in_terminal 110 '\033[C\033[B\033[C\033[B\n\033' 'timeout 8 "$SYNC" sync --select'
+	run_in_terminal 110 '\033[C\033[B\033[C\033[C\n\033' 'timeout 8 "$SYNC" sync --select'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Select what to sync"*"Apply sync to demo/alpha"*"Sync results"*"1 changed"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
@@ -72,7 +72,7 @@ teardown() {
 @test "canceling sync at the confirmation leaves the workspace untouched" {
 	run_in_terminal 110 '\033[C\033[B\033[C\033' 'timeout 6 "$SYNC" sync --select'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Review sync selection"*"Apply sync to demo/alpha"* ]]
+	[[ "$output" == *"Sync preview"*"Apply sync to demo/alpha"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
@@ -200,7 +200,7 @@ prepare_rejected_push() {
 
 @test "sync results can retry a rejected push without repeating the checkout" {
 	prepare_rejected_push
-	run_in_terminal 120 '\033[B\n\033[B\np\033[C\n\033' 'timeout 9 "$SYNC" sync demo --select'
+	run_in_terminal 120 '\033[B\n\033[C\np\033[C\n\033' 'timeout 9 "$SYNC" sync demo --select'
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Sync results"*"Send recorded commits"*"Archive push confirmed"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
@@ -209,7 +209,7 @@ prepare_rejected_push() {
 }
 
 @test "sync results open the exact run log and its summary" {
-	run_in_terminal 120 '\033[B\n\033[B\n/read the log\t\033\033\033' 'timeout 8 "$SYNC" sync demo --select'
+	run_in_terminal 120 '\033[B\n\033[C\n/read the log\t\033\033\033' 'timeout 8 "$SYNC" sync demo --select'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync results"*"Read the log of this run"* ]]
 	[[ "$output" == *"Sync results"*"Run ID:"*"Scope: demo/alpha"*"Outcome: Completed"* ]]
@@ -223,9 +223,9 @@ prepare_rejected_push() {
 }
 
 @test "sync report counts deleted branches separately from checkout changes" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
-	run_in_terminal 120 '\n\033[B\n\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" sync demo --select --prune'
+	run_in_terminal 120 '\n\033[C\n\033[D\033' 'timeout 6 "$SYNC" sync demo --select --prune'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"0 changed repos"*"1 local branch deleted"* ]]
 	[[ "$output" == *"issue/finished"*"deleted"* ]]
@@ -235,7 +235,7 @@ prepare_rejected_push() {
 @test "Ctrl+C in the completed sync report closes it without changing the saved outcome" {
 	export TEST_ROOT
 	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
-		{ printf "\n\033[B\n"; for ((i=0; i<100; i++)); do
+		{ printf "\n\033[C\n"; for ((i=0; i<100; i++)); do
 			if test -f "$TEST_ROOT/sync-terminal" && grep -q "Read the log" "$TEST_ROOT/sync-terminal"; then
 				printf "\003"
 				break
@@ -252,7 +252,7 @@ prepare_rejected_push() {
 @test "an external SIGINT after sync completes preserves the operation outcome" {
 	export TEST_ROOT
 	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
-		{ printf "\n\033[B\n"; for ((i=0; i<100; i++)); do
+		{ printf "\n\033[C\n"; for ((i=0; i<100; i++)); do
 			if test -f "$TEST_ROOT/sync-terminal" && grep -q "Read the log" "$TEST_ROOT/sync-terminal"; then
 				kill -INT "$(cat "$TEST_ROOT/eng.pid")"
 				break

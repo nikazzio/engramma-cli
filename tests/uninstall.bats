@@ -35,7 +35,7 @@ install_fixture() {
 
 @test "uninstall previews removes unchanged installation files and allows reinstall" {
 	install_fixture
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json" mise="$XDG_CONFIG_HOME/mise/config.toml"
 	local skill="$ENGRAMMA_CLAUDE_HOME/skills/demo" eng="$HOME/.local/bin/eng"
 	local archive_selection="$XDG_CONFIG_HOME/engramma/archive"
@@ -70,7 +70,7 @@ install_fixture() {
 	[ "$(git -C "$project" status --porcelain)" = "$project_status" ]
 
 	install_fixture
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	[ -f "$settings" ]
 	[ -L "$mise" ]
 	[ -L "$skill" ]
@@ -134,7 +134,7 @@ STUB
 
 @test "a retry keeps the edited link that the failed attempt kept" {
 	install_fixture
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	local mise="$XDG_CONFIG_HOME/mise/config.toml"
 	ln -sfn "$GLOBAL/claude/settings.json" "$mise"
 	# Detaching the workspace notes fails after the recorded files are handled.

@@ -99,7 +99,7 @@ teardown() {
 	cp -a "$root/completions" "$root/VERSION" "$program/"
 	[ ! -e "$program/workspaces" ]
 	[ ! -e "$program/global" ]
-	run "$program/bin/eng" sync demo
+	run "$program/bin/eng" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"set up this computer: "* ]]
 	[ ! -e "$HOME/.local/bin/eng" ]
@@ -149,14 +149,14 @@ teardown() {
 	git -C "$ENGRAMMA_DIR" branch --quiet --set-upstream-to=origin/main
 	git -C "$ARCHIVE" remote set-url origin "$remote"
 	# Select the first archive explicitly; the saved default is the second clone.
-	"$SYNC" --data-dir "$ENGRAMMA_DIR" sync demo >/dev/null
+	"$SYNC" --data-dir "$ENGRAMMA_DIR" sync --yes demo >/dev/null
 	first_memory="$(memory_dir_for "$WORKSPACE/alpha")"
 	echo "memory from the first computer" >"$first_memory/MEMORY.md"
-	"$SYNC" --data-dir "$ENGRAMMA_DIR" sync demo >/dev/null
+	"$SYNC" --data-dir "$ENGRAMMA_DIR" sync --yes demo >/dev/null
 	# Both machines exchange through the same bare remote.
 	env HOME="$other_home" XDG_CONFIG_HOME="$other_home/.config" XDG_DATA_HOME="$other_home/.local/share" \
 		XDG_STATE_HOME="$other_home/.local/state" XDG_CACHE_HOME="$other_home/.cache" ENGRAMMA_CLAUDE_HOME="$other_home/.claude" \
-		"$SYNC" --data-dir "$ARCHIVE" sync demo >/dev/null
+		"$SYNC" --data-dir "$ARCHIVE" sync --yes demo >/dev/null
 	second_memory="$other_home/.claude/projects/$(printf '%s' "$other_home/workspace/demo/alpha" | sed 's#[^A-Za-z0-9]#-#g')/memory"
 	[ -L "$second_memory" ]
 	[ "$(cat "$second_memory/MEMORY.md")" = "memory from the first computer" ]

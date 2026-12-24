@@ -24,7 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Arguments<'a> {
     names: Vec<&'a str>,
     directory: Option<&'a str>,
@@ -37,6 +37,14 @@ struct Arguments<'a> {
     screen: bool,
     verbose: bool,
     json: bool,
+    /// Keeps the last known state of the remotes.
+    local: bool,
+    /// Applies without asking.
+    yes: bool,
+    /// Computes the plan and returns the work it covers.
+    plan: bool,
+    /// Uses the interactive screens for the results.
+    show: bool,
     preview_action: bool,
     updated_preview: bool,
     confirmed_work: Option<&'a [Work]>,
@@ -79,6 +87,8 @@ impl<'a> Arguments<'a> {
                     )
                 }
                 "--prune" => options.prune = true,
+                "--local" => options.local = true,
+                "-y" | "--yes" => options.yes = true,
                 "-n" | "--dry-run" => options.dry = true,
                 "--browse" => options.browse = true,
                 "--select" => options.select = true,
@@ -90,6 +100,15 @@ impl<'a> Arguments<'a> {
             }
         }
         let global = options.names.contains(&"global");
+        if options.local && !options.dry {
+            return Err(bad("--local requires --dry-run"));
+        }
+        if options.local && global {
+            return Err(bad("--local works only with workspace sync"));
+        }
+        if options.dry && options.yes {
+            return Err(bad("--yes and --dry-run cannot be combined"));
+        }
         if options.browse && !options.dry {
             return Err(bad("--browse requires --dry-run"));
         }
@@ -470,11 +489,120 @@ pub(crate) fn run(
     config: &Config,
     style: &Style,
     non_interactive: bool,
+    unattended: bool,
     json_output: bool,
 ) -> Result<()> {
     let mut args = Arguments::parse(words)?;
     args.json = json_output;
-    run_selected(explicit, None, words, args, config, style, non_interactive).map(|_| ())
+    // Global sync parses its own options and does not know this one.
+    let words = words
+        .iter()
+        .copied()
+        .filter(|word| !matches!(*word, "-y" | "--yes"))
+        .collect::<Vec<_>>();
+    let words = words.as_slice();
+    let run = |words: &[&str], args: Arguments<'_>| {
+        run_selected(explicit, None, words, args, config, style, non_interactive)
+    };
+    if args.json && !args.dry && !args.yes && !unattended {
+        // JSON cannot ask, so it answers with the plan.
+        args.dry = true;
+        args.plan = true;
+    }
+    if args.dry || args.yes || (unattended && !args.select) {
+        return run(words, args).map(|_| ());
+    }
+    if args.names == ["global"] {
+        run(&[words, &["--dry-run"]].concat(), args.clone())?;
+        if approved("this computer")? {
+            run(words, args)?;
+        }
+        return Ok(());
+    }
+    if args.select {
+        return select_and_sync(explicit, args, config, style, non_interactive);
+    }
+    // The plan and the sync cover the same work. If receiving the archive
+    // changes it, the new plan needs a new answer.
+    loop {
+        let plan = Arguments {
+            dry: true,
+            plan: true,
+            ..args.clone()
+        };
+        let SelectionOutcome::Confirmed(work) = run(words, plan)? else {
+            return Ok(());
+        };
+        let scope = match (args.names.as_slice(), args.repo) {
+            ([name], Some(repo)) => format!("{name}/{repo}"),
+            ([], _) => "all workspaces on this computer".into(),
+            (names, _) => names.join(", "),
+        };
+        if !approved(&scope)? {
+            return Ok(());
+        }
+        let apply = Arguments {
+            confirmed_work: Some(&work),
+            ..args.clone()
+        };
+        if !matches!(run(words, apply)?, SelectionOutcome::Changed) {
+            return Ok(());
+        }
+        println!("\n The archive changed the selection. This is the new plan.");
+    }
+}
+
+/// Asks on the terminal. Without one, the plan is the whole answer.
+fn approved(scope: &str) -> Result<bool> {
+    if !crate::terminal_prompt::interactive(false) {
+        println!("\n Nothing changed. Apply this plan with --yes.");
+        return Err(Error::fail(""));
+    }
+    // Earlier steps handled Ctrl+C themselves. While waiting it has to stop the command.
+    let always = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let handler =
+        signal_hook::flag::register_conditional_shutdown(signal_hook::consts::SIGINT, 130, always)?;
+    println!();
+    let answer = crate::terminal_prompt::read(&format!("Apply sync to {scope}? [y/N]"));
+    signal_hook::low_level::unregister(handler);
+    let accepted = matches!(answer?.as_str(), "y" | "yes");
+    if !accepted {
+        println!(" Nothing changed.");
+    }
+    Ok(accepted)
+}
+
+fn select_and_sync(
+    explicit: Option<&str>,
+    args: Arguments<'_>,
+    config: &Config,
+    style: &Style,
+    non_interactive: bool,
+) -> Result<()> {
+    if !crate::terminal_prompt::interactive(non_interactive) {
+        return Err(Error::usage(
+            "sync",
+            "--select requires an interactive terminal",
+        ));
+    }
+    let archive = archive::select(explicit)?;
+    let Some((workspace, repo)) = crate::workspace_picker::select(
+        &archive,
+        config,
+        style,
+        args.names.first().copied(),
+        "Select what to sync",
+    )?
+    else {
+        return Ok(());
+    };
+    let base = Arguments {
+        names: vec![&workspace],
+        repo: repo.as_deref(),
+        select: false,
+        ..args
+    };
+    preview_and_apply(&archive, base, config, style).map(|_| ())
 }
 
 /// Returns whether the user applied the sync.
@@ -485,7 +613,21 @@ pub(crate) fn app_preview(
     config: &Config,
     style: &Style,
 ) -> Result<bool> {
-    let _scope = crate::picker::scope("Sync", names.first().copied(), repo);
+    let base = Arguments {
+        names,
+        repo,
+        ..Arguments::default()
+    };
+    preview_and_apply(archive, base, config, style)
+}
+
+fn preview_and_apply(
+    archive: &Path,
+    base: Arguments<'_>,
+    config: &Config,
+    style: &Style,
+) -> Result<bool> {
+    let _scope = crate::picker::scope("Sync", base.names.first().copied(), base.repo);
     let mut updated_preview = false;
     loop {
         let selection = run_selected(
@@ -493,13 +635,11 @@ pub(crate) fn app_preview(
             Some(archive),
             &[],
             Arguments {
-                names: names.clone(),
-                repo,
                 dry: true,
                 browse: true,
                 preview_action: true,
                 updated_preview,
-                ..Arguments::default()
+                ..base.clone()
             },
             config,
             style,
@@ -523,10 +663,9 @@ pub(crate) fn app_preview(
             Some(archive),
             &[],
             Arguments {
-                names: names.clone(),
-                repo,
+                show: true,
                 confirmed_work: Some(&work),
-                ..Arguments::default()
+                ..base.clone()
             },
             config,
             style,
@@ -565,7 +704,7 @@ fn run_selected(
             },
         ));
     }
-    args.screen = args.browse || args.select || args.confirmed_work.is_some();
+    args.screen = args.browse || args.select || args.show;
     if args.names == ["global"] {
         return crate::workstation::apply(
             explicit,
@@ -596,15 +735,6 @@ fn run_selected(
         else {
             return Ok(SelectionOutcome::Closed);
         };
-        if !args.dry {
-            let scope = repository
-                .as_ref()
-                .map_or_else(|| workspace.clone(), |repo| format!("{workspace}/{repo}"));
-            let choices = ["Cancel".to_owned(), format!("Apply sync to {scope}")];
-            if crate::picker::select("Review sync selection", &choices, style)? != Some(1) {
-                return Ok(SelectionOutcome::Closed);
-            }
-        }
         Some((workspace, repository))
     } else {
         None
@@ -698,7 +828,8 @@ fn run_selected(
     // back to the selected target. The CLI and the recorded run keep the failure.
     match outcome {
         Err(error)
-            if crate::picker::in_app()
+            if (crate::picker::in_app()
+                || matches!(run.selection, SelectionOutcome::Confirmed(_)))
                 && run.finished
                 && error.code == 1
                 && error.message.is_empty() =>
@@ -725,14 +856,38 @@ fn sync(
     guard: Option<fs::File>,
 ) -> Result<()> {
     let app = crate::picker::in_app();
-    let quiet = app || args.json;
+    // A plan has its own output: the same steps that the app shows.
+    let planning = args.dry && !args.json && !args.screen;
+    let quiet = app || args.json || planning;
     let activity = crate::activity::Activity::new(config, style, non_interactive || app);
     let started = Instant::now();
     let progress = crate::project_progress::Progress::start(activity.enabled() && !args.screen);
     let git = Repository::new(archive);
     let previous = git.probe(&["rev-parse", "HEAD"])?;
-    let fetched = if args.dry {
+    let threads = args.jobs.unwrap_or_else(|| {
+        if config.get("parallel") == "false" {
+            1
+        } else {
+            config.get("threads").parse().unwrap_or(3)
+        }
+    });
+    let fetched = if args.dry && args.local {
         false
+    } else if args.dry {
+        // A plan needs the current state of the remote. Files and commits stay as they are.
+        crate::picker::phase("Archive · git fetch");
+        activity.during("archive", |detail| -> Result<bool> {
+            detail("git fetch");
+            if !git.has_upstream()? {
+                return Ok(false);
+            }
+            match archive::lock(archive) {
+                Ok(_lock) => {
+                    git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)
+                }
+                Err(_) => Ok(false),
+            }
+        })?
     } else {
         let start = Instant::now();
         let receive = archive_sync::receive(archive, config, log, memory, &activity, cancel, quiet);
@@ -792,7 +947,7 @@ fn sync(
     let profile = ComputerProfile::load(archive, config, style)?;
     if quiet {
         log.line(if args.dry {
-            "Engramma · sync · --dry-run local preview"
+            "Engramma · sync · --dry-run plan"
         } else {
             "Engramma · sync"
         });
@@ -870,22 +1025,36 @@ fn sync(
                 .map_err(|_| Error::fail(format!("cannot save {path} in {config_path}")))?;
         }
     }
-    let probes = if args.dry {
+    let probes = if args.dry && args.local {
         SshProbes::default()
     } else {
         activity.during("SSH", |_| {
             SshProbes::run(jobs.iter().flat_map(|job| &job.repos))
         })
     };
+    let unreachable = if args.dry && !args.local {
+        let checkouts = jobs
+            .iter()
+            .flat_map(|job| job.repos.iter().map(move |repo| (job, repo)))
+            .map(|(job, repo)| crate::repository_sync::Checkout {
+                name: format!("{}/{}", job.name, repo.folder),
+                path: job.directory.join(&repo.folder),
+                url: &repo.url,
+            })
+            .filter(|checkout| {
+                checkout.path.join(".git").exists() && !blocked.contains_key(&checkout.name)
+            })
+            .collect::<Vec<_>>();
+        crate::picker::phase("Repositories · git fetch");
+        activity.during("repositories", |detail| {
+            detail("git fetch");
+            crate::repository_sync::refresh(&checkouts, &probes, threads, cancel)
+        })
+    } else {
+        std::collections::BTreeMap::new()
+    };
     cancel.check()?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
-    let threads = args.jobs.unwrap_or_else(|| {
-        if config.get("parallel") == "false" {
-            1
-        } else {
-            config.get("threads").parse().unwrap_or(3)
-        }
-    });
     let mut archive_notes = Vec::new();
     let has_upstream = git.has_upstream()?;
     run.archive_has_upstream = Some(has_upstream);
@@ -927,7 +1096,7 @@ fn sync(
             "   set up this computer: {} setup",
             crate::style::shell_path(&executable)
         ));
-        if !quiet {
+        if !quiet || planning {
             println!(
                 "   {} {}",
                 style.dim("set up this computer:"),
@@ -969,7 +1138,7 @@ fn sync(
             .clone()
             .unwrap_or_else(|| "all workspaces on this computer".into())
     });
-    let details = preview::scope(args.dry, jobs.len(), run.repositories.len());
+    let details = preview::scope(jobs.len(), run.repositories.len());
     let scope = match preview_target.as_ref().or(target.as_ref()) {
         Some(target) => format!("{target} · {details}"),
         None => details,
@@ -990,7 +1159,8 @@ fn sync(
     };
     let mut preview = args
         .screen
-        .then(|| preview::Preview::new(args.dry, verbose));
+        .then(|| preview::Preview::new(args.dry, verbose))
+        .or_else(|| planning.then(|| preview::Preview::new(true, verbose)));
     let inspector = workspace_checks::Inspector {
         archive,
         config,
@@ -1027,19 +1197,6 @@ fn sync(
         };
         let count = job.repos.len();
         let mut planned_repositories = Vec::new();
-        if args.dry
-            && !args.screen
-            && !args.json
-            && job
-                .repos
-                .iter()
-                .any(|repo| job.directory.join(&repo.folder).join(".git").exists())
-        {
-            println!(
-                " {}: sync would run git fetch origin to check for updates",
-                job.name
-            );
-        }
         let scan = browser.as_ref().map(crate::picker::ScanBrowser::progress);
         // Keep inline and alternate-screen renderers mutually exclusive.
         let workspace_activity =
@@ -1190,6 +1347,13 @@ fn sync(
                             }
                         }
                         None if path.join(".git").exists() => {
+                            if let Some(reason) = unreachable.get(&name) {
+                                audit.notice(
+                                    Some(&repo.folder),
+                                    "warning",
+                                    format!("not compared with its remote: {reason}"),
+                                );
+                            }
                             align(&mut audit, repo, &path, stage)?;
                         }
                         None => {
@@ -1446,6 +1610,9 @@ fn sync(
         log.line(&format!(" Sync elapsed · {:.3}s", elapsed.as_secs_f64()));
         log.line(&format!("Engramma · sync · result {}", u8::from(failures)));
         if args.dry {
+            // Asked to sync, answered with a plan: scripts must not read it as done.
+            let waiting = args.plan;
+            failures |= waiting;
             println!(
                 "{:#}",
                 serde_json::json!({
@@ -1453,7 +1620,9 @@ fn sync(
                     "version": 1,
                     "ok": !failures,
                     "exit_status": u8::from(failures),
-                    "reference_state": "local",
+                    "applied": false,
+                    "next_step": waiting.then_some("Nothing changed. Repeat with --yes to apply this plan."),
+                    "reference_state": if fetched { "refreshed" } else { "local" },
                     "archive_has_upstream": has_upstream,
                     "workspace_path_override": directory,
                     "log_id": log.id(),
@@ -1486,30 +1655,47 @@ fn sync(
     }
     if let Some(preview) = preview {
         let overview = preview.overview();
-        if let Some(browser) = browser {
-            if let Some(target) = &preview_target {
-                let state = Overview::load(archive, profile.agents.claude_memory)?;
-                let files = names
+        if args.dry && (planning || preview_target.is_some()) {
+            let state = Overview::load(archive, profile.agents.claude_memory)?;
+            let files = names
+                .iter()
+                .flat_map(|name| state.area_files(name))
+                .filter(|file| {
+                    args.repo
+                        .is_none_or(|repo| archive_overview::in_repo(&file.path, names[0], repo))
+                })
+                .map(|file| (file.change.tone(), file.change.mark(), file.path.clone()))
+                .collect();
+            let everything = "all workspaces on this computer".to_owned();
+            let target = preview::Target {
+                name: preview_target
+                    .as_ref()
+                    .or(target.as_ref())
+                    .unwrap_or(&everything),
+                files,
+                overview: &state,
+                notes: run
+                    .archive_findings
                     .iter()
-                    .flat_map(|name| state.area_files(name))
-                    .filter(|file| {
-                        args.repo.is_none_or(|repo| {
-                            archive_overview::in_repo(&file.path, names[0], repo)
-                        })
-                    })
-                    .map(|file| (file.change.tone(), file.change.mark(), file.path.clone()))
-                    .collect();
-                let target = preview::Target {
-                    name: target,
-                    files,
-                    overview: &state,
-                    blocked: summaries.is_empty() || (args.repo.is_some() && !blocked.is_empty()),
-                    repair: blocked
-                        .iter()
-                        .find(|(_, checkout)| checkout.repairable())
-                        .map(|(name, _)| name.as_str()),
-                    changed: args.updated_preview,
-                };
+                    .cloned()
+                    .chain(directory.map(|directory| {
+                        format!(
+                            "remember {} for this workspace in {}",
+                            config::short(directory),
+                            config::short(&config::root().join("paths"))
+                        )
+                    }))
+                    .collect(),
+                local: args.local,
+                refreshed: fetched,
+                blocked: summaries.is_empty() || (args.repo.is_some() && !blocked.is_empty()),
+                repair: blocked
+                    .iter()
+                    .find(|(_, checkout)| checkout.repairable())
+                    .map(|(name, _)| name.as_str()),
+                changed: args.updated_preview,
+            };
+            if let Some(browser) = browser {
                 browse_result = preview
                     .confirm(browser, &scope, &target, style)
                     .map(|decision| match decision {
@@ -1524,17 +1710,22 @@ fn sync(
                         preview::Decision::Cancel => {}
                     });
             } else {
-                browse_result = show_results(
-                    browser,
-                    &preview,
-                    &scope,
-                    (!args.dry).then_some(&*log),
-                    retry_stamp.as_deref(),
-                    (archive, config, style),
-                );
+                preview.print(&scope, &target, style, width);
+                if args.plan && !target.blocked {
+                    run.selection = SelectionOutcome::Confirmed(jobs);
+                }
             }
+        } else if let Some(browser) = browser {
+            browse_result = show_results(
+                browser,
+                &preview,
+                &scope,
+                (!args.dry).then_some(&*log),
+                retry_stamp.as_deref(),
+                (archive, config, style),
+            );
         }
-        if !app {
+        if !app && !planning {
             println!(" {}  {overview}", style.title(title));
             for message in &run.delivery.messages {
                 println!("{message}");
@@ -1549,7 +1740,7 @@ fn sync(
         }
     }
     log.line(&format!(" Sync elapsed · {:.3}s", elapsed.as_secs_f64()));
-    if !args.screen {
+    if !args.screen && !planning {
         crate::report::summary_details(&summaries, style, verbose, width, log);
     }
     if verbose && !args.screen && !failed_repos.is_empty() {
