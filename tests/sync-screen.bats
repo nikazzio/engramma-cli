@@ -77,16 +77,16 @@ teardown() {
 }
 
 @test "app sync shows an absent checkout and previews it without applying" {
-	run_in_terminal 110 '\ndemo\033[C\033[B\033[C\033[C\033[D\033[D\033[D\033[D\033' 'timeout 6 "$SYNC" app sync'
+	run_in_terminal 110 '/alpha\n\n\033[D\033\033\033' 'timeout 6 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Choose a workspace"*"demo · Not on this computer"*"Repository · alpha · Not cloned"*"Sync preview"*"demo/alpha · Local preview"*"Review and apply sync"*"Clone · demo/alpha"*"> Repository · alpha · Not cloned"*"Type to filter: demo"* ]]
+	[[ "$output" == *"demo"*"Not here"*"/ alpha · 1 matches"*"Not cloned"*"> [ Sync repo"*"Sync preview"*"Clone · demo/alpha"*"Apply sync to demo/alpha"*"/ alpha · 1 matches"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
 @test "app sync applies the selected checkout after reviewing the same preview" {
-	run_in_terminal 110 '\n\033[C\033[B\033[C\033[C\033[D\033[F\n\033[B\n\033[D\033[D\033[D\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[C\033[B\n\n\033[B\n\033[D\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Clone · demo/alpha"*"Review sync selection"*"Apply sync to demo/alpha"*"Sync results"* ]]
+	[[ "$output" == *"Sync preview"*"Clone · demo/alpha"*"Apply sync to demo/alpha"*"Sync results"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$WORKSPACE/beta" ]
 }
@@ -104,9 +104,9 @@ teardown() {
 	git -C "$TEST_ROOT/other-computer" commit -qam 'Register gamma'
 	git -C "$TEST_ROOT/other-computer" push -q
 
-	run_in_terminal 120 '\n\033[C\033[C\033[F\n\033[B\n\033[D\033[D\033[D\033' 'timeout 9 "$SYNC" app sync'
+	run_in_terminal 120 '\033[B\033[Bs\033[B\n\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"2 repos"*"Apply sync to demo"*"3 repos"*"Scope changed · review the updated preview"* ]]
+	[[ "$output" == *"Apply sync to demo"*"Scope changed"*"Clone · demo/gamma"*"Apply sync to demo"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
@@ -130,9 +130,9 @@ teardown() {
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 
-	run_in_terminal 110 '\n\033[C\033[B\033[C\033[D\033[F\033[C\033[C\033[D\033[D\033[D\033[D\033' 'timeout 6 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[C\033[Ba\033[C\033[D\033[D\033\033' 'timeout 6 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Choose a workspace › demo"*"Review archive changes"*"To save · workspace files"*"repo-notes/alpha.md"* ]]
+	[[ "$(terminal_text)" == *"To save · demo"*"> ~ repo-notes/alpha.md"*"Review without"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	[ ! -e "$WORKSPACE" ]
 }
@@ -146,9 +146,9 @@ teardown() {
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
 	"$SYNC" note demo alpha "Send this note"
 
-	run_in_terminal 110 '\n\033[C\033[F\033[C\033[F\n\033[B\n\033[D\033[D\033[D\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 'aw\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Review archive changes"*"Save demo and push the archive branch"*"Archive push confirmed"* ]]
+	[[ "$output" == *"Save and send demo"*"Save demo and send the archive"*"Archive push confirmed"* ]]
 	[ ! -e "$WORKSPACE" ]
 	git -C "$TEST_ROOT/archive.git" show HEAD:workspaces/demo/repo-notes/alpha.md | grep -q "Send this note"
 }
@@ -167,9 +167,9 @@ teardown() {
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	"$SYNC" note demo alpha "Keep this edit local"
 
-	run_in_terminal 110 '\n\033[C\033[F\033[C\033[F\n\033[B\n\033[D\033[D\033[D\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 'ap\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Retry push"*"Push existing commits on the archive branch"*"Archive push confirmed"* ]]
+	[[ "$output" == *"Send 1 commit"*"Send the archive"*"Archive push confirmed"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	grep -q "Keep this edit local" "$NOTES/repo-notes/alpha.md"
@@ -191,9 +191,9 @@ prepare_rejected_push() {
 
 @test "app retry keeps the sync target visible and returns to the selected repository" {
 	prepare_rejected_push
-	run_in_terminal 55 '\n\n\033[B\n\033[F\n\033[B\n\033[F\n\033[B\n\033[D\033[D\033[D\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
+	run_in_terminal 55 '\033[B\033[B\033[C\033[Bs\033[B\n\033[F\n\033[B\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync results"*"demo/alpha"*"Retry push"*"Confirm retry"*"demo/alpha"*"Archive push confirmed"*"> Repository · alpha · Cloned"* ]]
+	[[ "$output" == *"Sync results"*"demo/alpha"*"Retry push"*"Confirm retry"*"demo/alpha"*"Archive push confirmed"*"> alpha"* ]]
 	[[ "$output" != *"warning: could not open directory"* && "$output" != *"save --push-only  "* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" ]
 }
@@ -264,4 +264,35 @@ prepare_rejected_push() {
 	[[ "$output" == *$'\e[?1049l'*"all in place"* ]]
 	run "$SYNC" log
 	[[ "$output" == *"all in place"* && "$output" != *"result 130"* ]]
+}
+
+@test "archive review refuses a changed push URL even with unchanged HEAD and upstream" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/other.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	local initial
+	initial="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	git -C "$ENGRAMMA_DIR" commit -q --allow-empty -m outgoing
+
+	# Change only the push URL just after Git reports the reviewed target.
+	export REAL_GIT="$(command -v git)" OTHER="$TEST_ROOT/other.git"
+	mkdir "$TEST_ROOT/shim"
+	cat >"$TEST_ROOT/shim/git" <<'GIT'
+#!/usr/bin/env bash
+if [[ "$*" == *"remote get-url --push --all"* ]]; then
+	"$REAL_GIT" "$@" || exit 1
+	exec "$REAL_GIT" -C "$ENGRAMMA_DIR" remote set-url --push origin "$OTHER"
+fi
+exec "$REAL_GIT" "$@"
+GIT
+	chmod +x "$TEST_ROOT/shim/git"
+	export PATH="$TEST_ROOT/shim:$PATH"
+	run_in_terminal 110 'ap\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
+	[[ "$output" == *"push destination changed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
+	[ "$(git -C "$OTHER" rev-parse HEAD)" = "$initial" ]
 }

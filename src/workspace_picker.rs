@@ -6,13 +6,10 @@ use crate::{
 };
 use std::{fs, path::Path};
 
-pub(crate) enum Selection {
-    Target(String, Option<String>),
-    Archive(String),
-}
+type Target = (String, Option<String>);
 
 #[derive(Default)]
-pub(crate) struct WorkspaceSelectionState {
+struct Position {
     workspace: SelectionState,
     target: SelectionState,
 }
@@ -23,35 +20,28 @@ pub(crate) fn select(
     style: &Style,
     workspace: Option<&str>,
     title: &'static str,
-) -> Result<Option<(String, Option<String>)>> {
-    Ok(
-        match choose(
-            archive,
-            config,
-            style,
-            workspace,
-            title,
-            false,
-            &mut WorkspaceSelectionState::default(),
-        )? {
-            Some(Selection::Target(workspace, repo)) => Some((workspace, repo)),
-            _ => None,
-        },
+) -> Result<Option<Target>> {
+    choose(
+        archive,
+        config,
+        style,
+        workspace,
+        title,
+        &mut Position::default(),
     )
 }
 
-// A closed report returns to the selected repository. Back from there
+// Closing a visit returns to the selected target. Back from there
 // returns to the same filtered workspace list.
 pub(crate) fn navigate(
     archive: &Path,
     config: &Config,
     style: &Style,
     title: &'static str,
-    archive_review: bool,
-    mut visit: impl FnMut(&Selection) -> Result<()>,
+    mut visit: impl FnMut(&Target) -> Result<()>,
 ) -> Result<()> {
     let mut workspace = None;
-    let mut state = WorkspaceSelectionState::default();
+    let mut position = Position::default();
     loop {
         match choose(
             archive,
@@ -59,13 +49,11 @@ pub(crate) fn navigate(
             style,
             workspace.as_deref(),
             title,
-            archive_review,
-            &mut state,
+            &mut position,
         )? {
-            Some(selection) => {
-                visit(&selection)?;
-                let (Selection::Target(name, _) | Selection::Archive(name)) = selection;
-                workspace = Some(name);
+            Some(target) => {
+                visit(&target)?;
+                workspace = Some(target.0);
             }
             None if workspace.is_some() => workspace = None,
             None => return Ok(()),
@@ -79,9 +67,8 @@ fn choose(
     style: &Style,
     workspace: Option<&str>,
     title: &'static str,
-    archive_review: bool,
-    state: &mut WorkspaceSelectionState,
-) -> Result<Option<Selection>> {
+    position: &mut Position,
+) -> Result<Option<Target>> {
     let names = archive::workspaces(archive)?;
     if names.is_empty() {
         return Err(Error::fail(
@@ -120,11 +107,11 @@ fn choose(
                     })
                     .collect::<Vec<_>>();
                 let Some(index) =
-                    menu.select_with_state(title, &labels, &mut state.workspace, style)?
+                    menu.select_with_state(title, &labels, &mut position.workspace, style)?
                 else {
                     return Ok(None);
                 };
-                state.target = SelectionState::default();
+                position.target = SelectionState::default();
                 &names[index]
             }
         };
@@ -134,40 +121,56 @@ fn choose(
         } else {
             "Not on this computer"
         };
-        let mut labels = std::iter::once(format!("Entire workspace · {name} · {scope}"))
+        let labels = std::iter::once(format!("Entire workspace · {name} · {scope}"))
             .chain(work.repos.iter().map(|repo| {
-                let path = work.directory.join(&repo.folder);
-                let status = if repo.checkout_present(&work.directory) {
-                    "Cloned"
-                } else if path
-                    .symlink_metadata()
-                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                    || (!path.is_symlink()
-                        && fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none()))
-                {
-                    "Not cloned"
-                } else {
-                    "Needs attention"
-                };
+                let status = repo_status(&work, repo).label();
                 format!("Repository · {} · {status}", repo.folder)
             }))
             .collect::<Vec<_>>();
-        let review_index = labels.len();
-        if archive_review {
-            labels.push("Review archive changes".into());
-        }
         let heading = format!("{title} › {name}");
-        if let Some(index) = menu.select_with_state(&heading, &labels, &mut state.target, style)? {
-            if archive_review && index == review_index {
-                return Ok(Some(Selection::Archive(name.to_owned())));
-            }
+        if let Some(index) =
+            menu.select_with_state(&heading, &labels, &mut position.target, style)?
+        {
             let repo = index
                 .checked_sub(1)
                 .map(|index| work.repos[index].folder.clone());
-            return Ok(Some(Selection::Target(name.to_owned(), repo)));
+            return Ok(Some((name.to_owned(), repo)));
         }
         if workspace.is_some() {
             return Ok(None);
         }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CheckoutState {
+    Cloned,
+    Missing,
+    Attention,
+}
+
+impl CheckoutState {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Cloned => "Cloned",
+            Self::Missing => "Not cloned",
+            Self::Attention => "Needs attention",
+        }
+    }
+}
+
+pub(crate) fn repo_status(work: &Workspace, repo: &config::ProjectRepository) -> CheckoutState {
+    let path = work.directory.join(&repo.folder);
+    if repo.checkout_present(&work.directory) {
+        CheckoutState::Cloned
+    } else if path
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        || (!path.is_symlink()
+            && fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none()))
+    {
+        CheckoutState::Missing
+    } else {
+        CheckoutState::Attention
     }
 }

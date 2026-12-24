@@ -167,10 +167,16 @@ pub(crate) fn send(
             .take(if selection.claude_memory { 4 } else { 3 })
             {
                 let spec = format!(":(top,literal){path}");
-                if !git
-                    .read(&["status", "--porcelain", "--", &spec])?
-                    .is_empty()
+                // Git warns when scanning for untracked files under an absent
+                // directory. Still check the index for tracked deletions.
+                let mut status = vec!["status", "--porcelain"];
+                if let Some(parent) = Path::new(&path).parent()
+                    && !archive.join(parent).try_exists()?
                 {
+                    status.push("--untracked-files=no");
+                }
+                status.extend(["--", &spec]);
+                if !git.read(&status)?.is_empty() {
                     paths.push(spec);
                 }
             }

@@ -3,7 +3,7 @@ and links them to your projects, on every computer.
 
 Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
 
-Run eng for a local check. Run eng app to open the terminal menu.
+Run eng for a local check. Run eng app to open the dashboard or current workspace.
 Use eng app sync|check|log|settings|context|search|note|help to open a screen directly.
 
 Daily commands

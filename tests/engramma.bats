@@ -583,10 +583,10 @@ complete_eng_zsh() {
 	done
 }
 
-@test "help explains the terminal menu and direct commands in plain words" {
+@test "help explains the dashboard and direct commands in plain words" {
 	run "$SYNC" --help
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Run eng for a local check. Run eng app to open the terminal menu."*"check"*"checks"* ]]
+	[[ "$output" == *"Run eng for a local check. Run eng app to open the dashboard or current workspace."*"check"*"checks"* ]]
 	[[ "$output" == *"Daily commands"*"Inspect and review"*"Workspaces and archive"*"Configuration and maintenance"* ]]
 	[[ "$output" == *"global"* ]]
 	[[ "$output" != *"drift"* && "$output" != *"projected"* ]]
@@ -623,6 +623,20 @@ complete_eng_zsh() {
 	run "$SYNC" sync demo
 	[ "$status" -eq 0 ]
 	[ "$(git -C "$TEST_ROOT/remotes/engramma.git" rev-parse main)" = "$saved" ]
+}
+
+@test "single repo sync accepts missing optional directories and records tracked deletions" {
+	run "$SYNC" sync demo --repo alpha --plain
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"could not open directory"* ]]
+	[ -d "$WORKSPACE/alpha/.git" ]
+
+	mv "$NOTES/repo-notes" "$TEST_ROOT/removed-notes"
+	run "$SYNC" sync demo --repo alpha --plain
+	[ "$status" -eq 0 ]
+	run git -C "$TEST_ROOT/remotes/engramma.git" ls-tree HEAD -- workspaces/demo/repo-notes/alpha.md
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
 }
 
 @test "single repo sync updates one checkout and commits only its archive files" {

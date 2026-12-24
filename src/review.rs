@@ -1,7 +1,13 @@
 use crate::{
     Error, Result,
+    archive_overview::{self, Change, File, OTHER, Overview},
     config::{self, AgentProfile},
     git::Repository,
+    picker::{
+        Button, Line, Pane,
+        changes::{self, Diff, Item, Review},
+        plan,
+    },
     storage::Snapshot,
     style::Style,
 };
@@ -131,6 +137,7 @@ pub(crate) struct ArchiveChanges {
     local: Vec<u8>,
     history: Option<ArchiveHistory>,
     head: Option<Vec<u8>>,
+    pub(crate) push_stamp: Option<String>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -144,7 +151,8 @@ struct ArchiveHistory {
 
 impl ArchiveChanges {
     pub(crate) fn same_branch(&self, other: &Self) -> bool {
-        self.head == other.head
+        self.push_stamp == other.push_stamp
+            && self.head == other.head
             && self.history.as_ref().map(|history| &history.upstream)
                 == other.history.as_ref().map(|history| &history.upstream)
     }
@@ -157,14 +165,13 @@ pub(crate) fn archive_changes(
 ) -> Result<ArchiveChanges> {
     let workspace_path = format!("workspaces/{workspace}");
     let excluded_memory = format!(":(exclude,literal){workspace_path}/memory");
-    let mut args = vec![
-        "status",
-        "--porcelain",
-        "--untracked-files=all",
-        "--",
-        &workspace_path,
-    ];
-    if !agents.claude_memory {
+    let mut args = vec!["status", "--porcelain", "--untracked-files=all", "--"];
+    if workspace == "global" {
+        args.extend(["global", "skills"]);
+    } else {
+        args.push(&workspace_path);
+    }
+    if workspace != "global" && !agents.claude_memory {
         args.push(&excluded_memory);
     }
     let git = Repository::new(dir);
@@ -188,6 +195,9 @@ pub(crate) fn archive_changes(
     };
     Ok(ArchiveChanges {
         local,
+        push_stamp: history
+            .as_ref()
+            .and_then(|_| crate::archive_push::retry_stamp(dir).ok()),
         history,
         head: git.probe(&["rev-parse", "HEAD"])?,
     })
@@ -262,147 +272,401 @@ pub(crate) fn diff(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Action {
+    Save,
+    Send,
+    Refresh,
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Local {
+        untracked: bool,
+    },
+    Outgoing,
+    Incoming,
+    /// Guidance shown before the files when both histories moved on.
+    Steps,
+}
+
+struct Entry {
+    side: Side,
+    area: String,
+    path: String,
+}
+
+fn difference(archive: &Path, entry: &Entry) -> Vec<Diff> {
+    let git = Repository::new(archive);
+    let pathspec = format!(":(top,literal){}", entry.path);
+    let mut args = vec![
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--no-renames",
+    ];
+    match entry.side {
+        Side::Local { untracked: true } => {
+            args.extend(["--no-index", "--", "/dev/null", &entry.path]);
+        }
+        Side::Local { untracked: false } => args.extend(["HEAD", "--", &pathspec]),
+        Side::Outgoing => args.extend(["@{upstream}...HEAD", "--", &pathspec]),
+        Side::Incoming => args.extend(["HEAD...@{upstream}", "--", &pathspec]),
+        Side::Steps => return Vec::new(),
+    }
+    // With --no-index Git exits with 1 when it finds a difference.
+    match git.command(&args).env("GIT_OPTIONAL_LOCKS", "0").output() {
+        Ok(output) if output.status.code().is_some_and(|code| code <= 1) => {
+            changes::parse(&String::from_utf8_lossy(&output.stdout))
+        }
+        _ => vec![Diff::Note("Git could not read this difference.".into())],
+    }
+}
+
+/// Opens the whole archive with the first file of the requested target selected.
 pub(crate) fn app(
     archive: &Path,
-    workspace: &str,
+    focus: Option<(&str, Option<&str>)>,
     config: &config::Config,
     style: &Style,
 ) -> Result<()> {
-    use crate::picker::{InspectEntry, InspectView, TextStyle};
-    let profile = crate::profile::ComputerProfile::load(archive, config, style)?;
-    let changes = archive_changes(archive, workspace, &profile.agents)?;
-    let entry = |label: &str, files: &[u8], kind: Preview, empty: &str| {
-        let mut lines: Vec<(TextStyle, String)> = Vec::new();
-        if files.is_empty() {
-            lines.push((Style::dim, empty.into()));
-        } else {
-            show_files(files, kind, style.ascii_icons(), style, |line| {
-                lines.push((Style::text, crate::log::sanitize(&line)));
+    let _scope = crate::picker::scope("Archive", None, None);
+    let mut cursor = None;
+    let mut notice = None;
+    loop {
+        let profile = crate::profile::ComputerProfile::load(archive, config, style)?;
+        let overview = Overview::load(archive, profile.agents.claude_memory)?;
+        let both = overview.both_sides();
+        let mut entries = Vec::new();
+        let mut items = Vec::new();
+        if overview.diverged() {
+            items.push(Item {
+                group: format!("{} Needs your decision", style.warning_icon()),
+                mark: (Style::warn, style.suggestion().into()),
+                label: "How to align the archive".into(),
+                title: format!("New commits here and on {}", overview.host()),
+                note: Some((Style::ok, "Sending is paused. Nothing is lost.".into())),
+            });
+            entries.push(Entry {
+                side: Side::Steps,
+                area: String::new(),
+                path: String::new(),
             });
         }
-        InspectEntry {
-            label: label.to_owned(),
-            title: label.to_owned(),
-            tone: Style::title,
-            attention: !files.is_empty(),
-            lines,
-            children: Vec::new(),
+        let mut add = |file: &File, side: Side, area: &str, group: String| {
+            let inside = file
+                .path
+                .strip_prefix("workspaces/")
+                .and_then(|path| path.strip_prefix(area))
+                .and_then(|path| path.strip_prefix('/'));
+            items.push(Item {
+                group,
+                mark: (file.change.tone(), file.change.mark().into()),
+                label: match side {
+                    Side::Local { .. } => inside.unwrap_or(&file.path).into(),
+                    _ => file
+                        .path
+                        .strip_prefix("workspaces/")
+                        .unwrap_or(&file.path)
+                        .into(),
+                },
+                title: file.path.clone(),
+                note: if file.change == Change::Unmerged {
+                    Some((
+                        Style::error,
+                        "Unfinished merge. Complete it with Git before saving.".into(),
+                    ))
+                } else if both.contains(file.path.as_str()) {
+                    Some((
+                        Style::warn,
+                        format!(
+                            "{} Changed here and on {}",
+                            style.warning_icon(),
+                            overview.host()
+                        ),
+                    ))
+                } else {
+                    None
+                },
+            });
+            entries.push(Entry {
+                side,
+                area: area.into(),
+                path: file.path.clone(),
+            });
+        };
+        for (area, files) in &overview.local {
+            let name = if area == OTHER {
+                "other files, commit with Git"
+            } else {
+                area
+            };
+            for file in files {
+                let side = Side::Local {
+                    untracked: file.untracked,
+                };
+                add(
+                    file,
+                    side,
+                    area,
+                    format!("{} To save · {name}", style.present()),
+                );
+            }
         }
-    };
-    let mut entries = vec![entry(
-        "To save · workspace files",
-        &changes.local,
-        Preview::Local,
-        "No workspace files to save.",
-    )];
-    if let Some(history) = &changes.history {
-        entries.push(entry(
-            &format!(
-                "To send · {} commits · entire archive branch",
-                history.ahead
+        if let Some(branch) = &overview.branch {
+            for file in &branch.outgoing {
+                let group = format!("{} To send · {}", style.ahead(), branch.ahead);
+                add(file, Side::Outgoing, "", group);
+            }
+            for file in &branch.incoming {
+                let group = format!("{} To receive · {}", style.behind(), branch.behind);
+                add(file, Side::Incoming, "", group);
+            }
+        }
+        let mut position = cursor.take().unwrap_or_else(|| {
+            focus
+                .and_then(|(workspace, repo)| {
+                    let matches = |entry: &Entry| match repo {
+                        Some(repo) => archive_overview::in_repo(&entry.path, workspace, repo),
+                        None => archive_overview::area(&entry.path) == workspace,
+                    };
+                    entries.iter().position(matches)
+                })
+                .unwrap_or_default()
+        });
+
+        // Keep what is on screen. Saving stops when the archive no longer matches it.
+        let snapshots = overview
+            .local
+            .iter()
+            .filter(|(area, files)| {
+                area.as_str() != OTHER && files.iter().all(|file| file.change != Change::Unmerged)
+            })
+            .map(|(area, _)| {
+                Ok((
+                    area.as_str(),
+                    archive_changes(archive, area, &profile.agents)?,
+                ))
+            })
+            .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
+        let branch_snapshot = archive_changes(archive, "global", &profile.agents)?;
+        // A diverged branch cannot be sent. Saving still protects the files.
+        let sends = overview.branch.is_some() && !overview.diverged();
+        let can_send = overview
+            .branch
+            .as_ref()
+            .filter(|branch| branch.ahead > 0 && branch.behind == 0)
+            .filter(|_| branch_snapshot.push_stamp.is_some());
+        let buttons = |index: usize| {
+            let mut buttons = Vec::new();
+            if let Some(entry) = entries.get(index)
+                && snapshots.contains_key(entry.area.as_str())
+            {
+                let verb = if sends { "Save and send" } else { "Save" };
+                let mut button = Button::new("w", format!("{verb} {}", entry.area), Action::Save);
+                button.recommended = true;
+                buttons.push(button);
+            }
+            if let Some(branch) = can_send {
+                let label = format!("Send {}", crate::report::plural(branch.ahead, "commit"));
+                let mut button = Button::new("p", label, Action::Send);
+                button.recommended = buttons.is_empty();
+                buttons.push(button);
+            }
+            if overview.branch.is_some() {
+                buttons.push(Button::new(
+                    "f",
+                    format!("Refresh from {}", overview.host()),
+                    Action::Refresh,
+                ));
+            }
+            buttons
+        };
+        let load = |index: usize| match entries[index].side {
+            Side::Steps => alignment_steps(archive, &overview),
+            _ => difference(archive, &entries[index]),
+        };
+        let view = Review {
+            flow: &|columns| overview.flow(columns, style),
+            items: &items,
+            buttons: &buttons,
+            load: &load,
+        };
+        let Some((action, index)) = changes::review(&view, &mut position, notice.take(), style)?
+        else {
+            return Ok(());
+        };
+        cursor = Some(position);
+        let outcome = match action {
+            Action::Refresh => {
+                notice = Some(refresh(archive, config, overview.host(), style)?);
+                continue;
+            }
+            Action::Save => {
+                let area = &entries[index].area;
+                let snapshot = &snapshots[area.as_str()];
+                let files = overview.area_files(area);
+                let mut panes = vec![Pane {
+                    title: format!("Save {}", crate::report::plural(files.len(), "file")),
+                    lines: files
+                        .iter()
+                        .map(|file| {
+                            (
+                                file.change.tone(),
+                                format!("{} {}", file.change.mark(), file.path),
+                            )
+                        })
+                        .collect(),
+                }];
+                let mut label = format!("Save {area}");
+                if let Some(branch) = overview.branch.as_ref().filter(|_| sends) {
+                    label = format!("Save {area} and send the archive");
+                    panes.insert(0, sending(&overview, branch.ahead + 1));
+                }
+                let title = if sends { "Save and send" } else { "Save" };
+                if !plan::confirm(title, &panes, &label, style)? {
+                    continue;
+                }
+                if sends {
+                    crate::save::reviewed_workspace(archive, area, snapshot, config, style)
+                } else {
+                    crate::save::reviewed_locally(archive, area, snapshot, config, style)
+                }
+            }
+            Action::Send => {
+                let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
+                if !plan::confirm(
+                    "Send commits",
+                    &[sending(&overview, ahead)],
+                    "Send the archive",
+                    style,
+                )? {
+                    continue;
+                }
+                crate::save::retry_push(archive, config, style, Some(("global", &branch_snapshot)))
+            }
+        };
+        notice = Some(match outcome {
+            Err(error) if error.code == 130 => return Err(error),
+            Err(error) => (
+                Style::warn,
+                format!(
+                    "{} {}",
+                    style.warning_icon(),
+                    crate::log::sanitize(&error.message)
+                        .trim()
+                        .trim_start_matches("✗ ")
+                ),
             ),
-            &history.outgoing,
-            Preview::Outgoing,
-            "No file changes to display.",
-        ));
-        entries.push(entry(
-            &format!(
-                "Incoming · {} commits · entire archive branch",
-                history.behind
+            Ok(()) if sends => (
+                Style::ok,
+                format!(
+                    "{} Archive push confirmed. Sync your other computer to receive it.",
+                    style.ok_icon()
+                ),
             ),
-            &history.incoming,
-            Preview::Incoming,
-            "No file changes to display.",
-        ));
-    } else {
-        entries.push(InspectEntry {
-            label: "No upstream configured".into(),
-            title: "No upstream configured".into(),
-            tone: Style::warn,
-            attention: true,
-            lines: vec![(
-                Style::text,
-                "You can save workspace files locally. Set an upstream before sending the archive."
-                    .into(),
-            )],
-            children: Vec::new(),
+            Ok(()) => (
+                Style::ok,
+                format!("{} Saved on this computer.", style.ok_icon()),
+            ),
         });
     }
-    let mut add_action = |label: &str| {
-        let index = entries.len();
-        entries.push(InspectEntry {
-            label: label.to_owned(),
-            title: label.to_owned(),
-            tone: Style::title,
-            attention: false,
-            lines: Vec::new(),
-            children: Vec::new(),
-        });
-        index
-    };
-    let save_confirmation = format!("Save {workspace} and push the archive branch");
-    let mut actions = Vec::new();
-    let save = (!changes.local.is_empty()).then(|| {
-        let index = add_action("Save and push");
-        actions.push((index, save_confirmation.as_str()));
-        index
-    });
-    if changes
-        .history
-        .as_ref()
-        .is_some_and(|history| history.ahead > 0)
-    {
-        actions.push((
-            add_action("Retry push"),
-            "Push existing commits on the archive branch",
-        ));
-    }
-    let view = InspectView {
-        title: "Review archive changes",
-        scope: workspace,
-        overview: "Local preview · incoming and outgoing based on the last fetch",
-        entries: &entries,
-    };
-    let Some(action) = crate::picker::inspect_actions(view, &actions, style)? else {
-        return Ok(());
-    };
-    let result = if Some(action) == save {
-        crate::save::reviewed_workspace(archive, workspace, &changes, config, style)
-    } else {
-        crate::save::retry_push(archive, config, style, Some((workspace, &changes)))
-    };
-    if result.as_ref().is_err_and(|error| error.code == 130) {
-        return result;
-    }
-    let (label, detail, tone): (&str, String, TextStyle) = match &result {
-        Ok(()) => (
-            "Archive push confirmed",
-            "Use Sync on your other computer to receive the changes.".into(),
-            Style::ok,
+}
+
+fn sending(overview: &Overview, commits: usize) -> Pane {
+    let host = overview.host();
+    Pane {
+        title: format!(
+            "Send {} to {host}",
+            crate::report::plural(commits, "commit")
         ),
-        Err(error) => (
-            "Archive delivery needs attention",
-            crate::log::sanitize(&error.message),
+        lines: vec![(
+            Style::text,
+            "Sends the entire archive branch, including earlier commits from other workspaces."
+                .into(),
+        )],
+    }
+}
+
+fn alignment_steps(archive: &Path, overview: &Overview) -> Vec<Diff> {
+    let command = |words: &str| {
+        Diff::Note(format!(
+            "   git -C {} {words}",
+            crate::style::shell_path(archive)
+        ))
+    };
+    let mut lines = Vec::new();
+    let mut step = 0;
+    let mut add = |text: String, lines: &mut Vec<Diff>| {
+        step += 1;
+        lines.push(Diff::Note(String::new()));
+        lines.push(Diff::Note(format!("{step}. {text}")));
+    };
+    if overview.to_save() > 0 {
+        add("Save the files listed on the left.".into(), &mut lines);
+    }
+    add(
+        format!("Place your commits after those on {}:", overview.host()),
+        &mut lines,
+    );
+    lines.push(command("pull --rebase"));
+    let both = overview.both_sides();
+    if !both.is_empty() {
+        add(
+            "Git may ask you to choose the text for the files changed on both sides:".into(),
+            &mut lines,
+        );
+        lines.extend(both.iter().map(|path| Diff::Note(format!("   {path}"))));
+        lines.push(Diff::Note("   To go back to where you started:".into()));
+        lines.push(command("rebase --abort"));
+    }
+    add("Return here and send the archive.".into(), &mut lines);
+    lines
+}
+
+/// Updates the last known remote state. Files and commits on this computer stay as they are.
+pub(crate) fn refresh(
+    archive: &Path,
+    config: &config::Config,
+    host: &str,
+    style: &Style,
+) -> Result<Line> {
+    let git = Repository::new(archive);
+    if !git.has_upstream()? {
+        return Ok((
             Style::warn,
-        ),
-    };
-    let result_entry = InspectEntry {
-        label: label.into(),
-        title: label.into(),
-        tone,
-        attention: result.is_err(),
-        lines: vec![
-            (tone, detail),
-            (Style::text, "See Run history for the operation log.".into()),
-        ],
-        children: Vec::new(),
-    };
-    crate::picker::read_report(
-        InspectView {
-            entries: &[],
-            ..view
-        },
-        &result_entry,
+            format!("{} No remote configured", style.warning_icon()),
+        ));
+    }
+    let cancel = crate::cancellation::Cancellation::new()?;
+    let screen = crate::picker::ScanBrowser::open(
+        "Refresh",
+        "Reads the archive remote. Your files stay as they are.".into(),
         style,
-    )
+        true,
+    )?;
+    screen.progress().phase(format!("Contacting {host}"));
+    let outcome = crate::archive::lock(archive).and_then(|_lock| {
+        git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), &cancel)
+    });
+    drop(screen);
+    Ok(match outcome {
+        Ok(true) => (
+            Style::ok,
+            format!("{} Refreshed from {host}", style.ok_icon()),
+        ),
+        Err(error) if error.code == 130 => (Style::warn, "Refresh canceled".into()),
+        Err(error) if !error.message.is_empty() => (
+            Style::warn,
+            format!("{} {}", style.warning_icon(), error.message),
+        ),
+        _ => (
+            Style::warn,
+            format!(
+                "{} Refresh failed. Check network and SSH key. Showing the previous state.",
+                style.warning_icon()
+            ),
+        ),
+    })
 }

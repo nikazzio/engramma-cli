@@ -1,4 +1,4 @@
-use crate::report::plural;
+use crate::report::{CheckAction, CheckTargets, plural};
 use crate::{
     Error, Result, archive,
     config::{self, Config},
@@ -13,47 +13,35 @@ use crate::{
 use serde_json::json;
 use std::path::Path;
 
-pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<()> {
-    let choices = [
-        "Check this computer and its workspaces".into(),
-        "Choose a workspace or repository".into(),
-        "Check this computer only".into(),
-    ];
-    let mut state = crate::picker::SelectionState::default();
-    while let Some(choice) = crate::picker::select_overview(
-        "Check",
-        "Local diagnostics",
-        "Review problems and suggested next steps",
-        &choices,
-        &mut state,
-        style,
-    )? {
-        let inspect = |words: &[&str]| match run(explicit, words, config, style, false, false) {
-            Err(error) if error.code == 1 && error.message.is_empty() => Ok(()),
-            result => result,
-        };
-        match choice {
-            0 => inspect(&["--browse"])?,
-            1 => crate::workspace_picker::navigate(
-                &archive::select(explicit)?,
-                config,
-                style,
-                "Choose what to check",
-                false,
-                |selection| match selection {
-                    crate::workspace_picker::Selection::Target(name, Some(repo)) => {
-                        inspect(&[name, "--repo", repo, "--browse"])
-                    }
-                    crate::workspace_picker::Selection::Target(name, None) => {
-                        inspect(&[name, "--browse"])
-                    }
-                    _ => unreachable!(),
-                },
-            )?,
-            _ => inspect(&["global", "--browse"])?,
+pub(crate) fn app_report(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    loop {
+        // Finish the check (including its log and terminal guard) before starting sync.
+        match run_once(explicit, words, config, style, false, false) {
+            Ok(Some((archive, action))) => match action {
+                CheckAction::Preview { workspace, repo } => crate::project_sync::app_preview(
+                    &archive,
+                    vec![&workspace],
+                    repo.as_deref(),
+                    config,
+                    style,
+                )?,
+                CheckAction::Review(workspace) => {
+                    crate::review::app(&archive, Some((&workspace, None)), config, style)?
+                }
+                CheckAction::Retry(run) => {
+                    crate::log::show_retry_result(run.send(&archive, config, style), style)?
+                }
+            },
+            Ok(None) => return Ok(()),
+            Err(error) if error.code == 1 && error.message.is_empty() => return Ok(()),
+            Err(error) => return Err(error),
         }
     }
-    Ok(())
 }
 
 fn check_memory_directory(audit: &mut Audit) {
@@ -81,6 +69,17 @@ pub(crate) fn run(
     json_output: bool,
     non_interactive: bool,
 ) -> Result<()> {
+    run_once(explicit, args, config, style, json_output, non_interactive).map(|_| ())
+}
+
+fn run_once(
+    explicit: Option<&str>,
+    args: &[&str],
+    config: &Config,
+    style: &Style,
+    json_output: bool,
+    non_interactive: bool,
+) -> Result<Option<(std::path::PathBuf, CheckAction)>> {
     let explicit_browse = args.contains(&"--browse");
     let select = args.contains(&"--select");
     let interactive = crate::terminal_prompt::interactive(non_interactive);
@@ -200,8 +199,7 @@ pub(crate) fn run(
                     browser,
                     &audits,
                     "Archive unavailable",
-                    &[],
-                    &[],
+                    CheckTargets::default(),
                     verbose,
                     style,
                 )?;
@@ -247,7 +245,7 @@ pub(crate) fn run(
             "Choose what to check",
         )?
         else {
-            return Ok(());
+            return Ok(None);
         };
         Some(selected)
     } else {
@@ -270,6 +268,11 @@ pub(crate) fn run(
             ));
         }
     }
+    let _scope = crate::picker::scope(
+        "Check",
+        names.first().copied().filter(|n| *n != "global"),
+        repo,
+    );
     let mut log = RunLog::start(config);
     if let Some(repo) = repo {
         let scope = format!("{}/{}", names[0], repo);
@@ -361,6 +364,7 @@ pub(crate) fn run(
     }
     let destinations_ok = groups.iter().all(|(name, _)| *name != "destinations");
     let mut audits = Vec::new();
+    let mut actions = Vec::new();
     let guard = if refresh {
         Some(archive::lock(dir)?)
     } else {
@@ -382,7 +386,13 @@ pub(crate) fn run(
             },
             |detail| {
                 detail("Comparing the saved archive and Git references");
-                archive_state(dir, config, refresh.then_some(&cancel), check_computer)
+                archive_inspection(
+                    dir,
+                    config,
+                    refresh.then_some(&cancel),
+                    check_computer,
+                    crate::picker::in_app().then_some(&mut actions),
+                )
             },
         )?;
         if show_details && !check_computer {
@@ -600,8 +610,11 @@ pub(crate) fn run(
                 browser,
                 &audits,
                 &format!("{source} · {scope}"),
-                &missing,
-                &names,
+                CheckTargets {
+                    missing: &missing,
+                    workspaces: &names,
+                    actions,
+                },
                 verbose,
                 style,
             );
@@ -609,7 +622,7 @@ pub(crate) fn run(
             for observation in audits.iter().flat_map(|audit| &audit.memory) {
                 memory.observe(observation, &mut log);
             }
-            browse_result?;
+            let action = browse_result?;
             if !crate::picker::in_app() {
                 println!(" Checked {scope}");
             }
@@ -623,7 +636,14 @@ pub(crate) fn run(
                 false,
                 width,
             );
-            return if failed { Err(Error::fail("")) } else { Ok(()) };
+            if let Some(target) = action {
+                return Ok(Some((dir.to_owned(), target)));
+            }
+            return if failed {
+                Err(Error::fail(""))
+            } else {
+                Ok(None)
+            };
         }
         if !verbose {
             println!(" Checked {scope}");
@@ -685,7 +705,11 @@ pub(crate) fn run(
         }
     }
     cancel.check()?;
-    if failed { Err(Error::fail("")) } else { Ok(()) }
+    if failed {
+        Err(Error::fail(""))
+    } else {
+        Ok(None)
+    }
 }
 
 pub(crate) fn archive_state(
@@ -693,6 +717,16 @@ pub(crate) fn archive_state(
     config: &Config,
     refresh: Option<&crate::cancellation::Cancellation>,
     include_computer: bool,
+) -> Result<Audit> {
+    archive_inspection(dir, config, refresh, include_computer, None)
+}
+
+fn archive_inspection(
+    dir: &Path,
+    config: &Config,
+    refresh: Option<&crate::cancellation::Cancellation>,
+    include_computer: bool,
+    mut actions: Option<&mut Vec<CheckAction>>,
 ) -> Result<Audit> {
     let git = Repository::new(dir);
     let mut audit = Audit {
@@ -771,6 +805,12 @@ pub(crate) fn archive_state(
                     ])?
                     .is_some_and(|changed| !changed.is_empty())
                 {
+                    if let Some(list) = actions.as_deref_mut()
+                        && archive::valid_workspace(&name)
+                        && name != "global"
+                    {
+                        list.push(CheckAction::Review(name.clone()));
+                    }
                     suggestions.push(format!("eng save {name}"));
                 }
             }
@@ -799,7 +839,14 @@ pub(crate) fn archive_state(
                     "local",
                     format!("{} not pushed to the remote", plural(ahead, "commit")),
                 );
-                audit.suggest("push engramma: eng save --push-only");
+                if let Some(list) = actions
+                    && git.commit_count("HEAD..@{upstream}")? == 0
+                    && let Some(run) = crate::log::RecordedRetry::matching(dir)
+                {
+                    list.push(CheckAction::Retry(run));
+                } else {
+                    audit.suggest("push engramma: eng save --push-only");
+                }
             }
         }
     }

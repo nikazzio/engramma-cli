@@ -93,6 +93,27 @@ impl ScanBrowser {
         self.inspect_links(view, "", &[], style).map(|_| ())
     }
 
+    /// Shows the effects of a write. Details open the full report and come back.
+    pub(crate) fn plan(
+        mut self,
+        plan: &super::plan::Plan<'_>,
+        view: InspectView<'_>,
+        style: &Style,
+    ) -> Result<bool> {
+        use super::plan::{Choice, show};
+        self.finish_scan();
+        self.terminal.enable_raw_input()?;
+        loop {
+            match show(&mut self.terminal, plan, style)? {
+                Choice::Cancel => return Ok(false),
+                Choice::Apply => return Ok(true),
+                Choice::Details => {
+                    inspect_menu(&mut self.terminal, view, "", &[], style)?;
+                }
+            }
+        }
+    }
+
     pub(crate) fn inspect_links(
         mut self,
         view: InspectView<'_>,

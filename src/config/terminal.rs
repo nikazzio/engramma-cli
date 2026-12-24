@@ -115,6 +115,7 @@ impl Config {
             };
             if !editing {
                 let open = picker::InspectAction {
+                    primary: None,
                     entry: &sections[0],
                     id: 0,
                     confirmation: None,
@@ -131,6 +132,7 @@ impl Config {
                 .take(editable.len())
                 .enumerate()
                 .map(|(id, entry)| picker::InspectAction {
+                    primary: None,
                     entry,
                     id,
                     confirmation: None,

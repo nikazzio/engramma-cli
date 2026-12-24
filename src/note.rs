@@ -101,10 +101,7 @@ pub(crate) fn record(
 
 pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<()> {
     let dir = archive::select(explicit)?;
-    crate::workspace_picker::navigate(&dir, config, style, "Add note", false, |selection| {
-        let crate::workspace_picker::Selection::Target(workspace, repo) = selection else {
-            unreachable!()
-        };
+    crate::workspace_picker::navigate(&dir, config, style, "Add note", |(workspace, repo)| {
         compose(&dir, workspace, repo.as_deref(), config, style)
     })
 }

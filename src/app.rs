@@ -1,3 +1,4 @@
+mod dashboard;
 use crate::{
     Error, Result,
     config::Config,
@@ -6,9 +7,7 @@ use crate::{
 };
 
 // The menu and direct shortcuts share the same actions and navigation.
-const ACTIONS: &[(&str, &str)] = &[
-    ("Sync", "sync"),
-    ("Check", "check"),
+const TOOLS: &[(&str, &str)] = &[
     ("Run history", "log"),
     ("Settings", "settings"),
     ("Search & notes", "context"),
@@ -18,8 +17,16 @@ const ACTIONS: &[(&str, &str)] = &[
 pub(crate) fn run(args: &[&str], explicit: Option<&str>, color: Option<&str>) -> Result<()> {
     let mut session = picker::AppSession::open(explicit)?;
     match args {
-        [] => home(&mut session, explicit, color),
-        [section] => open(&mut session, section, explicit, color),
+        [] => dashboard::home(&mut session, explicit, color, true),
+        // Sync and Check start from the same tree, which lists every target.
+        ["sync" | "check"] => dashboard::home(&mut session, explicit, color, true),
+        [section] => {
+            open(&mut session, section, explicit, color)?;
+            if session.returned_left() {
+                dashboard::home(&mut session, explicit, color, false)?;
+            }
+            Ok(())
+        }
         _ => Err(Error::usage("app", "Expected one app section")),
     }
 }
@@ -34,7 +41,7 @@ fn open(
     let style = Style::new(&config, false, color);
     let label = match section {
         "search" | "note" => "Search & notes",
-        name => ACTIONS
+        name => TOOLS
             .iter()
             .find(|(_, key)| *key == name)
             .map(|(label, _)| *label)
@@ -42,8 +49,6 @@ fn open(
     };
     session.section(label);
     match section {
-        "sync" => crate::project_sync::app(explicit, &config, &style),
-        "check" => crate::check::app(explicit, &config, &style),
         "log" => crate::log::browse(false, false, explicit, &config, &style),
         "settings" => Config::app(explicit, color),
         "context" => {
@@ -62,51 +67,6 @@ fn open(
         "note" => crate::note::app(explicit, &config, &style),
         "help" => crate::help::app(&style),
         _ => unreachable!(),
-    }
-}
-
-fn home(
-    session: &mut picker::AppSession,
-    explicit: Option<&str>,
-    color: Option<&str>,
-) -> Result<()> {
-    let mut state = picker::SelectionState::default();
-    loop {
-        session.section("");
-        let style = Style::new(&Config::load()?, false, color);
-        let mut actions = ACTIONS.to_vec();
-        if crate::archive::select(explicit).is_err() {
-            actions.push(("Setup Wizard", "setup"));
-        }
-        let labels = actions
-            .iter()
-            .map(|(label, _)| (*label).to_owned())
-            .collect::<Vec<_>>();
-        let Some(index) = picker::select_saved("Engramma", &labels, &mut state, &style)? else {
-            return Ok(());
-        };
-        let (label, section) = actions[index];
-        let result = if section == "setup" {
-            session.suspend(|| {
-                crate::workstation::run(
-                    explicit,
-                    &["--wizard"],
-                    &Config::load()?,
-                    &style,
-                    false,
-                    false,
-                )
-            })
-        } else {
-            open(session, section, explicit, color)
-        };
-        match result {
-            Err(error) if error.code == 130 => return Err(error),
-            Err(Error { message, .. }) if !message.is_empty() => {
-                report(label, &message, Style::error, &style)?;
-            }
-            _ => {}
-        }
     }
 }
 

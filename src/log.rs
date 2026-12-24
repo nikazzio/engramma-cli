@@ -256,6 +256,72 @@ fn metadata(body: &str) -> LogMetadata<'_> {
     metadata
 }
 
+/// Latest recorded check and sync for a workspace or one of its repositories.
+pub(crate) struct LastRuns(Vec<LastRun>);
+
+struct LastRun {
+    command: &'static str,
+    scope: Vec<String>,
+    age: String,
+    outcome: String,
+    attention: bool,
+}
+
+impl LastRuns {
+    pub(crate) fn read() -> Self {
+        let runs = recent(&directory()).into_iter().filter_map(|path| {
+            let body = file_body(&path).ok()?;
+            // Previews change nothing, so they do not count as a sync.
+            if body.lines().take(8).any(|line| line.contains("--dry-run")) {
+                return None;
+            }
+            let meta = metadata(&body);
+            let command = COMMANDS
+                .iter()
+                .copied()
+                .find(|command| Some(*command) == meta.command)
+                .filter(|command| matches!(*command, "check" | "sync"))?;
+            let (outcome, attention) = meta.outcome?;
+            Some(LastRun {
+                command,
+                scope: meta.scope?.split(", ").map(str::to_owned).collect(),
+                age: crate::status::age(path.metadata().ok()?.modified().ok()?),
+                outcome: outcome.to_lowercase(),
+                attention,
+            })
+        });
+        Self(runs.collect())
+    }
+
+    pub(crate) fn line(
+        &self,
+        command: &str,
+        workspace: &str,
+        repo: Option<&str>,
+        style: &Style,
+    ) -> picker::Line {
+        let target = repo.map(|repo| format!("{workspace}/{repo}"));
+        let run = self.0.iter().find(|run| {
+            run.command == command
+                && run
+                    .scope
+                    .iter()
+                    .any(|scope| scope == workspace || Some(scope) == target.as_ref())
+        });
+        match run {
+            Some(run) if run.attention => (
+                Style::warn,
+                format!("{} {} · {}", style.warning_icon(), run.outcome, run.age),
+            ),
+            Some(run) => (
+                Style::ok,
+                format!("{} {} · {}", style.ok_icon(), run.outcome, run.age),
+            ),
+            None => (Style::dim, "not in the run history".into()),
+        }
+    }
+}
+
 fn numeric_problem(line: &str) -> bool {
     line.split_once(' ').is_some_and(|(count, rest)| {
         count.parse::<usize>().is_ok() && matches!(rest, "problem to solve" | "problems to solve")
@@ -339,6 +405,35 @@ fn retry_token(path: &Path) -> Option<String> {
     let token = token.trim_end();
     (token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .then(|| token.to_owned())
+}
+
+pub(crate) struct RecordedRetry {
+    path: PathBuf,
+    stamp: String,
+}
+
+impl RecordedRetry {
+    pub(crate) fn matching(archive: &Path) -> Option<Self> {
+        let stamp = crate::archive_push::retry_stamp(archive).ok()?;
+        recent(&directory())
+            .into_iter()
+            .find(|path| retry_token(path).as_ref() == Some(&stamp))
+            .map(|path| Self { path, stamp })
+    }
+
+    pub(crate) fn id(&self) -> &str {
+        run_id(&self.path)
+    }
+
+    pub(crate) fn send(self, archive: &Path, config: &Config, style: &Style) -> Result<()> {
+        if retry_token(&self.path).as_ref() != Some(&self.stamp) {
+            return Err(Error::fail("Retry is no longer available for this run."));
+        }
+        // The archive lock and the live push target are checked again by save.
+        crate::save::retry_recorded_push(archive, config, style, &self.stamp)?;
+        let _ = fs::remove_file(self.path.with_extension("retry"));
+        Ok(())
+    }
 }
 
 fn run_id(path: &Path) -> &str {
@@ -527,6 +622,7 @@ pub(crate) fn browse(
                     .iter()
                     .find(|child| child.label == "Retry push")
                     .map(|entry| picker::InspectAction {
+                        primary: None,
                         entry,
                         id,
                         confirmation: Some("Retry the push for this recorded archive run"),
@@ -593,11 +689,11 @@ fn retry_from_history(
     let stamp = retry_token(path)
         .ok_or_else(|| Error::fail("Retry is no longer available for this run."))?;
     let archive = crate::archive::select(explicit)?;
-    let outcome = crate::save::retry_recorded_push(&archive, config, style, &stamp);
-    if outcome.is_ok() {
-        let _ = fs::remove_file(path.with_extension("retry"));
+    RecordedRetry {
+        path: path.to_owned(),
+        stamp,
     }
-    outcome
+    .send(&archive, config, style)
 }
 
 pub(crate) fn show_retry_result(outcome: Result<()>, style: &Style) -> Result<()> {

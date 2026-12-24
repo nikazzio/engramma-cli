@@ -18,7 +18,7 @@ The installer verifies the release and starts the setup wizard. Create a private
 
 ## Use Engramma
 
-Run `eng` for a local check or `eng app` for the terminal menu. Choose **Sync** to preview or update a workspace, **Check** to diagnose it, or **Run history** to see how a previous operation ended. Use `eng app sync` to open Sync directly.
+Run `eng` for a local check or `eng app` for the dashboard. Select a workspace or repository and press Enter for its actions, or use the shortcuts: `s` to sync, `c` to check, `a` to review the archive and `f` to refresh its remote state. Inside a managed checkout the dashboard selects the repository. Press Esc twice to quit.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">

@@ -20,6 +20,8 @@ struct Arguments<'a> {
     area: &'a str,
     message: Option<&'a str>,
     require_push: bool,
+    /// Set only by the app when the branch cannot be sent.
+    commit_only: bool,
 }
 
 fn arguments<'a>(input: &[&'a str]) -> Result<Arguments<'a>> {
@@ -60,6 +62,7 @@ fn arguments<'a>(input: &[&'a str]) -> Result<Arguments<'a>> {
         area,
         message: rest.first().copied().filter(|message| !message.is_empty()),
         require_push,
+        commit_only: false,
     })
 }
 
@@ -145,7 +148,8 @@ pub(crate) fn retry_push(
     style: &Style,
     reviewed: Option<(&str, &crate::review::ArchiveChanges)>,
 ) -> Result<()> {
-    retry(dir, config, style, reviewed, None)
+    let stamp = reviewed.and_then(|(_, changes)| changes.push_stamp.as_deref());
+    retry(dir, config, style, reviewed, stamp)
 }
 
 pub(crate) fn retry_recorded_push(
@@ -168,9 +172,9 @@ fn retry(
     if let Some((workspace, expected)) = reviewed {
         let profile = ComputerProfile::load(dir, config, style)?;
         let current = crate::review::archive_changes(dir, workspace, &profile.agents)?;
-        if !current.same_branch(expected) {
+        if expected.push_stamp.is_none() || !current.same_branch(expected) {
             return Err(Error::fail(
-                "The archive branch changed. Review it again before retrying.",
+                "The archive branch or push destination changed. Review it again before retrying.",
             ));
         }
     }
@@ -214,15 +218,39 @@ pub(crate) fn reviewed_workspace(
     config: &Config,
     style: &Style,
 ) -> Result<()> {
-    let args = arguments(&[workspace, "--require-push"])?;
+    let mut args = arguments(&[workspace])?;
+    args.require_push = true;
+    reviewed(dir, &args, changes, config, style)
+}
+
+/// For archives without a remote or with a diverged branch: commits the reviewed files and stops there.
+pub(crate) fn reviewed_locally(
+    dir: &Path,
+    workspace: &str,
+    changes: &crate::review::ArchiveChanges,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let mut args = arguments(&[workspace])?;
+    args.commit_only = true;
+    reviewed(dir, &args, changes, config, style)
+}
+
+fn reviewed(
+    dir: &Path,
+    args: &Arguments<'_>,
+    changes: &crate::review::ArchiveChanges,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
     let _locked = archive::lock(dir)?;
     let profile = ComputerProfile::load(dir, config, style)?;
-    if &crate::review::archive_changes(dir, workspace, &profile.agents)? != changes {
+    if &crate::review::archive_changes(dir, args.area, &profile.agents)? != changes {
         return Err(Error::fail(
             "Archive changes differ from the preview. Review them again before saving.",
         ));
     }
-    run_in_archive(dir, &args, &profile, config, style, true, false)
+    run_in_archive(dir, args, &profile, config, style, true, false)
 }
 
 fn run_in_archive(
@@ -379,6 +407,9 @@ fn save(
                 style.dim(&format!("· {message}"))
             );
         }
+    }
+    if args.commit_only {
+        return Ok(());
     }
     if !git.has_upstream()? {
         if let Some(base) = &previous {

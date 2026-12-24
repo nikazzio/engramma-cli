@@ -498,7 +498,9 @@ pub(crate) fn inspect(
         }
         let message = "not cloned · eng sync clones it";
         audit.notice(Some(name), "problem", message);
-        audit.repos.push(Notice::new(Some(name), "error", message));
+        let mut checkout = Notice::new(Some(name), "error", message);
+        checkout.missing_checkout = true;
+        audit.repos.push(checkout);
         return Ok(());
     }
     let git = Repository::new(repo);

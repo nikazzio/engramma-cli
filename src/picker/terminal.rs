@@ -133,7 +133,7 @@ impl Terminal {
         }
     }
 
-    fn key(&mut self) -> Result<Key> {
+    pub(super) fn key(&mut self) -> Result<Key> {
         let byte = if std::mem::take(&mut self.pending_escape) {
             0x1b
         } else {
@@ -148,6 +148,7 @@ impl Terminal {
             b'\t' => Key::Tab,
             0x7f | 8 => Key::Backspace,
             0x15 => Key::Clear,
+            0x12 => Key::Primary,
             b'?' => Key::Help,
             0x1b => self.escape()?,
             0x20..=0x7e => Key::Text(char::from(byte)),
@@ -239,6 +240,7 @@ impl Drop for Terminal {
 }
 
 pub(super) enum Key {
+    Primary,
     Idle,
     Enter,
     Tab,
@@ -278,7 +280,14 @@ pub(super) fn wait_for_key(terminal: &mut Terminal, size: (usize, usize)) -> Res
     loop {
         match terminal.key()? {
             Key::Idle if terminal.size() == size => {}
-            key => return Ok(key),
+            key => {
+                APP.with_borrow_mut(|app| {
+                    if let Some(app) = app {
+                        app.back = matches!(key, Key::Left);
+                    }
+                });
+                return Ok(key);
+            }
         }
     }
 }
@@ -290,6 +299,8 @@ const LEAVE: &[u8] = b"\x1b[0m\x1b[?25h\x1b[?1049l";
 // snapshot of the header and never access the terminal session themselves.
 pub(super) struct Context {
     pub section: &'static str,
+    pub target: Option<(String, Option<String>)>,
+    back: bool,
     pub directory: Option<String>,
 }
 
@@ -301,6 +312,38 @@ pub(crate) fn in_app() -> bool {
     APP.with_borrow(Option::is_some)
 }
 
+// Save and restore the outer operation when Check opens a Sync preview.
+pub(crate) struct Scope {
+    section: &'static str,
+    target: Option<(String, Option<String>)>,
+}
+
+pub(crate) fn scope(section: &'static str, workspace: Option<&str>, repo: Option<&str>) -> Scope {
+    let mut previous = Scope {
+        section,
+        target: workspace.map(|name| (name.to_owned(), repo.map(str::to_owned))),
+    };
+    previous.swap();
+    previous
+}
+
+impl Scope {
+    fn swap(&mut self) {
+        APP.with_borrow_mut(|ctx| {
+            if let Some(ctx) = ctx {
+                std::mem::swap(&mut self.section, &mut ctx.section);
+                std::mem::swap(&mut self.target, &mut ctx.target);
+            }
+        });
+    }
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        self.swap();
+    }
+}
+
 pub(crate) struct AppSession(File);
 
 impl AppSession {
@@ -309,9 +352,15 @@ impl AppSession {
         session.0.write_all(ENTER)?;
         APP.set(Some(Context {
             section: "",
+            target: None,
+            back: false,
             directory: explicit.map(str::to_owned),
         }));
         Ok(session)
+    }
+
+    pub(crate) fn returned_left(&self) -> bool {
+        APP.with_borrow(|app| app.as_ref().is_some_and(|ctx| ctx.back))
     }
 
     pub(crate) fn section(&mut self, label: &'static str) {

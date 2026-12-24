@@ -1,8 +1,11 @@
 use crate::report::plural;
 use crate::{
     Result,
+    archive_overview::Overview,
     config::{self, ProjectRepository},
-    picker::{InspectAction, InspectEntry, InspectView, ScanBrowser, TextStyle},
+    picker::{
+        InspectAction, InspectEntry, InspectView, Line, Pane, ScanBrowser, TextStyle, plan::Plan,
+    },
     style::Style,
     workspace_checks::{Audit, Notice},
 };
@@ -180,9 +183,16 @@ pub(super) struct Preview {
     deleted_branches: usize,
 }
 
+pub(super) struct Target<'a> {
+    pub(super) name: &'a str,
+    pub(super) files: Vec<Line>,
+    pub(super) overview: &'a Overview,
+    pub(super) blocked: bool,
+    pub(super) changed: bool,
+}
+
 #[derive(PartialEq, Eq)]
 pub(super) enum Choice {
-    Apply,
     Log,
     Retry,
 }
@@ -388,55 +398,143 @@ impl Preview {
         )
     }
 
-    pub(super) fn local_archive(&mut self, has_upstream: bool) {
-        let mut lines = vec![
-            (
-                Style::text as TextStyle,
-                "A sync can save archive changes for the selected scope.".into(),
-            ),
-            (
-                Style::text,
-                "Receiving and sending use the archive branch. A push can include earlier commits from other workspaces.".into(),
-            ),
-        ];
-        if !has_upstream {
-            lines.push((
-                Style::warn,
-                "No upstream is configured for the archive.".into(),
-            ));
+    /// Code, archive and remote effects on one screen, followed by the buttons.
+    pub(super) fn confirm(
+        mut self,
+        browser: ScanBrowser,
+        scope: &str,
+        target: &Target<'_>,
+        style: &Style,
+    ) -> Result<bool> {
+        self.entries.sort_by_key(|entry| !entry.attention);
+        let overview = self.overview();
+        let blocked = self.totals.contains_key(&Action::Blocked) || target.blocked;
+        let mut code = Vec::new();
+        for entry in &self.entries {
+            let repos = entry
+                .children
+                .iter()
+                .filter(|child| child.label != "Workspace details")
+                .collect::<Vec<_>>();
+            if repos.is_empty() {
+                code.push((entry.tone, entry.label.clone()));
+            }
+            code.extend(repos.iter().map(|repo| (repo.tone, repo.label.clone())));
         }
-        self.entries.push(InspectEntry {
-            label: "Archive effects · receive and send".into(),
-            title: "Archive effects".into(),
-            tone: Style::title,
-            attention: !has_upstream,
-            lines,
-            children: Vec::new(),
-        });
-    }
-
-    pub(super) fn scope_changed(&mut self) {
-        self.entries.insert(
-            0,
-            InspectEntry {
-                label: "Scope changed · review the updated preview".into(),
+        const SHOWN: usize = 6;
+        let shorten = |lines: &mut Vec<Line>| {
+            if lines.len() > SHOWN {
+                let more = lines.len() + 1 - SHOWN;
+                lines.truncate(SHOWN - 1);
+                lines.push((Style::dim, format!("+ {more} more in Details")));
+            }
+        };
+        shorten(&mut code);
+        let mut archive = target.files.clone();
+        let save = archive.len();
+        shorten(&mut archive);
+        let host = target.overview.host();
+        if save == 0 {
+            archive.push((Style::dim, "No files to save for this selection.".into()));
+        }
+        match &target.overview.branch {
+            Some(branch) => {
+                if branch.behind > 0 {
+                    archive.push((
+                        Style::cyan,
+                        format!(
+                            "{} Receives {} from {host}",
+                            style.behind(),
+                            plural(branch.behind, "commit")
+                        ),
+                    ));
+                }
+                let commits = branch.ahead + usize::from(save > 0);
+                if target.overview.diverged() {
+                    archive.push((
+                        Style::warn,
+                        format!(
+                            "{} Sending is paused: both sides have new commits",
+                            style.warning_icon()
+                        ),
+                    ));
+                } else if commits > 0 {
+                    archive.push((
+                        Style::warn,
+                        format!(
+                            "{} Sends {} from the entire archive branch",
+                            style.ahead(),
+                            plural(commits, "commit")
+                        ),
+                    ));
+                }
+                archive.push((
+                    Style::dim,
+                    format!(
+                        "{host} is checked again when you apply · {}",
+                        target.overview.freshness()
+                    ),
+                ));
+            }
+            None => archive.push((
+                Style::warn,
+                format!(
+                    "{} No remote configured. Files are saved here only.",
+                    style.warning_icon()
+                ),
+            )),
+        }
+        let mut panes = Vec::new();
+        if target.changed {
+            panes.push(Pane {
                 title: "Scope changed".into(),
-                tone: Style::warn,
-                attention: true,
                 lines: vec![(
-                    Style::text,
-                    "The selection changed after the first preview. Review the current repositories and destinations before applying.".into(),
+                    Style::warn,
+                    "The archive changed the selected repositories. Review them again.".into(),
                 )],
-                children: Vec::new(),
+            });
+        }
+        if blocked {
+            panes.push(Pane {
+                title: "Blocked".into(),
+                lines: vec![(
+                    Style::error,
+                    "Fix the problems listed in Details, then sync again.".into(),
+                )],
+            });
+        }
+        panes.extend([
+            Pane {
+                title: "Code".into(),
+                lines: code,
             },
-        );
+            Pane {
+                title: format!("Archive · {} to save", plural(save, "file")),
+                lines: archive,
+            },
+        ]);
+        let apply = format!("Apply sync to {}", target.name);
+        browser.plan(
+            &Plan {
+                title: title(true),
+                panes: &panes,
+                apply: (!blocked).then_some(apply.as_str()),
+                details: true,
+            },
+            InspectView {
+                title: title(true),
+                scope,
+                overview: &overview,
+                entries: &self.entries,
+            },
+            style,
+        )
     }
 
     pub(super) fn show(
         mut self,
         browser: ScanBrowser,
         scope: &str,
-        confirmation: Option<&str>,
         run_id: Option<&str>,
         retry_available: bool,
         style: &Style,
@@ -445,19 +543,23 @@ impl Preview {
         self.entries.sort_by_key(|entry| !entry.attention);
         let mut choices = Vec::new();
         let mut add = |label: String, choice: Choice, confirmation| {
+            let lines: Vec<(TextStyle, String)> = match choice {
+                Choice::Retry => vec![(
+                    Style::text,
+                    "Push the recorded commits only. No checkout or new commit.".into(),
+                )],
+                Choice::Log => Vec::new(),
+            };
             choices.push((self.entries.len(), choice, confirmation));
             self.entries.push(InspectEntry {
                 title: label.clone(),
                 label,
                 tone: Style::title,
                 attention: false,
-                lines: Vec::new(),
+                lines,
                 children: Vec::new(),
             });
         };
-        if let Some(label) = confirmation {
-            add("Review and apply sync".into(), Choice::Apply, Some(label));
-        }
         if let Some(id) = run_id {
             add(format!("Open run log · {id}"), Choice::Log, None);
         }
@@ -471,7 +573,12 @@ impl Preview {
         let actions = choices
             .iter()
             .enumerate()
-            .map(|(id, (index, _, confirmation))| InspectAction {
+            .map(|(id, (index, choice, confirmation))| InspectAction {
+                primary: match choice {
+                    Choice::Retry => Some("Retry push"),
+                    Choice::Log if !retry_available => Some("Open log"),
+                    _ => None,
+                },
                 entry: &self.entries[*index],
                 id,
                 confirmation: *confirmation,
@@ -484,11 +591,7 @@ impl Preview {
                 overview: &overview,
                 entries: &self.entries,
             },
-            if self.dry {
-                "Review sync selection"
-            } else {
-                "Confirm retry"
-            },
+            "Confirm retry",
             &actions,
             style,
         )?;

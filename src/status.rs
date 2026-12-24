@@ -33,8 +33,12 @@ pub(crate) fn home_summary(dir: &Path) -> Result<String> {
     }
     let ahead = git.commit_count("@{upstream}..HEAD")?;
     let behind = git.commit_count("HEAD..@{upstream}")?;
+    let freshness = last_fetch(&git).ok().flatten().map_or_else(
+        || "Last known remote state".to_owned(),
+        |age| format!("Fetched {age}"),
+    );
     Ok(format!(
-        "{files} · {} to send · {} to receive · Last known remote state",
+        "{files} · {} to send · {} to receive · {freshness}",
         plural(ahead, "commit"),
         plural(behind, "commit"),
     ))
@@ -92,7 +96,7 @@ pub(crate) fn mode(args: &[&str], interactive: bool) -> Result<Mode> {
     })
 }
 
-fn last_fetch(git: &Repository<'_>) -> Result<Option<String>> {
+pub(crate) fn last_fetch(git: &Repository<'_>) -> Result<Option<String>> {
     let Some(path) = git.probe(&[
         "rev-parse",
         "--path-format=absolute",
@@ -103,20 +107,23 @@ fn last_fetch(git: &Repository<'_>) -> Result<Option<String>> {
         return Ok(None);
     };
     let path = Path::new(OsStr::from_bytes(path.strip_suffix(b"\n").unwrap_or(&path)));
-    let Ok(modified) = fs::metadata(path).and_then(|metadata| metadata.modified()) else {
-        return Ok(None);
-    };
+    Ok(fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .map(age))
+}
+
+pub(crate) fn age(modified: SystemTime) -> String {
     let seconds = SystemTime::now()
         .duration_since(modified)
         .unwrap_or_default()
         .as_secs();
-    let age = match seconds {
+    match seconds {
         0..=59 => "just now".into(),
         60..=3599 => format!("{} ago", plural((seconds / 60) as usize, "minute")),
         3600..=86399 => format!("{} ago", plural((seconds / 3600) as usize, "hour")),
         _ => format!("{} ago", plural((seconds / 86400) as usize, "day")),
-    };
-    Ok(Some(age))
+    }
 }
 
 fn save_hint(dir: &Path, git: &Repository<'_>, style: &Style) -> Result<String> {

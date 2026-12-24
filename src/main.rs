@@ -6,6 +6,7 @@ mod agents;
 mod app;
 mod archive;
 mod archive_config;
+mod archive_overview;
 mod archive_push;
 mod archive_sync;
 mod cancellation;

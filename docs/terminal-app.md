@@ -1,21 +1,79 @@
 # Terminal app
 
-Run `eng app` in an interactive terminal to open Engramma. The menu shows the selected archive, local files to save, and pending commits based on the last known remote references. Open **Sync**, **Check**, **Run history**, **Settings**, **Search & notes**, or **Help**. To open Sync directly, use `eng app sync`. The **Setup Wizard** is a separate workflow available with `eng setup --wizard`.
+Run `eng app` in an interactive terminal. The dashboard lists the archive, your workspaces and their repositories. Opening it reads local data only. `eng app sync` and `eng app check` open the same tree.
 
-The header shows the current path, scope and summary. The selected row has a `>` marker even with color disabled. Use Up and Down to select an action, then Enter or Right to open it. In workspace and repository lists, type to filter the names. Use Left or Esc to go back in a scope chooser or report. The footer shows the keys available on the current screen.
+Inside a registered checkout, the app opens with that repository selected. Engramma checks the checkout location and its origin. Ambiguous or unrelated checkouts start on the archive. Explicit sections such as `eng app log` open directly.
+
+## Move and run commands
+
+| Key | Effect |
+|---|---|
+| Up, Down | Move the `>` marker |
+| Right, Left | Open or close a workspace, or go back |
+| Enter | Focus the buttons of the selected row, then run the chosen one |
+| `s` `c` `a` | Sync, check or review the archive for the selected row |
+| `f` | Refresh the archive state from its remote |
+| `r` | Scan local checkouts again |
+| `/` | Find a workspace or repository, including closed ones |
+| `?` | Help |
+| Esc | Go back. On the dashboard, press it twice to quit |
+
+Every button shows its shortcut. The recommended one has the focus first. Select a workspace to target all its repositories. **All local workspaces** skips absent ones, and its check includes this computer.
+
+## Read the state at a glance
+
+| Symbol | Meaning |
+|---|---|
+| `●` | Local changes, or archive files to save |
+| `↑` | Commits to send |
+| `↓` | Commits to receive |
+| `▲` | Needs attention |
+| `○` | Not on this computer, or not cloned |
+| `✔` | Clean |
+
+At 76 columns or wider, a panel on the right shows the facts for the selected row: checkout changes, archive files to save, and the latest recorded check and sync. Narrow terminals show the details below the list when they fit, and the buttons in place of the list. Repository counts use local Git references. ASCII icons are available in Settings.
+
+## What contacts the remote
+
+| Action | Contacts the remote | Changes files or commits |
+|---|---|---|
+| Open the app, `r`, `c` | No | No |
+| `f` | Archive only | No |
+| `s` before you apply | No | No |
+| Apply sync | Archive and selected repositories | Yes |
+| Save and send | Archive only | Commits and sends the archive |
+
+If a refresh fails, the previous state and its age stay on screen.
+
+## Try the app on sample data
+
+From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive.
+
+## Review the archive
+
+Press `a`. The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared configuration. The panel shows the previous text beside the current one. Narrow panels use one column. Press Right to give the difference the whole window.
+
+- **Save and send** commits the files of the selected area and sends the archive branch. The branch can include earlier commits from other workspaces.
+- **Send** delivers existing commits and leaves later edits local.
+- **Refresh** updates the remote state.
+
+Saving stops if the archive changes after the review. If a delivery fails, the commit stays on this computer. Files outside workspaces and the shared configuration are listed, and you commit them with Git.
+
+When both sides have new commits, sending is paused. The first row explains how to align the archive and lists the files changed on both sides. Saving keeps a local commit.
+
+The direct commands are `eng save studio --require-push` and `eng save --push-only`.
+
+![The CLI previews an archive change, retries a rejected push, and checks delivery.](assets/engramma-demo.gif)
 
 ## Sync a workspace or repository
 
-1. Open **Sync**. Choose **Sync all workspaces on this computer** or **Choose a workspace**.
-2. Select an entire workspace or one repository. A registered workspace can be **Not on this computer**. A repository marked **Not cloned** will be cloned from its configured Git remote if you apply the sync.
-3. Read the local preview. Open a repository for its destination and planned actions. A real sync checks the remote again. Downloading and pushing the private archive can also carry changes outside a selected repository.
-4. Choose **Review and apply sync** and confirm the named scope. Press Esc to close the preview. If you selected a workspace or repository, you return to that workspace and can choose another repository or open **Review archive changes**.
+1. Select the target and press `s`.
+2. Read the effects on code and archive. **Show details** or Tab opens the full report. A missing repository is cloned from its configured remote.
+3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
-If Sync offers local branch cleanup, Space selects branches. Enter opens a confirmation. Esc keeps the branches.
+If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. A blocked sync has no apply button.
 
-If receiving the archive changes the selected repositories, their configuration, or their destinations, Sync opens an updated preview for confirmation before touching the checkouts.
-
-When the operation finishes, open workspace or repository rows for details. The archive delivery row shows whether a push was confirmed.
+In the results, open a row for details. **Ctrl+R** opens the run log or starts a retry, as shown in the shortcut bar. If Sync offers local branch cleanup, Space selects branches and Enter opens a confirmation. Esc keeps the branches.
 
 ![Open Sync from the terminal menu, preview the clone of studio/catalog-api and cancel at confirmation.](assets/engramma-app.gif)
 
@@ -25,17 +83,15 @@ When the operation finishes, open workspace or repository rows for details. The 
 | Sync one repository | `eng sync studio --repo catalog-api` |
 | Give an agent a structured preview | `eng sync studio --repo catalog-api --dry-run --json` |
 
-## Review archive changes
-
-From **Sync → Choose a workspace**, select a workspace, then open **Review archive changes**. **To save** lists the workspace files changed locally. **To send** and **Incoming** use the last fetched archive references and cover the entire archive branch.
-
-Choose **Save and push** to commit the reviewed workspace changes and attempt delivery without updating the checkouts. If delivery fails, the commit stays local. Reopen **Review archive changes** and choose **Retry push** to send existing commits to the configured push destination, leaving later edits untouched. The direct commands are `eng save studio --require-push` and `eng save --push-only`.
-
-![The CLI previews an archive change, retries a rejected push, and checks delivery.](assets/engramma-demo.gif)
-
 ## Check and read past runs
 
-Open **Check** and choose the computer, a workspace, or one repository. In a report, use Tab to focus on items that need attention. Open a result to see its details and the suggested next step. Use `eng status` for direct CLI status. [Check and status commands](commands.md#inspect)
+Select a workspace or repository and press **c**, or open **Check this computer** from the dashboard. In a report, use Tab to focus on items that need attention. Open a result to see its details and the suggested next step.
+
+When a checkout is missing, choose **Preview sync · studio/catalog-api** in the top-level Check report to inspect the proposed clone. Check also offers a workspace preview for registered workspaces absent from this computer. Opening a preview does not apply the plan. After you close the preview or results, the app runs the original check again.
+
+For unsaved workspace changes, choose **Review archive changes**. If the archive is ahead and a recorded push failure still matches the branch, commits and destination, choose **Retry push** and check the run ID before confirming. This sends existing commits and leaves later edits local.
+
+Other suggestions can still require a shell. Use `eng status` for direct CLI status. [Check and status commands](commands.md#inspect)
 
 Open **Run history** or run `eng app log` to select a run and see its **Summary**, **Details**, or **Warnings and errors**. From the sync result, **Open run log** opens the same record. If the push failed, use **Retry push** there or from the history entry to send the same commits without repeating the sync. From the CLI, list IDs with `eng log browse --ids`, read one with `eng log <id>`, or retry its failed push with `eng save --push-only --run <id>`. [Logs and troubleshooting](commands.md#read-the-log) · [Troubleshooting guide](troubleshooting.md)
 
@@ -47,7 +103,7 @@ Open **Settings** to see effective values and their sources. In **Appearance & o
 
 Open **Search & notes → Search** to search the entire archive or one workspace. Choose **All context**, **Instructions**, **Notes**, or **Memory**, then type a query. Open a result to read the matching line and its location. The direct command is `eng search`.
 
-Open **Search & notes → Add note** and choose a workspace or one repository. Enter the note, verify its destination, and choose **Save note locally**. Use **Review archive changes** or `eng save <workspace>` when you are ready to send it. The direct command for recording a note is `eng note <workspace> [repo] <text>`.
+Open **Search & notes → Add note** and choose a workspace or one repository. Enter the note, verify its destination, and choose **Save note locally**. Use **Review archive** or `eng save <workspace>` when you are ready to send it. The direct command for recording a note is `eng note <workspace> [repo] <text>`.
 
 ## Help
 

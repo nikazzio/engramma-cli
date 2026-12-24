@@ -144,3 +144,40 @@ failed_archive_run() {
 	[ "$(git -C "$TEST_ROOT/delivery.git" rev-parse HEAD)" = "$head" ]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
 }
+
+@test "Check retries only the recorded archive push after confirmation and refreshes the report" {
+	failed_archive_run
+	"$SYNC" note demo alpha "Later note kept local"
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	run_in_terminal 110 '\033[B\033[B\033[B\nretry push\n\033[B\n\033[D\033[D\033\033' 'timeout 12 "$SYNC" --color never app check'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Retry push · $run_id"*"Confirm retry"*"Archive push confirmed"*"Check diagnostics"* ]]
+	[[ "${output##*Archive push confirmed}" != *"Retry push ·"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+	[ ! -e "$logs/$run_id.retry" ]
+	grep -q "Later note kept local" "$NOTES/repo-notes/alpha.md"
+}
+
+@test "Check omits a recorded retry after the push destination changes" {
+	failed_archive_run separate-push-remote
+	git -C "$ENGRAMMA_DIR" config branch.main.pushRemote origin
+	run_in_terminal 110 '\033[B\033[B\033[B\n\033[D\033\033' 'timeout 9 "$SYNC" --color never app check'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Check diagnostics"* ]]
+	[[ "$output" != *"Retry push ·"* ]]
+	[ -f "$logs/$run_id.retry" ]
+}
+
+@test "Check opens archive review for unsaved workspace files without saving them" {
+	failed_archive_run
+	"$SYNC" note demo alpha "Review only"
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	run_in_terminal 110 '\033[B\033[B\033[B\nreview archive changes\n\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app check'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Review archive changes · demo"*"To save · demo"*"Check diagnostics"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+	[ -f "$logs/$run_id.retry" ]
+}

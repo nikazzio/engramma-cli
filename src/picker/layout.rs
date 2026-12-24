@@ -60,14 +60,14 @@ fn summary_rows(
         }
     }
     if height >= 7 {
-        let rule = if style.ascii_icons() { "-" } else { "─" };
-        rows.push(style.brand_text(&rule.repeat(width)));
+        rows.push(style.brand_rule(width));
     }
     rows
 }
 
 pub(super) struct Header {
-    title: String,
+    target: Option<(String, Option<String>)>,
+    pub(super) title: String,
     scope: String,
     overview: String,
 }
@@ -75,6 +75,7 @@ pub(super) struct Header {
 impl Header {
     pub fn new(title: &str, scope: &str, overview: &str) -> Self {
         let mut header = Self {
+            target: None,
             title: title.into(),
             scope: scope.into(),
             overview: overview.into(),
@@ -82,6 +83,7 @@ impl Header {
         APP.with_borrow(|context| {
             let Some(context) = context else { return };
             let section = context.section;
+            header.target.clone_from(&context.target);
             if title != "Engramma" && !title.starts_with("Engramma › ") {
                 header.title = if section.is_empty()
                     || title == section
@@ -117,8 +119,37 @@ impl Header {
         header
     }
 
+    /// Breadcrumb and target, for screens that draw their own facts below.
+    pub fn title_rows(&self, height: usize, columns: usize, style: &Style) -> Vec<String> {
+        let title = breadcrumb(&self.title, columns);
+        let mut rows = vec![if let Some(path) = title.strip_prefix("Engramma") {
+            if let Some((parents, leaf)) = path.rsplit_once(" › ") {
+                format!(
+                    "{}{}{}",
+                    style.brand(),
+                    style.dim(&format!("{parents} › ")),
+                    if style.uses_color() && title.width() + 2 <= columns {
+                        style.focus(&format!(" {leaf} "))
+                    } else {
+                        style.title(leaf)
+                    }
+                )
+            } else {
+                format!("{}{}", style.brand(), style.title(path))
+            }
+        } else {
+            style.title(&title)
+        }];
+        if let Some((name, repo)) = &self.target
+            && height >= 8
+        {
+            rows.push(target_line(name, repo.as_deref(), columns, style));
+        }
+        rows
+    }
+
     pub fn rows(&self, height: usize, columns: usize, style: &Style, message: &str) -> Vec<String> {
-        let mut rows = vec![style.title(&breadcrumb(&self.title, columns))];
+        let mut rows = self.title_rows(height, columns, style);
         let overview = if message.is_empty() {
             &self.overview
         } else {
@@ -129,6 +160,41 @@ impl Header {
         }
         rows
     }
+}
+
+// Truncate the two names independently so a long workspace cannot hide the repo.
+pub(super) fn target_line(
+    workspace: &str,
+    repo: Option<&str>,
+    columns: usize,
+    style: &Style,
+) -> String {
+    let (ws, rs) = if columns >= 52 {
+        ("Workspace  ", "   /   Repo  ")
+    } else {
+        ("WS  ", " / Repo  ")
+    };
+    let Some(repo) = repo else {
+        return format!(
+            "{}{}",
+            style.dim(&fit(ws, columns)),
+            style.bold(&style.changed(&fit(workspace, columns.saturating_sub(ws.width()))))
+        );
+    };
+    if columns < 24 {
+        return style.repo(&fit(&format!("{workspace}/{repo}"), columns));
+    }
+    let space = columns.saturating_sub(ws.width() + rs.width());
+    let first = workspace
+        .width()
+        .min((space / 2).max(space.saturating_sub(repo.width())));
+    format!(
+        "{}{}{}{}",
+        style.dim(ws),
+        style.bold(&style.changed(&fit(workspace, first))),
+        style.dim(rs),
+        style.repo(&fit(repo, space - first))
+    )
 }
 
 // Drop intermediate levels before truncating the current screen.
@@ -153,7 +219,111 @@ fn breadcrumb(path: &str, width: usize) -> String {
     }
 }
 
+// Keep the divider in the same column from scope selection through reports.
+pub(super) fn pane_widths(columns: usize) -> Option<(usize, usize)> {
+    if columns < 75 {
+        return None;
+    }
+    let left = (columns / 2).min(60);
+    Some((left, columns - left - 3))
+}
+
+#[derive(Clone)]
+pub(crate) struct Pane {
+    pub(crate) title: String,
+    pub(crate) lines: Vec<super::Line>,
+}
+
+/// Buttons keep their place: facts are shortened first when the panel is small.
+pub(super) fn pane_rows(
+    panes: &[Pane],
+    buttons: Vec<String>,
+    width: usize,
+    height: usize,
+    style: &Style,
+) -> Vec<String> {
+    let reserved = if buttons.is_empty() {
+        0
+    } else {
+        buttons.len() + 2
+    };
+    let room = height.saturating_sub(reserved);
+    let mut rows = Vec::new();
+    for pane in panes {
+        if !rows.is_empty() {
+            if rows.len() + 3 > room {
+                break;
+            }
+            rows.push(String::new());
+        }
+        rows.push(style.title(&fit(&pane.title, width)));
+        for (tone, text) in &pane.lines {
+            for part in report::wrap_words(text, width) {
+                rows.push(tone(style, &fit(&part, width)));
+            }
+        }
+    }
+    rows.truncate(room);
+    if !buttons.is_empty() {
+        if room > 0 {
+            rows.push(String::new());
+        }
+        rows.push(style.title("Actions"));
+        rows.extend(buttons);
+    }
+    rows.truncate(height);
+    rows
+}
+
+/// Visible width of a row that may already contain color codes.
+fn painted_width(row: &str) -> usize {
+    let mut width = 0;
+    let mut letters = row.chars();
+    while let Some(letter) = letters.next() {
+        if letter == '\x1b' {
+            letters.by_ref().find(char::is_ascii_alphabetic);
+        } else {
+            width += letter.width().unwrap_or(0);
+        }
+    }
+    width
+}
+
+pub(super) fn beside(left: &str, left_width: usize, right: &str, style: &Style) -> String {
+    let gap = " ".repeat(left_width.saturating_sub(painted_width(left)));
+    let divider = style.rule(if style.ascii_icons() { " | " } else { " │ " });
+    format!("{left}{gap}{divider}{right}")
+}
+
+fn report_pane(
+    entry: &super::InspectEntry,
+    width: usize,
+    height: usize,
+    style: &Style,
+) -> Vec<String> {
+    let mut lines = vec![style.title(&fit(&entry.title, width))];
+    for child in entry.children.iter().take(height) {
+        lines.push((child.tone)(style, &fit(&child.label, width)));
+    }
+    if entry.lines.is_empty() && entry.children.is_empty() {
+        lines.push(style.dim("Enter to continue"));
+    }
+    for (tone, text) in &entry.lines {
+        if lines.len() >= height {
+            break;
+        }
+        for part in report::wrap_words(text, width) {
+            lines.push(tone(style, &fit(&part, width)));
+            if lines.len() >= height {
+                break;
+            }
+        }
+    }
+    lines
+}
+
 pub(super) struct MenuBody<'a> {
+    pub primary: Option<&'static str>,
     pub labels: &'a [String],
     pub view: Option<InspectView<'a>>,
     pub scoped: bool,
@@ -182,18 +352,36 @@ impl MenuBody<'_> {
         } else {
             "Type to filter"
         };
-        let mut prompt = format!(
-            "{filter}: {}   {}/{} visible",
-            self.query,
-            self.matching.len(),
-            self.labels.len()
-        );
+        let start = (self.cursor + 1).saturating_sub(page);
+        let matches = self.matching.len();
+        let mut prompt = if matches > page {
+            let end = (start + page).min(matches);
+            format!(
+                "{}-{end} of {matches} · {filter}: {}",
+                start + 1,
+                self.query
+            )
+        } else {
+            format!(
+                "{filter}: {}   {matches}/{} visible",
+                self.query,
+                self.labels.len()
+            )
+        };
         if let Some(items) = self.checked {
             prompt.push_str(&format!(" · {} selected", items.len()));
         }
-        rows.push(style.text(&fit(&prompt, columns)));
+        let split = self
+            .view
+            .filter(|_| in_app())
+            .and_then(|_| pane_widths(columns));
+        let body_start = rows.len();
+        let left = split.map_or(columns, |(left, _)| left);
+        let mut lengths = Vec::new();
+        let prompt = fit(&prompt, left);
+        lengths.push(prompt.width());
+        rows.push(style.text(&prompt));
 
-        let start = (self.cursor + 1).saturating_sub(page);
         for (index, &label) in self.matching.iter().enumerate().skip(start).take(page) {
             let selected = index == self.cursor;
             let marker = if selected { ">" } else { " " };
@@ -202,10 +390,8 @@ impl MenuBody<'_> {
                 Some(_) => "[ ] ",
                 None => "",
             };
-            let line = fit(
-                &format!("{marker} {checkbox}{}", self.labels[label]),
-                columns,
-            );
+            let line = fit(&format!("{marker} {checkbox}{}", self.labels[label]), left);
+            lengths.push(line.width());
             let tone = match self.view {
                 _ if selected && (in_app() || self.view.is_none()) => Style::focus,
                 Some(view) if !in_app() || view.entries[label].attention => {
@@ -223,9 +409,42 @@ impl MenuBody<'_> {
             };
             rows.push(style.text(&fit(message, columns)));
         }
+        if let (Some((_, right)), Some(view), Some(index)) =
+            (split, self.view, self.matching.get(self.cursor))
+        {
+            let pane = report_pane(&view.entries[*index], right, page + 1, style);
+            let divider = style.rule(if style.ascii_icons() { " | " } else { " │ " });
+            rows.resize(height.saturating_sub(1).max(body_start), String::new());
+            for (i, line) in rows[body_start..].iter_mut().enumerate() {
+                line.push_str(
+                    &" ".repeat(left.saturating_sub(lengths.get(i).copied().unwrap_or(0))),
+                );
+                line.push_str(&divider);
+                if let Some(detail) = pane.get(i) {
+                    line.push_str(detail);
+                }
+            }
+        }
         if rows.len() < height {
             rows.resize(height - 1, String::new());
-            rows.push(style.dim(&fit(self.footer(width), columns)));
+            if let Some(primary) = self.primary {
+                let key = format!("Ctrl+R {primary}");
+                let tail = if width < 72 {
+                    " · Enter open · Esc back"
+                } else {
+                    self.footer(width)
+                };
+                let gap = if width < 72 { "" } else { "  " };
+                let room = columns.saturating_sub(key.width() + gap.len());
+                rows.push(format!(
+                    "{}{}{}",
+                    style.title(&fit(&key, columns)),
+                    gap,
+                    style.dim(&fit(tail, room))
+                ));
+            } else {
+                rows.push(style.dim(&fit(self.footer(width), columns)));
+            }
         }
         rows.truncate(height);
     }

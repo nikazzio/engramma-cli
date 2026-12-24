@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := test
-.PHONY: rust-cli test-rust test test-bats test-python lint check-tools check dist dist-source demo-gif
+.PHONY: app rust-cli test-rust test test-bats test-python lint check-tools check dist dist-source demo-gif
 
 # Bats files to run and an optional regular expression on test names:
 #   make test-bats TESTS=tests/sync.bats FILTER='single repo'
@@ -19,6 +19,13 @@ else
 rust-cli:
 	@test -x "$(ENG_TEST_BINARY)"
 endif
+
+# Opens this checkout's terminal app on sample data in a temporary home.
+# make app SAMPLE=diverged starts with new commits on both sides of the archive.
+SAMPLE ?=
+app:
+	cargo build --locked
+	@ENG_TEST_BINARY="$(CURDIR)/target/debug/eng" bash scripts/sample-app.sh $(SAMPLE)
 
 test-rust:
 	cargo test --locked

@@ -36,7 +36,7 @@ The wizard asks for:
 6. **Confirmation.** Review the archive and workstation settings. Press `y` to apply, `e` to edit, or Enter to cancel. SSH changes you approve during the access check take effect immediately. Cancelling setup keeps any keys you created and hosts you trusted.
 7. **First workspace.** Optionally sync one right away.
 
-Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng app` in a terminal to open the command menu, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. The wizard ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
 
 ## 2. Connect the archive to a private remote
@@ -89,10 +89,10 @@ The installed demo creates sample workspaces and local Git remotes in a temporar
 ~/.local/share/engramma/program/scripts/demo.sh
 ```
 
-From a source checkout, build with `cargo build --locked` in the repository root and start the terminal app in the same kind of isolated environment:
+From a source checkout, build the current code and open the terminal app on sample data:
 
 ```bash
-ENG_TEST_BINARY="$PWD/target/debug/eng" bash --noprofile --norc -c 'source scripts/demo-env.sh && eng app'
+make app
 ```
 
 ## Without the wizard

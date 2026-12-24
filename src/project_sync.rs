@@ -1,7 +1,9 @@
 mod preview;
 
 use crate::{
-    Error, Result, archive, archive_sync,
+    Error, Result, archive,
+    archive_overview::{self, Overview},
+    archive_sync,
     config::{self, Config, ProjectRepository, Workspace, WorkspacePaths},
     destination,
     git::Repository,
@@ -473,44 +475,14 @@ pub(crate) fn run(
     run_selected(explicit, None, words, args, config, style, non_interactive).map(|_| ())
 }
 
-pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<()> {
-    use crate::workspace_picker::{Selection, navigate};
-
-    let archive = archive::select(explicit)?;
-    let choices = [
-        "Choose a workspace".into(),
-        "Sync all workspaces on this computer".into(),
-    ];
-    let mut menu = crate::picker::SelectionState::default();
-    while let Some(choice) = crate::picker::select_saved("Sync", &choices, &mut menu, style)? {
-        if choice == 1 {
-            app_preview(&archive, Vec::new(), None, config, style)?;
-            continue;
-        }
-        navigate(
-            &archive,
-            config,
-            style,
-            "Choose a workspace",
-            true,
-            |selection| match selection {
-                Selection::Archive(name) => crate::review::app(&archive, name, config, style),
-                Selection::Target(name, repo) => {
-                    app_preview(&archive, vec![name], repo.as_deref(), config, style)
-                }
-            },
-        )?;
-    }
-    Ok(())
-}
-
-fn app_preview(
+pub(crate) fn app_preview(
     archive: &Path,
     names: Vec<&str>,
     repo: Option<&str>,
     config: &Config,
     style: &Style,
 ) -> Result<()> {
+    let _scope = crate::picker::scope("Sync", names.first().copied(), repo);
     let mut updated_preview = false;
     loop {
         let selection = run_selected(
@@ -1455,53 +1427,73 @@ fn sync(
             }
         }
     }
-    if let Some(mut preview) = preview {
+    if let Some(preview) = preview {
         let overview = preview.overview();
         if let Some(browser) = browser {
-            let confirmation = if let Some(target) = &preview_target {
-                preview.local_archive(has_upstream);
-                if args.updated_preview {
-                    preview.scope_changed();
-                }
-                let blocked = summaries
+            if let Some(target) = &preview_target {
+                let blocked = summaries.is_empty()
+                    || summaries
+                        .iter()
+                        .any(|audit| audit.items.iter().any(|item| item.status == "problem"));
+                let state = Overview::load(archive, profile.agents.claude_memory)?;
+                let files = names
                     .iter()
-                    .any(|audit| audit.items.iter().any(|item| item.status == "problem"));
-                (!blocked && !summaries.is_empty()).then(|| format!("Apply sync to {target}"))
-            } else {
-                None
-            };
-            let choice = preview.show(
-                browser,
-                &scope,
-                confirmation.as_deref(),
-                (!args.dry).then(|| log.id()).flatten(),
-                retry_stamp.is_some(),
-                style,
-            );
-            browse_result = match choice {
-                Ok(Some(preview::Choice::Apply)) => {
-                    run.selection = SelectionOutcome::Confirmed(jobs);
-                    Ok(())
-                }
-                Ok(Some(preview::Choice::Log)) => match log.path() {
-                    Some(path) => crate::log::show_run(path, style),
-                    None => Ok(()),
-                },
-                Ok(Some(preview::Choice::Retry)) => {
-                    if let Some(stamp) = &retry_stamp {
-                        let outcome =
-                            crate::save::retry_recorded_push(archive, config, style, stamp);
-                        if outcome.is_ok() {
-                            log.clear_retry();
+                    .flat_map(|name| state.area_files(name))
+                    .filter(|file| {
+                        args.repo.is_none_or(|repo| {
+                            archive_overview::in_repo(&file.path, names[0], repo)
+                        })
+                    })
+                    .map(|file| {
+                        (
+                            file.change.tone(),
+                            format!("{} {}", file.change.mark(), file.path),
+                        )
+                    })
+                    .collect();
+                let target = preview::Target {
+                    name: target,
+                    files,
+                    overview: &state,
+                    blocked,
+                    changed: args.updated_preview,
+                };
+                browse_result = preview
+                    .confirm(browser, &scope, &target, style)
+                    .map(|apply| {
+                        if apply {
+                            run.selection = SelectionOutcome::Confirmed(jobs);
                         }
-                        crate::log::show_retry_result(outcome, style)
-                    } else {
-                        Ok(())
+                    });
+            } else {
+                let choice = preview.show(
+                    browser,
+                    &scope,
+                    (!args.dry).then(|| log.id()).flatten(),
+                    retry_stamp.is_some(),
+                    style,
+                );
+                browse_result = match choice {
+                    Ok(Some(preview::Choice::Log)) => match log.path() {
+                        Some(path) => crate::log::show_run(path, style),
+                        None => Ok(()),
+                    },
+                    Ok(Some(preview::Choice::Retry)) => {
+                        if let Some(stamp) = &retry_stamp {
+                            let outcome =
+                                crate::save::retry_recorded_push(archive, config, style, stamp);
+                            if outcome.is_ok() {
+                                log.clear_retry();
+                            }
+                            crate::log::show_retry_result(outcome, style)
+                        } else {
+                            Ok(())
+                        }
                     }
-                }
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            };
+                    Ok(None) => Ok(()),
+                    Err(error) => Err(error),
+                };
+            }
         }
         if !app {
             println!(" {}  {overview}", style.title(title));

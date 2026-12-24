@@ -16,6 +16,7 @@ use std::{
 
 #[derive(Clone)]
 pub(crate) struct Notice {
+    pub(crate) missing_checkout: bool,
     pub(crate) section: Option<&'static str>,
     pub(crate) area: Option<&'static str>,
     pub(crate) repo: Option<String>,
@@ -32,6 +33,7 @@ impl Notice {
         message: impl Into<String>,
     ) -> Self {
         Self {
+            missing_checkout: false,
             section: None,
             area: None,
             repo: repo.map(str::to_owned),

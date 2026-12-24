@@ -1,11 +1,17 @@
 //! Shared terminal controls. Each screen reserves its header and footer before paging the body.
+pub(crate) mod board;
+mod button;
+pub(crate) mod changes;
 mod layout;
+pub(crate) mod plan;
 mod scan;
 mod terminal;
 use crate::{Result, report, style::Style};
+pub(crate) use button::Button;
+pub(crate) use layout::Pane;
 use layout::{Header, MenuBody, fit};
 pub(crate) use scan::{ScanBrowser, ScanProgress};
-pub(crate) use terminal::{AppSession, in_app};
+pub(crate) use terminal::{AppSession, in_app, scope};
 use terminal::{Key, Terminal, draw, wait_for_key};
 
 pub(crate) fn select_saved(
@@ -84,6 +90,7 @@ impl ScopeMenu {
 }
 
 pub(crate) type TextStyle = fn(&Style, &str) -> String;
+pub(crate) type Line = (TextStyle, String);
 
 pub(crate) struct InspectEntry {
     pub(crate) label: String,
@@ -120,23 +127,8 @@ pub(crate) fn inspect(view: InspectView<'_>, style: &Style) -> Result<()> {
     inspect_in(&mut Terminal::open(true)?, view, style)
 }
 
-pub(crate) fn inspect_actions(
-    view: InspectView<'_>,
-    actions: &[(usize, &str)],
-    style: &Style,
-) -> Result<Option<usize>> {
-    let actions = actions
-        .iter()
-        .map(|&(index, confirmation)| InspectAction {
-            entry: &view.entries[index],
-            id: index,
-            confirmation: Some(confirmation),
-        })
-        .collect::<Vec<_>>();
-    inspect_links(view, "Confirm archive action", &actions, style)
-}
-
 pub(crate) struct InspectAction<'a> {
+    pub(crate) primary: Option<&'static str>,
     pub(crate) entry: &'a InspectEntry,
     pub(crate) id: usize,
     pub(crate) confirmation: Option<&'a str>,
@@ -392,6 +384,77 @@ fn menu_in(
     )
 }
 
+// Confirmation has no text filter. Typing cannot hide Cancel or select a write.
+fn confirm_action(
+    terminal: &mut Terminal,
+    title: &str,
+    view: InspectView<'_>,
+    action: &InspectAction<'_>,
+    style: &Style,
+) -> Result<bool> {
+    let Some(label) = action.confirmation else {
+        return Ok(true);
+    };
+    if !in_app() {
+        let choices = ["Cancel".to_owned(), label.to_owned()];
+        return Ok(menu_in(
+            terminal,
+            title,
+            &choices,
+            Menu::Overview(view.scope, view.overview),
+            style,
+        )? == Some(vec![1]));
+    }
+    let header = Header::new(title, view.scope, view.overview);
+    let mut previous = Vec::new();
+    let mut apply = false;
+    loop {
+        let size @ (height, width) = terminal.size();
+        let columns = width.saturating_sub(1);
+        let mut rows = header.rows(height, columns, style, "");
+        for (tone, text) in &action.entry.lines {
+            for line in report::wrap_words(text, columns) {
+                rows.push(tone(style, &fit(&line, columns)));
+            }
+        }
+        let enough = rows.len() + 3 <= height && columns >= 24;
+        if enough {
+            if rows.len() + 4 <= height {
+                rows.push(String::new());
+            }
+            for (chosen, text) in [(false, "Cancel"), (true, label)] {
+                let selected = apply == chosen;
+                let marker = if selected { ">" } else { " " };
+                let line = fit(&format!("{marker} {text}"), columns);
+                rows.push(if selected {
+                    style.focus(&line)
+                } else {
+                    style.text(&line)
+                });
+            }
+        } else {
+            apply = false;
+        }
+        rows.resize(height.saturating_sub(1), String::new());
+        rows.push(style.dim(&fit(
+            if enough {
+                "Up/Down select · Enter confirm · Esc cancel"
+            } else {
+                "Enlarge terminal · Esc cancel"
+            },
+            columns,
+        )));
+        draw(&mut terminal.file, &mut previous, rows)?;
+        match wait_for_key(terminal, size)? {
+            Key::Left | Key::Cancel => return Ok(false),
+            Key::Up | Key::Home => apply = false,
+            Key::Down | Key::End if enough => apply = true,
+            Key::Enter if enough => return Ok(apply),
+            _ => {}
+        }
+    }
+}
+
 fn menu_with_state(
     terminal: &mut Terminal,
     title: &str,
@@ -439,6 +502,13 @@ fn menu_with_state(
     let can_filter_attention =
         view.is_some_and(|view| !in_app() || view.entries.iter().any(|entry| entry.attention));
     let mut attention_only = false;
+    let primary = match mode {
+        Menu::Inspect(_, title, actions) if in_app() => actions
+            .iter()
+            .find(|action| action.primary.is_some())
+            .map(|action| (title, action)),
+        _ => None,
+    };
     loop {
         let (height, width) = terminal.size();
         let mut rows = header.rows(height, width.saturating_sub(1), style, "");
@@ -455,6 +525,7 @@ fn menu_with_state(
             .collect();
         *cursor = (*cursor).min(matching.len().saturating_sub(1));
         MenuBody {
+            primary: primary.and_then(|(_, action)| action.primary),
             labels,
             view,
             scoped,
@@ -470,6 +541,14 @@ fn menu_with_state(
         .render(&mut rows, height, width, page, style);
         draw(&mut terminal.file, &mut previous, rows)?;
         match wait_for_key(terminal, (height, width))? {
+            Key::Primary => {
+                if let (Some((title, action)), Some(view)) = (primary, view) {
+                    if confirm_action(terminal, title, view, action, style)? {
+                        return Ok(Some(vec![action.id]));
+                    }
+                    previous.clear();
+                }
+            }
             Key::Cancel => return Ok(None),
             Key::Left if view.is_some() || scoped || in_app() => return Ok(None),
             Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),
@@ -485,19 +564,9 @@ fn menu_with_state(
                             .iter()
                             .find(|action| std::ptr::eq(action.entry, entry))
                     {
-                        if let Some(confirmation) = action.confirmation {
-                            let choices = ["Cancel".to_owned(), confirmation.to_owned()];
-                            if menu_in(
-                                terminal,
-                                title,
-                                &choices,
-                                Menu::Overview(view.scope, view.overview),
-                                style,
-                            )? != Some(vec![1])
-                            {
-                                previous.clear();
-                                continue;
-                            }
+                        if !confirm_action(terminal, title, view, action, style)? {
+                            previous.clear();
+                            continue;
                         }
                         return Ok(Some(vec![action.id]));
                     }

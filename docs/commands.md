@@ -8,11 +8,11 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 
 ## Terminal home
 
-Run `eng app` in an interactive terminal to open the command menu. Type to filter, use Up and Down to move, press Enter to launch an action, and press Esc to leave. Esc closes one level at a time. Closing a repository report returns to the selected repository. Every action is also available as a direct command.
+Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Right opens a workspace. Enter moves to the buttons of the selected row, and each button also has a shortcut: `s` syncs, `c` checks, `a` reviews the archive and `f` refreshes its remote state. Press Esc twice to quit.
 
-Run `eng app sync` to open Sync directly. Choose a registered workspace or repository, or select all workspaces already on this computer. The chooser identifies which checkouts are present and which still need to be cloned. Review the local preview, then select **Review and apply sync** and confirm the same scope. Esc from the preview leaves the workspaces untouched.
+`eng app sync` and `eng app check` open the same tree. A sync shows its effects on code and archive first. Nothing changes until you choose **Apply sync**.
 
-Use `eng app check`, `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
+Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
 
 `eng` runs the same local check as `eng check`. Direct check, sync and log commands print in the shell. Use `--plain` for static output without color or `--non-interactive` for scripts. To check a workspace named `app`, use `eng check app`.
 
