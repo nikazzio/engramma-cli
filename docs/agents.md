@@ -85,6 +85,10 @@ List active tools in `global/integrations.txt`, one per line: `<name> [hooks=<te
 | `code-review-graph` | Tool and MCP registration for Claude and Codex, which `eng setup` adds when missing |
 | `repomix` | Claude plugin and Codex skill |
 
+For Codex, `eng setup` registers the direct Code Review Graph executable. If a registration uses the mise shim, setup replaces the command and keeps the arguments and other server settings. Project trust stays unchanged. After a tool upgrade, check the registered path if the executable moved.
+
+For an active local integration, `eng check global` starts the recognized executable with its configured `serve` arguments in a temporary directory and checks MCP initialization. The probe waits up to 10 seconds by default. An integer `startup_timeout_sec` sets the limit between 1 and 30 seconds. The probe does not load project settings or reproduce Codex environment overrides. It skips disabled servers, remote servers and custom commands.
+
 Any other name is a custom integration, without checks of its own. `hooks=<text>` marks the Claude Code hooks whose command contains the text as part of the integration; without it, the name of the integration is the text, as for the known ones (`boost-hook-claude.sh` belongs to `boost`). `@<name>` after a destination in `links.txt` marks its files.
 
 ```text

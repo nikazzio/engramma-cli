@@ -708,7 +708,8 @@ EOF2
 	echo '{"mcpServers": {"code-review-graph": {}}}' >"$HOME/.claude.json"
 	printf '[mcp_servers.code-review-graph]\n' >>"$HOME/.codex/config.toml"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
-	[ "$status" -eq 0 ]
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"missing its command"* ]]
 }
 
 @test "setup registers the code-review-graph MCP in Claude Code" {
@@ -1147,4 +1148,93 @@ EOF2
 	[[ "$output" == *"demo-tool"*"installed with"* ]]
 	[[ "$output" != *"other-tool"*"is missing: run"* ]]
 	[ -x "$HOME/.local/bin/demo-tool" ]
+}
+
+@test "Codex code-review-graph bypasses project mise and verifies the MCP handshake" {
+	local shim="$HOME/.local/share/mise/shims/code-review-graph"
+	local tool="$TEST_ROOT/global bin/code-review-graph"
+	local file="$HOME/.codex/config.toml"
+	fake_command "$TEST_ROOT/bin/codex"
+	fake_command "$shim"
+	fake_command "$tool"
+	export PATH="${shim%/*}:$TEST_ROOT/bin:$PATH"
+	export GRAPH_TOOL="$tool"
+	echo 'exit 1' >>"$shim"
+	cat >>"$tool" <<'SERVER'
+[ "$*" = "serve --auto-watch" ] || exit 1
+read -r request
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"graph","version":"1"}}}'
+read -r notification
+SERVER
+	cat >"$ENGRAMMA_MISE" <<'MISE'
+#!/bin/sh
+if [ "$1" = which ]; then
+	[ "$PWD" = "$HOME" ] && [ "$2" = code-review-graph ] || exit 1
+	echo "$GRAPH_TOOL"
+elif [ "$1" = ls ]; then
+	echo '{}'
+fi
+MISE
+	echo 'code-review-graph' >"$GLOBAL/integrations.txt"
+	mkdir -p "$HOME/.codex" "$TEST_ROOT/project"
+	cd "$TEST_ROOT/project"
+	echo '[tools]' >mise.toml
+	cat >"$file" <<CONFIG
+project_doc_fallback_filenames = ["CLAUDE.md"]
+[features]
+shell_snapshot = false
+[mcp_servers.code-review-graph]
+command = "$shim" # keep comment
+args = ["serve", "--auto-watch"]
+startup_timeout_sec = 17
+[mcp_servers.other]
+command = "$shim"
+CONFIG
+	cp "$file" "$file.before"
+	run "$SYNC" setup --agents codex --dry-run
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Would register the direct"* ]]
+	cmp "$file.before" "$file"
+	run "$SYNC" setup --agents codex
+	[ "$status" -eq 0 ]
+	sed "5s|$shim|$tool|" "$file.before" >"$file.expected"
+	cmp "$file.expected" "$file"
+	run "$SYNC" check global
+	[ "$status" -eq 0 ]
+	printf '#!/bin/sh\necho invalid\n' >"$tool"
+	run "$SYNC" check global
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"invalid JSON response"* ]]
+	sed -i 's/startup_timeout_sec = 17/startup_timeout_sec = 1/' "$file"
+	printf '#!/bin/sh\nsleep 30\n' >"$tool"
+	run timeout 8 "$SYNC" check global
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"initialize timed out"* ]]
+	mv "$tool" "$tool.disabled"
+	run "$SYNC" check global
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"executable is missing"* ]]
+}
+
+@test "fresh Codex code-review-graph registration uses the direct program and preserves custom commands" {
+	local shim="$HOME/.local/share/mise/shims/code-review-graph"
+	local tool="$TEST_ROOT/bin/code-review-graph"
+	local file="$HOME/.codex/config.toml"
+	fake_command "$TEST_ROOT/bin/codex"
+	fake_command "$shim"
+	fake_command "$tool"
+	export PATH="$TEST_ROOT/bin:$PATH"
+	echo 'echo "$*" >>"$HOME/codex.log"' >>"$TEST_ROOT/bin/codex"
+	echo 'code-review-graph' >"$GLOBAL/integrations.txt"
+	mkdir -p "$HOME/.codex"
+	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$file"
+	run "$SYNC" setup --agents codex
+	[ "$status" -eq 0 ]
+	grep -Fx "mcp add code-review-graph -- $tool serve --auto-watch" "$HOME/codex.log"
+	printf '[mcp_servers."code-review-graph"]\ncommand = "/opt/custom-wrapper"\n' >>"$file"
+	cp "$file" "$file.before"
+	run "$SYNC" setup --agents codex
+	[ "$status" -eq 0 ]
+	cmp "$file.before" "$file"
+	[ "$(grep -c 'mcp add' "$HOME/codex.log")" -eq 1 ]
 }

@@ -19,6 +19,7 @@ unicode-width = "0.2"
 caseless = "0.2.2"
 flate2 = "1"
 tar = "0.4"
+toml_edit = "0.25"
 
 [profile.release]
 lto = "thin"
