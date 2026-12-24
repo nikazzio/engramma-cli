@@ -22,7 +22,7 @@ Run `eng` for a local check or `eng app` for the dashboard. Select a workspace o
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">
-  <img src="docs/assets/engramma-app.gif" alt="Open Sync from the Engramma menu, preview a repository clone and cancel at confirmation.">
+  <img src="docs/assets/engramma-app.gif" alt="Select a repository, read the numbered effects of a sync, then compare archive files side by side.">
 </picture>
 
 Run the same operations directly when you know what you want to do. In these examples, `studio` is the workspace and `catalog-api` is one of its repositories.

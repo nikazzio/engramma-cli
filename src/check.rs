@@ -36,23 +36,11 @@ pub(crate) fn app_report(
                     crate::review::app(&archive, Some((&workspace, None)), config, style)?
                 }
                 CheckAction::Retry(run) => {
-                    let effect = crate::picker::Pane {
-                        title: format!("Send the commits of run {}", run.id()),
-                        lines: vec![(
-                            Style::text,
-                            "Pushes the recorded commits only. Later edits stay on this computer."
-                                .into(),
-                        )],
-                    };
-                    if !crate::picker::plan::confirm(
-                        "Send commits",
-                        &[effect],
-                        "Send recorded commits",
-                        style,
-                    )? {
+                    if !crate::log::confirm_retry(run.id(), style)? {
                         continue;
                     }
-                    crate::log::show_retry_result(run.send(&archive, config, style), style)?
+                    let line = crate::log::retry_result(run.send(&archive, config, style), style)?;
+                    crate::picker::plan::acknowledge("Send commits", line, style)?
                 }
             },
             Ok(None) => return Ok(()),

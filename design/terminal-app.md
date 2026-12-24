@@ -40,14 +40,13 @@ The breadcrumb identifies the screen. A separate line shows the operation target
 
 Show the effects of a write as numbered steps on one screen. The focus starts on Cancel and typed text has no effect. Hide the apply button when the steps do not fit or the sync is blocked.
 
-Check lists one row per finding. Its panel separates executable actions from manual steps. Repeat the check after an action or a sync and report the recorded outcomes.
+Check, Sync results and Run history share one report: grouped rows, a panel and buttons. The Check panel separates executable actions from manual steps. Repeat the check after an action or a sync and report the recorded outcomes.
 
 Bind a save to the reviewed contents. Compare a listing built in a temporary index under the archive lock, then compare the commit before sending it.
 
 ## Follow-up increments
 
-1. Bring Sync results and Run history onto the shared panels and buttons.
-2. Add recent runs and attention counts from local evidence with freshness labels. Introduce a searchable command palette backed by the same operations. Refresh recordings after interaction review.
+1. Add recent runs and attention counts from local evidence with freshness labels. Introduce a searchable command palette backed by the same operations. Refresh recordings after interaction review.
 
 ## Acceptance
 

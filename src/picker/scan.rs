@@ -1,5 +1,7 @@
 use super::{
-    InspectAction, InspectView, inspect_menu,
+    InspectAction, InspectView,
+    findings::Report,
+    inspect_menu,
     layout::Header,
     layout::fit,
     terminal::{Terminal, draw, terminal_size},
@@ -94,10 +96,10 @@ impl ScanBrowser {
     }
 
     /// Shows the effects of a write. Details open the full report and come back.
-    pub(crate) fn plan(
+    pub(crate) fn plan<A: Copy>(
         mut self,
         plan: &super::plan::Plan<'_>,
-        view: InspectView<'_>,
+        details: &Report<'_, A>,
         style: &Style,
     ) -> Result<bool> {
         use super::plan::{Choice, show};
@@ -108,7 +110,7 @@ impl ScanBrowser {
                 Choice::Cancel => return Ok(false),
                 Choice::Apply => return Ok(true),
                 Choice::Details => {
-                    inspect_menu(&mut self.terminal, view, "", &[], style)?;
+                    super::findings::show(&mut self.terminal, details, &mut 0, style)?;
                 }
             }
         }
@@ -116,13 +118,13 @@ impl ScanBrowser {
 
     pub(crate) fn findings<A: Copy>(
         mut self,
-        summary: &super::Line,
-        findings: &[super::Finding<A>],
+        report: &Report<'_, A>,
+        cursor: &mut usize,
         style: &Style,
     ) -> Result<Option<A>> {
         self.finish_scan();
         self.terminal.enable_raw_input()?;
-        match super::findings::show(&mut self.terminal, summary, findings, style) {
+        match super::findings::show(&mut self.terminal, report, cursor, style) {
             Err(error) if error.code == 130 => Ok(None),
             result => result,
         }

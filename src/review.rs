@@ -231,8 +231,10 @@ fn contents(dir: &Path, area: &str, agents: &AgentProfile) -> Result<Vec<u8>> {
         let output = git.read(&["rev-parse", "--path-format=absolute", "--git-path", name])?;
         Ok(std::ffi::OsStr::from_bytes(output.strip_suffix(b"\n").unwrap_or(&output)).into())
     };
+    // The scratch copy holds private notes, so other local users must not read it.
     let scratch = tempfile::Builder::new()
         .prefix("engramma-review-")
+        .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
         .tempdir()?;
     let index = scratch.path().join("index");
     let original = git_path("index")?;

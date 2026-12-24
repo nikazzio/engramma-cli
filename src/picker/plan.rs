@@ -2,7 +2,6 @@
 use super::{
     Button, Header, Key, Terminal, button, draw, fit,
     layout::{Pane, pane_rows},
-    terminal::in_app,
     wait_for_key,
 };
 use crate::{Result, style::Style};
@@ -23,7 +22,6 @@ pub(crate) struct Plan<'a> {
 
 /// Asks before a write. The focus starts on Cancel.
 pub(crate) fn confirm(title: &str, panes: &[Pane], apply: &str, style: &Style) -> Result<bool> {
-    debug_assert!(in_app());
     let plan = Plan {
         title,
         panes,
@@ -33,11 +31,31 @@ pub(crate) fn confirm(title: &str, panes: &[Pane], apply: &str, style: &Style) -
     Ok(show(&mut Terminal::open(true)?, &plan, style)? == Choice::Apply)
 }
 
+/// Shows an outcome that needs to be read before going on.
+pub(crate) fn acknowledge(title: &str, line: super::Line, style: &Style) -> Result<()> {
+    let panes = [Pane {
+        title: title.into(),
+        lines: vec![line],
+    }];
+    let plan = Plan {
+        title,
+        panes: &panes,
+        apply: None,
+        details: false,
+    };
+    show(&mut Terminal::open(true)?, &plan, style).map(|_| ())
+}
+
 pub(super) fn show(terminal: &mut Terminal, plan: &Plan<'_>, style: &Style) -> Result<Choice> {
     let header = Header::new(plan.title, " ", " ");
     let mut previous = Vec::new();
     let mut focus = 0usize;
-    let mut buttons = vec![Button::new("Esc", "Cancel", Choice::Cancel)];
+    let close = if plan.apply.is_some() || plan.details {
+        "Cancel"
+    } else {
+        "Continue"
+    };
+    let mut buttons = vec![Button::new("Esc", close, Choice::Cancel)];
     if let Some(label) = plan.apply {
         buttons.push(Button::new("", label, Choice::Apply));
     }

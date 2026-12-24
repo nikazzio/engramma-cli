@@ -1,7 +1,7 @@
 use crate::{
     Error, Result,
     config::{self, Config},
-    picker::{self, InspectEntry, InspectView},
+    picker::{self, Button, Finding, Pane, findings::Report},
     style::Style,
 };
 use std::{
@@ -375,28 +375,18 @@ fn log_date(path: &Path) -> String {
     sanitize(name)
 }
 
-fn entry(path: &Path, body: &str) -> InspectEntry {
+fn run_label(path: &Path, body: &str) -> String {
     let meta = metadata(body);
-    let date = log_date(path);
-    let title = [Some(date.as_str()), meta.command, meta.scope]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let label = if let Some((outcome, _)) = meta.outcome {
-        format!("{title} · {outcome}")
-    } else {
-        title
-    };
-    let attention = meta.outcome.is_some_and(|(_, attention)| attention);
-    InspectEntry {
-        title: label.clone(),
-        label,
-        tone: if attention { Style::warn } else { Style::text },
-        attention,
-        children: Vec::new(),
-        lines: Vec::new(),
-    }
+    [
+        Some(log_date(path).as_str()),
+        meta.command,
+        meta.scope,
+        meta.outcome.map(|(outcome, _)| outcome),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 fn file_body(path: &Path) -> io::Result<String> {
@@ -493,59 +483,66 @@ fn summary(path: &Path, body: &str) -> Vec<String> {
     );
     if retry_token(path).is_some() {
         lines.push(
-            "Next step: Retry push from Run history to send already committed changes.".into(),
+            "Next step: Send recorded commits from Run history. They are already saved here."
+                .into(),
         );
     }
     lines
 }
 
-fn section(label: &str, lines: Vec<(picker::TextStyle, String)>) -> InspectEntry {
-    InspectEntry {
-        title: label.into(),
-        label: label.into(),
-        tone: Style::text,
-        attention: false,
-        children: Vec::new(),
-        lines,
-    }
-}
-
-fn run_entry(path: &Path, body: &str) -> InspectEntry {
+fn run_finding(path: &Path, body: &str, style: &Style) -> Finding<()> {
+    let meta = metadata(body);
+    let date = log_date(path);
+    let (day, time) = date.split_once(' ').unwrap_or((&date, ""));
+    let (outcome, attention) = meta.outcome.unwrap_or(("Not recorded", false));
     let warnings = body
         .lines()
         .filter_map(|line| {
-            let (level, style) = severity(line)?;
-            Some((style, format!("{level} · {}", line.trim())))
+            let (level, tone) = severity(line)?;
+            Some((tone, format!("{level} · {}", line.trim())))
         })
         .collect::<Vec<_>>();
-    let mut item = entry(path, body);
-    item.children = vec![
-        section(
-            "Summary",
-            summary(path, body)
-                .into_iter()
-                .map(|line| (Style::text as picker::TextStyle, line))
-                .collect(),
-        ),
-        section(
-            "Details",
-            body.lines()
-                .map(|line| (Style::text as picker::TextStyle, line.into()))
-                .collect(),
-        ),
-        section(
-            "Warnings and errors",
-            if warnings.is_empty() {
-                vec![(Style::dim, "No warnings or errors recorded.".into())]
-            } else {
-                warnings
-            },
-        ),
-    ];
-    if retry_token(path).is_some() {
-        item.children.push(section("Retry push", Vec::new()));
+    let mut panes = vec![Pane {
+        title: "Summary".into(),
+        lines: summary(path, body)
+            .into_iter()
+            .map(|line| (Style::text as picker::TextStyle, line))
+            .collect(),
+    }];
+    if !warnings.is_empty() {
+        panes.push(Pane {
+            title: "Warnings and errors".into(),
+            lines: warnings,
+        });
     }
-    item
+    panes.push(Pane {
+        title: "Log".into(),
+        lines: body
+            .lines()
+            .map(|line| (Style::dim as picker::TextStyle, line.into()))
+            .collect(),
+    });
+    Finding {
+        group: day.into(),
+        mark: if attention {
+            (Style::warn, style.warning_icon().into())
+        } else {
+            (Style::ok, style.ok_icon().into())
+        },
+        label: [time.get(..5), meta.command, meta.scope, Some(outcome)]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+        attention,
+        panes,
+        buttons: if retry_token(path).is_some() {
+            vec![Button::new("p", "Send recorded commits", ()).suggested("the push failed")]
+        } else {
+            Vec::new()
+        },
+    }
 }
 
 fn run_path(id: &str) -> Result<PathBuf> {
@@ -617,78 +614,84 @@ pub(crate) fn browse(
 ) -> Result<()> {
     let dir = directory();
     let interactive = !ids && use_terminal(non_interactive, style);
-    let mut entries = Vec::new();
-    let mut paths = Vec::new();
-    for path in recent(&dir) {
-        let body = match file_body(&path) {
-            Ok(body) => body,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.into()),
-        };
-        if interactive {
-            entries.push(run_entry(&path, &body));
-        } else {
-            entries.push(entry(&path, &body));
-        }
-        paths.push(path);
-    }
-    if entries.is_empty() {
-        return Err(no_logs(&dir, style));
-    }
-    if interactive {
-        let actions = entries
-            .iter()
-            .enumerate()
-            .filter_map(|(id, item)| {
-                item.children
-                    .iter()
-                    .find(|child| child.label == "Retry push")
-                    .map(|entry| picker::InspectAction {
-                        primary: None,
-                        entry,
-                        id,
-                        confirmation: Some("Retry the push for this recorded archive run"),
-                    })
-            })
-            .collect::<Vec<_>>();
-        let view = InspectView {
-            title: "Run history",
-            scope: &config::short(&dir),
-            overview: &format!(
-                "{} · newest first",
-                crate::report::plural(entries.len(), "log")
-            ),
-            entries: &entries,
-        };
-        if let Some(id) = picker::inspect_links(view, "Confirm retry", &actions, style)? {
-            show_retry_result(
-                retry_from_history(&paths[id], explicit, config, style),
-                style,
-            )?;
-        }
-    } else {
-        for (path, item) in paths.iter().zip(entries) {
-            if ids {
-                println!("{}\t{}", sanitize(run_id(path)), item.label);
-            } else {
-                println!("{}", item.label);
+    let mut cursor = 0;
+    let mut notice = None;
+    loop {
+        let mut runs = Vec::new();
+        for path in recent(&dir) {
+            match file_body(&path) {
+                Ok(body) => runs.push((path, body)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
             }
         }
+        if runs.is_empty() {
+            return Err(no_logs(&dir, style));
+        }
+        if !interactive {
+            for (path, body) in &runs {
+                let label = run_label(path, body);
+                if ids {
+                    println!("{}\t{label}", sanitize(run_id(path)));
+                } else {
+                    println!("{label}");
+                }
+            }
+            return Ok(());
+        }
+        let report = Report {
+            title: "Run history",
+            summary: notice.take().unwrap_or_else(|| {
+                (
+                    Style::text as picker::TextStyle,
+                    format!(
+                        "{} · newest first · {}",
+                        crate::report::plural(runs.len(), "run"),
+                        config::short(&dir)
+                    ),
+                )
+            }),
+            findings: runs
+                .iter()
+                .map(|(path, body)| run_finding(path, body, style))
+                .collect(),
+        };
+        if picker::findings::open(&report, &mut cursor, style)?.is_none() {
+            return Ok(());
+        }
+        let path = &runs[cursor].0;
+        if confirm_retry(run_id(path), style)? {
+            notice = Some(retry_result(
+                retry_from_history(path, explicit, config, style),
+                style,
+            )?);
+        }
     }
-    Ok(())
 }
 
 pub(crate) fn show_run(path: &Path, style: &Style) -> Result<()> {
-    let body = file_body(path)?;
-    let mut item = run_entry(path, &body);
-    item.children.retain(|entry| entry.label != "Retry push");
-    picker::inspect(
-        InspectView {
-            title: "Run log",
-            scope: run_id(path),
-            overview: &item.label,
-            entries: &item.children,
-        },
+    let mut finding = run_finding(path, &file_body(path)?, style);
+    finding.buttons.clear();
+    let report = Report {
+        title: "Run log",
+        summary: (Style::text, finding.label.clone()),
+        findings: vec![finding],
+    };
+    picker::findings::open(&report, &mut 0, style).map(|_| ())
+}
+
+/// The same question wherever a recorded push can be sent again.
+pub(crate) fn confirm_retry(id: &str, style: &Style) -> Result<bool> {
+    picker::plan::confirm(
+        "Send commits",
+        &[Pane {
+            title: format!("Send the commits of run {id} · push"),
+            lines: vec![(
+                Style::text,
+                "Pushes the recorded commits only. Later edits stay on this computer.".into(),
+            )],
+        }],
+        "Send recorded commits",
         style,
     )
 }
@@ -718,28 +721,25 @@ fn retry_from_history(
     .send(&archive, config, style)
 }
 
-pub(crate) fn show_retry_result(outcome: Result<()>, style: &Style) -> Result<()> {
-    let (label, lines): (&str, Vec<(picker::TextStyle, String)>) = match outcome {
-        Ok(()) => (
-            "Archive push confirmed",
-            vec![(Style::ok, "Committed archive changes were sent.".into())],
-        ),
-        Err(error) if error.code == 130 => return Err(error),
-        Err(error) => (
-            "Retry needs attention",
-            vec![(Style::warn, sanitize(&error.message))],
-        ),
-    };
-    picker::read_report(
-        InspectView {
-            title: "Retry push",
-            scope: "",
-            overview: "",
-            entries: &[],
-        },
-        &section(label, lines),
-        style,
-    )
+pub(crate) fn retry_result(outcome: Result<()>, style: &Style) -> Result<picker::Line> {
+    match outcome {
+        Ok(()) => Ok((
+            Style::ok,
+            format!(
+                "{} Archive push confirmed. The recorded commits were sent.",
+                style.ok_icon()
+            ),
+        )),
+        Err(error) if error.code == 130 => Err(error),
+        Err(error) => Ok((
+            Style::warn,
+            format!(
+                "{} Not sent. {}",
+                style.warning_icon(),
+                sanitize(&error.message)
+            ),
+        )),
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
-//! Check results: findings by severity on the left, the explanation and buttons on the right.
+//! Report shared by Check, Sync and Run history: grouped rows on the left, the
+//! explanation and buttons of the selected row on the right.
 use super::{
     Button, Header, Key, Line, Pane, Terminal, button, draw, fit,
     layout::{beside, pane_rows, pane_widths},
@@ -11,23 +12,47 @@ pub(crate) struct Finding<A> {
     pub(crate) group: String,
     pub(crate) mark: Line,
     pub(crate) label: String,
+    /// Kept when Tab hides the rows that are fine.
+    pub(crate) attention: bool,
     pub(crate) panes: Vec<Pane>,
     pub(crate) buttons: Vec<Button<A>>,
 }
 
-pub(super) fn show<A: Copy>(
-    terminal: &mut Terminal,
-    summary: &Line,
-    findings: &[Finding<A>],
+pub(crate) struct Report<'a, A> {
+    pub(crate) title: &'a str,
+    pub(crate) summary: Line,
+    pub(crate) findings: Vec<Finding<A>>,
+}
+
+/// Returns the pressed button. The cursor stays valid for the next visit.
+pub(crate) fn open<A: Copy>(
+    report: &Report<'_, A>,
+    cursor: &mut usize,
     style: &Style,
 ) -> Result<Option<A>> {
-    let header = Header::new("Check results", " ", " ");
+    show(&mut Terminal::open(true)?, report, cursor, style)
+}
+
+pub(super) fn show<A: Copy>(
+    terminal: &mut Terminal,
+    report: &Report<'_, A>,
+    position: &mut usize,
+    style: &Style,
+) -> Result<Option<A>> {
+    let Report {
+        title,
+        summary,
+        findings,
+    } = report;
+    let header = Header::new(title, " ", " ");
     let mut previous = Vec::new();
-    let mut cursor = 0usize;
+    let mut cursor = *position;
     let mut offset = 0usize;
     let mut focus: Option<usize> = None;
     let mut filter: Option<String> = None;
     let mut zoom = false;
+    let mut attention_only = false;
+    let can_filter = findings.iter().any(|finding| finding.attention);
     loop {
         let size @ (height, width) = terminal.size();
         let columns = width.saturating_sub(1);
@@ -42,14 +67,16 @@ pub(super) fn show<A: Copy>(
             .iter()
             .enumerate()
             .filter(|(_, finding)| {
-                format!("{} {}", finding.group, finding.label)
-                    .to_lowercase()
-                    .contains(&query)
+                (!attention_only || finding.attention)
+                    && format!("{} {}", finding.group, finding.label)
+                        .to_lowercase()
+                        .contains(&query)
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         cursor = cursor.min(matches.len().saturating_sub(1));
         let selected = matches.get(cursor).map(|&index| &findings[index]);
+        *position = matches.get(cursor).copied().unwrap_or_default();
         let buttons = selected.map_or(&[][..], |finding| finding.buttons.as_slice());
         let split = pane_widths(columns).filter(|_| !zoom);
 
@@ -62,6 +89,9 @@ pub(super) fn show<A: Copy>(
                 &format!("/ {filter} · {} matches", matches.len()),
                 left,
             )));
+        }
+        if attention_only {
+            list.push(style.title(&fit("Attention only · Tab shows all", left)));
         }
         for (position, &index) in matches.iter().enumerate() {
             let finding = &findings[index];
@@ -146,9 +176,11 @@ pub(super) fn show<A: Copy>(
                 "↑↓ Choose · Enter Run · ← Back".into()
             } else if filter.is_some() {
                 "Enter Actions · Esc Clear filter".into()
+            } else if buttons.is_empty() {
+                "↑↓ Results · Enter Full text · Tab Attention only · / Find · ← Back".into()
             } else {
                 format!(
-                    "↑↓ Results · Enter Actions · {keys} Shortcuts · → Full text · / Find · ← Back"
+                    "↑↓ Results · Enter Actions · {keys} Shortcuts · → Full text · Tab Attention only · / Find · ← Back"
                 )
             },
             columns,
@@ -214,8 +246,12 @@ pub(super) fn show<A: Copy>(
             Key::PageDown => cursor += page,
             Key::Home => cursor = 0,
             Key::End => cursor = matches.len().saturating_sub(1),
-            Key::Right if selected.is_some() => zoom = true,
             Key::Enter if !buttons.is_empty() => focus = Some(button::first(buttons)),
+            Key::Right | Key::Enter if selected.is_some() => zoom = true,
+            Key::Tab if can_filter => {
+                attention_only = !attention_only;
+                cursor = 0;
+            }
             Key::Text('/') => filter = Some(String::new()),
             _ => {}
         }

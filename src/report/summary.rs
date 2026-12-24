@@ -453,6 +453,7 @@ pub(crate) fn check_findings(
                     group: format!("{icon} {heading} · {count}"),
                     mark: (tone, icon.into()),
                     label: format!("{place} · {message}"),
+                    attention: true,
                     panes,
                     buttons,
                 });
@@ -480,6 +481,7 @@ pub(crate) fn check_findings(
             ),
             mark: (Style::dim, style.absent().into()),
             label: (*name).into(),
+            attention: false,
             panes: vec![Pane {
                 title: (*name).into(),
                 lines: vec![(
@@ -518,6 +520,7 @@ pub(crate) fn check_findings(
             group: format!("{} Passed", style.ok_icon()),
             mark: (Style::ok, style.ok_icon().into()),
             label: format!("{} · {}", audit.name, super::plural(passed.len(), "check")),
+            attention: false,
             panes: vec![Pane {
                 title: audit.name.clone(),
                 lines,
@@ -530,6 +533,7 @@ pub(crate) fn check_findings(
             group: format!("{} Passed", style.ok_icon()),
             mark: (Style::ok, style.ok_icon().into()),
             label: "Nothing to report".into(),
+            attention: false,
             panes: vec![Pane {
                 title: "Check complete".into(),
                 lines: vec![(Style::ok, "No diagnostics for this selection.".into())],
@@ -550,7 +554,12 @@ pub(crate) fn check_findings(
             format!("{} all in place   {scope}", style.ok_icon()),
         )
     };
-    let choice = browser.findings(&summary, &findings, style)?;
+    let report = crate::picker::findings::Report {
+        title: "Check results",
+        summary,
+        findings,
+    };
+    let choice = browser.findings(&report, &mut 0, style)?;
     Ok(choice.map(|index| actions.swap_remove(index)))
 }
 

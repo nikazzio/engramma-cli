@@ -350,7 +350,6 @@ fn report_pane(
 }
 
 pub(super) struct MenuBody<'a> {
-    pub primary: Option<&'static str>,
     pub labels: &'a [String],
     pub view: Option<InspectView<'a>>,
     pub scoped: bool,
@@ -454,24 +453,7 @@ impl MenuBody<'_> {
         }
         if rows.len() < height {
             rows.resize(height - 1, String::new());
-            if let Some(primary) = self.primary {
-                let key = format!("Ctrl+R {primary}");
-                let tail = if width < 72 {
-                    " · Enter open · Esc back"
-                } else {
-                    self.footer(width)
-                };
-                let gap = if width < 72 { "" } else { "  " };
-                let room = columns.saturating_sub(key.width() + gap.len());
-                rows.push(format!(
-                    "{}{}{}",
-                    style.title(&fit(&key, columns)),
-                    gap,
-                    style.dim(&fit(tail, room))
-                ));
-            } else {
-                rows.push(style.dim(&fit(self.footer(width), columns)));
-            }
+            rows.push(style.dim(&fit(self.footer(width), columns)));
         }
         rows.truncate(height);
     }

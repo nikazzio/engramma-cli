@@ -148,7 +148,6 @@ impl Terminal {
             b'\t' => Key::Tab,
             0x7f | 8 => Key::Backspace,
             0x15 => Key::Clear,
-            0x12 => Key::Primary,
             b'?' => Key::Help,
             0x1b => self.escape()?,
             0x20..=0x7e => Key::Text(char::from(byte)),
@@ -240,7 +239,6 @@ impl Drop for Terminal {
 }
 
 pub(super) enum Key {
-    Primary,
     Idle,
     Enter,
     Tab,

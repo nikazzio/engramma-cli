@@ -29,9 +29,9 @@ teardown() {
 }
 
 @test "log history opens an earlier run and returns to the history list" {
-	run_in_terminal 110 '\033[B\033[C\033[B\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" log browse'
+	run_in_terminal 110 '\033[B\033[C\033[D\033' 'timeout 6 "$SYNC" log browse'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Run history"*"check · studio"*"save · studio"*"Previous run"*"Run history"*$'\e[?1049l'* ]]
+	[[ "$output" == *"Run history"*"check · studio"*"save · studio"*"Previous run"*$'\e[?1049l'* ]]
 }
 
 @test "log browse can list stable IDs and log can reopen a legacy run by ID" {
@@ -88,9 +88,9 @@ failed_archive_run() {
 	"$SYNC" note demo alpha "Do not send this edit"
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
-	run_in_terminal 110 '\033[C\033[F\n\033[B\n\033' 'timeout 8 "$SYNC" log browse'
+	run_in_terminal 110 'p\033[B\n\033' 'timeout 8 "$SYNC" log browse'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Partially completed"*"Retry push"*"Archive push confirmed"* ]]
+	[[ "$output" == *"Partially completed"*"Send recorded commits"*"Archive push confirmed"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
 	[ ! -e "$logs/$run_id.retry" ]
 	grep -q "Do not send this edit" "$NOTES/repo-notes/alpha.md"
@@ -101,9 +101,9 @@ failed_archive_run() {
 	local before
 	before="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
 	git -C "$ENGRAMMA_DIR" commit --allow-empty -qm "A later commit"
-	run_in_terminal 110 '\033[C\033[F\n\033[B\n\033' 'timeout 8 "$SYNC" log browse'
+	run_in_terminal 110 'p\033[B\n\033' 'timeout 8 "$SYNC" log browse'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Retry needs attention"*"commits or push destination changed"* ]]
+	[[ "$output" == *"Not sent."*"commits or push destination changed"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
 }
 

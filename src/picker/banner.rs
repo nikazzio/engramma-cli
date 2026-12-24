@@ -75,10 +75,7 @@ impl Banner {
             })
             .unwrap_or_else(|| "no remote configured".into());
         Some(Self {
-            computer: rustix::system::uname()
-                .nodename()
-                .to_string_lossy()
-                .into_owned(),
+            computer: crate::report::host_name(),
             path: config::short(&dir),
             remote,
             state: State {

@@ -1467,33 +1467,14 @@ fn sync(
                         }
                     });
             } else {
-                let choice = preview.show(
+                browse_result = show_results(
                     browser,
+                    &preview,
                     &scope,
-                    (!args.dry).then(|| log.id()).flatten(),
-                    retry_stamp.is_some(),
-                    style,
+                    (!args.dry).then_some(&*log),
+                    retry_stamp.as_deref(),
+                    (archive, config, style),
                 );
-                browse_result = match choice {
-                    Ok(Some(preview::Choice::Log)) => match log.path() {
-                        Some(path) => crate::log::show_run(path, style),
-                        None => Ok(()),
-                    },
-                    Ok(Some(preview::Choice::Retry)) => {
-                        if let Some(stamp) = &retry_stamp {
-                            let outcome =
-                                crate::save::retry_recorded_push(archive, config, style, stamp);
-                            if outcome.is_ok() {
-                                log.clear_retry();
-                            }
-                            crate::log::show_retry_result(outcome, style)
-                        } else {
-                            Ok(())
-                        }
-                    }
-                    Ok(None) => Ok(()),
-                    Err(error) => Err(error),
-                };
             }
         }
         if !app {
@@ -1544,6 +1525,51 @@ fn sync(
         Err(Error::fail(""))
     } else {
         Ok(())
+    }
+}
+
+/// Keeps the results open after a retry or a look at the log.
+fn show_results(
+    browser: crate::picker::ScanBrowser,
+    preview: &preview::Preview,
+    scope: &str,
+    log: Option<&RunLog>,
+    mut retry: Option<&str>,
+    (archive, config, style): (&Path, &Config, &Style),
+) -> Result<()> {
+    let mut browser = Some(browser);
+    let mut notice = None;
+    let mut cursor = 0;
+    loop {
+        let outcome = log.map(|log| preview::Outcome {
+            log: log.id().is_some(),
+            retry: retry.is_some(),
+        });
+        let report = preview.report(scope, outcome.as_ref(), notice.take(), style);
+        let choice = match browser.take() {
+            Some(browser) => browser.findings(&report, &mut cursor, style)?,
+            None => crate::picker::findings::open(&report, &mut cursor, style)?,
+        };
+        match (choice, log) {
+            (Some(preview::Choice::Log), Some(log)) => {
+                if let Some(path) = log.path() {
+                    crate::log::show_run(path, style)?;
+                }
+            }
+            (Some(preview::Choice::Retry), Some(log)) => {
+                let Some(stamp) = retry else { continue };
+                if !crate::log::confirm_retry(log.id().unwrap_or("this run"), style)? {
+                    continue;
+                }
+                let result = crate::save::retry_recorded_push(archive, config, style, stamp);
+                if result.is_ok() {
+                    log.clear_retry();
+                    retry = None;
+                }
+                notice = Some(crate::log::retry_result(result, style)?);
+            }
+            _ => return Ok(()),
+        }
     }
 }
 

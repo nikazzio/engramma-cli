@@ -191,25 +191,25 @@ prepare_rejected_push() {
 
 @test "app retry keeps the sync target visible and returns to the selected repository" {
 	prepare_rejected_push
-	run_in_terminal 55 '\033[B\033[B\033[C\033[Bs\033[B\n\033[F\n\033[B\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
+	run_in_terminal 55 '\033[B\033[B\033[C\033[Bs\033[B\np\033[B\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync results"*"demo/alpha"*"Retry push"*"Confirm retry"*"demo/alpha"*"Archive push confirmed"*"> alpha"* ]]
+	[[ "$output" == *"Sync results"*"demo/alpha"*"Send the commits of run"*"Archive push confirmed"*"> alpha"* ]]
 	[[ "$output" != *"warning: could not open directory"* && "$output" != *"save --push-only  "* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" ]
 }
 
 @test "sync results can retry a rejected push without repeating the checkout" {
 	prepare_rejected_push
-	run_in_terminal 120 '\033[B\n\033[B\n\033[F\n\033[B\n\033' 'timeout 9 "$SYNC" sync demo --select'
+	run_in_terminal 120 '\033[B\n\033[B\np\033[B\n\033' 'timeout 9 "$SYNC" sync demo --select'
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Sync results"*"Retry push"*"Archive push confirmed"* ]]
+	[[ "$output" == *"Sync results"*"Send recorded commits"*"Archive push confirmed"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$WORKSPACE/beta" ]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" ]
 }
 
 @test "sync results open the exact run log and its summary" {
-	run_in_terminal 120 '\033[B\n\033[B\n\033[F\n\033[C\033[D\033[D' 'timeout 8 "$SYNC" sync demo --select'
+	run_in_terminal 120 '\033[B\n\033[B\nl\033[C\033[D\033[D\033[D' 'timeout 8 "$SYNC" sync demo --select'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync results"*"Open run log"* ]]
 	[[ "$output" == *"Run log"*"Run ID:"*"Scope: demo/alpha"*"Outcome: Completed"* ]]
@@ -228,7 +228,7 @@ prepare_rejected_push() {
 	run_in_terminal 120 '\n\033[B\n\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" sync demo --select --prune'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"0 changed repos"*"1 local branch deleted"* ]]
-	[[ "$output" == *"alpha: local branch issue/finished deleted"* ]]
+	[[ "$output" == *"issue/finished"*"deleted"* ]]
 	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 

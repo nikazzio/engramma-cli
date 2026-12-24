@@ -13,6 +13,17 @@ pub(crate) use summary::{
 };
 use unicode_width::UnicodeWidthStr;
 
+pub(crate) fn host_name() -> String {
+    std::process::Command::new("hostname")
+        .arg("-s")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map_or_else(String::new, |output| {
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        })
+}
+
 pub(crate) fn plural(count: usize, noun: &str) -> String {
     format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
@@ -48,14 +59,7 @@ pub(crate) fn header(
 ) {
     let verbose = verbose(config, requested);
     let logo = verbose || command.starts_with("setup");
-    let host = std::process::Command::new("hostname")
-        .arg("-s")
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map_or_else(String::new, |output| {
-            String::from_utf8_lossy(&output.stdout).trim().to_owned()
-        });
+    let host = host_name();
     let location = archive.map_or_else(|| "no archive".into(), config::short);
     let mode = if detail.is_empty() {
         String::new()

@@ -309,10 +309,10 @@ run_sync_keys() {
 	[ ! -e "$WORKSPACE" ]
 }
 
-@test "sync applies only after confirmation and Ctrl-R opens the exact result log" {
-	run_sync_keys 55 '\033[B\033[B\033[C\033[Bs\033[B\n\022\033[D\033[D\033[D\033\033' 12
+@test "sync applies only after confirmation and l opens the exact result log" {
+	run_sync_keys 55 '\033[B\033[B\033[C\033[Bs\033[B\nl\033[C\033[D\033[D\033[D\033[D\033\033' 12
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Apply sync to demo/alpha"*"Sync results"*"Ctrl+R Open log"*"Summary"* ]]
+	[[ "$output" == *"Apply sync to demo/alpha"*"Sync results"*"Run log"*"Summary"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$WORKSPACE/beta" ]
 }

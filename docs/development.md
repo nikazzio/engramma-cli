@@ -63,7 +63,7 @@ python3 scripts/devtools.py install vhs ttyd
 make demo-gif
 ```
 
-The recordings use the compiled Rust executable with sample data in a temporary home. They cover archive delivery and retry, a repository preview from the terminal menu, a direct CLI preview, and agent selection in the Setup Wizard. Review the GIFs, video and still frames in `docs/assets/`. Match the video chapter links to the recorded scenes.
+The recordings use the compiled Rust executable with sample data in a temporary home. They cover archive delivery and retry, the terminal app with a sync preview and an archive review, a direct CLI preview, and agent selection in the Setup Wizard. Review the GIFs, video and still frames in `docs/assets/`. Match the video chapter links to the recorded scenes.
 
 ## Performance
 

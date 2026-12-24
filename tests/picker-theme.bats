@@ -135,15 +135,15 @@ teardown() {
 	refs="$(git -C "$WORKSPACE/alpha" show-ref)"
 	use_slow_fetch 0
 
-	run_in_terminal 110 '\t\t\033[C\033[C\033[D\033[B\033[C\033[D\033[B\033[C\033[D\033[B\033[C\033[D\033[D\033' 'ENGRAMMA_VERBOSE=0 timeout 8 "$SYNC" sync demo --dry-run --browse --plain'
+	run_in_terminal 110 '\t\t\033[C\033[D\033[B\033[C\033[D\033[B\033[C\033[D\033[B\033[C\033[D\033[D\033' 'ENGRAMMA_VERBOSE=0 timeout 8 "$SYNC" sync demo --dry-run --browse --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"$opening"*"Scanning"*"Sync preview"*"Attention only"* ]]
 	[[ "${output#*"$opening"}" != *"$opening"* ]]
 	[[ "$output" == *"1 skipped · 1 clone · 1 update · 1 remote check"* ]]
-	[[ "$output" == *"Sync preview › demo › alpha"*"would fast-forward develop"* ]]
-	[[ "$output" == *"Sync preview › demo › beta"*"files with uncommitted changes: update skipped"*"Next step"* ]]
-	[[ "$output" == *"Sync preview › demo › gamma"*"Would clone from the repository's configured origin."* ]]
-	[[ "$output" == *"Sync preview › demo › delta"*"No checkout change indicated by the local references."*"$closing"*"Sync preview"*"dry run finished"* ]]
+	[[ "$output" == *"demo/alpha"*"would fast-forward develop"* ]]
+	[[ "$output" == *"demo/beta"*"files with uncommitted changes: update skipped"*"Next step"* ]]
+	[[ "$output" == *"demo/gamma"*"Would clone from the repository's configured origin."* ]]
+	[[ "$output" == *"demo/delta"*"No checkout change indicated by the local references."*"$closing"*"Sync preview"*"dry run finished"* ]]
 	[ ! -e "$TEST_ROOT/slow/fetching" ]
 	[ "$(git -C "$WORKSPACE/alpha" show-ref)" = "$refs" ]
 	[ "$(snapshot)" = "$before" ]

@@ -89,9 +89,9 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 
 If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. A blocked sync has no apply button. After you close the results, the app checks the same target again and shows both outcomes on the dashboard.
 
-In the results, open a row for details. **Ctrl+R** opens the run log or starts a retry, as shown in the shortcut bar. If Sync offers local branch cleanup, Space selects branches and Enter opens a confirmation. Esc keeps the branches.
+The results list one row per repository and one for the archive delivery. `l` opens the run log. After a rejected push, `p` sends the recorded commits again. If Sync offers local branch cleanup, Space selects branches and Enter opens a confirmation. Esc keeps the branches.
 
-![Open Sync from the terminal menu, preview the clone of studio/catalog-api and cancel at confirmation.](assets/engramma-app.gif)
+![Select a repository, read the numbered effects of a sync, then compare archive files side by side.](assets/engramma-app.gif)
 
 | What you want to do | Direct command |
 |---|---|
@@ -101,7 +101,7 @@ In the results, open a row for details. **Ctrl+R** opens the run log or starts a
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or open **Check this computer** from the dashboard. A check reads local data only. The results are grouped by severity, and the last group lists what passed. Press `/` to find a result and Right to read its full text.
+Select a workspace or repository and press `c`, or open **Check this computer** from the dashboard. A check reads local data only. The results are grouped by severity, and the last group lists what passed. Press `/` to find a result, Tab to hide what is fine, and Right to read the full text.
 
 The panel separates what the app can do from what is left to you:
 
@@ -111,7 +111,7 @@ The panel separates what the app can do from what is left to you:
 
 Use `eng status` for direct CLI status. [Check and status commands](commands.md#inspect)
 
-Open **Run history** or run `eng app log` to select a run and see its **Summary**, **Details**, or **Warnings and errors**. From the sync result, **Open run log** opens the same record. If the push failed, use **Retry push** there or from the history entry to send the same commits without repeating the sync. From the CLI, list IDs with `eng log browse --ids`, read one with `eng log <id>`, or retry its failed push with `eng save --push-only --run <id>`. [Logs and troubleshooting](commands.md#read-the-log) · [Troubleshooting guide](troubleshooting.md)
+Open **Run history** or run `eng app log`. Runs are grouped by day, and the panel shows the summary, any warnings and the log. Press Right for the full text. If a push failed, `p` sends the same commits without repeating the sync. From the CLI, list IDs with `eng log browse --ids`, read one with `eng log <id>`, or retry its failed push with `eng save --push-only --run <id>`. [Logs and troubleshooting](commands.md#read-the-log) · [Troubleshooting guide](troubleshooting.md)
 
 ## Settings
 

@@ -3,7 +3,7 @@ mod banner;
 pub(crate) mod board;
 mod button;
 pub(crate) mod changes;
-mod findings;
+pub(crate) mod findings;
 mod layout;
 pub(crate) mod plan;
 mod scan;
@@ -131,19 +131,9 @@ pub(crate) fn inspect(view: InspectView<'_>, style: &Style) -> Result<()> {
 }
 
 pub(crate) struct InspectAction<'a> {
-    pub(crate) primary: Option<&'static str>,
     pub(crate) entry: &'a InspectEntry,
     pub(crate) id: usize,
     pub(crate) confirmation: Option<&'a str>,
-}
-
-pub(crate) fn inspect_links(
-    view: InspectView<'_>,
-    title: &str,
-    actions: &[InspectAction<'_>],
-    style: &Style,
-) -> Result<Option<usize>> {
-    inspect_menu(&mut Terminal::open(true)?, view, title, actions, style)
 }
 
 fn inspect_in(terminal: &mut Terminal, view: InspectView<'_>, style: &Style) -> Result<()> {
@@ -505,13 +495,6 @@ fn menu_with_state(
     let can_filter_attention =
         view.is_some_and(|view| !in_app() || view.entries.iter().any(|entry| entry.attention));
     let mut attention_only = false;
-    let primary = match mode {
-        Menu::Inspect(_, title, actions) if in_app() => actions
-            .iter()
-            .find(|action| action.primary.is_some())
-            .map(|action| (title, action)),
-        _ => None,
-    };
     loop {
         let (height, width) = terminal.size();
         let mut rows = header.rows(height, width.saturating_sub(1), style, "");
@@ -528,7 +511,6 @@ fn menu_with_state(
             .collect();
         *cursor = (*cursor).min(matching.len().saturating_sub(1));
         MenuBody {
-            primary: primary.and_then(|(_, action)| action.primary),
             labels,
             view,
             scoped,
@@ -544,14 +526,6 @@ fn menu_with_state(
         .render(&mut rows, height, width, page, style);
         draw(&mut terminal.file, &mut previous, rows)?;
         match wait_for_key(terminal, (height, width))? {
-            Key::Primary => {
-                if let (Some((title, action)), Some(view)) = (primary, view) {
-                    if confirm_action(terminal, title, view, action, style)? {
-                        return Ok(Some(vec![action.id]));
-                    }
-                    previous.clear();
-                }
-            }
             Key::Cancel => return Ok(None),
             Key::Left if view.is_some() || scoped || in_app() => return Ok(None),
             Key::Enter if multiple => return Ok(Some(checked.into_iter().collect())),

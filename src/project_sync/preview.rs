@@ -3,9 +3,7 @@ use crate::{
     Result,
     archive_overview::Overview,
     config::{self, ProjectRepository},
-    picker::{
-        InspectAction, InspectEntry, InspectView, Line, Pane, ScanBrowser, TextStyle, plan::Plan,
-    },
+    picker::{Button, Finding, Line, Pane, ScanBrowser, TextStyle, findings::Report, plan::Plan},
     style::Style,
     workspace_checks::{Audit, Notice},
 };
@@ -94,6 +92,16 @@ impl Action {
         }
     }
 
+    fn icon(self, style: &Style) -> &'static str {
+        match self {
+            Self::Blocked => style.error_icon(),
+            Self::Skipped => style.warning_icon(),
+            Self::Clone | Self::Update | Self::Changed => style.done_icon(),
+            Self::Unchanged => style.ok_icon(),
+            Self::RemoteCheck => style.preview(),
+        }
+    }
+
     fn key(self) -> &'static str {
         match self {
             Self::Blocked => "blocked",
@@ -174,11 +182,25 @@ pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
     })
 }
 
+struct Repo {
+    action: Action,
+    place: String,
+    lines: Vec<Line>,
+}
+
+struct Workspace {
+    name: String,
+    lines: Vec<Line>,
+    attention: bool,
+    repos: Vec<Repo>,
+}
+
 pub(super) struct Preview {
     dry: bool,
     verbose: bool,
-    workspace_repos: Vec<(Action, InspectEntry)>,
-    entries: Vec<InspectEntry>,
+    repos: Vec<Repo>,
+    workspaces: Vec<Workspace>,
+    delivery: Option<(Vec<Line>, bool)>,
     totals: BTreeMap<Action, usize>,
     deleted_branches: usize,
 }
@@ -191,7 +213,13 @@ pub(super) struct Target<'a> {
     pub(super) changed: bool,
 }
 
-#[derive(PartialEq, Eq)]
+/// What the user can do after a real sync.
+pub(super) struct Outcome {
+    pub(super) log: bool,
+    pub(super) retry: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Choice {
     Log,
     Retry,
@@ -202,8 +230,9 @@ impl Preview {
         Self {
             dry,
             verbose,
-            workspace_repos: Vec::new(),
-            entries: Vec::new(),
+            repos: Vec::new(),
+            workspaces: Vec::new(),
+            delivery: None,
             totals: BTreeMap::new(),
             deleted_branches: 0,
         }
@@ -235,7 +264,6 @@ impl Preview {
             (Style::file, format!("Path   {path}")),
             (tone, action.label().into()),
         ];
-        let mut attention = !matches!(action, Action::RemoteCheck | Action::Unchanged);
         if self.dry && clone {
             lines.push((
                 tone,
@@ -254,22 +282,18 @@ impl Preview {
             ));
         }
         for item in context() {
-            attention |= append_notice(&mut lines, item, self.verbose);
+            append_notice(&mut lines, item, self.verbose);
         }
         if !clone {
             for item in git_items {
-                attention |= append_notice(&mut lines, item, self.verbose);
+                append_notice(&mut lines, item, self.verbose);
             }
         }
-        let entry = InspectEntry {
-            label: format!("{} · {place}", action.label()),
-            title: repo.folder.clone(),
-            tone,
-            attention,
+        self.repos.push(Repo {
+            action,
+            place,
             lines,
-            children: Vec::new(),
-        };
-        self.workspace_repos.push((action, entry));
+        });
     }
 
     pub(super) fn workspace(
@@ -293,39 +317,19 @@ impl Preview {
         for item in notices {
             attention |= append_notice(&mut lines, item, self.verbose || item.status == "info");
         }
-        let mut repos = std::mem::take(&mut self.workspace_repos);
-        repos.sort_by_key(|(action, _)| *action);
-        let mut children = repos
-            .into_iter()
-            .map(|(_, entry)| entry)
-            .collect::<Vec<_>>();
-        let count = children.len();
-        if lines.len() > 1 && !children.is_empty() {
-            children.insert(
-                0,
-                InspectEntry {
-                    label: "Workspace details".into(),
-                    title: "Workspace details".into(),
-                    tone: if attention { Style::warn } else { Style::text },
-                    attention,
-                    lines: lines.clone(),
-                    children: Vec::new(),
-                },
-            );
-        }
+        let mut repos = std::mem::take(&mut self.repos);
+        repos.sort_by_key(|repo| repo.action);
         if !has_repositories && !attention {
             lines.push((
                 Style::dim,
                 "No repository actions for this workspace.".into(),
             ));
         }
-        self.entries.push(InspectEntry {
-            label: format!("Workspace · {} · {}", audit.name, plural(count, "repo")),
-            title: audit.name.clone(),
-            tone: Style::title,
-            attention: attention || children.iter().any(|entry| entry.attention),
+        self.workspaces.push(Workspace {
+            name: audit.name.clone(),
             lines,
-            children,
+            attention,
+            repos,
         });
     }
 
@@ -355,14 +359,7 @@ impl Preview {
                 attention |= append_notice(&mut lines, item, self.verbose);
             }
         }
-        self.entries.push(InspectEntry {
-            label: "Archive delivery".into(),
-            title: "Archive delivery".into(),
-            tone: if attention { Style::warn } else { Style::title },
-            attention,
-            lines,
-            children: Vec::new(),
-        });
+        self.delivery = Some((lines, attention));
     }
 
     pub(super) fn overview(&self) -> String {
@@ -400,26 +397,36 @@ impl Preview {
 
     /// Code, archive and remote effects on one screen, followed by the buttons.
     pub(super) fn confirm(
-        mut self,
+        &self,
         browser: ScanBrowser,
         scope: &str,
         target: &Target<'_>,
         style: &Style,
     ) -> Result<bool> {
-        self.entries.sort_by_key(|entry| !entry.attention);
-        let overview = self.overview();
         let blocked = self.totals.contains_key(&Action::Blocked) || target.blocked;
         let mut code = Vec::new();
-        for entry in &self.entries {
-            let repos = entry
-                .children
-                .iter()
-                .filter(|child| child.label != "Workspace details")
-                .collect::<Vec<_>>();
-            if repos.is_empty() {
-                code.push((entry.tone, entry.label.clone()));
+        for workspace in &self.workspaces {
+            if workspace.attention || workspace.repos.is_empty() {
+                code.push((
+                    if workspace.attention {
+                        Style::warn
+                    } else {
+                        Style::dim as TextStyle
+                    },
+                    format!("Workspace · {}", workspace.name),
+                ));
             }
-            code.extend(repos.iter().map(|repo| (repo.tone, repo.label.clone())));
+            code.extend(workspace.repos.iter().map(|repo| {
+                (
+                    repo.action.tone(),
+                    format!(
+                        "{} {} · {}",
+                        repo.action.icon(style),
+                        repo.action.label(),
+                        repo.place
+                    ),
+                )
+            }));
         }
         const SHOWN: usize = 6;
         let shorten = |lines: &mut Vec<Line>| {
@@ -531,81 +538,111 @@ impl Preview {
                 apply: (!blocked).then_some(apply.as_str()),
                 details: true,
             },
-            InspectView {
-                title: title(true),
-                scope,
-                overview: &overview,
-                entries: &self.entries,
-            },
+            &self.report(scope, None, None, style),
             style,
         )
     }
 
-    pub(super) fn show(
-        mut self,
-        browser: ScanBrowser,
+    /// The same rows serve as preview details and as results.
+    pub(super) fn report(
+        &self,
         scope: &str,
-        run_id: Option<&str>,
-        retry_available: bool,
+        outcome: Option<&Outcome>,
+        notice: Option<Line>,
         style: &Style,
-    ) -> Result<Option<Choice>> {
-        let overview = self.overview();
-        self.entries.sort_by_key(|entry| !entry.attention);
-        let mut choices = Vec::new();
-        let mut add = |label: String, choice: Choice, confirmation| {
-            let lines: Vec<(TextStyle, String)> = match choice {
-                Choice::Retry => vec![(
-                    Style::text,
-                    "Push the recorded commits only. No checkout or new commit.".into(),
-                )],
-                Choice::Log => Vec::new(),
+    ) -> Report<'static, Choice> {
+        let buttons = || {
+            let mut buttons = Vec::new();
+            let Some(outcome) = outcome else {
+                return buttons;
             };
-            choices.push((self.entries.len(), choice, confirmation));
-            self.entries.push(InspectEntry {
-                title: label.clone(),
-                label,
-                tone: Style::title,
-                attention: false,
-                lines,
-                children: Vec::new(),
-            });
+            if outcome.retry {
+                buttons.push(
+                    Button::new("p", "Send recorded commits", Choice::Retry)
+                        .suggested("the push failed"),
+                );
+            }
+            if outcome.log {
+                buttons.push(Button::new("l", "Open run log", Choice::Log));
+            }
+            buttons
         };
-        if let Some(id) = run_id {
-            add(format!("Open run log · {id}"), Choice::Log, None);
-        }
-        if retry_available {
-            add(
-                "Retry push".into(),
-                Choice::Retry,
-                Some("Push the existing commits from this run"),
+        let mut findings = Vec::new();
+        for workspace in &self.workspaces {
+            let group = format!(
+                "{} · {}",
+                workspace.name,
+                plural(workspace.repos.len(), "repo")
             );
+            for repo in &workspace.repos {
+                findings.push(Finding {
+                    group: group.clone(),
+                    mark: (repo.action.tone(), repo.action.icon(style).into()),
+                    label: format!("{} · {}", repo.place, repo.action.label()),
+                    attention: !matches!(repo.action, Action::RemoteCheck | Action::Unchanged),
+                    panes: vec![Pane {
+                        title: repo.place.clone(),
+                        lines: repo.lines.clone(),
+                    }],
+                    buttons: buttons(),
+                });
+            }
+            if workspace.lines.len() > 1 || workspace.repos.is_empty() {
+                findings.push(Finding {
+                    group,
+                    mark: status_mark(workspace.attention, style),
+                    label: "Workspace files and links".into(),
+                    attention: workspace.attention,
+                    panes: vec![Pane {
+                        title: workspace.name.clone(),
+                        lines: workspace.lines.clone(),
+                    }],
+                    buttons: buttons(),
+                });
+            }
         }
-        let actions = choices
-            .iter()
-            .enumerate()
-            .map(|(id, (index, choice, confirmation))| InspectAction {
-                primary: match choice {
-                    Choice::Retry => Some("Retry push"),
-                    Choice::Log if !retry_available => Some("Open log"),
-                    _ => None,
-                },
-                entry: &self.entries[*index],
-                id,
-                confirmation: *confirmation,
-            })
-            .collect::<Vec<_>>();
-        let selection = browser.inspect_links(
-            InspectView {
-                title: title(self.dry),
-                scope,
-                overview: &overview,
-                entries: &self.entries,
-            },
-            "Confirm retry",
-            &actions,
-            style,
-        )?;
-        Ok(selection.and_then(|id| choices.into_iter().nth(id).map(|(_, choice, _)| choice)))
+        if let Some((lines, attention)) = &self.delivery {
+            let delivery = Finding {
+                group: "Archive".into(),
+                mark: status_mark(*attention, style),
+                label: "Archive delivery".into(),
+                attention: *attention,
+                panes: vec![Pane {
+                    title: "Archive delivery".into(),
+                    lines: lines.clone(),
+                }],
+                buttons: buttons(),
+            };
+            // A failed delivery comes first: it is the one thing left to do.
+            if *attention {
+                findings.insert(0, delivery);
+            } else {
+                findings.push(delivery);
+            }
+        }
+        let summary = notice.unwrap_or_else(|| {
+            let attention = self.totals.contains_key(&Action::Blocked)
+                || self.totals.contains_key(&Action::Skipped)
+                || self
+                    .delivery
+                    .as_ref()
+                    .is_some_and(|(_, attention)| *attention);
+            let (tone, icon) = status_mark(attention, style);
+            (tone, format!("{icon} {}   {scope}", self.overview()))
+        });
+        Report {
+            title: title(self.dry),
+            summary,
+            findings,
+        }
+    }
+}
+
+fn status_mark(attention: bool, style: &Style) -> Line {
+    if attention {
+        (Style::warn, style.warning_icon().into())
+    } else {
+        (Style::ok, style.ok_icon().into())
     }
 }
 
