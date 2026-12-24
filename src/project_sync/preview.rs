@@ -430,60 +430,41 @@ impl Preview {
             }
         };
         shorten(&mut code);
-        let mut archive = target.files.clone();
-        let save = archive.len();
-        shorten(&mut archive);
+        let mut files = target.files.clone();
+        let save = files.len();
+        shorten(&mut files);
         let host = target.overview.host();
-        if save == 0 {
-            archive.push((Style::dim, "No files to save for this selection.".into()));
-        }
-        match &target.overview.branch {
-            Some(branch) => {
-                if branch.behind > 0 {
-                    archive.push((
-                        Style::cyan,
-                        format!(
-                            "{} Receives {} from {host}",
-                            style.behind(),
-                            plural(branch.behind, "commit")
-                        ),
-                    ));
-                }
-                let commits = branch.ahead + usize::from(save > 0);
-                if target.overview.diverged() {
-                    archive.push((
-                        Style::warn,
-                        format!(
-                            "{} Sending is paused: both sides have new commits",
-                            style.warning_icon()
-                        ),
-                    ));
-                } else if commits > 0 {
-                    archive.push((
-                        Style::warn,
-                        format!(
-                            "{} Sends {} from the entire archive branch",
-                            style.ahead(),
-                            plural(commits, "commit")
-                        ),
-                    ));
-                }
-                archive.push((
-                    Style::dim,
-                    format!(
-                        "{host} is checked again when you apply · {}",
-                        target.overview.freshness()
-                    ),
-                ));
-            }
-            None => archive.push((
+        let (ahead, behind) = target
+            .overview
+            .branch
+            .as_ref()
+            .map_or((0, 0), |branch| (branch.ahead, branch.behind));
+        let known = if behind > 0 {
+            format!("{} known", plural(behind, "commit"))
+        } else {
+            "nothing new known".into()
+        };
+        let commits = ahead + usize::from(save > 0);
+        let send: Line = if target.overview.diverged() {
+            (
                 Style::warn,
                 format!(
-                    "{} No remote configured. Files are saved here only.",
+                    "{} Paused: both sides have new commits. Review the archive.",
                     style.warning_icon()
                 ),
-            )),
-        }
+            )
+        } else if commits > 0 {
+            (
+                Style::warn,
+                format!(
+                    "{} {} from the entire archive branch",
+                    style.ahead(),
+                    plural(commits, "commit")
+                ),
+            )
+        } else {
+            (Style::dim, "Nothing to send.".into())
+        };
         let mut panes = Vec::new();
         if target.changed {
             panes.push(Pane {
@@ -503,16 +484,45 @@ impl Preview {
                 )],
             });
         }
-        panes.extend([
-            Pane {
-                title: "Code".into(),
-                lines: code,
-            },
-            Pane {
-                title: format!("Archive · {} to save", plural(save, "file")),
-                lines: archive,
-            },
-        ]);
+        let mut step = 0;
+        let mut numbered = |title: String, lines: Vec<Line>| {
+            step += 1;
+            panes.push(Pane {
+                title: format!("{step}. {title}"),
+                lines,
+            });
+        };
+        if target.overview.branch.is_some() {
+            numbered(
+                format!("Receive the archive from {host} · pull"),
+                vec![(
+                    if behind > 0 { Style::cyan } else { Style::dim },
+                    format!("{known} · {}", target.overview.freshness()),
+                )],
+            );
+        }
+        numbered("Update code on this computer".into(), code);
+        if save == 0 {
+            files.push((Style::dim, "No archive files to save.".into()));
+        }
+        numbered(
+            format!(
+                "Save the archive on this computer · commit {}",
+                plural(save, "file")
+            ),
+            files,
+        );
+        if target.overview.branch.is_some() {
+            numbered(format!("Send the archive to {host} · push"), vec![send]);
+        } else {
+            panes.push(Pane {
+                title: "Nothing is sent".into(),
+                lines: vec![(
+                    Style::warn,
+                    format!("{} No remote configured", style.warning_icon()),
+                )],
+            });
+        }
         let apply = format!("Apply sync to {}", target.name);
         browser.plan(
             &Plan {

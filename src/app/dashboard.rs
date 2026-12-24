@@ -97,7 +97,8 @@ fn row(label: &str, target: Target, kind: Kind, title: &str, lines: Vec<Line>) -
             lines,
         }],
         actions: Vec::new(),
-        recommended: None,
+        in_header: false,
+        suggestion: None,
         target,
         kind,
     }
@@ -114,12 +115,14 @@ fn tool(label: &str, target: Target, hint: &str) -> Row<Target> {
 }
 
 impl Row<Target> {
-    fn with_actions(mut self, actions: Vec<Button<Action>>, recommended: Option<Action>) -> Self {
+    fn with_actions(
+        mut self,
+        actions: Vec<Button<Action>>,
+        suggestion: Option<(Action, String)>,
+    ) -> Self {
         self.actions = actions;
-        self.recommended = recommended;
-        for button in &mut self.actions {
-            button.recommended = Some(button.action) == recommended;
-        }
+        self.suggestion = suggestion;
+        self.mark_suggestion();
         self
     }
 }
@@ -173,20 +176,39 @@ fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
             ],
         });
     }
-    let pending = overview.to_save() > 0
-        || overview
-            .branch
-            .as_ref()
-            .is_some_and(|branch| branch.ahead + branch.behind > 0);
-    let mut actions = vec![Button::new("a", "Review changes", Action::Review)];
+    item.panes.push(Pane {
+        title: "Two separate steps".into(),
+        lines: vec![
+            (Style::text, "Save   commits files on this computer".into()),
+            (
+                Style::text,
+                format!("Send   pushes saved commits to {}", overview.host()),
+            ),
+        ],
+    });
+    let (ahead, behind) = overview
+        .branch
+        .as_ref()
+        .map_or((0, 0), |branch| (branch.ahead, branch.behind));
+    let reason = if overview.diverged() {
+        Some("needs your decision".to_owned())
+    } else if overview.to_save() > 0 {
+        Some(format!("{} to save", plural(overview.to_save(), "file")))
+    } else if ahead > 0 {
+        Some(format!("{} to send", plural(ahead, "commit")))
+    } else {
+        (behind > 0).then(|| format!("{} to receive", plural(behind, "commit")))
+    };
+    item.in_header = true;
+    let mut actions = vec![Button::new("a", "Review, save or send", Action::Review)];
     if overview.branch.is_some() {
         actions.push(Button::new(
             "f",
-            format!("Refresh from {}", overview.host()),
+            format!("Refresh state from {}", overview.host()),
             Action::Refresh,
         ));
     }
-    item.with_actions(actions, pending.then_some(Action::Review))
+    item.with_actions(actions, reason.map(|reason| (Action::Review, reason)))
 }
 
 fn notes_line(count: usize, style: &Style) -> Line {
@@ -317,9 +339,17 @@ fn dashboard(
                 item.badges = vec![(Style::dim, format!("{}{missing}", style.absent()))];
             }
             let advice = if !files.is_empty() {
-                Some(Action::Review)
+                Some((
+                    Action::Review,
+                    format!("{} to save", plural(files.len(), "file")),
+                ))
             } else {
-                (missing > 0).then_some(Action::Sync)
+                (missing > 0).then(|| {
+                    (
+                        Action::Sync,
+                        format!("{} not cloned", plural(missing, "repo")),
+                    )
+                })
             };
             rows.push(item.with_actions(target_actions("workspace"), advice));
             for (repo, state) in work.repos.iter().zip(states) {
@@ -431,9 +461,14 @@ fn repository(
         lines,
     );
     let advice = match state {
-        CheckoutState::Missing => Some(Action::Sync),
-        CheckoutState::Attention => Some(Action::Check),
-        CheckoutState::Cloned => (pending > 0).then_some(Action::Review),
+        CheckoutState::Missing => Some((Action::Sync, "not cloned yet".into())),
+        CheckoutState::Attention => Some((Action::Check, "needs attention".into())),
+        CheckoutState::Cloned => (pending > 0).then(|| {
+            (
+                Action::Review,
+                format!("{} to save", plural(pending, "file")),
+            )
+        }),
     };
     match state {
         CheckoutState::Cloned => {}
@@ -548,6 +583,13 @@ pub(super) fn home(
                         &config,
                         &style,
                     )
+                    .and_then(|applied| {
+                        if applied {
+                            home.notice =
+                                Some(check::after_sync(explicit, name, repo, &config, &style)?);
+                        }
+                        Ok(())
+                    })
                 } else {
                     session.section("Check");
                     let mut args = name.into_iter().collect::<Vec<_>>();

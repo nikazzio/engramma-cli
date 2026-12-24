@@ -91,14 +91,7 @@ fn append_diagnosis(
     if let Some(next_step) = &notice.suggestion {
         lines.extend([
             (Style::text as TextStyle, String::new()),
-            (
-                Style::title,
-                if crate::picker::in_app() {
-                    "CLI equivalent / manual step".into()
-                } else {
-                    "Next step".into()
-                },
-            ),
+            (Style::title, "Next step".into()),
             (Style::command, next_step.clone()),
         ]);
     }
@@ -222,12 +215,15 @@ pub(crate) enum CheckAction {
     },
     Review(String),
     Retry(crate::log::RecordedRetry),
+    Again,
 }
 
 #[derive(Default)]
 pub(crate) struct CheckTargets<'a> {
     pub missing: &'a [&'a str],
     pub workspaces: &'a [&'a str],
+    /// Keeps the actions inside a check of one repository.
+    pub repo: Option<&'a str>,
     pub actions: Vec<CheckAction>,
 }
 
@@ -243,7 +239,7 @@ pub(crate) fn browse_findings(
     let CheckTargets {
         missing,
         workspaces,
-        mut actions,
+        ..
     } = targets;
     let mut counts = [0; DIAGNOSTICS.len()];
     let mut repositories = 0;
@@ -274,24 +270,11 @@ pub(crate) fn browse_findings(
                     .repos
                     .iter()
                     .find(|item| item.repo.as_deref() == Some(name));
-                if crate::picker::in_app()
-                    && checkout.is_some_and(|item| item.missing_checkout)
-                    && workspaces.contains(&audit.name.as_str())
-                {
-                    actions.push(CheckAction::Preview {
-                        workspace: audit.name.clone(),
-                        repo: Some(name.to_owned()),
-                    });
-                }
                 let mut repository = browse_entry(audit, Some(name), checkout, verbose, style);
                 repository.title = name.to_owned();
                 entry.children.push(repository);
             }
             entry.children.sort_by_key(|child| !child.attention);
-            if crate::picker::in_app() && !entry.attention {
-                // A workspace can be healthy while one of its checkouts needs work.
-                entry.lines = location_lines(audit, None, None, style);
-            }
         }
         let label = if workspaces.contains(&audit.name.as_str()) {
             "Workspace · "
@@ -306,12 +289,6 @@ pub(crate) fn browse_findings(
         entries.push(entry);
     }
     for name in missing {
-        if crate::picker::in_app() && crate::archive::valid_workspace(name) && *name != "global" {
-            actions.push(CheckAction::Preview {
-                workspace: (*name).to_owned(),
-                repo: None,
-            });
-        }
         entries.push(InspectEntry {
             label: format!("Workspace · {name} · not yet on this computer"),
             title: (*name).into(),
@@ -323,14 +300,7 @@ pub(crate) fn browse_findings(
                     "This workspace has no local directory yet.".into(),
                 ),
                 (Style::title, "Next step".into()),
-                (
-                    Style::command,
-                    if crate::picker::in_app() {
-                        format!("Select Preview sync · {name} in the report.")
-                    } else {
-                        format!("eng sync {name}")
-                    },
-                ),
+                (Style::command, format!("eng sync {name}")),
             ],
             children: Vec::new(),
         });
@@ -356,79 +326,240 @@ pub(crate) fn browse_findings(
         use std::fmt::Write as _;
         let _ = write!(overview, " · {incomplete} incomplete");
     }
-    if actions.is_empty() {
-        browser.inspect(
-            InspectView {
-                title: "Check diagnostics",
-                scope,
-                overview: &overview,
-                entries: &entries,
-            },
-            style,
-        )?;
-        return Ok(None);
-    }
-    let first = entries.len();
-    for target in &actions {
-        let (label, hint) = match target {
-            CheckAction::Preview { workspace, repo } => {
-                let mut label = format!("Preview sync · {workspace}");
-                if let Some(repo) = repo {
-                    label.push('/');
-                    label.push_str(repo);
-                }
-                (
-                    label,
-                    "Enter to preview. Review and confirm before syncing.",
-                )
-            }
-            CheckAction::Review(name) => (
-                format!("Review archive changes · {name}"),
-                "Inspect files before saving or sending archive changes.",
-            ),
-            CheckAction::Retry(run) => (
-                format!("Retry push · {}", run.id()),
-                "Send the recorded archive commits only. Later edits stay local.",
-            ),
-        };
-        entries.push(InspectEntry {
-            title: label.clone(),
-            label,
-            tone: Style::title,
-            attention: true,
-            lines: match target {
-                CheckAction::Retry(run) => vec![
-                    (Style::title, format!("Run {}", run.id())),
-                    (Style::text, hint.into()),
-                ],
-                _ => vec![(Style::text, hint.into())],
-            },
-            children: Vec::new(),
-        });
-    }
-    let links = entries[first..]
-        .iter()
-        .enumerate()
-        .map(|(id, entry)| crate::picker::InspectAction {
-            primary: None,
-            entry,
-            id,
-            confirmation: matches!(actions[id], CheckAction::Retry(_))
-                .then_some("Push the recorded archive commits"),
-        })
-        .collect::<Vec<_>>();
-    let choice = browser.inspect_links(
+    browser.inspect(
         InspectView {
             title: "Check diagnostics",
             scope,
             overview: &overview,
             entries: &entries,
         },
-        "Confirm retry",
-        &links,
         style,
     )?;
-    Ok(choice.map(|id| actions.swap_remove(id)))
+    Ok(None)
+}
+
+/// App report: one row per finding, with what the app can run and what is manual.
+pub(crate) fn check_findings(
+    browser: ScanBrowser,
+    audits: &[Audit],
+    scope: &str,
+    targets: CheckTargets<'_>,
+    style: &Style,
+) -> crate::Result<Option<CheckAction>> {
+    use crate::picker::{Button, Finding, Pane};
+    let CheckTargets {
+        missing,
+        workspaces,
+        repo: checked,
+        mut actions,
+    } = targets;
+    actions.push(CheckAction::Again);
+    let again = actions.len() - 1;
+    let review = actions
+        .iter()
+        .position(|action| matches!(action, CheckAction::Review(_)));
+    let retry = actions
+        .iter()
+        .position(|action| matches!(action, CheckAction::Retry(_)));
+    let mut findings: Vec<Finding<usize>> = Vec::new();
+    let mut totals = Vec::new();
+    for (status, heading, tone) in DIAGNOSTICS {
+        let icon = match status {
+            "problem" => style.error_icon(),
+            "local" => style.present(),
+            _ => style.warning_icon(),
+        };
+        let count = browse_total(audits, status);
+        if count == 0 {
+            continue;
+        }
+        totals.push((tone, format!("{icon} {count} {}", heading.to_lowercase())));
+        for audit in audits {
+            let workspace = workspaces.contains(&audit.name.as_str()) && audit.name != "global";
+            let absent = |item: &Notice| {
+                item.repo.is_some()
+                    && audit
+                        .repos
+                        .iter()
+                        .any(|repo| repo.repo == item.repo && repo.missing_checkout)
+            };
+            let mut items = audit
+                .items
+                .iter()
+                .filter(|item| item.status == status)
+                .collect::<Vec<_>>();
+            // A missing checkout explains the findings that follow it.
+            items.sort_by_key(|item| !absent(item));
+            for item in items {
+                let place = item.repo.as_ref().map_or_else(
+                    || audit.name.clone(),
+                    |repo| format!("{}/{repo}", audit.name),
+                );
+                let message = style.message(&item.message);
+                let mut buttons = Vec::new();
+                if workspace {
+                    let repo = item.repo.as_deref().or(checked);
+                    let target = repo.map_or_else(
+                        || audit.name.clone(),
+                        |repo| format!("{}/{repo}", audit.name),
+                    );
+                    let button = Button::new("s", format!("Sync {target}"), actions.len());
+                    buttons.push(if absent(item) {
+                        button.suggested("not cloned yet")
+                    } else {
+                        button
+                    });
+                    actions.push(CheckAction::Preview {
+                        workspace: audit.name.clone(),
+                        repo: repo.map(str::to_owned),
+                    });
+                } else if audit.name == "engramma" && status != "warning" {
+                    if let Some(retry) = retry {
+                        buttons.push(Button::new("p", "Send recorded commits", retry));
+                    }
+                    if let Some(review) = review {
+                        buttons.push(Button::new("a", "Review archive", review));
+                    }
+                    if let Some(first) = buttons.first_mut() {
+                        first.reason = Some("next step".into());
+                    }
+                }
+                let solved = buttons.iter().any(|button| button.reason.is_some());
+                buttons.push(Button::new("c", "Check again", again));
+                let path = item.repo.as_ref().map_or_else(
+                    || audit.directory.clone(),
+                    |repo| audit.directory.join(repo),
+                );
+                let mut lines: Vec<(TextStyle, String)> = Vec::new();
+                if !path.as_os_str().is_empty() {
+                    lines.push((Style::file, config::short(&path)));
+                }
+                lines.push((tone, format!("{icon} {message}")));
+                let mut panes = vec![Pane {
+                    title: place.clone(),
+                    lines,
+                }];
+                if let Some(step) = &item.suggestion {
+                    panes.push(Pane {
+                        title: if solved {
+                            "Same step in a terminal".into()
+                        } else {
+                            "Manual step, outside the app".into()
+                        },
+                        lines: vec![(Style::command, step.clone())],
+                    });
+                }
+                findings.push(Finding {
+                    group: format!("{icon} {heading} · {count}"),
+                    mark: (tone, icon.into()),
+                    label: format!("{place} · {message}"),
+                    panes,
+                    buttons,
+                });
+            }
+        }
+    }
+    for name in missing {
+        let mut buttons = Vec::new();
+        if crate::archive::valid_workspace(name) && *name != "global" {
+            buttons.push(
+                Button::new("s", format!("Sync {name}"), actions.len())
+                    .suggested("creates it here"),
+            );
+            actions.push(CheckAction::Preview {
+                workspace: (*name).to_owned(),
+                repo: None,
+            });
+        }
+        buttons.push(Button::new("c", "Check again", again));
+        findings.push(Finding {
+            group: format!(
+                "{} Not on this computer · {}",
+                style.absent(),
+                missing.len()
+            ),
+            mark: (Style::dim, style.absent().into()),
+            label: (*name).into(),
+            panes: vec![Pane {
+                title: (*name).into(),
+                lines: vec![(
+                    Style::text,
+                    "Registered in the archive, without a folder on this computer.".into(),
+                )],
+            }],
+            buttons,
+        });
+    }
+    for audit in audits {
+        let passed = audit
+            .items
+            .iter()
+            .filter(|item| matches!(item.status, "fine" | "done" | "current"))
+            .collect::<Vec<_>>();
+        if passed.is_empty() {
+            continue;
+        }
+        let mut lines: Vec<(TextStyle, String)> = Vec::new();
+        for item in &passed {
+            let place = item
+                .repo
+                .as_ref()
+                .map_or_else(String::new, |repo| format!("{repo} · "));
+            lines.push((
+                Style::ok,
+                format!(
+                    "{} {place}{}",
+                    style.ok_icon(),
+                    style.message(&item.message)
+                ),
+            ));
+        }
+        findings.push(Finding {
+            group: format!("{} Passed", style.ok_icon()),
+            mark: (Style::ok, style.ok_icon().into()),
+            label: format!("{} · {}", audit.name, super::plural(passed.len(), "check")),
+            panes: vec![Pane {
+                title: audit.name.clone(),
+                lines,
+            }],
+            buttons: vec![Button::new("c", "Check again", again)],
+        });
+    }
+    if findings.is_empty() {
+        findings.push(Finding {
+            group: format!("{} Passed", style.ok_icon()),
+            mark: (Style::ok, style.ok_icon().into()),
+            label: "Nothing to report".into(),
+            panes: vec![Pane {
+                title: "Check complete".into(),
+                lines: vec![(Style::ok, "No diagnostics for this selection.".into())],
+            }],
+            buttons: vec![Button::new("c", "Check again", again)],
+        });
+    }
+    let summary = if let Some((tone, _)) = totals.first() {
+        let counts = totals
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>()
+            .join("   ");
+        (*tone, format!("{counts}   {scope}"))
+    } else {
+        (
+            Style::ok as TextStyle,
+            format!("{} all in place   {scope}", style.ok_icon()),
+        )
+    };
+    let choice = browser.findings(&summary, &findings, style)?;
+    Ok(choice.map(|index| actions.swap_remove(index)))
+}
+
+fn browse_total(audits: &[Audit], status: &str) -> usize {
+    audits
+        .iter()
+        .flat_map(|audit| &audit.items)
+        .filter(|item| item.status == status)
+        .count()
 }
 
 pub(crate) fn json_problems(audits: &[Audit], style: &Style, verbose: bool, width: usize) {

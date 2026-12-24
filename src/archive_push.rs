@@ -225,7 +225,7 @@ pub(crate) fn retry_push(
 ) -> Result<PushResult> {
     let changed = || {
         crate::Error::fail(
-            "The archive branch, commits or push destination changed. Use Review archive changes.",
+            "The archive branch, commits or push destination changed. Open Review archive.",
         )
     };
     let target = push_target(dir, expected.is_some())

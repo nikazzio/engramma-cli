@@ -475,13 +475,14 @@ pub(crate) fn run(
     run_selected(explicit, None, words, args, config, style, non_interactive).map(|_| ())
 }
 
+/// Returns whether the user applied the sync.
 pub(crate) fn app_preview(
     archive: &Path,
     names: Vec<&str>,
     repo: Option<&str>,
     config: &Config,
     style: &Style,
-) -> Result<()> {
+) -> Result<bool> {
     let _scope = crate::picker::scope("Sync", names.first().copied(), repo);
     let mut updated_preview = false;
     loop {
@@ -503,7 +504,7 @@ pub(crate) fn app_preview(
             false,
         )?;
         let SelectionOutcome::Confirmed(work) = selection else {
-            return Ok(());
+            return Ok(false);
         };
         let result = run_selected(
             None,
@@ -520,7 +521,7 @@ pub(crate) fn app_preview(
             false,
         )?;
         if !matches!(result, SelectionOutcome::Changed) {
-            return Ok(());
+            return Ok(true);
         }
         updated_preview = true;
     }

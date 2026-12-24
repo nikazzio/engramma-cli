@@ -8,22 +8,18 @@ Open the dashboard by default. From a registered checkout, open its workspace wi
 
 Build typed checkout states once per dashboard visit. Run local Git validation and status reads on a worker and share each result across the repository, workspace and overview. Discard results from previous visits. Press r for a fresh local scan. Full workstation diagnostics and remote refresh remain explicit. Filter across closed branches and reveal the selected child on clearing the filter.
 
-## First increment
+## Dashboard
 
-The dashboard answers two questions at a glance. What is pending in the archive? Which projects are available here? Show the last known archive state, counts of present and registered workspaces, and clone counts. Opening the dashboard or moving the selection must never fetch, clone, push, apply settings or mark a review as read.
+    Archive                      Review, save, send, refresh
+    All local workspaces         Sync or check everything here
+    studio                       Workspace scope
+      catalog-api                Single repository scope
+    Check this computer          Workstation diagnostics
+    Run history, Settings, Search & notes, Help
 
-    Dashboard
-      All local workspaces       Check or preview sync
-      studio                     Expand or target all repositories
-        catalog-api              Single repository scope
-        web-app
-      Check this computer        Workstation diagnostics
-      Run history
-      Search & notes
-      Settings
-      Help
+The tall header names this computer, the archive folder, the remote and the counts between them. It is shared by every screen and needs 24 rows and 76 columns. A panel never repeats facts already in the header.
 
-Keep the workspace archive preview in the contextual panel. Press a on the workspace to review all changes. Reserve child rows for repositories. Show absent workspaces explicitly. Exclude them from the default local scope. Keep workstation configuration separate from workspace sync. The combined local check includes the computer. State this difference in the action labels.
+Opening the dashboard or moving the selection must never fetch, clone, push, apply settings or mark a review as read. Show absent workspaces explicitly and exclude them from the local scope.
 
 Resolve the current Git root once. Compare the canonical checkout location with registered destinations including workstation path overrides. Require a valid origin and one unambiguous owner. Fall back to the dashboard for unregistered nested repositories, unrelated clones, missing origins and ambiguous paths. Never infer ownership from a folder name or remote URL alone.
 
@@ -31,22 +27,27 @@ Resolve the current Git root once. Compare the canonical checkout location with 
 
 The breadcrumb identifies the screen. A separate line shows the operation target throughout the workspace, preview, confirmation and results. Budget space for each name independently in narrow terminals. Highlight the current screen using the existing focus role. Keep explicit workspace and repository labels when color is off.
 
-- Left returns to the parent and stops at the dashboard. Esc on the dashboard asks for a second Esc before quitting. Any other key cancels the exit.
-- Up and Down change focus. Enter or Right opens the selected workspace or the actions for a target. Show the selected target and consequences before writes.
-- On a target, C runs local diagnostics. S opens the sync preview. Both use the same Rust operations as the CLI. Never evaluate text from a diagnostic as a shell command.
+- Left returns to the parent and stops at the dashboard. Esc on the dashboard asks for a second Esc before quitting.
+- Up and Down move. Right and Left open and close a branch. Enter moves the focus to the buttons of the selected row, and a second Enter runs one.
+- Every button also has a shortcut: `s` sync, `c` check, `a` archive, `f` refresh. The suggested button states its reason. Never evaluate text from a diagnostic as a shell command.
+- Use one vocabulary. Save is a commit on this computer. Send is a push. Refresh is a fetch. Show the Git word beside the plain one before a write.
+- Use one set of symbols for repositories and archive: changed, to send, to receive, attention, absent, clean.
 - Slash enters filter mode. While editing, letters are text. Esc clears the filter before leaving the screen. Keep the selection when returning from a report.
 - Show a persistent shortcut bar. Keep the right pane aligned through dashboard, workspace, target actions and report lists at 76 columns or wider. Stack the context below the list on narrower boards with at least 17 rows. Give full details and confirmations the whole width. Compact screens retain the current target, status, range and shortcuts. Color is supplementary to labels and the selection marker.
 - Confirm writes explicitly. Keep the existing confirmation if archive reception changes the reviewed selection. After an interrupted operation, show what completed and which actions are safe to retry.
 
-## Report actions
+## Confirmations and reports
 
-Check links missing checkouts to scoped previews, unsaved workspaces to archive review and matching failed pushes to a recorded retry. Refresh the original report on return. Sync keeps its primary shortcut visible during filtering. Ctrl+R acts on the original scope. Confirmations start on Cancel and ignore typed filter text.
+Show the effects of a write as numbered steps on one screen. The focus starts on Cancel and typed text has no effect. Hide the apply button when the steps do not fit or the sync is blocked.
+
+Check lists one row per finding. Its panel separates executable actions from manual steps. Repeat the check after an action or a sync and report the recorded outcomes.
+
+Bind a save to the reviewed contents. Compare a listing built in a temporary index under the archive lock, then compare the commit before sending it.
 
 ## Follow-up increments
 
-1. Bring the direct Sync and Check pickers onto the same target list. Keep the CLI selection and scripting contracts stable. Add one archive overview with local, incoming and outgoing changes, conflicts and delivery status.
-2. Label external requirements explicitly and keep CLI equivalents in help.
-3. Add recent runs and attention counts from local evidence with freshness labels. Introduce a searchable command palette backed by the same operations. Refresh recordings after interaction review.
+1. Bring Sync results and Run history onto the shared panels and buttons.
+2. Add recent runs and attention counts from local evidence with freshness labels. Introduce a searchable command palette backed by the same operations. Refresh recordings after interaction review.
 
 ## Acceptance
 

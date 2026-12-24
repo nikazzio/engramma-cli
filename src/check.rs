@@ -21,7 +21,7 @@ pub(crate) fn app_report(
 ) -> Result<()> {
     loop {
         // Finish the check (including its log and terminal guard) before starting sync.
-        match run_once(explicit, words, config, style, false, false) {
+        match run_once(explicit, words, config, style, false, false, false) {
             Ok(Some((archive, action))) => match action {
                 CheckAction::Preview { workspace, repo } => crate::project_sync::app_preview(
                     &archive,
@@ -29,11 +29,29 @@ pub(crate) fn app_report(
                     repo.as_deref(),
                     config,
                     style,
-                )?,
+                )
+                .map(|_| ())?,
+                CheckAction::Again => {}
                 CheckAction::Review(workspace) => {
                     crate::review::app(&archive, Some((&workspace, None)), config, style)?
                 }
                 CheckAction::Retry(run) => {
+                    let effect = crate::picker::Pane {
+                        title: format!("Send the commits of run {}", run.id()),
+                        lines: vec![(
+                            Style::text,
+                            "Pushes the recorded commits only. Later edits stay on this computer."
+                                .into(),
+                        )],
+                    };
+                    if !crate::picker::plan::confirm(
+                        "Send commits",
+                        &[effect],
+                        "Send recorded commits",
+                        style,
+                    )? {
+                        continue;
+                    }
                     crate::log::show_retry_result(run.send(&archive, config, style), style)?
                 }
             },
@@ -41,6 +59,25 @@ pub(crate) fn app_report(
             Err(error) if error.code == 1 && error.message.is_empty() => return Ok(()),
             Err(error) => return Err(error),
         }
+    }
+}
+
+/// Repeats the check for the synced target and reports the outcome in one line.
+pub(crate) fn after_sync(
+    explicit: Option<&str>,
+    workspace: Option<&str>,
+    repo: Option<&str>,
+    config: &Config,
+    style: &Style,
+) -> Result<crate::picker::Line> {
+    let mut words = workspace.into_iter().collect::<Vec<_>>();
+    if let Some(repo) = repo {
+        words.extend(["--repo", repo]);
+    }
+    words.push("--browse");
+    match run_once(explicit, &words, config, style, false, false, true) {
+        Err(error) if error.code != 1 || !error.message.is_empty() => Err(error),
+        _ => Ok(crate::log::LastRuns::read().after_sync(style)),
     }
 }
 
@@ -69,7 +106,16 @@ pub(crate) fn run(
     json_output: bool,
     non_interactive: bool,
 ) -> Result<()> {
-    run_once(explicit, args, config, style, json_output, non_interactive).map(|_| ())
+    run_once(
+        explicit,
+        args,
+        config,
+        style,
+        json_output,
+        non_interactive,
+        false,
+    )
+    .map(|_| ())
 }
 
 fn run_once(
@@ -79,6 +125,8 @@ fn run_once(
     style: &Style,
     json_output: bool,
     non_interactive: bool,
+    // Records the outcome without opening the report.
+    unattended: bool,
 ) -> Result<Option<(std::path::PathBuf, CheckAction)>> {
     let explicit_browse = args.contains(&"--browse");
     let select = args.contains(&"--select");
@@ -606,18 +654,28 @@ fn run_once(
         audits.extend(group_audits);
         if let Some(browser) = browser {
             cancel.check()?;
-            let browse_result = crate::report::browse_findings(
-                browser,
-                &audits,
-                &format!("{source} · {scope}"),
-                CheckTargets {
-                    missing: &missing,
-                    workspaces: &names,
-                    actions,
-                },
-                verbose,
-                style,
-            );
+            let targets = CheckTargets {
+                missing: &missing,
+                workspaces: &names,
+                repo,
+                actions,
+            };
+            let scope_label = format!("{source} · {scope}");
+            let browse_result = if unattended {
+                drop(browser);
+                Ok(None)
+            } else if crate::picker::in_app() {
+                crate::report::check_findings(browser, &audits, &scope_label, targets, style)
+            } else {
+                crate::report::browse_findings(
+                    browser,
+                    &audits,
+                    &scope_label,
+                    targets,
+                    verbose,
+                    style,
+                )
+            };
             let mut memory = crate::memory_report::MemoryReport::default();
             for observation in audits.iter().flat_map(|audit| &audit.memory) {
                 memory.observe(observation, &mut log);

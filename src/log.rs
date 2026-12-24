@@ -293,6 +293,28 @@ impl LastRuns {
         Self(runs.collect())
     }
 
+    /// Outcome of the most recent sync and of the check that followed it.
+    pub(crate) fn after_sync(&self, style: &Style) -> picker::Line {
+        let mut attention = false;
+        let outcomes = ["sync", "check"]
+            .iter()
+            .filter_map(|command| {
+                let run = self.0.iter().find(|run| run.command == *command)?;
+                attention |= run.attention;
+                Some(format!("{command} {}", run.outcome))
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if attention {
+            (
+                Style::warn,
+                format!("{} Last {outcomes}", style.warning_icon()),
+            )
+        } else {
+            (Style::ok, format!("{} Last {outcomes}", style.ok_icon()))
+        }
+    }
+
     pub(crate) fn line(
         &self,
         command: &str,

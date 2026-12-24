@@ -1,7 +1,7 @@
 //! Archive review: files on the left, the selected difference and its buttons on the right.
 use super::{
     Button, Header, Key, Line, Terminal, button, draw, fit,
-    layout::{beside, pane_widths},
+    layout::{beside, painted, pane_widths},
     wait_for_key,
 };
 use crate::{Result, style::Style};
@@ -196,20 +196,6 @@ fn render(diff: &[Diff], width: usize, style: &Style) -> Vec<String> {
     rows
 }
 
-fn painted(line: &[Line], columns: usize, style: &Style) -> String {
-    let mut room = columns;
-    let mut row = String::new();
-    for (tone, text) in line {
-        let text = fit(text, room);
-        room -= text.width();
-        row.push_str(&tone(style, &text));
-        if room == 0 {
-            break;
-        }
-    }
-    row
-}
-
 pub(crate) struct Review<'a, A> {
     pub(crate) flow: &'a dyn Fn(usize) -> Vec<Vec<Line>>,
     pub(crate) items: &'a [Item],
@@ -239,8 +225,7 @@ pub(crate) fn review<A: Copy>(
         let columns = width.saturating_sub(1);
         let buttons = (view.buttons)(*cursor);
         let mut rows = header.title_rows(height, columns, style);
-        rows.truncate(1);
-        if height >= 9 {
+        if height >= 9 && !header.tall(height, columns) {
             rows.extend(
                 (view.flow)(columns)
                     .iter()
@@ -248,7 +233,9 @@ pub(crate) fn review<A: Copy>(
             );
         }
         if let Some((tone, text)) = &notice {
-            rows.truncate(rows.len().max(2) - 1);
+            if !header.tall(height, columns) {
+                rows.truncate(rows.len().max(2) - 1);
+            }
             rows.push(tone(style, &fit(text, columns)));
         }
         if height >= 7 {

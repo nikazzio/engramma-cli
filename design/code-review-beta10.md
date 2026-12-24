@@ -5,7 +5,7 @@ Scope — local Rust tree, with a closer reading of dashboard navigation, Check,
 ## Before release
 
 - **Delivery target consistency (fixed locally).** Archive review compared HEAD and upstream when retrying a push. A changed push URL could redirect the reviewed commits. Review now captures the existing push fingerprint and Save passes it to the final delivery check. A regression test changes only the push URL and verifies that neither bare repository advances. Keep the explicit CLI push-only operation separate from a recorded retry.
-- **Review granularity (open).** In `src/review.rs`, `archive_changes` stores porcelain status for workspace files. The check in `src/save.rs` can miss a second edit to an already modified file with identical status. The review currently describes paths and states. If confirmation must cover exact contents, add a test that edits the same path during confirmation, then compare the staged content against a reviewed snapshot before committing. Preserve newer edits on mismatch.
+- **Review granularity (fixed).** The review records the exact contents of the area. A save compares them under the archive lock, and compares the commit again before the push. Newer edits stay local.
 
 ## Recommended sequence
 

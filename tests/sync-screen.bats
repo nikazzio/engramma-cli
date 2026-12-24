@@ -148,7 +148,7 @@ teardown() {
 
 	run_in_terminal 110 'aw\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Save and send demo"*"Save demo and send the archive"*"Archive push confirmed"* ]]
+	[[ "$output" == *"1. Save on this computer · commit 1 file"*"2. Send to remote · push 1 commit"*"Save demo and send to remote"*"Saved on this computer and sent to remote"* ]]
 	[ ! -e "$WORKSPACE" ]
 	git -C "$TEST_ROOT/archive.git" show HEAD:workspaces/demo/repo-notes/alpha.md | grep -q "Send this note"
 }
@@ -169,7 +169,7 @@ teardown() {
 
 	run_in_terminal 110 'ap\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Send 1 commit"*"Send the archive"*"Archive push confirmed"* ]]
+	[[ "$output" == *"Send 1 saved commit"*"Send to remote · push 1 commit"*"Sent to remote."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	grep -q "Keep this edit local" "$NOTES/repo-notes/alpha.md"
@@ -295,4 +295,71 @@ GIT
 	[[ "$output" == *"push destination changed"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
 	[ "$(git -C "$OTHER" rev-parse HEAD)" = "$initial" ]
+}
+
+review_archive() {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	echo "Reviewed text" >>"$NOTES/repo-notes/alpha.md"
+	initial="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+}
+
+@test "saving stops when a reviewed file is edited again with the same Git status" {
+	review_archive
+	export TEST_ROOT NOTES
+	# Edit while the confirmation is open, then confirm.
+	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
+		{ printf "aw"; for ((i=0; i<200; i++)); do
+			if grep -q "1. Save on this computer" "$TEST_ROOT/frame" 2>/dev/null; then
+				echo "Unseen text" >>"$NOTES/repo-notes/alpha.md"
+				printf "\033[B\n\033[D\033\033"
+				break
+			fi
+			sleep 0.05
+		done; } | timeout 15 script -qefc "stty rows 34 cols 140; \"$SYNC\" --color never app" "$TEST_ROOT/frame"
+	'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Files changed after you opened the review. Nothing was saved or sent."*"Unseen text"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$initial" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
+	grep -q "Unseen text" "$NOTES/repo-notes/alpha.md"
+}
+
+@test "an edit made while committing is never sent" {
+	review_archive
+	export REAL_GIT="$(command -v git)" NOTES
+	mkdir "$TEST_ROOT/shim"
+	cat >"$TEST_ROOT/shim/git" <<'GIT'
+#!/usr/bin/env bash
+[[ " $* " == *" commit -q "* ]] && echo "Late text" >>"$NOTES/repo-notes/alpha.md"
+exec "$REAL_GIT" "$@"
+GIT
+	chmod +x "$TEST_ROOT/shim/git"
+	export PATH="$TEST_ROOT/shim:$PATH"
+	run_in_terminal 160 'aw\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Saved on this computer, not sent"*"A file changed while saving."*"To send · 1"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
+	git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/repo-notes/alpha.md | grep -q "Late text"
+}
+
+@test "saving on this computer leaves the remote and the archive objects untouched until confirmed" {
+	review_archive
+	local objects
+	objects="$(find "$ENGRAMMA_DIR/.git/objects" -type f | sort)"
+	run_in_terminal 120 'a\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[ "$(find "$ENGRAMMA_DIR/.git/objects" -type f | sort)" = "$objects" ]
+	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+
+	run_in_terminal 120 'al\033[B\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Nothing is sent to"*"Saved on this computer. Not sent to"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 1 ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
 }

@@ -7,7 +7,8 @@ pub(crate) struct Button<A> {
     pub(crate) key: &'static str,
     pub(crate) label: String,
     pub(crate) action: A,
-    pub(crate) recommended: bool,
+    /// Why this is the suggested next step.
+    pub(crate) reason: Option<String>,
 }
 
 impl<A> Button<A> {
@@ -16,15 +17,20 @@ impl<A> Button<A> {
             key,
             label: label.into(),
             action,
-            recommended: false,
+            reason: None,
         }
+    }
+
+    pub(crate) fn suggested(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
     }
 }
 
 pub(super) fn first<A>(buttons: &[Button<A>]) -> usize {
     buttons
         .iter()
-        .position(|button| button.recommended)
+        .position(|button| button.reason.is_some())
         .unwrap_or(0)
 }
 
@@ -84,11 +90,11 @@ pub(super) fn rows<A>(
                 ),
                 width,
             );
-            let note = if button.recommended && text.width() + 13 <= width {
-                style.ok("  recommended")
-            } else {
-                String::new()
-            };
+            let note = button.reason.as_ref().map_or_else(String::new, |reason| {
+                let arrow = if style.ascii_icons() { "<-" } else { "←" };
+                let note = format!(" {arrow} {reason}");
+                style.ok(&fit(&note, width.saturating_sub(text.width())))
+            });
             let tone: TextStyle = if focused {
                 Style::focus
             } else {
@@ -104,10 +110,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn focus_starts_on_the_recommended_button_and_stays_in_range() {
+    fn focus_starts_on_the_suggested_button_and_stays_in_range() {
         let mut buttons = [Button::new("c", "Check", 1), Button::new("s", "Sync", 2)];
         assert_eq!(first(&buttons), 0);
-        buttons[1].recommended = true;
+        buttons[1].reason = Some("not cloned yet".into());
         assert_eq!(first(&buttons), 1);
         assert_eq!(moved(1, 2, &Key::Down), 1);
         assert_eq!(moved(0, 2, &Key::Up), 0);

@@ -137,6 +137,8 @@ pub(crate) struct ArchiveChanges {
     local: Vec<u8>,
     history: Option<ArchiveHistory>,
     head: Option<Vec<u8>>,
+    /// What a save would commit for the area. Set only when the user reviews it.
+    contents: Option<Vec<u8>>,
     pub(crate) push_stamp: Option<String>,
 }
 
@@ -200,7 +202,116 @@ pub(crate) fn archive_changes(
             .and_then(|_| crate::archive_push::retry_stamp(dir).ok()),
         history,
         head: git.probe(&["rev-parse", "HEAD"])?,
+        contents: None,
     })
+}
+
+/// Archive state with the exact contents shown to the user. Git status alone
+/// stays the same when a modified file is edited again.
+pub(crate) fn snapshot(dir: &Path, area: &str, agents: &AgentProfile) -> Result<ArchiveChanges> {
+    let mut changes = archive_changes(dir, area, agents)?;
+    changes.contents = Some(contents(dir, area, agents)?);
+    Ok(changes)
+}
+
+fn area_paths(area: &str) -> Vec<String> {
+    if area == "global" {
+        vec!["global".into(), "skills".into()]
+    } else {
+        vec![format!("workspaces/{area}")]
+    }
+}
+
+/// Stages the area in a temporary index and lists the resulting files. Git
+/// applies the same filters as a real save. The archive repository stays as it is.
+fn contents(dir: &Path, area: &str, agents: &AgentProfile) -> Result<Vec<u8>> {
+    let git = Repository::new(dir);
+    let git_path = |name: &str| -> Result<std::path::PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        let output = git.read(&["rev-parse", "--path-format=absolute", "--git-path", name])?;
+        Ok(std::ffi::OsStr::from_bytes(output.strip_suffix(b"\n").unwrap_or(&output)).into())
+    };
+    let scratch = tempfile::Builder::new()
+        .prefix("engramma-review-")
+        .tempdir()?;
+    let index = scratch.path().join("index");
+    let original = git_path("index")?;
+    if original.exists() {
+        std::fs::copy(original, &index)?;
+    }
+    let objects = scratch.path().join("objects");
+    std::fs::create_dir(&objects)?;
+    let run = |args: &[&str]| -> Result<Vec<u8>> {
+        let output = git
+            .command(args)
+            .env("GIT_INDEX_FILE", &index)
+            .env("GIT_OBJECT_DIRECTORY", &objects)
+            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_path("objects")?)
+            .output()?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(Error::fail(
+                "The files to save could not be read. Run Check for details.",
+            ))
+        }
+    };
+    let excluded = format!(":(exclude,literal)workspaces/{area}/memory");
+    for path in area_paths(area) {
+        // Git rejects a path that matches no file.
+        if run(&[
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            &path,
+        ])?
+        .is_empty()
+        {
+            continue;
+        }
+        let mut args = vec!["add", "-A", "--", &path];
+        if area != "global" && !agents.claude_memory {
+            args.push(&excluded);
+        }
+        run(&args)?;
+    }
+    let tree = run(&["write-tree"])?;
+    let files = run(&["ls-tree", "-r", "-z", String::from_utf8_lossy(&tree).trim()])?;
+    Ok(area_entries(&files, area, agents))
+}
+
+fn area_entries(listing: &[u8], area: &str, agents: &AgentProfile) -> Vec<u8> {
+    let memory = format!("workspaces/{area}/memory/");
+    let roots = area_paths(area)
+        .into_iter()
+        .map(|path| format!("{path}/"))
+        .collect::<Vec<_>>();
+    listing
+        .split_inclusive(|byte| *byte == 0)
+        .filter(|record| {
+            let path = record
+                .iter()
+                .position(|byte| *byte == b'\t')
+                .map_or(&[][..], |tab| &record[tab + 1..]);
+            roots.iter().any(|root| path.starts_with(root.as_bytes()))
+                && (agents.claude_memory || !path.starts_with(memory.as_bytes()))
+        })
+        .flatten()
+        .copied()
+        .collect()
+}
+
+/// An editor can still write between the last comparison and the commit.
+pub(crate) fn committed_as_reviewed(
+    dir: &Path,
+    area: &str,
+    agents: &AgentProfile,
+    changes: &ArchiveChanges,
+) -> Result<bool> {
+    let listing = Repository::new(dir).read(&["ls-tree", "-r", "-z", "HEAD"])?;
+    Ok(changes.contents.as_deref() == Some(area_entries(&listing, area, agents).as_slice()))
 }
 
 pub(crate) fn diff(
@@ -274,6 +385,7 @@ pub(crate) fn diff(
 
 #[derive(Clone, Copy)]
 enum Action {
+    SaveAndSend,
     Save,
     Send,
     Refresh,
@@ -336,6 +448,16 @@ pub(crate) fn app(
     let mut notice = None;
     loop {
         let profile = crate::profile::ComputerProfile::load(archive, config, style)?;
+        // Take the snapshots before listing the files. Whatever changes from here
+        // on makes the save stop, so nothing unseen can be committed.
+        let snapshots = Overview::load(archive, profile.agents.claude_memory)?
+            .local
+            .iter()
+            .filter(|(area, files)| {
+                area.as_str() != OTHER && files.iter().all(|file| file.change != Change::Unmerged)
+            })
+            .map(|(area, _)| Ok((area.clone(), snapshot(archive, area, &profile.agents)?)))
+            .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
         let overview = Overview::load(archive, profile.agents.claude_memory)?;
         let both = overview.both_sides();
         let mut entries = Vec::new();
@@ -436,22 +558,9 @@ pub(crate) fn app(
                 .unwrap_or_default()
         });
 
-        // Keep what is on screen. Saving stops when the archive no longer matches it.
-        let snapshots = overview
-            .local
-            .iter()
-            .filter(|(area, files)| {
-                area.as_str() != OTHER && files.iter().all(|file| file.change != Change::Unmerged)
-            })
-            .map(|(area, _)| {
-                Ok((
-                    area.as_str(),
-                    archive_changes(archive, area, &profile.agents)?,
-                ))
-            })
-            .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
         let branch_snapshot = archive_changes(archive, "global", &profile.agents)?;
         // A diverged branch cannot be sent. Saving still protects the files.
+        let host = overview.host();
         let sends = overview.branch.is_some() && !overview.diverged();
         let can_send = overview
             .branch
@@ -463,21 +572,44 @@ pub(crate) fn app(
             if let Some(entry) = entries.get(index)
                 && snapshots.contains_key(entry.area.as_str())
             {
-                let verb = if sends { "Save and send" } else { "Save" };
-                let mut button = Button::new("w", format!("{verb} {}", entry.area), Action::Save);
-                button.recommended = true;
-                buttons.push(button);
+                let area = &entry.area;
+                if sends {
+                    buttons.push(
+                        Button::new(
+                            "w",
+                            format!("Save {area} and send to {host}"),
+                            Action::SaveAndSend,
+                        )
+                        .suggested("only here for now"),
+                    );
+                }
+                let local = Button::new(
+                    "l",
+                    format!("Save {area} on this computer only"),
+                    Action::Save,
+                );
+                buttons.push(if sends {
+                    local
+                } else {
+                    local.suggested("not saved yet")
+                });
             }
             if let Some(branch) = can_send {
-                let label = format!("Send {}", crate::report::plural(branch.ahead, "commit"));
-                let mut button = Button::new("p", label, Action::Send);
-                button.recommended = buttons.is_empty();
-                buttons.push(button);
+                let label = format!(
+                    "Send {} to {host}",
+                    crate::report::plural(branch.ahead, "saved commit")
+                );
+                let send = Button::new("p", label, Action::Send);
+                buttons.push(if buttons.is_empty() {
+                    send.suggested(format!("not on {host} yet"))
+                } else {
+                    send
+                });
             }
             if overview.branch.is_some() {
                 buttons.push(Button::new(
                     "f",
-                    format!("Refresh from {}", overview.host()),
+                    format!("Refresh state from {host}"),
                     Action::Refresh,
                 ));
             }
@@ -503,43 +635,42 @@ pub(crate) fn app(
                 notice = Some(refresh(archive, config, overview.host(), style)?);
                 continue;
             }
-            Action::Save => {
+            Action::SaveAndSend | Action::Save => {
+                let send = matches!(action, Action::SaveAndSend);
                 let area = &entries[index].area;
-                let snapshot = &snapshots[area.as_str()];
                 let files = overview.area_files(area);
-                let mut panes = vec![Pane {
-                    title: format!("Save {}", crate::report::plural(files.len(), "file")),
-                    lines: files
-                        .iter()
-                        .map(|file| {
-                            (
-                                file.change.tone(),
-                                format!("{} {}", file.change.mark(), file.path),
-                            )
-                        })
-                        .collect(),
-                }];
-                let mut label = format!("Save {area}");
-                if let Some(branch) = overview.branch.as_ref().filter(|_| sends) {
-                    label = format!("Save {area} and send the archive");
-                    panes.insert(0, sending(&overview, branch.ahead + 1));
+                let mut panes = vec![saving(files)];
+                let mut label = format!("Save {area} on this computer only");
+                if send {
+                    let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
+                    panes.push(sending("2. ", &overview, ahead + 1));
+                    label = format!("Save {area} and send to {host}");
+                } else {
+                    panes.push(Pane {
+                        title: format!("Nothing is sent to {host}"),
+                        lines: vec![(
+                            Style::text,
+                            "The commit stays on this computer until you send it.".into(),
+                        )],
+                    });
                 }
-                let title = if sends { "Save and send" } else { "Save" };
+                let title = if send { "Save and send" } else { "Save here" };
                 if !plan::confirm(title, &panes, &label, style)? {
                     continue;
                 }
-                if sends {
-                    crate::save::reviewed_workspace(archive, area, snapshot, config, style)
+                let save = if send {
+                    crate::save::reviewed_workspace
                 } else {
-                    crate::save::reviewed_locally(archive, area, snapshot, config, style)
-                }
+                    crate::save::reviewed_locally
+                };
+                save(archive, area, &snapshots[area.as_str()], config, style)
             }
             Action::Send => {
                 let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
                 if !plan::confirm(
                     "Send commits",
-                    &[sending(&overview, ahead)],
-                    "Send the archive",
+                    &[sending("", &overview, ahead)],
+                    &format!("Send to {host}"),
                     style,
                 )? {
                     continue;
@@ -547,43 +678,77 @@ pub(crate) fn app(
                 crate::save::retry_push(archive, config, style, Some(("global", &branch_snapshot)))
             }
         };
+        let committed = !matches!(action, Action::Send)
+            && Repository::new(archive).probe(&["rev-parse", "HEAD"])? != branch_snapshot.head;
         notice = Some(match outcome {
             Err(error) if error.code == 130 => return Err(error),
-            Err(error) => (
-                Style::warn,
-                format!(
-                    "{} {}",
-                    style.warning_icon(),
-                    crate::log::sanitize(&error.message)
-                        .trim()
-                        .trim_start_matches("✗ ")
-                ),
-            ),
-            Ok(()) if sends => (
-                Style::ok,
-                format!(
-                    "{} Archive push confirmed. Sync your other computer to receive it.",
-                    style.ok_icon()
-                ),
-            ),
+            Err(error) => {
+                let reason = crate::log::sanitize(&error.message);
+                let reason = reason.trim().trim_start_matches("✗ ");
+                (
+                    Style::warn,
+                    if committed {
+                        format!(
+                            "{} Saved on this computer, not sent to {host}. {reason}",
+                            style.warning_icon()
+                        )
+                    } else {
+                        format!("{} {reason}", style.warning_icon())
+                    },
+                )
+            }
             Ok(()) => (
                 Style::ok,
-                format!("{} Saved on this computer.", style.ok_icon()),
+                match action {
+                    Action::SaveAndSend => format!(
+                        "{} Saved on this computer and sent to {host}.",
+                        style.ok_icon()
+                    ),
+                    Action::Save => format!(
+                        "{} Saved on this computer. Not sent to {host}.",
+                        style.ok_icon()
+                    ),
+                    _ => format!("{} Sent to {host}.", style.ok_icon()),
+                },
             ),
         });
     }
 }
 
-fn sending(overview: &Overview, commits: usize) -> Pane {
-    let host = overview.host();
+fn saving(files: &[File]) -> Pane {
+    const SHOWN: usize = 8;
+    let mut lines = files
+        .iter()
+        .take(SHOWN)
+        .map(|file| {
+            (
+                file.change.tone(),
+                format!("{} {}", file.change.mark(), file.path),
+            )
+        })
+        .collect::<Vec<Line>>();
+    if files.len() > SHOWN {
+        lines.push((Style::dim, format!("+ {} more", files.len() - SHOWN)));
+    }
     Pane {
         title: format!(
-            "Send {} to {host}",
+            "1. Save on this computer · commit {}",
+            crate::report::plural(files.len(), "file")
+        ),
+        lines,
+    }
+}
+
+fn sending(step: &str, overview: &Overview, commits: usize) -> Pane {
+    Pane {
+        title: format!(
+            "{step}Send to {} · push {}",
+            overview.host(),
             crate::report::plural(commits, "commit")
         ),
         lines: vec![(
             Style::text,
-            "Sends the entire archive branch, including earlier commits from other workspaces."
+            "A push delivers the whole archive branch, including commits from other workspaces."
                 .into(),
         )],
     }
@@ -604,7 +769,10 @@ fn alignment_steps(archive: &Path, overview: &Overview) -> Vec<Diff> {
         lines.push(Diff::Note(format!("{step}. {text}")));
     };
     if overview.to_save() > 0 {
-        add("Save the files listed on the left.".into(), &mut lines);
+        add(
+            "Save the files listed on the left. They stay on this computer.".into(),
+            &mut lines,
+        );
     }
     add(
         format!("Place your commits after those on {}:", overview.host()),

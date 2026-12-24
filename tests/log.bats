@@ -150,10 +150,10 @@ failed_archive_run() {
 	"$SYNC" note demo alpha "Later note kept local"
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
-	run_in_terminal 110 '\033[B\033[B\033[B\nretry push\n\033[B\n\033[D\033[D\033\033' 'timeout 12 "$SYNC" --color never app check'
+	run_in_terminal 110 '\033[B\033[B\033[B\n/not pushed\n\n\033[B\n\033[D\033[D\033\033' 'timeout 12 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Retry push · $run_id"*"Confirm retry"*"Archive push confirmed"*"Check diagnostics"* ]]
-	[[ "${output##*Archive push confirmed}" != *"Retry push ·"* ]]
+	[[ "$output" == *"Send recorded commits"*"Send the commits of run $run_id"*"Archive push confirmed"*"Check results"* ]]
+	[[ "${output##*Archive push confirmed}" != *"Send recorded commits"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	[ ! -e "$logs/$run_id.retry" ]
@@ -165,8 +165,8 @@ failed_archive_run() {
 	git -C "$ENGRAMMA_DIR" config branch.main.pushRemote origin
 	run_in_terminal 110 '\033[B\033[B\033[B\n\033[D\033\033' 'timeout 9 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Check diagnostics"* ]]
-	[[ "$output" != *"Retry push ·"* ]]
+	[[ "$output" == *"Check results"* ]]
+	[[ "$output" != *"Send recorded commits"* ]]
 	[ -f "$logs/$run_id.retry" ]
 }
 
@@ -175,9 +175,9 @@ failed_archive_run() {
 	"$SYNC" note demo alpha "Review only"
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
-	run_in_terminal 110 '\033[B\033[B\033[B\nreview archive changes\n\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app check'
+	run_in_terminal 110 '\033[B\033[B\033[B\n/uncommitted\na\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Review archive changes · demo"*"To save · demo"*"Check diagnostics"* ]]
+	[[ "$output" == *"Review archive"*"To save · demo"*"Check results"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	[ -f "$logs/$run_id.retry" ]
 }

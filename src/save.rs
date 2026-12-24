@@ -135,7 +135,7 @@ pub(crate) fn run(
     let dir = archive::select(explicit)?;
     let _locked = archive::lock(&dir)?;
     let profile = ComputerProfile::load(&dir, config, style)?;
-    let outcome = run_in_archive(&dir, &args, &profile, config, style, plain, true);
+    let outcome = run_in_archive(&dir, &args, &profile, config, style, plain, true, None);
     outcome.map_err(|error| Error {
         message: String::new(),
         code: error.code,
@@ -245,14 +245,24 @@ fn reviewed(
 ) -> Result<()> {
     let _locked = archive::lock(dir)?;
     let profile = ComputerProfile::load(dir, config, style)?;
-    if &crate::review::archive_changes(dir, args.area, &profile.agents)? != changes {
+    if &crate::review::snapshot(dir, args.area, &profile.agents)? != changes {
         return Err(Error::fail(
-            "Archive changes differ from the preview. Review them again before saving.",
+            "Files changed after you opened the review. Nothing was saved or sent. Check them again below.",
         ));
     }
-    run_in_archive(dir, args, &profile, config, style, true, false)
+    run_in_archive(
+        dir,
+        args,
+        &profile,
+        config,
+        style,
+        true,
+        false,
+        Some(changes),
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_in_archive(
     dir: &Path,
     args: &Arguments<'_>,
@@ -261,6 +271,7 @@ fn run_in_archive(
     style: &Style,
     plain: bool,
     display_failure: bool,
+    reviewed: Option<&crate::review::ArchiveChanges>,
 ) -> Result<()> {
     crate::report::command_title(&format!("save {}", args.area), &config::short(dir), style);
     let mut log = RunLog::start(config);
@@ -273,7 +284,16 @@ fn run_in_archive(
         && config::variable("TERM").is_some_and(|term| term != "dumb")
         && config.get("progress") == "live"
         && config.get("courier") == "true";
-    let outcome = save(dir, args, profile, style, &mut log, &mut memory, courier);
+    let outcome = save(
+        dir,
+        args,
+        profile,
+        style,
+        &mut log,
+        &mut memory,
+        courier,
+        reviewed,
+    );
     log.line(&format!(
         "Engramma · save · result {}",
         outcome.as_ref().err().map_or(0, |error| error.code)
@@ -288,6 +308,7 @@ fn run_in_archive(
     outcome
 }
 
+#[allow(clippy::too_many_arguments)]
 fn save(
     dir: &Path,
     args: &Arguments<'_>,
@@ -296,6 +317,7 @@ fn save(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     courier: bool,
+    reviewed: Option<&crate::review::ArchiveChanges>,
 ) -> Result<()> {
     let area = args.area;
     let app = crate::picker::in_app();
@@ -307,7 +329,12 @@ fn save(
     }
     let (paths, default_message) = if area == "global" {
         let mut paths = vec!["global".to_owned()];
-        if dir.join("skills").is_dir() {
+        // A removed folder still has deletions to save.
+        if dir.join("skills").is_dir()
+            || Repository::new(dir)
+                .probe(&["ls-files", "--", "skills"])?
+                .is_some_and(|files| !files.is_empty())
+        {
             paths.push("skills".into());
         }
         (
@@ -407,6 +434,16 @@ fn save(
                 style.dim(&format!("· {message}"))
             );
         }
+    }
+    // The commit reads the files again. An edit made in between stays local and
+    // is listed for review instead of being sent.
+    if let Some(reviewed) = reviewed
+        && !crate::review::committed_as_reviewed(dir, area, &profile.agents, reviewed)?
+    {
+        log.line("   Git · committed files differ from the review; push suspended");
+        return Err(Error::fail(
+            "A file changed while saving. Review the new commit before sending it.",
+        ));
     }
     if args.commit_only {
         return Ok(());

@@ -114,6 +114,20 @@ impl ScanBrowser {
         }
     }
 
+    pub(crate) fn findings<A: Copy>(
+        mut self,
+        summary: &super::Line,
+        findings: &[super::Finding<A>],
+        style: &Style,
+    ) -> Result<Option<A>> {
+        self.finish_scan();
+        self.terminal.enable_raw_input()?;
+        match super::findings::show(&mut self.terminal, summary, findings, style) {
+            Err(error) if error.code == 130 => Ok(None),
+            result => result,
+        }
+    }
+
     pub(crate) fn inspect_links(
         mut self,
         view: InspectView<'_>,

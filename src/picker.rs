@@ -1,13 +1,16 @@
 //! Shared terminal controls. Each screen reserves its header and footer before paging the body.
+mod banner;
 pub(crate) mod board;
 mod button;
 pub(crate) mod changes;
+mod findings;
 mod layout;
 pub(crate) mod plan;
 mod scan;
 mod terminal;
 use crate::{Result, report, style::Style};
 pub(crate) use button::Button;
+pub(crate) use findings::Finding;
 pub(crate) use layout::Pane;
 use layout::{Header, MenuBody, fit};
 pub(crate) use scan::{ScanBrowser, ScanProgress};

@@ -70,15 +70,21 @@ pub(super) struct Header {
     pub(super) title: String,
     scope: String,
     overview: String,
+    banner: Option<super::banner::Banner>,
 }
 
 impl Header {
+    pub fn tall(&self, height: usize, columns: usize) -> bool {
+        self.banner.is_some() && super::banner::Banner::fits(height, columns)
+    }
+
     pub fn new(title: &str, scope: &str, overview: &str) -> Self {
         let mut header = Self {
             target: None,
             title: title.into(),
             scope: scope.into(),
             overview: overview.into(),
+            banner: super::banner::Banner::load(),
         };
         APP.with_borrow(|context| {
             let Some(context) = context else { return };
@@ -122,7 +128,14 @@ impl Header {
     /// Breadcrumb and target, for screens that draw their own facts below.
     pub fn title_rows(&self, height: usize, columns: usize, style: &Style) -> Vec<String> {
         let title = breadcrumb(&self.title, columns);
-        let mut rows = vec![if let Some(path) = title.strip_prefix("Engramma") {
+        let mut rows = Vec::new();
+        if let Some(banner) = &self.banner
+            && self.tall(height, columns)
+        {
+            rows.extend(banner.rows(height, columns, style));
+            rows.push(style.brand_rule(columns));
+        }
+        rows.push(if let Some(path) = title.strip_prefix("Engramma") {
             if let Some((parents, leaf)) = path.rsplit_once(" › ") {
                 format!(
                     "{}{}{}",
@@ -139,7 +152,7 @@ impl Header {
             }
         } else {
             style.title(&title)
-        }];
+        });
         if let Some((name, repo)) = &self.target
             && height >= 8
         {
@@ -226,6 +239,20 @@ pub(super) fn pane_widths(columns: usize) -> Option<(usize, usize)> {
     }
     let left = (columns / 2).min(60);
     Some((left, columns - left - 3))
+}
+
+pub(super) fn painted(line: &[super::Line], columns: usize, style: &Style) -> String {
+    let mut room = columns;
+    let mut row = String::new();
+    for (tone, text) in line {
+        let text = fit(text, room);
+        room -= text.width();
+        row.push_str(&tone(style, &text));
+        if room == 0 {
+            break;
+        }
+    }
+    row
 }
 
 #[derive(Clone)]

@@ -22,10 +22,24 @@ pub(crate) struct Row<T> {
     pub location: Option<(String, Option<String>)>,
     pub badges: Vec<Line>,
     pub panes: Vec<Pane>,
+    /// The tall header already shows the first panel.
+    pub in_header: bool,
     pub actions: Vec<Button<Action>>,
-    pub recommended: Option<Action>,
+    pub suggestion: Option<(Action, String)>,
     pub target: T,
     pub kind: Kind,
+}
+
+impl<T> Row<T> {
+    pub fn mark_suggestion(&mut self) {
+        for button in &mut self.actions {
+            button.reason = self
+                .suggestion
+                .as_ref()
+                .filter(|(action, _)| *action == button.action)
+                .map(|(_, reason)| reason.clone());
+        }
+    }
 }
 
 #[derive(Default)]
@@ -100,13 +114,18 @@ impl Diagnostic {
         badges
     }
 
-    fn recommended(&self, kind: Kind) -> Option<Action> {
+    fn suggestion(&self, kind: Kind) -> Option<(Action, String)> {
         if kind != Kind::Repository {
             None
         } else if self.warnings > 0 {
-            Some(Action::Check)
+            Some((Action::Check, "needs attention".into()))
         } else {
-            (self.behind > 0).then_some(Action::Sync)
+            (self.behind > 0).then(|| {
+                (
+                    Action::Sync,
+                    format!("{} to receive", report::plural(self.behind, "commit")),
+                )
+            })
         }
     }
 }
@@ -190,9 +209,9 @@ pub(crate) fn select<'a, T>(
                     let index = update.index;
                     Diagnostic::apply(&mut diagnostics, update);
                     let row = &mut items[index];
-                    let advice = diagnostics[index].recommended(row.kind).or(row.recommended);
-                    for button in &mut row.actions {
-                        button.recommended = Some(button.action) == advice;
+                    if let Some(suggestion) = diagnostics[index].suggestion(row.kind) {
+                        row.suggestion = Some(suggestion);
+                        row.mark_suggestion();
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -253,7 +272,7 @@ pub(crate) fn select<'a, T>(
         if height >= 7 {
             rows.push(style.brand_rule(columns));
         }
-        let show_legend = height >= 22 && columns >= 75;
+        let show_legend = height >= 26 && columns >= 75;
         let page = height
             .saturating_sub(rows.len() + 1 + below + if show_legend { 2 } else { 0 })
             .max(1);
@@ -356,7 +375,12 @@ pub(crate) fn select<'a, T>(
             };
             // Local Git facts follow the path, before notes and past runs.
             let mut panes = row.panes.clone();
-            if let Some(first) = panes.first_mut() {
+            if row.in_header && header.tall(height, columns) {
+                panes.remove(0);
+            }
+            if let Some(first) = panes.first_mut()
+                && !diagnostics[index].lines.is_empty()
+            {
                 first
                     .lines
                     .splice(1..1, diagnostics[index].lines.iter().cloned());

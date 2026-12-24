@@ -76,7 +76,7 @@ teardown() {
 	"$SYNC" sync demo >/dev/null
 	run_in_terminal 55 '\033[B\033[B\033[C\033[Bc\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Workspace  demo   /   Repo  alpha"*"Check diagnostics"*"1 repo"* ]]
+	[[ "$output" == *"Workspace  demo   /   Repo  alpha"*"Local check · demo/alpha"* ]]
 	[[ "$output" != *$'\e[38;'* ]]
 	[[ "$output" == *$'\e[?1049l'* ]]
 }
@@ -251,19 +251,19 @@ teardown() {
 }
 
 @test "Check opens a scoped sync preview and returns without writing when canceled" {
-	run_in_terminal 80 '\033[B\033[B\033[C\033[Bc\033[F\n\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" --color never app'
+	run_in_terminal 80 '\033[B\033[B\033[C\033[Bcs\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	local scope="Workspace  demo   /   Repo  alpha"
-	[[ "$output" == *"$scope"*"Check diagnostics"*"$scope"*"Preview sync · demo/alpha"*"Sync preview"*"$scope"*"Clone · demo/alpha"*"Check diagnostics"*"Preview sync · demo/alpha"* ]]
-	[[ "$output" != *"Preview sync · demo/beta"* ]]
+	[[ "$output" == *"$scope"*"Check results"*"Sync demo/alpha"*"← not"*"Sync preview"*"$scope"*"Clone · demo/alpha"*"Check results"*"Sync demo/alpha"* ]]
+	[[ "$output" != *"Sync demo/beta"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
 @test "Check rechecks after an explicitly confirmed checkout and keeps its target" {
-	run_in_terminal 100 '\033[B\033[B\033[C\033[Bc\033[F\n\033[B\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
+	run_in_terminal 100 '\033[B\033[B\033[C\033[Bcs\033[B\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Preview sync · demo/alpha"*"Workspace  demo   /   Repo  alpha"*"Apply sync to demo/alpha"*"Sync results"*"Check diagnostics"*"> alpha"* ]]
-	[[ "${output##*Sync results}" != *"Preview sync · demo/alpha"* ]]
+	[[ "$output" == *"Sync demo/alpha"*"Workspace  demo   /   Repo  alpha"*"Apply sync to demo/alpha"*"Sync results"*"Check results"*"> alpha"* ]]
+	[[ "${output##*Sync results}" != *"not cloned yet"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$WORKSPACE/beta" ]
 }
@@ -279,9 +279,9 @@ teardown() {
 }
 
 @test "Check offers a preview for an absent workspace without checking out its repos" {
-	run_in_terminal 110 '\033[Bc\033[F\n\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[Bc/not on this\n\n\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Preview sync · demo"*"Sync preview"*"Workspace  demo"*"Clone · demo/beta"*"Check diagnostics"* ]]
+	[[ "$output" == *"Not on this computer · 1"*"Sync demo"*"Sync preview"*"Workspace  demo"*"Clone · demo/beta"*"Check results"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
@@ -345,7 +345,7 @@ run_sync_keys() {
 @test "sample app opens isolated data with the archive and its difference ready to review" {
 	run_in_terminal 120 'a\033[D\033\033' 'stty rows 35; ENG_TEST_BINARY="$SYNC" timeout 25 bash "$TEST_PROGRAM_ROOT/scripts/sample-app.sh"'
 	[ "$status" -eq 0 ]
-	[[ "$(terminal_text)" == *"3 files to save here"*"1 commit to send"*"GitHub"*"To save · global"*"To save · studio"*"To send · 1"*"+ Run focused tests first."* ]]
+	[[ "$(terminal_text)" == *"3 to save"*"1 to send"*"GitHub"*"example/notes · main"*"To save · global"*"To save · studio"*"To send · 1"*"+ Run focused tests first."* ]]
 }
 
 @test "f refreshes the archive state and a failed refresh keeps the previous age" {
@@ -363,14 +363,15 @@ run_sync_keys() {
 
 	run_in_terminal 110 'f\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"0 commits to receive"*"Refreshed from remote"*"1 commit to receive"* ]]
+	[[ "$output" == *"0 to receive"*"1 to receive"*"Refreshed from remote"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 
 	touch -d '3 days ago' "$ENGRAMMA_DIR/.git/FETCH_HEAD"
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/missing.git"
 	run_in_terminal 110 'f\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "${output##*Refresh failed}" == *"1 commit to receive"*"3 days ago"* ]]
+	[[ "$output" == *"Refresh failed"*"Showing the previous state"* ]]
+	[[ "$output" == *"1 to receive"*"as of 3 days ago"* && "$output" != *"just now"* ]]
 }
 
 @test "a diverged archive explains the steps and saves without sending" {
@@ -390,7 +391,7 @@ run_sync_keys() {
 	local remote
 	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
 
-	run_in_terminal 110 'a\033[Bw\033[B\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
+	run_in_terminal 110 'a\033[Bl\033[B\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Diverged"*"How to align the archive"*"pull --rebase"*"rebase --abort"*"Changed here and on remote"*"[ Save demo"*"Saved on this computer."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]
