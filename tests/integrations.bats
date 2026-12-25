@@ -12,11 +12,7 @@ setup() {
 	chmod +x "$TEST_ROOT/bin/boost" "$TEST_ROOT/bin/codex" "$TEST_ROOT/bin/claude"
 	echo '{"hooks": {"PreToolUse": [{"hooks": [{"command": "~/.claude/hooks/boost-hook-claude.sh"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	echo '# Boost' >"$HOME/.codex/BOOST.md"
-	cat >"$SHARED/integrations.txt" <<'EOF'
-# <integration>   # how to install it
-boost              # curl boost.example/install | sh
-code-review-graph  # mise use -g code-review-graph
-EOF
+	archive_table integrations 'boost = { install = "curl boost.example/install | sh" }' 'code-review-graph = { install = "mise use -g code-review-graph" }'
 }
 
 teardown() {
@@ -33,21 +29,21 @@ teardown() {
 }
 
 @test "integrations is fine when every active one is in place" {
-	echo boost >"$SHARED/integrations.txt"
+	archive_table integrations 'boost = {}'
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"boost"* ]]
 }
 
 @test "an integration engramma does not know is a custom one, without checks" {
-	printf 'boost\nmade-up  hooks=made-up-hook  # install made-up\n' >"$SHARED/integrations.txt"
+	archive_table integrations 'boost = {}' 'made-up = { hooks = "made-up-hook", install = "install made-up" }'
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"made-up"*"custom"* ]]
 }
 
 @test "setup --integrations keeps only some integrations active on this computer" {
-	printf 'boost\ncode-review-graph\n' >"$SHARED/integrations.txt"
+	archive_table integrations 'boost = {}' 'code-review-graph = {}'
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes --integrations made-up
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"made-up: not in"* ]]
@@ -73,7 +69,7 @@ teardown() {
 }
 
 @test "without the list no integration is active, and none is checked" {
-	rm "$SHARED/integrations.txt"
+	archive_table integrations
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/bin/code-review-graph"
 	chmod +x "$TEST_ROOT/bin/code-review-graph"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
@@ -84,7 +80,7 @@ teardown() {
 }
 
 @test "integration markers line up with headers" {
-	echo boost >"$SHARED/integrations.txt"
+	archive_table integrations 'boost = {}'
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
 	[ "$status" -eq 0 ]
 	local columns
@@ -93,7 +89,7 @@ teardown() {
 }
 
 @test "plugin integrations require an enabled plugin in Claude settings" {
-	printf 'caveman\nrepomix\n' >"$SHARED/integrations.txt"
+	archive_table integrations 'caveman = {}' 'repomix = {}'
 	mkdir -p "$HOME/.codex/caveman" "$HOME/.codex/skills/repomix-explorer"
 	echo '{"enabledPlugins":{"caveman@example":false,"tools@repomix":false}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" integrations
@@ -104,7 +100,7 @@ teardown() {
 }
 
 @test "Claude integrations are inapplicable when its command is absent" {
-	printf 'repomix\n' >"$SHARED/integrations.txt"
+	archive_table integrations 'repomix = {}'
 	mkdir -p "$TEST_ROOT/without-claude"
 	ln -s "$(command -v sha256sum)" "$TEST_ROOT/without-claude/sha256sum"
 	PATH="$TEST_ROOT/without-claude" ENGRAMMA_ICONS=unicode run "$SYNC" integrations

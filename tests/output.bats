@@ -105,7 +105,7 @@ for row in rows:
 	for day in $(seq -w 1 25); do
 		touch "$HOME/.local/state/engramma/logs/2020-01-$day-000000.log"
 	done
-	echo "broken $TEST_ROOT/remotes/missing.git" >>"$NOTES/repos.txt"
+	register_repo "broken" "$TEST_ROOT/remotes/missing.git"
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
@@ -182,9 +182,8 @@ for row in rows:
 	mkdir -p "$TEST_ROOT/bin" "$HOME/.codex"
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/bin/codex"
 	chmod +x "$TEST_ROOT/bin/codex"
-	mkdir -p "$ENGRAMMA_DIR/shared/codex"
-	echo codex >"$ENGRAMMA_DIR/shared/requires.txt"
-	echo 'skill absent  # install-the-skill' >"$ENGRAMMA_DIR/shared/codex/plugins.txt"
+	archive_table requires 'codex = ""'
+	archive_table codex.skills 'absent = { install = "install-the-skill" }'
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[[ "$output" == *"skill absent missing in Codex"$'\n'*"> install-the-skill"* ]]

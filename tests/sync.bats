@@ -230,8 +230,8 @@ teardown() {
 	[ "$(current_branch beta)" = finished ]
 }
 
-@test "uses location.txt to find a workspace nested in another folder" {
-	echo "clients/demo" >"$NOTES/location.txt"
+@test "uses the location to find a workspace nested in another folder" {
+	sed -i '1i location = "clients/demo"' "$NOTES/workspace.toml"
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
@@ -269,8 +269,8 @@ teardown() {
 	[[ "$output" == *"compose.yaml"*"tracked in the repo"* ]]
 }
 
-@test "excludes local-only files listed in excludes.txt" {
-	echo "beta .env" >"$NOTES/excludes.txt"
+@test "excludes local-only files listed for a repository" {
+	sed -i "s#^beta = .*#beta = { url = \"$(remote_path beta)\", exclude = [\".env\"] }#" "$NOTES/workspace.toml"
 	"$SYNC" sync --yes demo >/dev/null
 	echo "SECRET=1" >"$WORKSPACE/beta/.env"
 
@@ -291,7 +291,7 @@ teardown() {
 	mkdir -p "$TEST_ROOT/bin"
 	printf '#!/bin/sh\necho "logged in as user"\nexit 0\n' >"$TEST_ROOT/bin/ssh"
 	chmod +x "$TEST_ROOT/bin/ssh"
-	echo "remote git@example.test:team/remote.git" >>"$NOTES/repos.txt"
+	register_repo "remote" "git@example.test:team/remote.git"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check demo --refresh
 	[[ "$output" == *"ssh example.test authenticated"* ]]
 
@@ -300,18 +300,17 @@ teardown() {
 	[[ "$output" == *"ssh example.test not authenticated"*"Permission denied"* ]]
 }
 
-@test "a comment at the end of a line is not a field" {
-	sed -i "s#^beta .*#beta $(remote_path beta)   \# sample repo#" "$NOTES/repos.txt"
-	echo "demo.test   # local site" >"$NOTES/hosts.txt"
+@test "a comment at the end of a line is not part of a value" {
+	sed -i 's/^beta = .*/&   # sample repo/; s/^hosts = .*/hosts = ["demo.test"]   # local site/' "$NOTES/workspace.toml"
 	echo "127.0.0.1 demo.test" >"$ENGRAMMA_HOSTS_FILE"
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[ "$(current_branch beta)" = main ]
 }
 
-@test "uses the main branch given in repos.txt" {
+@test "uses the main branch given for a repository" {
 	push_to_remote beta release "work on release"
-	sed -i "s#^beta .*#beta $(remote_path beta) release#" "$NOTES/repos.txt"
+	sed -i "s#^beta = .*#beta = { url = \"$(remote_path beta)\", branch = \"release\" }#" "$NOTES/workspace.toml"
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
@@ -561,14 +560,14 @@ EOF
 	[[ "$output" == *"Missing directory after --path"* ]]
 }
 
-@test "checks only git when the workspace has no requires.txt" {
+@test "checks only git when the workspace requires nothing else" {
 	run "$SYNC" check demo
 	[[ "$output" =~ "     git "\ +"[  OK  ]" ]]
 	[[ "$output" != *"pnpm"* ]]
 }
 
-@test "checks the commands listed in requires.txt" {
-	printf 'git\nnonexistent-command   # needed for the deploy\n' >"$NOTES/requires.txt"
+@test "checks the commands that a workspace requires" {
+	MANIFEST="$NOTES/workspace.toml" archive_table requires 'git = ""' 'nonexistent-command = "needed for the deploy"'
 	"$SYNC" sync --yes demo >/dev/null || true
 
 	run "$SYNC" check demo
@@ -607,7 +606,7 @@ EOF
 }
 
 @test "reports a missing optional command without failing" {
-	printf 'nonexistent-command optional  # only for the deploy\n' >"$NOTES/requires.txt"
+	MANIFEST="$NOTES/workspace.toml" archive_table requires 'nonexistent-command = { note = "only for the deploy", optional = true }'
 	"$SYNC" sync --yes demo >/dev/null
 
 	run "$SYNC" check demo
@@ -681,7 +680,7 @@ EOF
 @test "reports unversioned skills without failing, unless ignored" {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME/skills/mine" "$ENGRAMMA_CLAUDE_HOME/skills/tool" "$ENGRAMMA_CLAUDE_HOME/skills/folder-without-skill"
 	touch "$ENGRAMMA_CLAUDE_HOME/skills/mine/SKILL.md" "$ENGRAMMA_CLAUDE_HOME/skills/tool/SKILL.md"
-	echo "tool  # installed by a tool" >"$ENGRAMMA_DIR/skills-ignore.txt"
+	echo 'ignored_skills = ["tool"]  # installed by a tool' >>"$ENGRAMMA_DIR/engramma.toml"
 	"$SYNC" sync --yes shared >/dev/null
 
 	run "$SYNC" check shared
@@ -869,7 +868,7 @@ setup_full_workspace() {
 	mkdir -p "$TEST_ROOT/bin" "$ENGRAMMA_DIR/shared"
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/bin/codex"
 	chmod +x "$TEST_ROOT/bin/codex"
-	echo codex >"$ENGRAMMA_DIR/shared/requires.txt"
+	archive_table requires 'codex = ""'
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	echo "workspace rules" >"$NOTES/AGENTS.md"
@@ -894,12 +893,12 @@ setup_full_workspace() {
 
 @test "refuses a repo listed in a folder reserved to the notes of the workspace" {
 	make_remote docs main-only
-	echo "docs $(remote_path docs)" >>"$NOTES/repos.txt"
+	register_repo "docs" "$(remote_path docs)"
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"docs"*"directory reserved for the workspace notes, repo untouched"* ]]
-	[[ "$output" == *"rename the repo directory: remotes-docs $(remote_path docs)"* ]]
+	[[ "$output" == *"Rename the repo directory, for example to remotes-docs"* ]]
 	[ ! -e "$WORKSPACE/docs" ]
 }
 
@@ -911,7 +910,7 @@ setup_full_workspace() {
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"docs is a git clone of $(remote_path docs), not engramma's notes: leaving it alone"* ]]
-	[[ "$output" == *"mv ~/workspace/demo/docs ~/workspace/demo/remotes-docs"*"add remotes-docs $(remote_path docs)"* ]]
+	[[ "$output" == *"mv ~/workspace/demo/docs ~/workspace/demo/remotes-docs"*"add under [repos]: remotes-docs = \"$(remote_path docs)\""* ]]
 	[ -d "$WORKSPACE/docs/.git" ]
 }
 
@@ -923,7 +922,7 @@ stable_output() {
 @test "the output does not depend on how many repos are synced at the same time" {
 	for name in gamma delta; do
 		make_remote "$name" main-only
-		echo "$name $(remote_path "$name")" >>"$NOTES/repos.txt"
+		register_repo "$name" "$(remote_path "$name")"
 	done
 	"$SYNC" sync --yes demo >/dev/null
 	push_to_remote beta main "new work su beta"
@@ -1000,7 +999,7 @@ fi
 exec "$REAL_GIT" "$@"
 EOF
 	chmod +x "$TEST_ROOT/bin/git"
-	echo "alpha https://user:private-url@example.invalid/demo.git" >"$NOTES/repos.txt"
+	register_repo alpha https://user:private-url@example.invalid/demo.git
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"private-git-diagnostic"* ]]
@@ -1011,7 +1010,7 @@ EOF
 }
 
 @test "names the slow repos and the failed ones in the summary" {
-	echo "broken $TEST_ROOT/remotes/manca.git" >>"$NOTES/repos.txt"
+	register_repo "broken" "$TEST_ROOT/remotes/manca.git"
 
 	ENGRAMMA_SLOW_REPO_SECONDS=-1 run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
@@ -1319,7 +1318,7 @@ GIT
 	git clone --quiet "$(remote_path alpha)" "$TEST_ROOT/primary"
 	git -C "$TEST_ROOT/primary" worktree add --quiet --detach "$WORKSPACE/alpha" origin/develop
 	git -C "$TEST_ROOT/primary" config "url.$(remote_path alpha).insteadOf" example:alpha
-	sed -i 's|^alpha .*|alpha example:alpha|' "$NOTES/repos.txt"
+	register_repo alpha example:alpha
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
@@ -1331,8 +1330,7 @@ GIT
 @test "a workspace outside the selection can claim the same destinations" {
 	local other="$ENGRAMMA_DIR/workspaces/other"
 	mkdir -p "$WORKSPACE" "$other/docs"
-	printf 'demo\n' >"$other/location.txt"
-	: >"$other/repos.txt"
+	echo 'location = "demo"' >"$other/workspace.toml"
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"contested destination"*demo*other* ]]
@@ -1345,16 +1343,14 @@ GIT
 @test "nested workspaces are valid and a workspace can give up only its folder memory" {
 	local other="$ENGRAMMA_DIR/workspaces/other"
 	mkdir -p "$other/memory/gamma"
-	printf 'gamma %s\n' "$(remote_path beta)" >"$other/repos.txt"
-	printf 'demo/child\n' >"$other/location.txt"
+	printf 'location = "demo/child"\n[repos]\ngamma = "%s"\n' "$(remote_path beta)" >"$other/workspace.toml"
 	printf 'repo memory\n' >"$other/memory/gamma/MEMORY.md"
 
 	run "$SYNC" sync --yes demo other
 	[ "$status" -eq 0 ]
 	[ -d "$WORKSPACE/child/gamma/.git" ]
 
-	printf 'demo\n' >"$other/location.txt"
-	printf 'off\n' >"$other/workspace-memory.txt"
+	sed -i 's#^location = .*#location = "demo"\nclaude_memory = false#' "$other/workspace.toml"
 	run "$SYNC" sync --yes demo other
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$(memory_dir_for "$WORKSPACE")")" = "$NOTES/memory/_workspace" ]
@@ -1371,13 +1367,13 @@ GIT
 	git -C "$ENGRAMMA_DIR" fetch -q origin
 	git -C "$ENGRAMMA_DIR" branch -q -u origin/main
 	git clone -q "$(remote_path archive)" "$publisher"
-	printf 'alpha %s\n' "$(remote_path beta)" >>"$publisher/workspaces/demo/repos.txt"
+	printf 'alpha = "%s"\n' "$(remote_path beta)" >>"$publisher/workspaces/demo/workspace.toml"
 	git -C "$publisher" commit -qam 'duplicate repo'
 	git -C "$publisher" push -q
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"repo directory repeated"* ]]
+	[[ "$output" == *"workspaces/demo/workspace.toml, line 7: duplicate key"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s)" = 'duplicate repo' ]
 	[ ! -e "$WORKSPACE" ]
 }
@@ -1385,7 +1381,7 @@ GIT
 @test "a short manifest name is not inferred from the checkout's origin name" {
 	mkdir -p "$WORKSPACE"
 	git clone --quiet "$(remote_path beta)" "$WORKSPACE/alpha"
-	sed -i 's|^alpha .*|alpha origin|' "$NOTES/repos.txt"
+	register_repo alpha origin
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
@@ -1437,9 +1433,7 @@ GIT
 @test "detaching a workspace leaves the other owner's links in a shared directory" {
 	local other="$ENGRAMMA_DIR/workspaces/other"
 	mkdir -p "$other"
-	printf 'demo\n' >"$other/location.txt"
-	printf 'off\n' >"$other/workspace-memory.txt"
-	printf 'gamma %s\n' "$(remote_path beta)" >"$other/repos.txt"
+	printf 'location = "demo"\nclaude_memory = false\n[repos]\ngamma = "%s"\n' "$(remote_path beta)" >"$other/workspace.toml"
 	printf '# Other workspace\n' >"$other/AGENTS.md"
 	"$SYNC" sync --yes demo other >/dev/null
 
@@ -1467,7 +1461,7 @@ GIT
 
 @test "a second sync accepts a relative local remote whose dot git suffix Git inferred" {
 	cd "$TEST_ROOT"
-	sed -i 's|^alpha .*|alpha remotes/alpha|' "$NOTES/repos.txt"
+	register_repo alpha remotes/alpha
 	"$SYNC" sync --yes demo >/dev/null
 
 	run "$SYNC" check demo

@@ -11,7 +11,7 @@ setup() {
 	SETTINGS="$ENGRAMMA_CLAUDE_HOME/settings.json"
 	HOOK='[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start'
 	mkdir -p "$SHARED/claude"
-	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json  merge' >"$SHARED/links.txt"
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json merge'
 	echo '{"theme": "dark", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify.sh"}]}]}}' >"$SHARED/claude/settings.json"
 	git -C "$ENGRAMMA_DIR" init --quiet
 	git -C "$ENGRAMMA_DIR" add -A
@@ -188,7 +188,7 @@ push_from_other_computer() {
 @test "shared sync adds the hook even before Claude Code has a settings directory" {
 	"$SYNC" setup --agents claude --yes >/dev/null
 	rm -r "$ENGRAMMA_CLAUDE_HOME"
-	echo >"$SHARED/links.txt"
+	archive_links
 	run "$SYNC" config set session_start check
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"eng sync shared adds the hook"* ]]
@@ -287,7 +287,7 @@ push_from_other_computer() {
 }
 
 @test "settings linked to the archive are fine without a hook and never edited for one" {
-	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json' >"$SHARED/links.txt"
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json'
 	run "$SYNC" setup --agents claude --yes
 	[ "$status" -eq 0 ]
 	[ -L "$SETTINGS" ]
@@ -311,7 +311,7 @@ push_from_other_computer() {
 	[ "$(solution "is linked to the archive and has")" = "None None" ]
 
 	# With merge, a sync replaces the link and only the local copy loses the hook.
-	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json  merge' >"$SHARED/links.txt"
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json merge'
 	[ "$(solution "session-start hook is still there")" = "sync eng sync shared" ]
 	run "$SYNC" sync shared --yes
 	[ "$status" -eq 0 ]

@@ -266,7 +266,7 @@ push_from_other_computer() {
 link_global_profile() {
 	mkdir -p "$ENGRAMMA_DIR/shared/shell"
 	printf 'export FROM_ENGRAMMA=1\n' >"$ENGRAMMA_DIR/shared/shell/profile"
-	printf 'shell/profile ${HOME}/.profile-test\n' >"$ENGRAMMA_DIR/shared/links.txt"
+	archive_links 'shell/profile ${HOME}/.profile-test'
 	git -C "$ENGRAMMA_DIR" add -A
 	git -C "$ENGRAMMA_DIR" commit --quiet -m "shared profile"
 	git -C "$ENGRAMMA_DIR" push --quiet
@@ -280,7 +280,7 @@ remove_global_profile_on_other_computer() {
 	[[ -d "$other" ]] || git clone --quiet "$TEST_ROOT/remotes/engramma.git" "$other"
 	git -C "$other" pull --quiet
 	git -C "$other" rm --quiet shared/shell/profile
-	: >"$other/shared/links.txt"
+	MANIFEST="$other/engramma.toml" archive_links
 	git -C "$other" commit --quiet -am "profile no longer shared"
 	git -C "$other" push --quiet
 }
@@ -495,7 +495,7 @@ complete_eng_zsh() {
 	[ ! -e "$ENGRAMMA_DIR/workspaces/trial" ]
 	run "$SYNC" add demo git@example.com:team/x.git -n
 	[ "$status" -eq 2 ]
-	refute grep -q -- "-n" "$NOTES/repos.txt"
+	refute grep -q -- "-n" "$NOTES/workspace.toml"
 }
 
 @test "save shared works without a skills folder" {
@@ -558,20 +558,25 @@ complete_eng_zsh() {
 @test "new creates an empty workspace and add puts a repo in it" {
 	run "$SYNC" new trial clients/trial
 	[ "$status" -eq 0 ]
-	[ "$(cat "$ENGRAMMA_DIR/workspaces/trial/location.txt")" = clients/trial ]
+	local file="$ENGRAMMA_DIR/workspaces/trial/workspace.toml"
+	grep -qx 'location = "clients/trial"' "$file"
 	[ -f "$ENGRAMMA_DIR/workspaces/trial/README.md" ]
 
 	run "$SYNC" add trial git@example.com:team/trial-api.git main
 	[ "$status" -eq 0 ]
-	grep -qx 'trial-api git@example.com:team/trial-api.git main' "$ENGRAMMA_DIR/workspaces/trial/repos.txt"
+	grep -qx 'trial-api = { url = "git@example.com:team/trial-api.git", branch = "main" }' "$file"
 
 	run "$SYNC" add trial https://example.com/team/trial-api.git
 	[ "$status" -eq 1 ]
 
-	printf 'trial-web git@example.com:team/trial-web.git' >>"$ENGRAMMA_DIR/workspaces/trial/repos.txt"
+	printf 'trial-web = "git@example.com:team/trial-web.git"  # mine\n\n[requires]\nphp = "legacy site"' >>"$file"
 	run "$SYNC" add trial git@example.com:team/trial-docs.git
-	grep -qx 'trial-web git@example.com:team/trial-web.git' "$ENGRAMMA_DIR/workspaces/trial/repos.txt"
-	grep -qx 'trial-docs git@example.com:team/trial-docs.git' "$ENGRAMMA_DIR/workspaces/trial/repos.txt"
+	[ "$status" -eq 0 ]
+	[ "$(tail -n 5 "$file")" = 'trial-web = "git@example.com:team/trial-web.git"  # mine
+trial-docs = "git@example.com:team/trial-docs.git"
+
+[requires]
+php = "legacy site"' ]
 	run "$SYNC" new trial
 	[ "$status" -eq 1 ]
 }

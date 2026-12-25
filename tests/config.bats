@@ -51,8 +51,7 @@ teardown() {
 	local selected="$TEST_ROOT/selected archive"
 	mkdir -p "$selected/workspaces/one" "$selected/shared"
 	git init -q "$selected"
-	printf 'codex off\n' >"$selected/shared/agents-defaults.txt"
-	printf 'boost\nrepomix\n' >"$selected/shared/integrations.txt"
+	printf 'format = 1\n[agents]\ndefault = ["codex"]\n[integrations]\nboost = {}\nrepomix = {}\n' >"$selected/engramma.toml"
 	printf 'one %s\ndemo %s\n' "$HOME/one" "$HOME/unrelated" >"$(dirname "$CONFIG")/paths"
 	run "$SYNC" --data-dir "$selected" config --all
 	[ "$status" -eq 0 ]

@@ -130,8 +130,7 @@ teardown() {
 }
 
 @test "the wizard asks which integrations of the archive stay active on this computer" {
-	mkdir -p "$SOURCE/shared"
-	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/shared/integrations.txt"
+	MANIFEST="$SOURCE/engramma.toml" archive_table integrations 'boost = {}' 'tool = { hooks = "tool-agent-state" }'
 	run_in_terminal 110 "2\n$SOURCE\nnone\nmade-up\nboost\ny\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"5. Integrations"*"In the archive: boost tool"* ]]
@@ -141,8 +140,7 @@ teardown() {
 }
 
 @test "the wizard accepts spaces between integration names" {
-	mkdir -p "$SOURCE/shared"
-	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/shared/integrations.txt"
+	MANIFEST="$SOURCE/engramma.toml" archive_table integrations 'boost = {}' 'tool = { hooks = "tool-agent-state" }'
 	run_in_terminal 110 "2\n$SOURCE\nnone\n boost , tool \ny\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"Choose from boost tool, all or none."* ]]
@@ -272,7 +270,7 @@ publish_commit() {
 	mkdir -p "$TEST_ROOT/publisher/shared"
 	echo new >"$TEST_ROOT/publisher/shared/published.md"
 	# shellcheck disable=SC2016 # expanded by Engramma
-	echo 'published.md ${HOME}/published.md' >>"$TEST_ROOT/publisher/shared/links.txt"
+	MANIFEST="$TEST_ROOT/publisher/engramma.toml" add_link published.md '${HOME}/published.md'
 	git -C "$TEST_ROOT/publisher" add .
 	git -C "$TEST_ROOT/publisher" commit -qm "Publish a shared file"
 	git -C "$TEST_ROOT/publisher" push -q
@@ -331,8 +329,7 @@ nothing_installed() {
 }
 
 @test "Esc closes a list of the guided setup and asks the same question again" {
-	mkdir -p "$SOURCE/shared"
-	printf 'boost\n' >"$SOURCE/shared/integrations.txt"
+	MANIFEST="$SOURCE/engramma.toml" archive_table integrations 'boost = {}'
 	type_in_terminal 'env ENGRAMMA_ICONS=ascii "$SYNC" setup --wizard' \
 		"$(shown 'Choice [1')" '?\n' "$(shown 'Setup › Archive')" '\033' \
 		"$(shown 'Choice [1' 2)" "2\n$SOURCE\n" \

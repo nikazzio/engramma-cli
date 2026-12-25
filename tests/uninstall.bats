@@ -9,10 +9,7 @@ setup() {
 	chmod +x "$HOME/.local/bin/claude"
 	SHARED="$ENGRAMMA_DIR/shared"
 	mkdir -p "$SHARED/claude" "$SHARED/mise" "$ENGRAMMA_DIR/skills/demo"
-	cat >"$SHARED/links.txt" <<'LINKS'
-claude/settings.json ${CLAUDE_HOME}/settings.json merge
-mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml
-LINKS
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json merge' 'mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml'
 	printf '{"theme":"dark"}\n' >"$SHARED/claude/settings.json"
 	printf '[tools]\n' >"$SHARED/mise/config.toml"
 	printf '# Demo skill\n' >"$ENGRAMMA_DIR/skills/demo/SKILL.md"

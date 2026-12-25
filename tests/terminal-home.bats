@@ -210,7 +210,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"0/0 workspaces here"*"Logs"* ]]
 	mkdir -p "$NOTES"
-	printf '\377' >"$NOTES/repos.txt"
+	printf '\377' >"$NOTES/workspace.toml"
 	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"demo · Needs attention"*"Settings"* ]]
@@ -279,7 +279,7 @@ teardown() {
 @test "narrow dashboard keeps both long target names visible without color" {
 	local name=engineering-workspace-for-integration
 	mv "$NOTES" "$ENGRAMMA_DIR/workspaces/$name"
-	printf 'catalog-service-production %s\n' "$(remote_path alpha)" >"$ENGRAMMA_DIR/workspaces/$name/repos.txt"
+	printf '[repos]\ncatalog-service-production = "%s"\n' "$(remote_path alpha)" >"$ENGRAMMA_DIR/workspaces/$name/workspace.toml"
 	run_in_terminal 55 '\033[B\033[B\033[C\033[B\033[C\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Workspace  engineering-wo…   /   Repo  catalog-servic…"* ]]
@@ -433,11 +433,11 @@ run_sync_keys() {
 }
 
 @test "adding a repository explains a repeated one and Esc leaves the list as it was" {
-	cp "$NOTES/repos.txt" "$TEST_ROOT/before"
+	cp "$NOTES/workspace.toml" "$TEST_ROOT/before"
 	run_sync_keys 110 '\033[B\033[B+https://example.test/alpha.git\n\025https://example.test/gamma.git\n-x\n\025\n\n\033[D\033[D\033\033' 34
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"alpha is already in"*"Invalid branch name"*"demo / gamma"*">[ Cancel"*"> demo"* ]]
-	cmp "$TEST_ROOT/before" "$NOTES/repos.txt"
+	cmp "$TEST_ROOT/before" "$NOTES/workspace.toml"
 }
 
 @test "a workspace and its first repository are added in a narrow window without color" {
@@ -446,7 +446,7 @@ run_sync_keys() {
 	[[ "$output" == *"Enter keeps ~/workspace/studio"*">[ Create workspace"*"Workspace added. Next step: Add repository (+)"* ]]
 	[[ "$output" == *"https://example.test/team/gamma.git"*">[ Add repository"*"Repository added. Next step: Sync (s)"* ]]
 	[[ "$output" != *$'\e[38;'* && "$output" != *"Enlarge the terminal"* ]]
-	[ "$(tail -n 1 "$ENGRAMMA_DIR/workspaces/studio/repos.txt")" = "gamma https://example.test/team/gamma.git" ]
+	[ "$(tail -n 1 "$ENGRAMMA_DIR/workspaces/studio/workspace.toml")" = 'gamma = "https://example.test/team/gamma.git"' ]
 }
 
 @test "the app contacts the release server only from Update Engramma" {

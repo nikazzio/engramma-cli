@@ -102,7 +102,7 @@ json() {
 }
 
 @test "sync dry-run JSON does not expose a clone URL" {
-	printf 'alpha https://user:fake-secret@example.invalid/alpha.git\n' >"$NOTES/repos.txt"
+	register_repo alpha https://user:fake-secret@example.invalid/alpha.git
 	run_json sync demo --repo alpha --dry-run --json
 	[ "$status" -eq 0 ]
 	[ "$(json 'd["workspaces"][0]["repos"][0]["checkout_action"]')" = clone ]
@@ -193,7 +193,7 @@ json() {
 
 @test "check and shared sync JSON omit private installation instructions" {
 	mkdir -p "$ENGRAMMA_DIR/shared"
-	echo 'example-missing-tool # echo example-private-marker' >"$ENGRAMMA_DIR/shared/requires.txt"
+	archive_table requires 'example-missing-tool = "echo example-private-marker"'
 	run_json check shared --local --json
 	[[ "$output" == *"example-missing-tool not installed"* && "$output" != *example-private-marker* ]]
 	if grep -q example-private-marker "$TEST_ROOT/stderr"; then return 1; fi

@@ -148,18 +148,61 @@ push_to_remote() {
 
 make_notes() {
 	mkdir -p "$NOTES/.claude" "$NOTES/docs" "$NOTES/repo-notes" "$NOTES/memory/_workspace" "$NOTES/memory/alpha"
-	cat >"$NOTES/repos.txt" <<EOF
+	echo 'format = 1' >"$ENGRAMMA_DIR/engramma.toml"
+	cat >"$NOTES/workspace.toml" <<EOF
+hosts = ["localhost.demo.test"]
+
 # repos of the demo workspace
-alpha $(remote_path alpha)
-beta $(remote_path beta)
+[repos]
+alpha = "$(remote_path alpha)"
+beta = "$(remote_path beta)"
 EOF
-	echo "localhost.demo.test" >"$NOTES/hosts.txt"
 	echo "127.0.0.1 localhost.demo.test" >"$ENGRAMMA_HOSTS_FILE"
 	echo "# demo" >"$NOTES/.claude/CLAUDE.md"
 	echo "guide" >"$NOTES/docs/guide.md"
 	echo "alpha note" >"$NOTES/repo-notes/alpha.md"
 	echo "- memory" >"$NOTES/memory/_workspace/MEMORY.md"
 	echo "- alpha memory" >"$NOTES/memory/alpha/MEMORY.md"
+}
+
+# Replaces a table of engramma.toml with the given lines. Without lines it goes away.
+# MANIFEST names another file, such as a workspace.toml.
+archive_table() {
+	local file="${MANIFEST:-$ENGRAMMA_DIR/engramma.toml}" name="$1" rest
+	shift
+	rest="$(awk -v header="[$name]" '/^\[/ { skip = ($0 == header) } !skip' "$file")"
+	printf '%s\n' "$rest" >"$file"
+	(($# == 0)) || printf '%s\n' "" "[$name]" "$@" >>"$file"
+}
+
+# Adds a link to engramma.toml: <file> <destination> [merge] [@integration]
+add_link() {
+	local file="${MANIFEST:-$ENGRAMMA_DIR/engramma.toml}" option
+	printf '%s\n' "" "[[links]]" "file = \"$1\"" "to = \"$2\"" >>"$file"
+	for option in "${@:3}"; do
+		case "$option" in
+			merge) echo 'merge = true' >>"$file" ;;
+			@*) echo "integration = \"${option#@}\"" >>"$file" ;;
+		esac
+	done
+}
+
+# Replaces the links of engramma.toml. Each argument has the words of add_link.
+archive_links() {
+	local entry words
+	archive_table '[links]'
+	for entry in "$@"; do
+		read -ra words <<<"$entry"
+		add_link "${words[@]}"
+	done
+}
+
+# Lists a repository in a workspace, instead of the one with the same folder.
+# MANIFEST names another workspace.toml. The table of the repositories comes last.
+register_repo() {
+	local file="${MANIFEST:-$NOTES/workspace.toml}"
+	sed -i "/^$1 = /d" "$file"
+	printf '%s = "%s"\n' "$1" "$2" >>"$file"
 }
 
 # Runs a command in a pseudo terminal of the given width, with colors and the

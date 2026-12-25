@@ -211,7 +211,7 @@ publish_shared_file() {
 	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
 	mkdir -p "$TEST_ROOT/publisher/shared"
 	echo new >"$TEST_ROOT/publisher/shared/published.md"
-	echo 'published.md ${HOME}/published.md' >>"$TEST_ROOT/publisher/shared/links.txt"
+	MANIFEST="$TEST_ROOT/publisher/engramma.toml" add_link published.md '${HOME}/published.md'
 	git -C "$TEST_ROOT/publisher" add .
 	git -C "$TEST_ROOT/publisher" commit -qm "Publish a shared file"
 	git -C "$TEST_ROOT/publisher" push -q
@@ -241,7 +241,7 @@ publish_shared_file() {
 	git init -q "$HOME/project"
 	echo "archive version" >"$ENGRAMMA_DIR/shared/exclude"
 	echo "computer version" >"$HOME/project/.git/info/exclude"
-	echo 'exclude ${HOME}/project/.git/info/exclude' >>"$ENGRAMMA_DIR/shared/links.txt"
+	add_link 'exclude' '${HOME}/project/.git/info/exclude'
 	run "$SYNC" conflicts shared --keep archive "$HOME/project/.git/info/exclude"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"belongs to the project or to Git"* ]]

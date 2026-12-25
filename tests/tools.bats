@@ -199,8 +199,8 @@ interrupt_download() {
 }
 
 @test "programs outside mise are reported with their command, never installed" {
-	echo 'missing-here # touch "$HOME/ran"' >"$SHARED/requires.txt"
-	echo 'missing-too # private purpose' >"$NOTES/requires.txt"
+	archive_table requires 'missing-here = "touch \"$HOME/ran\""'
+	MANIFEST="$NOTES/workspace.toml" archive_table requires 'missing-too = "private purpose"'
 	run_in_terminal 120 'y\ny\ny\n' 'timeout 20 "$SYNC" sync shared'
 	[[ "$output" == *"missing-here not installed"*'touch "$HOME/ran"'* && "$output" != *"is missing: run"* ]]
 	[ ! -e "$HOME/ran" ]
@@ -372,14 +372,15 @@ interrupt_download() {
 
 @test "the command to copy stays on one line in a narrow terminal" {
 	local command="curl -fsSL https://example.com/a/rather/long/address/of/an/installer.sh | sudo bash -s -- --prefix /usr/local"
-	echo "missing-here # $command" >"$SHARED/requires.txt"
+	archive_table requires "missing-here = \"$command\""
 	run_in_terminal 55 '/Shared set\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Copy the command"*"$command"* ]]
 
-	printf 'missing-here # install\033[8m-hidden\n' >"$SHARED/requires.txt"
-	run_in_terminal 55 '/Shared set\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
-	[[ "$output" == *"Copy the command"*"install?[8m-hidden"* ]]
+	archive_table requires 'missing-here = "install\u001b[8m-hidden"'
+	run "$SYNC" check shared --local
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"engramma.toml, line "*"requires.missing-here: control characters are not allowed"* && "$output" != *hidden* ]]
 }
 
 @test "a list that mise cannot read is a problem and the other lists still install" {
@@ -391,7 +392,7 @@ interrupt_download() {
 }
 
 @test "the app shows missing programs, installs them with sync and gives a command to copy" {
-	echo 'missing-here # sudo apt install missing-here' >"$SHARED/requires.txt"
+	archive_table requires 'missing-here = "sudo apt install missing-here"'
 	run_in_terminal 140 '\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 40; timeout 20 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 program to install"* && "$output" == *"Install programs with mise"* && "$output" == *"installed php 8.3"* ]]
@@ -416,11 +417,11 @@ interrupt_download() {
 	grep -q 'php = "8.3"' "$WORKSPACE/mise.toml"
 }
 
-@test "check finds the programs of requires.txt installed with mise, outside the PATH of the shell" {
+@test "check finds the required programs installed with mise, outside the PATH of the shell" {
 	mkdir -p "$TEST_ROOT/mise-bin"
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/mise-bin/missing-here"
 	chmod +x "$TEST_ROOT/mise-bin/missing-here"
-	echo missing-here >"$SHARED/requires.txt"
+	archive_table requires 'missing-here = ""'
 	sed -i "s#^case .*#[ \"\$1\" = env ] \&\& echo \"export PATH='$TEST_ROOT/mise-bin:\$PATH'\"\n&#" "$ENGRAMMA_MISE"
 	unset ENGRAMMA_NO_MISE
 	run "$SYNC" check shared --local
@@ -446,9 +447,9 @@ interrupt_download() {
 
 @test "Ctrl+C stops the agent plugins of a shared sync" {
 	mkdir -p "$SHARED/claude"
-	echo claude >"$SHARED/requires.txt"
-	# shellcheck disable=SC2016 # links.txt expands it
-	echo 'claude/settings.json ${CLAUDE_HOME}/settings.json' >"$SHARED/links.txt"
+	archive_table requires 'claude = ""'
+	# shellcheck disable=SC2016 # engramma.toml expands it
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json'
 	echo '{"enabledPlugins": {"one@team": true, "two@team": true, "three@team": true}}' >"$SHARED/claude/settings.json"
 	cat >"$TEST_ROOT/bin/claude" <<'EOF'
 #!/bin/sh
@@ -466,7 +467,7 @@ EOF
 }
 
 @test "Ctrl+C stops the check of SSH access before a sync" {
-	echo "gamma git@example.test:team/gamma.git" >>"$NOTES/repos.txt"
+	register_repo "gamma" "git@example.test:team/gamma.git"
 	printf '#!/bin/sh\ntouch "$TEST_ROOT/downloading"\nexec sleep 14\n' >"$TEST_ROOT/bin/ssh"
 	chmod +x "$TEST_ROOT/bin/ssh"
 	PATH="$TEST_ROOT/bin:$PATH" interrupt_download INT sync demo --yes
@@ -475,7 +476,7 @@ EOF
 
 @test "the dashboard counts missing programs on their row and suggests saving first" {
 	mkdir -p "$ENGRAMMA_DIR/workspaces/broken"
-	echo "../x https://example.com/x.git" >"$ENGRAMMA_DIR/workspaces/broken/repos.txt"
+	printf '[repos]\n"../x" = "https://example.com/x.git"\n' >"$ENGRAMMA_DIR/workspaces/broken/workspace.toml"
 	echo "new note" >>"$NOTES/docs/guide.md"
 	run_in_terminal 140 '' 'stty rows 40; { sleep 2; printf "/Shared set"; sleep 1; printf "\033"; sleep 0.3; printf "/demo"; sleep 1; printf "\033"; sleep 0.3; printf "\033"; } | timeout 20 script -qec "stty rows 40 cols 140; \"$SYNC\" --color never app" /dev/null'
 	[[ "$output" == *"Shared settings"*"1 program to install"*"Next step: Sync · 1 program to install"* ]]

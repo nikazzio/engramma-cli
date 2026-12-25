@@ -100,7 +100,7 @@ teardown() {
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
 	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/other-computer"
 	make_remote gamma main-only
-	printf 'gamma %s\n' "$(remote_path gamma)" >>"$TEST_ROOT/other-computer/workspaces/demo/repos.txt"
+	MANIFEST="$TEST_ROOT/other-computer/workspaces/demo/workspace.toml" register_repo gamma "$(remote_path gamma)"
 	git -C "$TEST_ROOT/other-computer" commit -qam 'Register gamma'
 	git -C "$TEST_ROOT/other-computer" push -q
 

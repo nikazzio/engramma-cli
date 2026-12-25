@@ -93,7 +93,7 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     big = Path(notes) / "docs/large.md"
     big.write_text("x" * 17000)
     assert call("read_context", path="workspaces/demo/docs/large.md") == "x" * 16384 + "\n\n[truncated at 16384 bytes]"
-    for path in ("/etc/passwd", "workspaces/demo/docs/../repos.txt", "workspaces/demo/repos.txt", "shared/claude/settings.json"):
+    for path in ("/etc/passwd", "workspaces/demo/docs/../workspace.toml", "workspaces/demo/workspace.toml", "shared/claude/settings.json"):
         assert send("tools/call", {"name": "read_context", "arguments": {"path": path}})["error"]["code"] == -32602
     # A linked directory inside the archive cannot expose files outside the allowlist.
     (archive / "shared/claude").mkdir(parents=True, exist_ok=True)

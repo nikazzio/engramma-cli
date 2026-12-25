@@ -9,11 +9,7 @@ setup() {
 	mkdir -p "$SHARED/claude" "$SHARED/mise"
 	echo '{"theme": "dark"}' >"$SHARED/claude/settings.json"
 	echo '[tools]' >"$SHARED/mise/config.toml"
-	cat >"$SHARED/links.txt" <<'EOF'
-# <file in shared/> <destination>
-claude/settings.json  ${CLAUDE_HOME}/settings.json
-mise/config.toml      ${XDG_CONFIG_HOME}/mise/config.toml
-EOF
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json' 'mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml'
 }
 
 teardown() {
@@ -164,7 +160,7 @@ teardown() {
 @test "interactive diffs and install hints stay out of the log" {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"theme":"computer-private-value"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
-	echo 'other-tool # echo other-private-value' >"$SHARED/requires.txt"
+	archive_table requires 'other-tool = "echo other-private-value"'
 	run_in_terminal 64 'y\nd\ns\n' '"$SYNC" sync shared --plain'
 	[[ "$output" == *"computer-private-value"* && "$output" == *"echo other-private-value"* ]]
 	run "$SYNC" log
@@ -212,7 +208,7 @@ teardown() {
 	"$SYNC" setup --yes >/dev/null
 	local old="$CONFIG/mise/config.toml" new="$CONFIG/mise/conf.d/engramma.toml"
 	[ -L "$old" ]
-	sed -i 's#mise/config.toml$#mise/conf.d/engramma.toml#' "$SHARED/links.txt"
+	sed -i 's#}/mise/config.toml#}/mise/conf.d/engramma.toml#' "$ENGRAMMA_DIR/engramma.toml"
 	git -C "$ENGRAMMA_DIR" commit -qam "Move the mise link"
 
 	run "$SYNC" check shared --local
@@ -249,17 +245,17 @@ teardown() {
 	[ "$(readlink "$XDG_CONFIG_HOME/mise/config.toml")" = "$SHARED/mise/config.toml" ]
 }
 
-@test "reports a file listed in links.txt that engramma does not have" {
-	echo 'missing.json ${CLAUDE_HOME}/missing.json' >>"$SHARED/links.txt"
+@test "reports a linked file that engramma does not have" {
+	add_link 'missing.json' '${CLAUDE_HOME}/missing.json'
 
 	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"missing.json: listed in shared/links.txt but missing from shared/"* ]]
+	[[ "$output" == *"missing.json: listed in engramma.toml but missing from shared/"* ]]
 	[ ! -e "$ENGRAMMA_CLAUDE_HOME/missing.json" ]
 }
 
 @test "rejects a destination with an unknown placeholder" {
-	echo 'claude/settings.json ${PWD}/settings.json' >"$SHARED/links.txt"
+	archive_links 'claude/settings.json ${PWD}/settings.json'
 
 	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
@@ -267,11 +263,7 @@ teardown() {
 }
 
 @test "suggests how to install a missing shared command" {
-	cat >"$SHARED/requires.txt" <<'EOF'
-git
-missing-command                   # install with: mise install
-missing-optional optional       # npm install -g example
-EOF
+	archive_table requires 'git = ""' 'missing-command = "install with: mise install"' 'missing-optional = { install = "npm install -g example", optional = true }'
 
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -306,7 +298,7 @@ EOF
 	printf '#!/bin/sh\necho shim\n' >"$TEST_ROOT/mise/shims/single"
 	printf '#!/bin/sh\necho single\n' >"$TEST_ROOT/bin-a/single"
 	chmod +x "$TEST_ROOT"/bin-*/* "$TEST_ROOT/mise/shims/single"
-	printf 'tool\nsingle\n' >"$SHARED/requires.txt"
+	archive_table requires 'tool = ""' 'single = ""'
 
 	PATH="$TEST_ROOT/bin-a:$TEST_ROOT/bin-b:$TEST_ROOT/mise/shims:$TEST_ROOT/bin-a:$PATH" run "$SYNC" check
 	[[ "$output" == *"tool: 2 installations found"*"$TEST_ROOT/bin-a/tool"*"$TEST_ROOT/bin-b/tool"* ]]
@@ -320,13 +312,7 @@ fake_command() {
 }
 
 @test "lists the next steps in order, grouping commands installed the same way" {
-	cat >"$SHARED/requires.txt" <<'EOF2'
-git
-missing-installer   # curl https://example.test/install | sh
-missing-one         # mise install
-missing-two         # mise install
-missing-no-hint
-EOF2
+	archive_table requires 'git = ""' 'missing-installer = "curl https://example.test/install | sh"' 'missing-one = "mise install"' 'missing-two = "mise install"' 'missing-no-hint = ""'
 
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -339,7 +325,7 @@ EOF2
 	fake_command "$HOME/node/lib/node_modules/@scope/tool/bin/tool.js"
 	mkdir -p "$HOME/node/bin"
 	ln -s ../lib/node_modules/@scope/tool/bin/tool.js "$HOME/node/bin/tool"
-	echo 'tool # mise install' >"$SHARED/requires.txt"
+	archive_table requires 'tool = "mise install"'
 
 	PATH="$HOME/.local/bin:$HOME/.local/share/mise/installs/tool/1/bin:$HOME/node/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -351,7 +337,7 @@ EOF2
 @test "suggests to point git to the copy that stays" {
 	fake_command "$TEST_ROOT/bin-a/tool"
 	fake_command "$TEST_ROOT/bin-b/tool"
-	echo 'tool' >"$SHARED/requires.txt"
+	archive_table requires 'tool = ""'
 	git config --global credential.https://example.test.helper "!$TEST_ROOT/bin-b/tool auth git-credential"
 
 	PATH="$TEST_ROOT/bin-a:$TEST_ROOT/bin-b:$PATH" run "$SYNC" check
@@ -360,7 +346,7 @@ EOF2
 
 @test "reports the hooks of the Claude Code settings that do not exist" {
 	fake_command "$TEST_ROOT/bin/tool"
-	echo 'tool # curl https://example.test/tool | sh' >"$SHARED/requires.txt"
+	archive_table requires 'tool = "curl https://example.test/tool | sh"'
 	cat >"$SHARED/claude/settings.json" <<'EOF2'
 {"hooks": {"Stop": [{"hooks": [
   {"type": "command", "command": "~/.claude/hooks/tool-hook.sh"},
@@ -417,7 +403,7 @@ EOF2
 @test "counts the copy installed under the Ubuntu name as a copy of the same program" {
 	fake_command "$HOME/.local/share/mise/installs/fd/1/bin/fd"
 	fake_command "$TEST_ROOT/usr/bin/fdfind"
-	echo 'fd # mise install' >"$SHARED/requires.txt"
+	archive_table requires 'fd = "mise install"'
 
 	# System installations may add more copies; the fake must still be identified.
 	PATH="$HOME/.local/share/mise/installs/fd/1/bin:$TEST_ROOT/usr/bin:/usr/bin:/bin" run "$SYNC" check
@@ -427,7 +413,7 @@ EOF2
 
 @test "reports a shell that does not run the zoxide init" {
 	fake_command "$TEST_ROOT/bin/zoxide"
-	echo 'zoxide' >"$SHARED/requires.txt"
+	archive_table requires 'zoxide = ""'
 	"$SYNC" setup --yes >/dev/null || true
 
 	SHELL=/bin/zsh PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
@@ -442,7 +428,7 @@ EOF2
 
 @test "recognises a zoxide init written with a quoted path" {
 	fake_command "$TEST_ROOT/bin/zoxide"
-	echo 'zoxide' >"$SHARED/requires.txt"
+	archive_table requires 'zoxide = ""'
 	"$SYNC" setup --yes >/dev/null || true
 
 	# shellcheck disable=SC2016 # the line is written as the user writes it
@@ -461,7 +447,7 @@ fi
 exit 0
 EOF2
 	chmod +x "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
+	archive_table requires 'codex = ""'
 	mkdir -p "$HOME/.codex"
 	printf "model = 'example'\n\n[tui]\ntheme = 'dark'\n" >"$HOME/.codex/config.toml"
 	chmod 640 "$HOME/.codex/config.toml"
@@ -500,7 +486,7 @@ esac
 exit 0
 EOF2
 	chmod +x "$TEST_ROOT/bin/claude"
-	echo 'claude' >"$SHARED/requires.txt"
+	archive_table requires 'claude = ""'
 	printf '{"enabledPlugins": {"plugin@team": true}, "extraKnownMarketplaces": {"team": {"source": {"source": "git", "url": "git@example.com:team/plugins.git"}, "autoUpdate": true}}}\n' >"$SHARED/claude/settings.json"
 
 	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" sync --yes demo
@@ -527,7 +513,7 @@ esac
 exit 0
 EOF2
 	chmod +x "$TEST_ROOT/bin/claude"
-	echo 'claude' >"$SHARED/requires.txt"
+	archive_table requires 'claude = ""'
 	printf '{"extraKnownMarketplaces": {"team": {"source": {"source": "git", "url": "git@example.com:a/b.git"}, "autoUpdate": true}, "manual": {"source": {"source": "git", "url": "git@example.com:c/d.git"}}}}\n' >"$SHARED/claude/settings.json"
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	ln -s "$SHARED/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -550,12 +536,11 @@ exit 0
 EOF2
 	chmod +x "$TEST_ROOT/bin/codex"
 	export PATH="$TEST_ROOT/bin:$PATH"
-	printf 'claude\ncodex\n' >"$SHARED/requires.txt"
+	archive_table requires 'claude = ""' 'codex = ""'
 	echo '{"extraKnownMarketplaces": {"team": {"source": {"url": "git@example.com:a/b.git"}}, "lost": {}}, "enabledPlugins": {"one@team": true, "two@lost": true}}' >"$SHARED/claude/settings.json"
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	ln -s "$SHARED/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
-	mkdir -p "$SHARED/codex"
-	printf 'plugin a@known\nplugin b@added git@example.com:a/b.git\nplugin c@lost\nplugin d@lost\n' >"$SHARED/codex/plugins.txt"
+	archive_table codex.plugins '"a@known" = ""' '"b@added" = "git@example.com:a/b.git"' '"c@lost" = ""' '"d@lost" = ""'
 
 	[ "$(solution "marketplace team declared")" = "sync eng sync shared" ]
 	[ "$(solution "one@team: enabled")" = "sync eng sync shared" ]
@@ -573,7 +558,7 @@ EOF2
 	mkdir -p "$TEST_ROOT/bin" "$HOME/.codex" "$HOME/.agents/skills"
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/bin/codex"
 	chmod +x "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
+	archive_table requires 'codex = ""'
 	ln -s "$ENGRAMMA_DIR/skills/old" "$HOME/.agents/skills/old"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
@@ -583,10 +568,10 @@ EOF2
 
 @test "writes the Codex instructions from the shared rules and boost" {
 	fake_command "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
-	echo 'boost' >"$SHARED/integrations.txt"
+	archive_table requires 'codex = ""'
+	archive_table integrations 'boost = {}'
 	echo '# General rules' >"$SHARED/claude/CLAUDE.md"
-	echo 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' >>"$SHARED/links.txt"
+	add_link 'claude/CLAUDE.md' '${CLAUDE_HOME}/CLAUDE.md'
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	printf '# Boost\n\n## Rule\n\nAlways pipe: (cmd) | boost\n\n## Meta commands\n\nboost report\n' >"$HOME/.codex/BOOST.md"
@@ -614,9 +599,9 @@ EOF2
 
 @test "leaves boost out of the Codex instructions when it is not an active integration" {
 	fake_command "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
+	archive_table requires 'codex = ""'
 	echo '# General rules' >"$SHARED/claude/CLAUDE.md"
-	echo 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' >>"$SHARED/links.txt"
+	add_link 'claude/CLAUDE.md' '${CLAUDE_HOME}/CLAUDE.md'
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	printf '# Boost\n\nboost report\n' >"$HOME/.codex/BOOST.md"
@@ -629,9 +614,9 @@ EOF2
 
 @test "regenerates Codex instructions written by the Italian versions of the program" {
 	fake_command "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
+	archive_table requires 'codex = ""'
 	echo '# General rules' >"$SHARED/claude/CLAUDE.md"
-	echo 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' >>"$SHARED/links.txt"
+	add_link 'claude/CLAUDE.md' '${CLAUDE_HOME}/CLAUDE.md'
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	printf '<!-- Scritto da engramma da ~/archive/CLAUDE.md: non modificare qui. -->\n\n# Old rules\n' >"$HOME/.codex/AGENTS.md"
@@ -663,9 +648,8 @@ esac
 exit 0
 EOF2
 	chmod +x "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
-	mkdir -p "$SHARED/codex"
-	echo 'plugin plugin@team git@example.com:team/plugins.git' >"$SHARED/codex/plugins.txt"
+	archive_table requires 'codex = ""'
+	archive_table codex.plugins '"plugin@team" = "git@example.com:team/plugins.git"'
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 }
 
@@ -679,7 +663,7 @@ EOF2
 	refute grep -qx 'plugin list --json' "$TEST_ROOT/codex-calls"
 	refute grep -q '^plugin add' "$TEST_ROOT/codex-calls"
 
-	echo 'plugin other@team git@example.com:team/plugins.git' >>"$SHARED/codex/plugins.txt"
+	archive_table codex.plugins '"plugin@team" = "git@example.com:team/plugins.git"' '"other@team" = "git@example.com:team/plugins.git"'
 	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	grep -qx 'plugin add other@team' "$TEST_ROOT/codex-calls"
 	refute grep -qx 'plugin add plugin@team' "$TEST_ROOT/codex-calls"
@@ -708,11 +692,11 @@ EOF2
 
 @test "in a terminal setup runs the command of a missing Codex skill only after confirmation" {
 	fake_command "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
-	mkdir -p "$SHARED/codex" "$HOME/.codex"
+	archive_table requires 'codex = ""'
+	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	# shellcheck disable=SC2016 # expanded when the command runs
-	echo 'skill sample  # mkdir -p "$HOME/.agents/skills/sample"  ## then restart Codex' >"$SHARED/codex/plugins.txt"
+	archive_table codex.skills 'sample = { install = "mkdir -p \"$HOME/.agents/skills/sample\"", note = "then restart Codex" }'
 
 	PATH="$TEST_ROOT/bin:$PATH" run_in_terminal 120 'y\nn\n' "$SYNC" sync shared
 	[[ "$output" == *'Run: mkdir -p "$HOME/.agents/skills/sample" ?'* ]]
@@ -728,10 +712,10 @@ EOF2
 
 @test "outside a terminal a missing Codex component is only suggested" {
 	fake_command "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
-	mkdir -p "$SHARED/codex" "$HOME/.codex"
+	archive_table requires 'codex = ""'
+	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
-	echo 'path ~/.codex/component  # touch ~/.codex/component  ## approve its hook' >"$SHARED/codex/plugins.txt"
+	archive_table codex.paths '"~/.codex/component" = { install = "touch ~/.codex/component", note = "approve its hook" }'
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ ! -e "$HOME/.codex/component" ]
@@ -740,9 +724,9 @@ EOF2
 
 @test "never replaces Codex instructions written by hand" {
 	fake_command "$TEST_ROOT/bin/codex"
-	echo 'codex' >"$SHARED/requires.txt"
+	archive_table requires 'codex = ""'
 	echo '# Rules' >"$SHARED/claude/CLAUDE.md"
-	echo 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' >>"$SHARED/links.txt"
+	add_link 'claude/CLAUDE.md' '${CLAUDE_HOME}/CLAUDE.md'
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	echo '# My instructions' >"$HOME/.codex/AGENTS.md"
@@ -758,8 +742,8 @@ EOF2
 	fake_command "$TEST_ROOT/bin/codex"
 	# A claude that registers nothing, never the one installed on the computer.
 	fake_command "$TEST_ROOT/bin/claude"
-	printf 'code-review-graph\ncodex\n' >"$SHARED/requires.txt"
-	echo 'code-review-graph' >"$SHARED/integrations.txt"
+	archive_table requires 'code-review-graph = ""' 'codex = ""'
+	archive_table integrations 'code-review-graph = {}'
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	PATH="$TEST_ROOT/bin:$PATH" "$SYNC" setup --yes >/dev/null || true
@@ -780,8 +764,8 @@ EOF2
 	fake_command "$TEST_ROOT/bin/code-review-graph"
 	printf '#!/bin/sh\necho "$*" >>"%s/claude.log"\n' "$TEST_ROOT" >"$TEST_ROOT/bin/claude"
 	chmod +x "$TEST_ROOT/bin/claude"
-	echo 'claude' >"$SHARED/requires.txt"
-	echo 'code-review-graph' >"$SHARED/integrations.txt"
+	archive_table requires 'claude = ""'
+	archive_table integrations 'code-review-graph = {}'
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --dry-run
 	[[ "$output" == *"MCP code-review-graph: would register it in Claude Code"* ]]
@@ -806,9 +790,7 @@ sys.exit(0 if strip(sys.argv[1]) == strip(sys.argv[2]) else 1)' "$1" "$2"
 }
 
 use_merged_settings() {
-	cat >"$SHARED/links.txt" <<'EOF2'
-claude/settings.json  ${CLAUDE_HOME}/settings.json  merge
-EOF2
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json merge'
 }
 
 json_value() {
@@ -982,7 +964,7 @@ conflicting_settings() {
 
 @test "conflicts leaves settings inside a Git directory alone" {
 	git init -q "$HOME/project"
-	echo 'claude/settings.json ${HOME}/project/.git/settings.json merge' >"$SHARED/links.txt"
+	archive_links 'claude/settings.json ${HOME}/project/.git/settings.json merge'
 	echo '{"theme": "blue"}' >"$SHARED/claude/settings.json"
 	echo '{"theme": "light"}' >"$HOME/project/.git/settings.json"
 	run "$SYNC" conflicts shared --keep archive "$HOME/project/.git/settings.json"
@@ -1041,7 +1023,7 @@ conflicting_settings() {
 	"$SYNC" setup --yes >/dev/null
 	local other="$TEST_ROOT/other"
 	mkdir -p "$other/workspaces" "$other/shared/claude"
-	cp "$SHARED/links.txt" "$other/shared/links.txt"
+	cp "$ENGRAMMA_DIR/engramma.toml" "$other/engramma.toml"
 	echo '{"theme": "blue"}' >"$other/shared/claude/settings.json"
 
 	ENGRAMMA_DIR="$other" run "$SYNC" setup --yes
@@ -1106,13 +1088,13 @@ conflicting_settings() {
 	use_merged_settings
 	"$SYNC" setup --yes >/dev/null
 
-	sed -i 's|^claude/|./claude/|' "$SHARED/links.txt"
+	sed -i 's|"claude/|"./claude/|' "$ENGRAMMA_DIR/engramma.toml"
 	echo '{"theme": "light"}' >"$SHARED/claude/settings.json"
 	run "$SYNC" sync --yes shared
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
 
-	sed -i 's|^./claude/|claude/|' "$SHARED/links.txt"
+	sed -i 's|"./claude/|"claude/|' "$ENGRAMMA_DIR/engramma.toml"
 	echo '{"theme": "blue"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
@@ -1121,13 +1103,10 @@ conflicting_settings() {
 
 # An integration off on this computer: its hooks and files stay in engramma only.
 use_integration_off_here() {
-	cat >"$SHARED/links.txt" <<'EOF2'
-claude/settings.json  ${CLAUDE_HOME}/settings.json  merge
-tool/config.toml      ${XDG_CONFIG_HOME}/tool/config.toml  @tool
-EOF2
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json merge' 'tool/config.toml ${XDG_CONFIG_HOME}/tool/config.toml @tool'
 	mkdir -p "$SHARED/tool"
 	echo 'key = 1' >"$SHARED/tool/config.toml"
-	printf 'tool  hooks=tool-agent-state  # install tool\nother\n' >"$SHARED/integrations.txt"
+	archive_table integrations 'tool = { hooks = "tool-agent-state", install = "install tool" }' 'other = {}'
 	cat >"$SHARED/claude/settings.json" <<'EOF2'
 {"theme": "dark", "hooks": {"SessionStart": [
   {"hooks": [{"type": "command", "command": "notify.sh"}]},
@@ -1189,7 +1168,7 @@ EOF2
 
 @test "a missing hook of an integration says which integration installs it" {
 	use_merged_settings
-	printf 'helper  # curl https://example.test/helper | sh\n' >"$SHARED/integrations.txt"
+	archive_table integrations 'helper = { install = "curl https://example.test/helper | sh" }'
 	cat >"$SHARED/claude/settings.json" <<'EOF2'
 {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/helper-hook.sh"}]}]}}
 EOF2
@@ -1200,11 +1179,11 @@ EOF2
 
 @test "a file marked later for an integration off here becomes an independent copy" {
 	use_integration_off_here
-	sed -i 's/  @tool$//' "$SHARED/links.txt"
+	sed -i '/^integration = "tool"/d' "$ENGRAMMA_DIR/engramma.toml"
 	"$SYNC" setup --yes --integrations other >/dev/null
 	[ -L "$XDG_CONFIG_HOME/tool/config.toml" ]
 
-	sed -i 's#tool/config.toml$#tool/config.toml  @tool#' "$SHARED/links.txt"
+	sed -i 's#}/tool/config.toml"$#&\nintegration = "tool"#' "$ENGRAMMA_DIR/engramma.toml"
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"integration tool off on this computer, still linked in ~/.config/tool/config.toml"* ]]
@@ -1218,16 +1197,16 @@ EOF2
 @test "a hook of an integration off here does not hide a missing hook on the same JSON line" {
 	use_integration_off_here
 	# Linked, not merged: the settings Claude Code reads keep the compact line.
-	sed -i 's#  merge$##' "$SHARED/links.txt"
+	sed -i '/^merge = true/d' "$ENGRAMMA_DIR/engramma.toml"
 	printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}, {"type": "command", "command": "~/.claude/hooks/active-missing.sh"}]}]}}\n' >"$SHARED/claude/settings.json"
 	run "$SYNC" setup --yes --integrations other
 	[[ "$output" == *"Claude Code hook to ~/.claude/hooks/active-missing.sh: file does not exist"* ]]
 	[[ "$output" != *"tool-agent-state"* ]]
 }
 
-@test "a missing hook matched by hooks= names its integration and how to install it" {
+@test "a missing hook matched by its hooks text names its integration and how to install it" {
 	use_merged_settings
-	printf 'terminal  hooks=tool-agent-state  # install terminal\n' >"$SHARED/integrations.txt"
+	archive_table integrations 'terminal = { hooks = "tool-agent-state", install = "install terminal" }'
 	cat >"$SHARED/claude/settings.json" <<'EOF2'
 {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash ~/.claude/hooks/tool-agent-state.sh"}]}]}}
 EOF2
@@ -1236,9 +1215,9 @@ EOF2
 	[[ "$output" == *"install terminal: install terminal"* ]]
 }
 
-@test "turning off a built-in integration without hooks= leaves out the hooks named after it" {
+@test "turning off a built-in integration without a hooks text leaves out the hooks named after it" {
 	use_merged_settings
-	printf 'boost  # curl https://example.test/boost | sh\n' >"$SHARED/integrations.txt"
+	archive_table integrations 'boost = { install = "curl https://example.test/boost | sh" }'
 	cat >"$SHARED/claude/settings.json" <<'EOF2'
 {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/boost-hook-claude.sh"}]}]}}
 EOF2
@@ -1307,7 +1286,7 @@ elif [ "$1" = ls ]; then
 	echo '{}'
 fi
 MISE
-	echo 'code-review-graph' >"$SHARED/integrations.txt"
+	archive_table integrations 'code-review-graph = {}'
 	mkdir -p "$HOME/.codex" "$TEST_ROOT/project"
 	cd "$TEST_ROOT/project"
 	echo '[tools]' >mise.toml
@@ -1324,9 +1303,9 @@ command = "$shim"
 CONFIG
 	cp "$file" "$file.before"
 	"$SYNC" setup --agents codex --dry-run >/dev/null
-	echo codex >"$SHARED/requires.txt"
+	archive_table requires 'codex = ""'
 	[ "$(solution "depend on project mise trust")" = "sync eng sync shared" ]
-	rm "$SHARED/requires.txt"
+	archive_table requires
 	run "$SYNC" setup --agents codex --dry-run
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Would register the direct"* ]]
@@ -1361,7 +1340,7 @@ CONFIG
 	fake_command "$tool"
 	export PATH="$TEST_ROOT/bin:$PATH"
 	echo 'echo "$*" >>"$HOME/codex.log"' >>"$TEST_ROOT/bin/codex"
-	echo 'code-review-graph' >"$SHARED/integrations.txt"
+	archive_table integrations 'code-review-graph = {}'
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$file"
 	run "$SYNC" setup --yes --agents codex
@@ -1375,7 +1354,7 @@ CONFIG
 	[ "$(grep -c 'mcp add' "$HOME/codex.log")" -eq 1 ]
 }
 
-@test "the target is called shared and an archive with global/ stops every command but receive" {
+@test "the target is called shared and an archive in an earlier format stops every command but receive" {
 	for command in check sync save diff detach conflicts; do
 		run "$SYNC" "$command" global
 		[ "$status" -eq 2 ]
@@ -1386,17 +1365,20 @@ CONFIG
 	git -C "$ENGRAMMA_DIR" init -q
 	git -C "$ENGRAMMA_DIR" add .
 	git -C "$ENGRAMMA_DIR" mv shared global
+	git -C "$ENGRAMMA_DIR" rm -qf engramma.toml
 	git -C "$ENGRAMMA_DIR" commit -qm initial
 	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
 	run "$SYNC" check --local
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"mv global shared"* ]]
+	[[ "$output" == *"must be converted"*"eng receive"* ]]
 
 	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
 	git -C "$TEST_ROOT/publisher" mv global shared
-	git -C "$TEST_ROOT/publisher" commit -qm "Rename the shared folder"
+	echo 'format = 1' >"$TEST_ROOT/publisher/engramma.toml"
+	git -C "$TEST_ROOT/publisher" add engramma.toml
+	git -C "$TEST_ROOT/publisher" commit -qm "Convert the archive"
 	git -C "$TEST_ROOT/publisher" push -q
 	run "$SYNC" receive
 	[ "$status" -eq 0 ]
