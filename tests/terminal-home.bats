@@ -495,3 +495,19 @@ run_sync_keys() {
 	[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
 	"$PROGRAM/bin/eng" --version
 }
+
+@test "a workspace that cannot be written says why and keeps the answers" {
+	export TEST_ROOT
+	git -C "$ENGRAMMA_DIR" init -q
+	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 100; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && sleep 0.2 && return; sleep 0.1; done; }
+		{
+			wait_for "Shared settings"; printf "n"
+			wait_for "Name of the workspace"; printf "studio\\n"
+			wait_for "Directory of the code"; printf "\\n"
+			wait_for "Create workspace"; mkdir "$ENGRAMMA_DIR/workspaces/studio"; printf "\\033[C\\n"
+			wait_for "already exists"; printf "\\033"; sleep 0.5; printf "\\033\\033\\033\\033\\033"
+		} | timeout 25 script -qefc "stty rows 34 cols 110; \"$SYNC\" --color never app" "$TEST_ROOT/frame"'
+	[[ "$output" == *"workspace studio already exists"*"Directory of the code"* && "$output" != *"Workspace added"* ]]
+	[ -z "$(ls -A "$ENGRAMMA_DIR/workspaces/studio")" ]
+}

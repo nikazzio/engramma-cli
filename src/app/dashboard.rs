@@ -360,7 +360,9 @@ fn dashboard(
             } else if missing > 0 {
                 item.badges = vec![(Style::dim, format!("{}{missing}", style.absent()))];
             }
-            let advice = if states.is_empty() {
+            // A workspace just created has only new files.
+            let created = !files.is_empty() && files.iter().all(|file| file.untracked);
+            let advice = if states.is_empty() && created {
                 Some((Action::AddRepository, "no repository yet".into()))
             } else if !files.is_empty() {
                 Some((

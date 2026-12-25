@@ -160,6 +160,7 @@ fn run() -> Result<()> {
 }
 
 fn main() -> ExitCode {
+    update::remember_program();
     match hooks::invoked_hook().unwrap_or_else(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

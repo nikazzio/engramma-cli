@@ -18,6 +18,12 @@ fn added(what: &str, next: &str, style: &Style) -> Line {
     )
 }
 
+/// Says why nothing was written. The questions keep their answers.
+fn refused(title: &str, reason: &str, style: &Style) -> Result<()> {
+    let reason = format!("{} {reason}", style.error_icon());
+    plan::acknowledge(title, vec![(Style::error, reason)], style)
+}
+
 /// Esc goes back one question. Returns None when the first one is left.
 pub(super) fn create(archive: &Path, config: &Config, style: &Style) -> Result<Option<Added>> {
     const TITLE: &str = "New workspace";
@@ -60,8 +66,13 @@ pub(super) fn create(archive: &Path, config: &Config, style: &Style) -> Result<O
                 ],
             }];
             if plan::confirm(TITLE, &effects, "Create workspace", style)? {
-                let _guard = archive::lock(archive)?;
-                NewWorkspace::prepare(archive, &name, &location, config)?.create()?;
+                let created = archive::lock(archive).and_then(|_guard| {
+                    NewWorkspace::prepare(archive, &name, &location, config)?.create()
+                });
+                if let Err(error) = created {
+                    refused(TITLE, &error.message, style)?;
+                    continue;
+                }
                 return Ok(Some((
                     (name, None),
                     added("Workspace", "Add repository (+)", style),
@@ -133,9 +144,16 @@ pub(super) fn add_repository(
                 ],
             }];
             if plan::confirm(TITLE, &effects, "Add repository", style)? {
-                let _guard = archive::lock(archive)?;
-                let (folder, _) =
-                    NewRepository::prepare(archive, workspace, &url, &branch)?.add()?;
+                let added_repository = archive::lock(archive).and_then(|_guard| {
+                    NewRepository::prepare(archive, workspace, &url, &branch)?.add()
+                });
+                let (folder, _) = match added_repository {
+                    Ok(added) => added,
+                    Err(error) => {
+                        refused(TITLE, &error.message, style)?;
+                        continue;
+                    }
+                };
                 return Ok(Some((
                     (workspace.to_owned(), Some(folder)),
                     added("Repository", "Sync (s)", style),
