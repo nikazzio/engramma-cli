@@ -411,3 +411,41 @@ nothing_installed() {
 	[ "$status" -eq 0 ]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/engramma-data" ]
 }
+
+@test "Ctrl+C at the last question of the guided setup ends it and keeps the finished setup" {
+	type_in_terminal '"$SYNC" setup --wizard --plain' true "2\n$SOURCE\nnone\ny\n" "$(shown 'Workspace to sync')" '\003'
+	[ "$status" -eq 130 ]
+	[[ "$output" != *"Next steps"* ]]
+	[ "$(cat "$ARCHIVE_CONFIG")" = "$SOURCE" ]
+	[ -L "$HOME/.local/bin/eng" ]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "Ctrl+C while the archive access is checked ends the guided setup" {
+	mkdir "$TEST_ROOT/bin"
+	printf '#!/bin/bash\ntouch "%s/checking"\nsleep 8\nexit 1\n' "$TEST_ROOT" >"$TEST_ROOT/bin/timeout"
+	chmod +x "$TEST_ROOT/bin/timeout"
+	SECONDS=0
+	PATH="$TEST_ROOT/bin:$PATH" type_in_terminal '"$SYNC" setup --wizard --plain' true "3\nfile://$TEST_ROOT/archive.git\n" '[ -e "$TEST_ROOT/checking" ]' '\003'
+	[ "$status" -eq 130 ]
+	[ "$SECONDS" -lt 7 ]
+	nothing_installed
+}
+
+@test "Ctrl+C in the guided setup ends the SSH agent it started" {
+	# Engramma prefers the agent of the desktop session, which has no setting to turn it off.
+	[ ! -S "/run/user/$(id -u)/gcr/ssh" ] || skip "this session has its own SSH agent"
+	mkdir -p "$HOME/.ssh" "$TEST_ROOT/agents" "$TEST_ROOT/bin"
+	ssh-keygen -q -t ed25519 -N "" -f "$HOME/.ssh/id_ed25519"
+	# ssh-add ignores HOME: a stand-in keeps the real keys out of the test.
+	printf '#!/bin/sh\n[ "$1" != -l ] || exit 2\ntouch "%s/key-added"\n' "$TEST_ROOT" >"$TEST_ROOT/bin/ssh-add"
+	chmod +x "$TEST_ROOT/bin/ssh-add"
+	export PATH="$TEST_ROOT/bin:$PATH" AGENTS="$TEST_ROOT/agents"
+	type_in_terminal 'env SSH_AUTH_SOCK= TMPDIR="$AGENTS" "$SYNC" setup --wizard --plain' \
+		true '3\ngit@github.invalid:account/archive.git\ny\n' "$(shown '[r check again')" '\003'
+	# An agent left behind must not outlive the test.
+	refute pkill -f "ssh-agent -D -a $AGENTS"
+	[ "$status" -eq 130 ]
+	[ -e "$TEST_ROOT/key-added" ]
+	[ -z "$(ls -A "$AGENTS")" ]
+}

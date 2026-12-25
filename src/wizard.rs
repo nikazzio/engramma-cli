@@ -1,5 +1,6 @@
 use crate::{
     Result, archive, archive_config, archive_push,
+    cancellation::Cancellation,
     config::{self, Config},
     destination,
     git::Repository,
@@ -7,6 +8,10 @@ use crate::{
     style::Style,
     workspace_checks::manifest,
     workstation,
+};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    io::Errno,
 };
 use std::{
     collections::BTreeSet,
@@ -33,23 +38,57 @@ struct Choice {
     ssh: Option<crate::wizard_ssh::Agent>,
 }
 
-pub(crate) struct Prompt(io::BufReader<fs::File>);
+pub(crate) struct Prompt {
+    terminal: io::BufReader<fs::File>,
+    cancel: Cancellation,
+}
 
 impl Prompt {
-    fn open() -> io::Result<Self> {
-        fs::OpenOptions::new()
+    fn open() -> Result<Self> {
+        let terminal = fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open("/dev/tty")
-            .map(io::BufReader::new)
-            .map(Self)
+            .map_err(|_| {
+                crate::Error::usage("setup", "the guided setup needs an interactive terminal")
+            })?;
+        Ok(Self {
+            terminal: io::BufReader::new(terminal),
+            cancel: Cancellation::new()?,
+        })
+    }
+
+    /// Fails when Ctrl+C was pressed. Returning, instead of ending the process,
+    /// also ends the SSH agent of the setup and removes its temporary files.
+    pub(crate) fn check(&self) -> Result<()> {
+        self.cancel.check()
+    }
+
+    /// Waits for an answer or for Ctrl+C.
+    fn wait(&self) -> Result<()> {
+        let timeout = Timespec {
+            tv_sec: 0,
+            tv_nsec: 100_000_000,
+        };
+        while self.terminal.buffer().is_empty() {
+            self.check()?;
+            let mut terminal = [PollFd::new(self.terminal.get_ref(), PollFlags::IN)];
+            match poll(&mut terminal, Some(&timeout)) {
+                Ok(0) | Err(Errno::INTR) => {}
+                Ok(_) => break,
+                Err(error) => return Err(io::Error::from(error).into()),
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn ask(&mut self, prompt: &str) -> Result<Option<String>> {
-        write!(self.0.get_mut(), "\n  > {prompt} ")?;
-        self.0.get_mut().flush()?;
+        self.check()?;
+        write!(self.terminal.get_mut(), "\n  > {prompt} ")?;
+        self.terminal.get_mut().flush()?;
+        self.wait()?;
         let mut line = String::new();
-        let size = self.0.read_line(&mut line)?;
+        let size = self.terminal.read_line(&mut line)?;
         let answer = line.trim();
         Ok((size > 0 && !matches!(answer, "q" | "Q")).then(|| answer.to_owned()))
     }
@@ -63,14 +102,14 @@ pub(crate) fn run(
     dry: bool,
     forced: bool,
 ) -> Result<()> {
-    let mut prompt = Prompt::open().map_err(|_| {
-        crate::Error::usage("setup", "the guided setup needs an interactive terminal")
-    })?;
+    let mut prompt = Prompt::open()?;
     println!(
         "\n  {}  Engramma guided setup\n  Enter accepts the default. Type q to cancel.",
         style.brand()
     );
-    if !guide(&mut prompt, explicit, config, style, plain, dry, forced)? {
+    let finished = guide(&mut prompt, explicit, config, style, plain, dry, forced);
+    prompt.check()?;
+    if !finished? {
         println!("Setup cancelled.");
     }
     Ok(())
@@ -657,7 +696,9 @@ fn remote_access(
         {
             git.env("SSH_AUTH_SOCK", socket);
         }
-        if git.status().is_ok_and(|status| status.success()) {
+        let answered = prompt.cancel.run(&mut git);
+        prompt.check()?;
+        if answered.is_ok_and(|status| status.success()) {
             println!("   The archive answers.");
             return Ok(Remote::Continue);
         }

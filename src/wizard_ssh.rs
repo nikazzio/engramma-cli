@@ -121,14 +121,15 @@ pub(crate) fn prepare(prompt: &mut Prompt, host: Host<'_>) -> Result<Option<Opti
                     },
                 );
             let file = dir.join("id_ed25519");
-            if file.symlink_metadata().is_ok()
-                || !Command::new("ssh-keygen")
+            let created = file.symlink_metadata().is_err()
+                && Command::new("ssh-keygen")
                     .args(["-t", "ed25519", "-f"])
                     .arg(file)
                     .args(["-C", &email])
                     .status()?
-                    .success()
-            {
+                    .success();
+            prompt.check()?;
+            if !created {
                 println!("   ssh-keygen did not create the key.");
             }
             public = keys();
@@ -153,7 +154,9 @@ pub(crate) fn prepare(prompt: &mut Prompt, host: Host<'_>) -> Result<Option<Opti
                     add.env("SSH_AUTH_SOCK", agent.socket());
                 }
             }
-            if !add.status().is_ok_and(|status| status.success()) {
+            let added = add.status().is_ok_and(|status| status.success());
+            prompt.check()?;
+            if !added {
                 println!("   ssh-add did not load the key.");
             }
         }
