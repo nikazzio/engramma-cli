@@ -78,6 +78,8 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 
 ### Beta.11 — TOML, settings and dashboard
 
+- [ ] **Priority.** Make `eng sync` without a name cover everything: the shared settings and every workspace on this computer, with one plan and one confirmation, as `eng check` does. Rename the target `global` to `shared` in every command, in the app and in the archive folder, so the name no longer suggests everything.
+- [ ] Declare a format version in the archive. A release that does not know the version leaves the archive as it is and asks for `eng update`, also in the session-start hook.
 - [ ] Simplify the setup wizard in a separate pull request. Cover cancellation, partial failure and retry before moving code. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
 - [ ] Reorganize detach and uninstall in the same pull request, with the same tests first. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
 - [ ] Define global and workspace TOML schemas, shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
