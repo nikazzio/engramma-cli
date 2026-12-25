@@ -15,7 +15,7 @@ teardown() {
 
 @test "legacy archive migration preserves the archive through interruption retry and rollback" {
 	local old="$ENGRAMMA_DIR/program" archive_remote="$TEST_ROOT/archive.git"
-	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json" config="$ENGRAMMA_DIR/global"
+	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json" config="$ENGRAMMA_DIR/shared"
 	local command_link="$HOME/.local/bin/eng" hook_path="$HOME/.local/bin/engramma"
 	local old_memory before_status before_head before_stash before_project_git
 	program="$TEST_PROGRAM_ROOT"
@@ -97,7 +97,7 @@ teardown() {
 	done
 
 	git init -q "$ENGRAMMA_DIR"
-	git -C "$ENGRAMMA_DIR" add .gitignore workspaces global program/bin program/completions
+	git -C "$ENGRAMMA_DIR" add .gitignore workspaces shared program/bin program/completions
 	git -C "$ENGRAMMA_DIR" commit -qm 'mixed archive'
 	git clone -q --bare "$ENGRAMMA_DIR" "$archive_remote"
 	git -C "$ENGRAMMA_DIR" remote add origin "$archive_remote"

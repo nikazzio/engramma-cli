@@ -24,7 +24,7 @@ Run `eng status -v` for the archive and project table, or `eng status --browse` 
 | Data | Command |
 |---|---|
 | Workspace notes and memory | `eng sync <ws>` or `eng save <ws>` |
-| Workstation configuration and shared skills | `eng save global` |
+| Workstation configuration and shared skills | `eng save shared` |
 | Other archive files | Commit and push with Git inside the archive. |
 
 Once a push is confirmed, the inventory reports the files sent. If a push fails, the existing commit remains on the computer. Rerun the same command when the connection is back. Git also sends earlier commits on the same branch. A memory file can be excluded from local linking and still be present in a commit. See [Memory inventory](commands.md#memory-inventory).
@@ -35,7 +35,7 @@ When Claude first creates memory for a new repository, sync the workspace on tha
 
 Sync fast-forwards the archive when possible. If both the local and remote branches have unique commits, Engramma reports the divergence. Review and reconcile the archive with Git before retrying sync.
 
-Run `eng sync global` when you want to apply workstation settings, shared skills, or agent plugins. Workspace sync handles local project links and memory. Files already linked to the archive can reflect changes as soon as sync receives them.
+Run `eng sync shared` when you want to apply workstation settings, shared skills, or agent plugins. Workspace sync handles local project links and memory. Files already linked to the archive can reflect changes as soon as sync receives them.
 
 Before switching computers, run `eng check`. It compares the archive and the repositories with their remotes and reports commits to receive, uncommitted work, stashes, and branches or commits that appear local. A detached project checkout stays on its commit.
 
@@ -45,7 +45,7 @@ Engramma can add a Claude Code hook that runs `eng session-start` each time a se
 
 | Value | What the hook does |
 |---|---|
-| `check` | Fetches the archive and reports new commits on the remote, files not saved and commits not pushed. It changes no file: run `eng sync global` to receive the commits. |
+| `check` | Fetches the archive and reports new commits on the remote, files not saved and commits not pushed. It changes no file: run `eng sync shared` to receive the commits. |
 | `update` | Reports the same, then fast-forwards the archive and merges the shared settings. It never pushes, and it gives up after 8 seconds without a reply from the remote. |
 | `off` | Nothing: Engramma removes the hook. |
 | `manual` | The default. Engramma neither adds nor removes the hook. A hook added by hand works as `update`. |
@@ -67,8 +67,8 @@ The hook never travels through the archive. The merge of the Claude settings lea
 
 - A new computer has no hook until it chooses a value.
 - A computer that received the hook from the archive before this setting existed keeps it, with `session_start = manual`. It works as before.
-- A hook still written in the archive copy of the Claude settings reaches no computer. `eng check` points it out: delete it from that file and run `eng save global`.
-- When `~/.claude/settings.json` is linked to the archive instead of merged, its hooks are shared by every computer that links it. `manual` keeps working; the other values need the `merge` mode in `global/links.txt`.
+- A hook still written in the archive copy of the Claude settings reaches no computer. `eng check` points it out: delete it from that file and run `eng save shared`.
+- When `~/.claude/settings.json` is linked to the archive instead of merged, its hooks are shared by every computer that links it. `manual` keeps working; the other values need the `merge` mode in `shared/links.txt`.
 
 ### Check and remove
 
@@ -78,7 +78,7 @@ The header of `eng check` shows the value and whether the hook is in place, for 
 
 ## Status line
 
-`eng status --short` prints one line with the archive files to save (`●`) and the commits to push (`↑`), for example `engramma ●2 ↑1`. It covers the whole archive, all workspaces included. It prints nothing when everything is sent. It reads local state only, so it is fast enough to refresh every few seconds. When the line appears, run `eng save <workspace>`, or `eng save global` for changes outside workspaces.
+`eng status --short` prints one line with the archive files to save (`●`) and the commits to push (`↑`), for example `engramma ●2 ↑1`. It covers the whole archive, all workspaces included. It prints nothing when everything is sent. It reads local state only, so it is fast enough to refresh every few seconds. When the line appears, run `eng save <workspace>`, or `eng save shared` for changes outside workspaces.
 
 Show it in Claude Code's status line, or as a custom command in a status line tool:
 

@@ -656,15 +656,15 @@ EOF
 	[ "$status" -eq 0 ]
 }
 
-@test "links shared skills into Claude Code during global sync" {
+@test "links shared skills into Claude Code during shared sync" {
 	mkdir -p "$ENGRAMMA_DIR/skills/example"
 	printf -- '---\nname: example\n---\n' >"$ENGRAMMA_DIR/skills/example/SKILL.md"
 
-	run "$SYNC" sync --yes global
+	run "$SYNC" sync --yes shared
 	[ "$status" -eq 0 ]
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/skills/example")" = "$ENGRAMMA_DIR/skills/example" ]
 
-	run "$SYNC" check global
+	run "$SYNC" check shared
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"skill example -> symlink ok"* ]]
 }
@@ -673,7 +673,7 @@ EOF
 	mkdir -p "$ENGRAMMA_DIR/skills/example" "$ENGRAMMA_CLAUDE_HOME/skills/example"
 	echo "mine" >"$ENGRAMMA_CLAUDE_HOME/skills/example/SKILL.md"
 
-	run "$SYNC" sync --yes global
+	run "$SYNC" sync --yes shared
 	[[ "$output" == *"skill example: local directory with 1 files engramma does not have"* ]]
 	[ "$(cat "$ENGRAMMA_CLAUDE_HOME/skills/example/SKILL.md")" = mine ]
 }
@@ -682,9 +682,9 @@ EOF
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME/skills/mine" "$ENGRAMMA_CLAUDE_HOME/skills/tool" "$ENGRAMMA_CLAUDE_HOME/skills/folder-without-skill"
 	touch "$ENGRAMMA_CLAUDE_HOME/skills/mine/SKILL.md" "$ENGRAMMA_CLAUDE_HOME/skills/tool/SKILL.md"
 	echo "tool  # installed by a tool" >"$ENGRAMMA_DIR/skills-ignore.txt"
-	"$SYNC" sync --yes global >/dev/null
+	"$SYNC" sync --yes shared >/dev/null
 
-	run "$SYNC" check global
+	run "$SYNC" check shared
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"skill mine not versioned"* ]]
 	[[ "$output" != *"skill tool"* ]]
@@ -694,20 +694,20 @@ EOF
 @test "removes the link of a skill removed from engramma, and only that" {
 	mkdir -p "$ENGRAMMA_DIR/skills/example" "$TEST_ROOT/elsewhere/external" "$ENGRAMMA_CLAUDE_HOME/skills"
 	echo skill >"$ENGRAMMA_DIR/skills/example/SKILL.md"
-	"$SYNC" sync --yes global >/dev/null
+	"$SYNC" sync --yes shared >/dev/null
 	rm -r "$ENGRAMMA_DIR/skills/example"
 	ln -s "$TEST_ROOT/elsewhere/external" "$ENGRAMMA_CLAUDE_HOME/skills/external"
 	ln -s "$TEST_ROOT/elsewhere/vanished" "$ENGRAMMA_CLAUDE_HOME/skills/vanished"
 
-	run "$SYNC" check global
+	run "$SYNC" check shared
 	[[ "$output" == *"skill example: is no longer in engramma, symlink left behind"* ]]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 
-	run "$SYNC" sync global -n
+	run "$SYNC" sync shared -n
 	[[ "$output" == *"skill example: is no longer in engramma -> would remove the symlink"* ]]
 	[ -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
 
-	run "$SYNC" sync --yes global
+	run "$SYNC" sync --yes shared
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"skill example: is no longer in engramma, symlink removed"* ]]
 	[ ! -L "$ENGRAMMA_CLAUDE_HOME/skills/example" ]
@@ -866,10 +866,10 @@ setup_full_workspace() {
 }
 
 @test "links the workspace AGENTS.md and warns about instructions too big for Codex" {
-	mkdir -p "$TEST_ROOT/bin" "$ENGRAMMA_DIR/global"
+	mkdir -p "$TEST_ROOT/bin" "$ENGRAMMA_DIR/shared"
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/bin/codex"
 	chmod +x "$TEST_ROOT/bin/codex"
-	echo codex >"$ENGRAMMA_DIR/global/requires.txt"
+	echo codex >"$ENGRAMMA_DIR/shared/requires.txt"
 	mkdir -p "$HOME/.codex"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$HOME/.codex/config.toml"
 	echo "workspace rules" >"$NOTES/AGENTS.md"
@@ -1501,7 +1501,7 @@ GIT
 	[[ "$output" == *"repo 'missing' missing or invalid"* ]]
 	run "$SYNC" sync --yes --repo alpha
 	[ "$status" -eq 2 ]
-	run "$SYNC" sync --yes global --repo alpha
+	run "$SYNC" sync --yes shared --repo alpha
 	[ "$status" -eq 2 ]
 	run "$SYNC" sync --yes demo --repo alpha --path "$HOME/alternate"
 	[ "$status" -eq 2 ]
@@ -1639,7 +1639,7 @@ GIT
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Sync plan"*"clones from"*"Nothing changed. Apply this plan with --yes."* ]]
 	[ ! -e "$WORKSPACE" ]
-	run "$SYNC" sync global
+	run "$SYNC" sync shared
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Nothing changed"* ]]
 	[ ! -L "$HOME/.local/bin/eng" ]

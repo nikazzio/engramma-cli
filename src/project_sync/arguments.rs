@@ -101,11 +101,11 @@ impl<'a> Arguments<'a> {
             }
         }
         crate::programs::alone("sync", &options.names)?;
-        let global = matches!(options.names.as_slice(), ["global" | "tools"]);
+        let shared = matches!(options.names.as_slice(), ["shared" | "tools"]);
         if options.local && !options.dry() {
             return Err(bad("--local requires --dry-run"));
         }
-        if options.local && global {
+        if options.local && shared {
             return Err(bad("--local works only with workspace sync"));
         }
         if options.dry() && options.yes {
@@ -114,11 +114,11 @@ impl<'a> Arguments<'a> {
         if options.browse && !options.dry() {
             return Err(bad("--browse requires --dry-run"));
         }
-        if global && options.browse {
+        if shared && options.browse {
             return Err(bad("--browse works only with workspace sync"));
         }
         if options.select
-            && (global
+            && (shared
                 || options.names.len() > 1
                 || options.repo.is_some()
                 || options.directory.is_some())
@@ -127,17 +127,17 @@ impl<'a> Arguments<'a> {
                 "--select accepts at most one workspace and cannot be combined with --repo or --path",
             ));
         }
-        if global && (options.jobs.is_some() || options.prune) {
+        if shared && (options.jobs.is_some() || options.prune) {
             return Err(bad("--jobs and --prune only work with sync"));
         }
-        if options.repo.is_some() && (global || options.names.len() != 1) {
+        if options.repo.is_some() && (shared || options.names.len() != 1) {
             return Err(bad("--repo works only with sync of a named workspace"));
         }
         if options.repo.is_some() && options.directory.is_some() {
             return Err(bad("--repo and --path cannot be used together"));
         }
         if let Some(path) = options.directory {
-            if global || options.names.len() != 1 {
+            if shared || options.names.len() != 1 {
                 return Err(bad("--path only works with sync of a single workspace"));
             }
             if path.chars().any(char::is_whitespace) {

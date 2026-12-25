@@ -91,7 +91,7 @@ pub(crate) fn report(
         for (index, (hint, names)) in missing.into_iter().enumerate() {
             let remedy = if hint.is_empty() {
                 format!(
-                    "install {} (global/requires.txt does not say how)",
+                    "install {} (shared/requires.txt does not say how)",
                     names.join(", ")
                 )
             } else {

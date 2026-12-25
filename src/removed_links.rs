@@ -18,7 +18,7 @@ struct Removed {
 
 /// Every source and destination that links.txt has ever listed in a commit.
 fn history(git: &Repository<'_>) -> Result<BTreeSet<(String, String)>> {
-    let Some(history) = git.probe(&["log", "--format=", "-p", "--", "global/links.txt"])? else {
+    let Some(history) = git.probe(&["log", "--format=", "-p", "--", "shared/links.txt"])? else {
         return Ok(BTreeSet::new());
     };
     let history = String::from_utf8_lossy(&history);
@@ -51,7 +51,7 @@ pub(crate) struct Moved {
 
 pub(crate) fn moved(dir: &Path) -> Result<Vec<Moved>> {
     let homes = Homes::load();
-    let listed = crate::storage::read_optional(&dir.join("global/links.txt"))?
+    let listed = crate::storage::read_optional(&dir.join("shared/links.txt"))?
         .lines()
         .filter_map(entry)
         .filter_map(|(source, target)| Some((source, homes.expand(&target)?)))
@@ -61,7 +61,7 @@ pub(crate) fn moved(dir: &Path) -> Result<Vec<Moved>> {
         let Some(link) = homes.expand(&target) else {
             continue;
         };
-        let file = dir.join("global").join(&source);
+        let file = dir.join("shared").join(&source);
         let mut destinations = listed
             .iter()
             .filter(|(name, _)| *name == source)
@@ -93,7 +93,7 @@ fn list(dir: &Path) -> Result<Vec<Removed>> {
         let Some(link) = homes.expand(&target) else {
             continue;
         };
-        let relative = format!("global/{source}");
+        let relative = format!("shared/{source}");
         let expected = dir.join(&relative);
         if link.exists() || !fs::read_link(&link).is_ok_and(|path| path == expected) {
             continue;

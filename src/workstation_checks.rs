@@ -136,14 +136,14 @@ pub(crate) fn claude_settings(
         return Ok(());
     }
     let file = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
-    let list = storage::read_optional(&archive.join("global/links.txt"))?;
+    let list = storage::read_optional(&archive.join("shared/links.txt"))?;
     let source = manifest(&list).find_map(|line| {
         let mut fields = line.split_whitespace();
         let (source, target) = (fields.next()?, fields.next()?);
         (target == "${CLAUDE_HOME}/settings.json")
             .then_some((source, fields.next() == Some("merge")))
     });
-    let shared = source.map(|(source, _)| archive.join("global").join(source));
+    let shared = source.map(|(source, _)| archive.join("shared").join(source));
     clause_hooks(audit, archive, profile, &[Some(file.clone()), shared])?;
     if !merge_ok || !file.is_file() || file.is_symlink() || !source.is_some_and(|(_, merge)| merge)
     {
@@ -211,8 +211,8 @@ fn clause_hooks(
     profile: &ComputerProfile,
     files: &[Option<PathBuf>],
 ) -> Result<()> {
-    let required = storage::read_optional(&archive.join("global/requires.txt"))?;
-    let integrations = storage::read_optional(&archive.join("global/integrations.txt"))?;
+    let required = storage::read_optional(&archive.join("shared/requires.txt"))?;
+    let integrations = storage::read_optional(&archive.join("shared/integrations.txt"))?;
     let owners = manifest(&required)
         .filter_map(|line| line.split_whitespace().next())
         .collect::<Vec<_>>();

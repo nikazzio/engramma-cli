@@ -28,7 +28,7 @@ For the native session checks, see [Claude Code verification](development.md#opt
 
 | Context | Archive location | Workstation location |
 |---|---|---|
-| General instructions | `global/claude/CLAUDE.md` | `~/.claude/CLAUDE.md` |
+| General instructions | `shared/claude/CLAUDE.md` | `~/.claude/CLAUDE.md` |
 | Workspace rules | `workspaces/<ws>/AGENTS.md` | When Claude is enabled and `.claude/CLAUDE.md` imports `@../AGENTS.md`, sync also links the rules directly as workspace `CLAUDE.local.md`. Claude can skip relative imports across symlinks. Existing personal files stay untouched. |
 | Team rules | The team’s repository | Sync and detach preserve paths tracked in the index or the current commit, including staged deletions. |
 | Personal repository notes | `repo-notes/<repo>.md` | `CLAUDE.local.md` imports the personal note. |
@@ -40,14 +40,14 @@ Claude Code 2.1.277 and newer can read `AGENTS.md` directly. With its default Pr
 
 A new Git worktree contains only versioned files, so the personal note, personal files and repository skills are missing there. Sync lists them in a local `.worktreeinclude` in each repository, excluded from Git. Claude Code copies the listed files into the worktrees it creates, and other tools that read `.worktreeinclude` can do the same. A `.worktreeinclude` versioned by the team, one with other content, or one edited by hand stays untouched; check reports a hand-edited list. File names that Git patterns read as syntax, such as a leading `#` or a `*`, are not listed. Worktrees created with `git worktree add` do not receive the files. [Claude Code worktrees](https://code.claude.com/docs/en/worktrees)
 
-If `claude` is declared in `global/requires.txt` and installed, setup registers configured marketplaces and installs missing general plugins. Marketplace entries and enabled plugins come from `global/claude/settings.json`. Claude applies workspace or repository settings when you start it there.
+If `claude` is declared in `shared/requires.txt` and installed, setup registers configured marketplaces and installs missing general plugins. Marketplace entries and enabled plugins come from `shared/claude/settings.json`. Claude applies workspace or repository settings when you start it there.
 
 ## Codex
 
-Engramma can write general rules to `~/.codex/AGENTS.md` from `global/AGENTS.md` or the archive’s Claude rules. It preserves instructions written by hand. It links shared skills under `~/.agents/skills/`, configures `CLAUDE.md` as a fallback, disables `shell_snapshot`, and installs declared plugins. The project context points to the workspace rules and personal notes.
+Engramma can write general rules to `~/.codex/AGENTS.md` from `shared/AGENTS.md` or the archive’s Claude rules. It preserves instructions written by hand. It links shared skills under `~/.agents/skills/`, configures `CLAUDE.md` as a fallback, disables `shell_snapshot`, and installs declared plugins. The project context points to the workspace rules and personal notes.
 
 ```text
-# global/codex/plugins.txt
+# shared/codex/plugins.txt
 plugin <plugin@marketplace> <marketplace-source>
 skill <name>                # <install command>  ## <note>
 path <path>                 # <install command>  ## <note>
@@ -59,7 +59,7 @@ Engramma checks instruction files against the top-level `project_doc_max_bytes` 
 
 ## Copilot CLI
 
-Engramma creates personal instructions from `global/AGENTS.md` or general rules already in the archive. It preserves hand-written Copilot instructions and links shared skills into the personal Copilot directory. The project context points to workspace rules and personal notes. The team’s tracked rules and skills remain in use.
+Engramma creates personal instructions from `shared/AGENTS.md` or general rules already in the archive. It preserves hand-written Copilot instructions and links shared skills into the personal Copilot directory. The project context points to workspace rules and personal notes. The team’s tracked rules and skills remain in use.
 
 GitHub manages Copilot Memory by account and repository. Use `/memory` in an interactive session to check its status. [Instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions) · [Skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills) · [Copilot Memory](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/copilot-memory/manage-for-yourself)
 
@@ -70,13 +70,13 @@ GitHub manages Copilot Memory by account and repository. Use `/memory` in an int
 | Shared | `skills/<skill>/SKILL.md` | The selected agents’ shared skill directories |
 | Repository | `workspaces/<ws>/skills/<repo>/<skill>/SKILL.md` | The checkout’s `.agents/skills/<skill>` and, with Claude enabled, `.claude/skills/<skill>`. Both are excluded from Git. |
 
-Use `eng sync global` to link a new shared skill and `eng save global` to send it. Run `eng sync global` to remove the managed link of a shared skill deleted from the archive. Skills installed outside the archive can be listed in `skills-ignore.txt`. A tracked team skill keeps its place. Claude Code 2.1.355 discovered a linked repository skill under `.claude/skills/` at startup. A link under `.agents/skills/` alone did not register the skill. Run `eng sync <workspace>` after upgrading to add the Claude link.
+Use `eng sync shared` to link a new shared skill and `eng save shared` to send it. Run `eng sync shared` to remove the managed link of a shared skill deleted from the archive. Skills installed outside the archive can be listed in `skills-ignore.txt`. A tracked team skill keeps its place. Claude Code 2.1.355 discovered a linked repository skill under `.claude/skills/` at startup. A link under `.agents/skills/` alone did not register the skill. Run `eng sync <workspace>` after upgrading to add the Claude link.
 
 If `repo-files/<repo>/.claude` supplies the whole directory, Engramma keeps that directory intact and skips the nested Claude skill link. The same rule applies to `.agents`. A conflicting local skill stays out of the generated `.worktreeinclude`. When Claude is re-enabled, sync can reconnect an unchanged copy at a previously excluded skill path. If you edited the copy, compare it with the archive before moving it aside. Removing a skill directory from the archive retires only untracked, locally excluded links that still point to that missing directory. Use `eng sync <workspace> --dry-run` to preview removals.
 
 ## Integrations
 
-List active tools in `global/integrations.txt`, one per line: `<name> [hooks=<text>]  # how to install it`. `eng integrations` shows their state.
+List active tools in `shared/integrations.txt`, one per line: `<name> [hooks=<text>]  # how to install it`. `eng integrations` shows their state.
 
 | Integration | Checked components |
 |---|---|
@@ -87,12 +87,12 @@ List active tools in `global/integrations.txt`, one per line: `<name> [hooks=<te
 
 For Codex, `eng setup` registers the direct Code Review Graph executable. If a registration uses the mise shim, setup replaces the command and keeps the arguments and other server settings. Project trust stays unchanged. After a tool upgrade, check the registered path if the executable moved.
 
-For an active local integration, `eng check global` starts the recognized executable with its configured `serve` arguments in a temporary directory and checks MCP initialization. The probe waits up to 10 seconds by default. An integer `startup_timeout_sec` sets the limit between 1 and 30 seconds. The probe does not load project settings or reproduce Codex environment overrides. It skips disabled servers, remote servers and custom commands.
+For an active local integration, `eng check shared` starts the recognized executable with its configured `serve` arguments in a temporary directory and checks MCP initialization. The probe waits up to 10 seconds by default. An integer `startup_timeout_sec` sets the limit between 1 and 30 seconds. The probe does not load project settings or reproduce Codex environment overrides. It skips disabled servers, remote servers and custom commands.
 
 Any other name is a custom integration, without checks of its own. `hooks=<text>` marks the Claude Code hooks whose command contains the text as part of the integration; without it, the name of the integration is the text, as for the known ones (`boost-hook-claude.sh` belongs to `boost`). `@<name>` after a destination in `links.txt` marks its files.
 
 ```text
-# global/integrations.txt
+# shared/integrations.txt
 boost                                # curl -fsSL https://boost.example/install.sh | bash
 terminal  hooks=terminal-agent-state # installed on the desktop only
 ```

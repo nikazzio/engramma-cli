@@ -5,7 +5,7 @@ An archive is the root of a private Git repository with a `workspaces/` director
 ```text
 archive/
 ├── workspaces/       one directory per workspace
-├── global/           workstation configuration
+├── shared/           workstation configuration
 ├── skills/           shared agent skills
 └── skills-ignore.txt skills installed outside Engramma
 ```
@@ -48,7 +48,7 @@ To give one workspace exclusive ownership of a shared folder’s Claude memory, 
 
 ## Workstation configuration
 
-| Path under `global/` | Purpose |
+| Path under `shared/` | Purpose |
 |---|---|
 | `agents-defaults.txt` | Initial agent choices for new workstations. A new archive starts with `none off`. |
 | `AGENTS.md` | General Codex and Copilot instructions. Declare an appropriate link to use them in Claude. |
@@ -59,7 +59,7 @@ To give one workspace exclusive ownership of a shared folder’s Claude memory, 
 | `claude/CLAUDE.md`, `claude/settings.json` | Claude instructions and settings |
 | `codex/plugins.txt` | Codex plugin, skill, and path declarations |
 
-### Global links and merge
+### Shared links and merge
 
 ```text
 claude/CLAUDE.md      ${CLAUDE_HOME}/CLAUDE.md
@@ -71,9 +71,9 @@ An entry can end with `@<integration>`, after `merge` if present: the file is li
 
 Supported placeholders are `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPILOT_HOME}`, and `${XDG_CONFIG_HOME}`. The `merge` mode keeps a local JSON copy and merges it in both directions. See [Merged settings](multi-computer.md#merged-settings).
 
-To move a linked file on every computer, change its destination in `links.txt` and commit. `eng sync global` creates the new link and removes the old one. It removes only a link that still points to that file of the archive.
+To move a linked file on every computer, change its destination in `links.txt` and commit. `eng sync shared` creates the new link and removes the old one. It removes only a link that still points to that file of the archive.
 
-To stop sharing a linked file, delete it from `global/` and its entry from `links.txt`, then commit. On every computer that had it linked, the session start hook, `eng setup` and `eng sync` (also of a single workspace) replace the link with an independent copy of its last version, so the computer keeps working as before. After a plain `git pull`, `eng check` reports the link that points to nothing and `eng setup` keeps the copy.
+To stop sharing a linked file, delete it from `shared/` and its entry from `links.txt`, then commit. On every computer that had it linked, the session start hook, `eng setup` and `eng sync` (also of a single workspace) replace the link with an independent copy of its last version, so the computer keeps working as before. After a plain `git pull`, `eng check` reports the link that points to nothing and `eng setup` keeps the copy.
 
 ## Skills
 

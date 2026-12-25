@@ -29,7 +29,7 @@ eng detach all
 
 A successful detach replaces managed links with independent local copies. `detach all` also removes the command and completion links and clears the selected archive. Checkouts, installed plugins, local settings, logs, and backups remain available. If detach reports an error, keep the archive and check the path in the report.
 
-Use `eng detach <workspace>` for one workspace or `eng detach global` for workstation configuration. To reconnect after `detach all`, copy any changes from the local copies back into the archive, run `~/.local/share/engramma/program/bin/eng setup ~/engramma-data`, then sync again.
+Use `eng detach <workspace>` for one workspace or `eng detach shared` for workstation configuration. To reconnect after `detach all`, copy any changes from the local copies back into the archive, run `~/.local/share/engramma/program/bin/eng setup ~/engramma-data`, then sync again.
 
 ## Uninstall Engramma
 

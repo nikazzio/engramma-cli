@@ -6,8 +6,8 @@ Engramma reads settings from two places. What is the same on every computer live
 
 | Place | Files | Content |
 |---|---|---|
-| Archive | `global/links.txt`, `global/requires.txt`, `global/integrations.txt` | Linked and merged files, required programs, agent integrations. See [Archive format](archive-format.md). |
-| Archive | `global/agents-defaults.txt` | Agents and Claude memory proposed to a new computer. |
+| Archive | `shared/links.txt`, `shared/requires.txt`, `shared/integrations.txt` | Linked and merged files, required programs, agent integrations. See [Archive format](archive-format.md). |
+| Archive | `shared/agents-defaults.txt` | Agents and Claude memory proposed to a new computer. |
 | Archive | `workspaces/<ws>/repos.txt`, `location.txt` | Repositories of a workspace and its directory under the workspaces root. |
 | This computer | `config` | The settings below. |
 | This computer | `archive` | Path of the archive, written by `eng init` and `eng setup`. |
@@ -53,11 +53,11 @@ context_budget_bytes = 32768   # warning threshold for combined agent instructio
 | `progress` | `live` | `live`, `plain` | `live` shows progress and navigable reports in terminal check and workspace sync. `plain` keeps the text report in the terminal. |
 | `prune` | `ask` | `ask`, `never` | `ask`: at the end of a workspace, sync asks whether to delete the finished branches. `never`: it only lists them; `eng sync --prune` still deletes them. |
 | `fetch_timeout` | `20` | seconds, from 1 | How long to wait for the archive remote. At the start of a Claude session the wait is at most 8 seconds. |
-| `default_agents` | `archive` | `archive`, `none`, or `claude`, `codex`, `copilot` separated by commas | Agents of a computer without its own choice (`eng setup --agents`), proposed by setup too. `archive` uses `global/agents-defaults.txt`. Claude memory sync follows the archive defaults when Claude is in the list. |
+| `default_agents` | `archive` | `archive`, `none`, or `claude`, `codex`, `copilot` separated by commas | Agents of a computer without its own choice (`eng setup --agents`), proposed by setup too. `archive` uses `shared/agents-defaults.txt`. Claude memory sync follows the archive defaults when Claude is in the list. |
 | `session_start` | `manual` | `manual`, `off`, `check`, `update` | The Claude Code hook that runs when a session starts or resumes on this computer. `check` fetches the archive and tells Claude what is new or unsaved, without changing files. `update` also fast-forwards the archive and merges the shared settings. `off` removes the hook. `manual` leaves the hook as it is, and a hook added by hand works as `update`. `eng config set` adds or removes the hook at once. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start). |
 | `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/` | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
 | `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |
-| `context_budget_bytes` | `32768` | bytes, from 1 | Warning threshold in `eng check` for combined global, workspace, and repository instructions per enabled agent, imported files included (Codex uses `project_doc_max_bytes` from `~/.codex/config.toml`). |
+| `context_budget_bytes` | `32768` | bytes, from 1 | Warning threshold in `eng check` for combined shared, workspace, and repository instructions per enabled agent, imported files included (Codex uses `project_doc_max_bytes` from `~/.codex/config.toml`). |
 
 Every key has an environment variable, `ENGRAMMA_` and the key in capitals, that overrides it for one shell or one command: `ENGRAMMA_THREADS=1 eng sync`, `ENGRAMMA_ICONS=ascii eng check`.
 
@@ -92,4 +92,4 @@ Paths may contain spaces. Keep the whole value on one line in the settings file 
    logs_keep        20             default        how many run logs are kept
 ```
 
-A variable wins over the file, and the file wins over the default. An unknown key or an invalid value falls back to the default. `eng config` lists the problem under the table. `eng check`, `eng setup` and `eng sync global` report it as a warning in the section about this computer.
+A variable wins over the file, and the file wins over the default. An unknown key or an invalid value falls back to the default. `eng config` lists the problem under the table. `eng check`, `eng setup` and `eng sync shared` report it as a warning in the section about this computer.

@@ -169,12 +169,12 @@ pub(crate) fn archive_changes(
     let workspace_path = format!("workspaces/{workspace}");
     let excluded_memory = format!(":(exclude,literal){workspace_path}/memory");
     let mut args = vec!["status", "--porcelain", "--untracked-files=all", "--"];
-    if workspace == "global" {
-        args.extend(["global", "skills"]);
+    if workspace == "shared" {
+        args.extend(["shared", "skills"]);
     } else {
         args.push(&workspace_path);
     }
-    if workspace != "global" && !agents.claude_memory {
+    if workspace != "shared" && !agents.claude_memory {
         args.push(&excluded_memory);
     }
     let git = Repository::new(dir);
@@ -216,8 +216,8 @@ pub(crate) fn snapshot(dir: &Path, area: &str, agents: &AgentProfile) -> Result<
 }
 
 fn area_paths(area: &str) -> Vec<String> {
-    if area == "global" {
-        vec!["global".into(), "skills".into()]
+    if area == "shared" {
+        vec!["shared".into(), "skills".into()]
     } else {
         vec![format!("workspaces/{area}")]
     }
@@ -275,7 +275,7 @@ fn contents(dir: &Path, area: &str, agents: &AgentProfile) -> Result<Vec<u8>> {
             continue;
         }
         let mut args = vec!["add", "-A", "--", &path];
-        if area != "global" && !agents.claude_memory {
+        if area != "shared" && !agents.claude_memory {
             args.push(&excluded);
         }
         run(&args)?;
@@ -598,7 +598,7 @@ pub(crate) fn app(
                 .unwrap_or_default()
         });
 
-        let branch_snapshot = archive_changes(archive, "global", &profile.agents)?;
+        let branch_snapshot = archive_changes(archive, "shared", &profile.agents)?;
         let host = overview.host();
         let buttons = |index: usize| {
             let entry = entries.get(index);
@@ -713,7 +713,7 @@ pub(crate) fn app(
                     archive,
                     config,
                     style,
-                    Some(("global", &branch_snapshot)),
+                    Some(("shared", &branch_snapshot)),
                 );
                 drop(screen);
                 outcome

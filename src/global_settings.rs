@@ -133,13 +133,13 @@ pub(crate) fn reconcile(
     interactive: bool,
 ) -> Result<Vec<Outcome>> {
     let homes = Homes::load();
-    let global = archive.join("global");
-    let link_list = global.join("links.txt");
+    let shared_dir = archive.join("shared");
+    let link_list = shared_dir.join("links.txt");
     if !link_list.is_file() {
         return Ok(Vec::new());
     }
     let entries = storage::read_optional(&link_list)?;
-    let integrations = storage::read_optional(&global.join("integrations.txt"))?;
+    let integrations = storage::read_optional(&shared_dir.join("integrations.txt"))?;
     let integrations = integration_choices(&integrations, &profile.integrations);
     let legacy_root = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/global");
     let mut outcomes = Vec::new();
@@ -188,7 +188,7 @@ pub(crate) fn reconcile(
             });
             continue;
         };
-        let archive_file = global.join(&relative);
+        let archive_file = shared_dir.join(&relative);
         if destination::resolve(&archive_file)? != archive_file
             || !computer.is_absolute()
             || !safe_destination

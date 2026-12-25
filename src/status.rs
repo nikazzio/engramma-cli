@@ -141,8 +141,8 @@ fn save_hint(dir: &Path, git: &Repository<'_>, style: &Style) -> Result<String> 
             .and_then(|file| file.split_once('/'))
         {
             name
-        } else if file.starts_with("global/") || file.starts_with("skills/") {
-            "global"
+        } else if file.starts_with("shared/") || file.starts_with("skills/") {
+            "shared"
         } else {
             other = true;
             continue;

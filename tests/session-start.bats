@@ -7,12 +7,12 @@ setup() {
 	mkdir -p "$HOME/.local/bin"
 	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
 	chmod +x "$HOME/.local/bin/claude"
-	GLOBAL="$ENGRAMMA_DIR/global"
+	SHARED="$ENGRAMMA_DIR/shared"
 	SETTINGS="$ENGRAMMA_CLAUDE_HOME/settings.json"
 	HOOK='[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start'
-	mkdir -p "$GLOBAL/claude"
-	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json  merge' >"$GLOBAL/links.txt"
-	echo '{"theme": "dark", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify.sh"}]}]}}' >"$GLOBAL/claude/settings.json"
+	mkdir -p "$SHARED/claude"
+	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json  merge' >"$SHARED/links.txt"
+	echo '{"theme": "dark", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify.sh"}]}]}}' >"$SHARED/claude/settings.json"
 	git -C "$ENGRAMMA_DIR" init --quiet
 	git -C "$ENGRAMMA_DIR" add -A
 	git -C "$ENGRAMMA_DIR" commit --quiet -m "archive"
@@ -161,34 +161,34 @@ push_from_other_computer() {
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["theme"] = "light"; json.dump(d, open(p, "w"))' "$SETTINGS"
 	run "$SYNC" session-start
 	[ "$status" -eq 0 ]
-	[ "$(json_value "$GLOBAL/claude/settings.json" '["theme"]')" = '"light"' ]
-	[ -z "$(session_hooks "$GLOBAL/claude/settings.json")" ]
+	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"light"' ]
+	[ -z "$(session_hooks "$SHARED/claude/settings.json")" ]
 	[ "$(session_hooks "$SETTINGS")" = "$HOOK" ]
 }
 
 @test "a hook still in the archive copy reaches no computer and check points it out" {
-	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["hooks"]["SessionStart"] = [{"hooks": [{"type": "command", "command": "eng session-start"}]}]; json.dump(d, open(p, "w"))' "$GLOBAL/claude/settings.json"
+	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["hooks"]["SessionStart"] = [{"hooks": [{"type": "command", "command": "eng session-start"}]}]; json.dump(d, open(p, "w"))' "$SHARED/claude/settings.json"
 	run "$SYNC" setup --agents claude --non-interactive
 	[ "$status" -eq 0 ]
 	[ -z "$(session_hooks "$SETTINGS")" ]
 	grep -q notify.sh "$SETTINGS"
-	[[ "$output" == *"global/claude/settings.json in the archive still has a session-start hook"* ]]
+	[[ "$output" == *"shared/claude/settings.json in the archive still has a session-start hook"* ]]
 	# Turning it off here leaves the archive copy as it is.
 	"$SYNC" config set session_start off >/dev/null
 	run "$SYNC" setup --yes
-	[ "$(session_hooks "$GLOBAL/claude/settings.json")" = "eng session-start" ]
+	[ "$(session_hooks "$SHARED/claude/settings.json")" = "eng session-start" ]
 }
 
 @test "check fetches and reports without changing the archive, off does nothing" {
 	"$SYNC" setup --agents claude --session-start check --non-interactive >/dev/null
 	push_from_other_computer "from the other computer"
-	echo '{"theme": "blue", "hooks": {}}' >"$GLOBAL/claude/settings.json"
+	echo '{"theme": "blue", "hooks": {}}' >"$SHARED/claude/settings.json"
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 
 	run "$SYNC" session-start
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1 new commit on the remote, not applied (session_start = check): run eng sync global"* ]]
+	[[ "$output" == *"1 new commit on the remote, not applied (session_start = check): run eng sync shared"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	[ "$(json_value "$SETTINGS" '["theme"]')" = '"dark"' ]
 
@@ -229,7 +229,7 @@ push_from_other_computer() {
 }
 
 @test "settings linked to the archive are fine with manual and reported with a choice" {
-	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json' >"$GLOBAL/links.txt"
+	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json' >"$SHARED/links.txt"
 	run "$SYNC" setup --agents claude --non-interactive
 	[ "$status" -eq 0 ]
 	[ -L "$SETTINGS" ]
@@ -237,7 +237,7 @@ push_from_other_computer() {
 	run "$SYNC" config set session_start check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"symbolic link to a shared file"* ]]
-	[ -z "$(session_hooks "$GLOBAL/claude/settings.json")" ]
+	[ -z "$(session_hooks "$SHARED/claude/settings.json")" ]
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"session_start = check needs ~/.claude/settings.json as a file of this computer, not a link"* ]]

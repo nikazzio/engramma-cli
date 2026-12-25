@@ -122,6 +122,22 @@ impl<'a> Options<'a> {
     }
 
     fn validate(&self, id: Command, command: &str, args: &[&str]) -> Result<()> {
+        if args.first() == Some(&"global")
+            && matches!(
+                id,
+                Command::Check
+                    | Command::Conflicts
+                    | Command::Detach
+                    | Command::Diff
+                    | Command::Save
+                    | Command::Sync
+            )
+        {
+            return Err(Error::usage(
+                command,
+                "Unknown target: global. The shared settings are called shared.",
+            ));
+        }
         if id != Command::Status
             && args
                 .iter()

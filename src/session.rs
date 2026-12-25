@@ -119,7 +119,7 @@ pub(crate) fn change(mode: &str) -> Result<bool> {
     let _guard = lock_settings(&file)?;
     if file.is_symlink() {
         return Err(Error::fail(format!(
-            "{} is a symbolic link to a shared file: the hook can be set only in a settings file of this computer (merge in global/links.txt)",
+            "{} is a symbolic link to a shared file: the hook can be set only in a settings file of this computer (merge in shared/links.txt)",
             file.display()
         )));
     }
@@ -207,7 +207,7 @@ pub(crate) fn inspect(
         if setting == "manual" {
             audit.notice(None, Status::Info, format!("session_start = manual: {path} is linked to the archive, so its hooks are shared by the computers that link it"));
         } else {
-            audit.notice(None, Status::Problem, format!("session_start = {setting} needs {path} as a file of this computer, not a link (merge in global/links.txt)"));
+            audit.notice(None, Status::Problem, format!("session_start = {setting} needs {path} as a file of this computer, not a link (merge in shared/links.txt)"));
         }
         return Ok(());
     }
@@ -263,7 +263,7 @@ pub(crate) fn inspect(
     if present && setting != "off" && !crate::program::executable(&commands) {
         audit.notice(None, Status::Problem, format!("the session-start hook runs {}, which is missing: the hook does nothing (eng setup links the command)", short(&commands)));
     }
-    let entries = storage::read_optional(&archive.join("global/links.txt"))?;
+    let entries = storage::read_optional(&archive.join("shared/links.txt"))?;
     for line in manifest(&entries) {
         let mut words = line.split_whitespace();
         let (Some(source), Some("${CLAUDE_HOME}/settings.json"), Some("merge")) =
@@ -271,7 +271,7 @@ pub(crate) fn inspect(
         else {
             continue;
         };
-        let shared = archive.join("global").join(source);
+        let shared = archive.join("shared").join(source);
         let contains = fs::read(&shared)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -280,7 +280,7 @@ pub(crate) fn inspect(
             audit.notice(
                 None,
                 Status::Info,
-                format!("global/{source} in the archive still has a session-start hook: the merge ignores it, each computer chooses with session_start (delete it from that file, then eng save global)"),
+                format!("shared/{source} in the archive still has a session-start hook: the merge ignores it, each computer chooses with session_start (delete it from that file, then eng save shared)"),
             );
         }
     }

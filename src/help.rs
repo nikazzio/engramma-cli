@@ -16,7 +16,7 @@ pub(crate) fn show(name: &str) -> Result<()> {
     );
     if command == Command::Sync {
         println!(
-            "\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync global."
+            "\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync shared."
         );
         println!(
             "For structured workspace output, add --json to sync --dry-run. To apply it, use sync --json --yes."
@@ -129,7 +129,7 @@ fn description(command: Command) -> &'static str {
             "Read effective local settings and where they come from. Change one value with set or remove a local override with unset. Environment variables take precedence."
         }
         Command::Save => {
-            "Commit workspace or global changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."
+            "Commit workspace or shared changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."
         }
         Command::Search => {
             "Find matching lines in archived instructions, notes and memory. Narrow the search with --workspace or --scope."

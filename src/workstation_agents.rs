@@ -78,13 +78,13 @@ pub(crate) fn run(
     interactive: bool,
     activity: &dyn Fn(&str),
 ) -> Result<()> {
-    let global = archive.join("global");
-    let entries = storage::read_optional(&global.join("links.txt"))?;
+    let shared_dir = archive.join("shared");
+    let entries = storage::read_optional(&shared_dir.join("links.txt"))?;
     let claude_home = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
     let codex_home = config::directory("CODEX_HOME", ".codex");
     let copilot_home = config::directory("COPILOT_HOME", ".copilot");
     let explicit = profile.agents.selected.is_some();
-    let requirements = storage::read_optional(&global.join("requires.txt"))?;
+    let requirements = storage::read_optional(&shared_dir.join("requires.txt"))?;
     let required = manifest(&requirements)
         .filter_map(|line| line.split_whitespace().next())
         .collect::<BTreeSet<_>>();
@@ -105,11 +105,11 @@ pub(crate) fn run(
         let mut fields = line.split_whitespace();
         let source = fields.next()?;
         let target = fields.next()?;
-        let path = global.join(source);
+        let path = shared_dir.join(source);
         (target == "${CLAUDE_HOME}/CLAUDE.md" && path.is_file()).then_some(path)
     });
-    let shared = if global.join("AGENTS.md").is_file() {
-        Some(global.join("AGENTS.md"))
+    let shared = if shared_dir.join("AGENTS.md").is_file() {
+        Some(shared_dir.join("AGENTS.md"))
     } else {
         rules_for_claude.clone()
     };
@@ -157,7 +157,7 @@ pub(crate) fn run(
         codex_config(audit, archive, profile, &codex_home.join("config.toml"))?;
         crate::agent_plugins::codex(
             audit,
-            &global.join("codex/plugins.txt"),
+            &shared_dir.join("codex/plugins.txt"),
             &codex_home,
             interactive,
         )?;
@@ -311,7 +311,7 @@ fn generated(
         Mode::Check => audit.notice(
             None,
             Status::Problem,
-            format!("{label} out of date with the global rules (eng setup regenerates it)"),
+            format!("{label} out of date with the shared rules (eng setup regenerates it)"),
         ),
         Mode::Dry => audit.notice(
             None,
@@ -402,7 +402,7 @@ fn codex_instructions(
         archive,
         profile,
         &path,
-        "global AGENTS.md",
+        "shared AGENTS.md",
         &content,
         |old| {
             let mut lines = old.lines().filter(|line| !line.trim().is_empty());
@@ -422,7 +422,7 @@ fn codex_instructions(
                 || old == boost_text
         },
     )?;
-    CodexLimit::load(&profile.agents).report(audit, None, &path, "global AGENTS.md");
+    CodexLimit::load(&profile.agents).report(audit, None, &path, "shared AGENTS.md");
     Ok(())
 }
 

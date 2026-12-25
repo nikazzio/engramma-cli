@@ -19,7 +19,7 @@ impl ComputerProfile {
         let archive_key = storage::path_hash(archive)?;
         let agents = config.agent_profile(archive, &archive_key, style)?;
         let integrations = Selection::load(&archive_key, style)?;
-        let list = storage::read_optional(&archive.join("global/integrations.txt"))?;
+        let list = storage::read_optional(&archive.join("shared/integrations.txt"))?;
         let declared_integrations = list
             .lines()
             .filter_map(|line| {

@@ -153,11 +153,11 @@ incoming() {
 	[[ "$output" != *$'\033[31mred'* ]]
 	app 'a\033[D\033\033'
 	[[ "$output" == *"2 + New line"* ]]
-	mkdir -p "$ENGRAMMA_DIR/global"
-	echo rule >"$ENGRAMMA_DIR/global/rules.md"
-	run "$SYNC" diff global --patch
+	mkdir -p "$ENGRAMMA_DIR/shared"
+	echo rule >"$ENGRAMMA_DIR/shared/rules.md"
+	run "$SYNC" diff shared --patch
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"global/rules.md"*"1 + rule"* ]]
+	[[ "$output" == *"shared/rules.md"*"1 + rule"* ]]
 }
 
 @test "sync skips a wrong checkout and updates the others from the CLI and from the app" {

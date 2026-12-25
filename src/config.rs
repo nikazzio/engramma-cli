@@ -89,7 +89,7 @@ const SETTINGS: &[Setting] = &[
         key: "default_agents",
         default: "archive",
         expected: "archive, none, or claude, codex, copilot separated by commas",
-        description: "agents of a computer without its own choice; archive: global/agents-defaults.txt",
+        description: "agents of a computer without its own choice; archive: shared/agents-defaults.txt",
     },
     Setting {
         key: "session_start",
@@ -235,7 +235,7 @@ impl Config {
         style: &Style,
     ) -> Result<AgentProfile> {
         let profile = root().join("agent-profiles").join(archive_key);
-        let defaults = archive.join("global/agents-defaults.txt");
+        let defaults = archive.join("shared/agents-defaults.txt");
         let selected = if profile.exists() {
             &profile
         } else {

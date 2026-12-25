@@ -157,7 +157,7 @@ fn run_once(
     } else {
         "Local check"
     };
-    let check_computer = !select && (names.is_empty() || names == ["global"]);
+    let check_computer = !select && (names.is_empty() || names == ["shared"]);
     let directory = match archive::select(explicit) {
         Ok(directory) => directory,
         Err(error) => return unavailable(error, config, style, verbose, browse, json_output),
@@ -171,7 +171,7 @@ fn run_once(
         names.clear();
     }
     for &name in &names {
-        if name != "global"
+        if name != "shared"
             && (!archive::valid_workspace(name) || !available.iter().any(|entry| entry == name))
         {
             let available = if available.is_empty() {
@@ -219,7 +219,7 @@ fn run_once(
     }
     let _scope = crate::picker::scope(
         "Check",
-        names.first().copied().filter(|n| *n != "global"),
+        names.first().copied().filter(|n| *n != "shared"),
         repo,
     );
     let mut log = RunLog::start(config);
@@ -279,7 +279,7 @@ fn run_once(
     let mut blocked = project_destinations::BlockedCheckouts::new();
     let paths = progress.during("destinations", |detail| -> Result<_> {
         detail("Looking up workspace directories");
-        let paths = if names == ["global"] {
+        let paths = if names == ["shared"] {
             config::WorkspacePaths::new()
         } else {
             config::workspace_paths()?
@@ -292,7 +292,7 @@ fn run_once(
                 }
             }
         }
-        if !names.is_empty() && names != ["global"] {
+        if !names.is_empty() && names != ["shared"] {
             detail("Checking for conflicting paths");
             let validation = project_destinations::validate_selected(
                 dir,
@@ -307,10 +307,10 @@ fn run_once(
         }
         Ok(paths)
     })?;
-    if show_details && names != ["global"] && !names.is_empty() && problems.is_empty() {
+    if show_details && names != ["shared"] && !names.is_empty() && problems.is_empty() {
         crate::report::block("destinations", "", &[], style, width, verbose, false);
     }
-    if !select && check_computer && names != ["global"] {
+    if !select && check_computer && names != ["shared"] {
         log.record_scope(&names);
     }
     let destinations_ok = problems.is_empty();
@@ -335,12 +335,12 @@ fn run_once(
         if !tools && (check_computer || refresh) {
             inspection.computer(
                 check_computer,
-                names == ["global"],
+                names == ["shared"],
                 &mut actions,
                 &mut audits,
             )?;
         }
-        if !tools && names != ["global"] {
+        if !tools && names != ["shared"] {
             inspection.workspaces(&names, repo, &mut audits)?;
         }
         if repo.is_none() {
@@ -384,7 +384,7 @@ fn run_once(
             repo.map(|repo| (names[0], repo)),
         )
     };
-    let missing = if check_computer && names != ["global"] {
+    let missing = if check_computer && names != ["shared"] {
         available
             .iter()
             .filter(|name| !names.contains(&name.as_str()))
@@ -555,7 +555,7 @@ fn archive_inspection(
                 {
                     if let Some(list) = actions.as_deref_mut()
                         && archive::valid_workspace(&name)
-                        && name != "global"
+                        && name != "shared"
                     {
                         list.push(CheckAction::Review(name.clone()));
                     }
@@ -567,13 +567,13 @@ fn archive_inspection(
                     "status",
                     "--porcelain",
                     "--",
-                    "global",
+                    "shared",
                     "skills",
                     "skills-ignore.txt",
                 ])?
                 .is_some_and(|changed| !changed.is_empty())
             {
-                suggestions.push("eng save global".to_owned());
+                suggestions.push("eng save shared".to_owned());
             }
             if !suggestions.is_empty() {
                 audit.suggest(suggestions.join(" · "));

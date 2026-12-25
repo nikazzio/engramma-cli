@@ -182,14 +182,14 @@ struct Match {
 }
 
 fn workspace_name(name: &str) -> bool {
-    archive::valid_workspace(name) && !matches!(name, "all" | "global")
+    archive::valid_workspace(name) && !matches!(name, "all" | "shared")
 }
 
 fn allowed(path: &Path) -> bool {
     let Some(path) = path.to_str() else {
         return false;
     };
-    if matches!(path, "global/AGENTS.md" | "global/claude/CLAUDE.md") {
+    if matches!(path, "shared/AGENTS.md" | "shared/claude/CLAUDE.md") {
         return true;
     }
     let Some((workspace, relative)) = path
@@ -342,9 +342,9 @@ fn search(
     if workspace.is_none()
         && matches!(scope, "all" | "instructions")
         && collect(
-            "global",
+            "shared",
             "instructions",
-            ["global/AGENTS.md", "global/claude/CLAUDE.md"]
+            ["shared/AGENTS.md", "shared/claude/CLAUDE.md"]
                 .map(|name| root.join(name))
                 .to_vec(),
         )
@@ -395,7 +395,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for (path, text) in [
-            ("global/AGENTS.md", "Release process"),
+            ("shared/AGENTS.md", "Release process"),
             ("workspaces/app/docs/api.md", "Intro\r\nRelease\r\nStraße"),
             ("workspaces/app/memory/api/MEMORY.md", "Release reminder"),
             ("workspaces/lib/AGENTS.md", "Release notes"),
@@ -425,7 +425,7 @@ mod tests {
         let outside = tempfile::NamedTempFile::new().unwrap();
         fs::write(outside.path(), "Hidden outside").unwrap();
         let workspace = root.join("workspaces/app");
-        let private = root.join("global/claude");
+        let private = root.join("shared/claude");
         fs::create_dir_all(workspace.join("docs")).unwrap();
         fs::create_dir_all(&private).unwrap();
         let settings = private.join("settings.json");

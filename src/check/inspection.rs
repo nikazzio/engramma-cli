@@ -32,7 +32,7 @@ impl Inspection<'_> {
     pub fn computer(
         &self,
         check_computer: bool,
-        global: bool,
+        shared: bool,
         actions: &mut Vec<CheckAction>,
         audits: &mut Vec<Audit>,
     ) -> Result<()> {
@@ -51,8 +51,8 @@ impl Inspection<'_> {
         } = *self;
         if show_details && check_computer {
             crate::report::section("THIS COMPUTER", style, width);
-            if global {
-                println!(" global files");
+            if shared {
+                println!(" shared files");
             }
         }
         let archive_audit = progress.during(
@@ -135,7 +135,7 @@ impl Inspection<'_> {
             if computer {
                 lists.push(List::shared(self.dir));
             }
-            for name in names.iter().filter(|name| **name != "global") {
+            for name in names.iter().filter(|name| **name != "shared") {
                 let notes = self.dir.join("workspaces").join(name);
                 let directory =
                     config::Workspace::directory(&notes, name, self.config, self.paths)?;

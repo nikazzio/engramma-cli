@@ -140,7 +140,7 @@ fn preview(
     };
     let dir = archive::select(explicit)?;
     if let Some(args) = &args
-        && args.area != "global"
+        && args.area != "shared"
     {
         crate::review::validate_workspace(&dir, "save", args.area)?;
     }
@@ -470,11 +470,11 @@ fn save(
     if area.is_empty() {
         return Err(Error::usage(
             "save",
-            "eng save needs a workspace, or global",
+            "eng save needs a workspace, or shared",
         ));
     }
-    let (paths, default_message) = if area == "global" {
-        let mut paths = vec!["global".to_owned()];
+    let (paths, default_message) = if area == "shared" {
+        let mut paths = vec!["shared".to_owned()];
         // A removed folder still has deletions to save.
         if dir.join("skills").is_dir()
             || Repository::new(dir)
@@ -485,7 +485,7 @@ fn save(
         }
         (
             paths,
-            "chore(global): update global configuration".to_owned(),
+            "chore(shared): update shared configuration".to_owned(),
         )
     } else {
         if !archive::valid_workspace(area) || !dir.join("workspaces").join(area).is_dir() {
@@ -497,7 +497,7 @@ fn save(
             };
             return Err(Error::usage(
                 "save",
-                format!("Unknown workspace: '{area}' (available: {available}, or global)"),
+                format!("Unknown workspace: '{area}' (available: {available}, or shared)"),
             ));
         }
         let mut paths = vec![format!("workspaces/{area}")];
@@ -521,7 +521,7 @@ fn save(
             style.ok(style.ok_icon())
         );
     }
-    if area != "global"
+    if area != "shared"
         && !profile.agents.claude_memory
         && memory.excluded_worktree(log, dir, area, None)
         && !app

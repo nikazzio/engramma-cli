@@ -35,7 +35,7 @@ pub(crate) fn create(archive: &Path, args: &[&str], config: &Config, style: &Sty
         ));
     }
     if crate::cli::commands::lookup(name).is_some()
-        || matches!(name, "help" | "global" | "tools" | "all")
+        || matches!(name, "help" | "shared" | "tools" | "all")
     {
         return Err(Error::usage(
             "new",

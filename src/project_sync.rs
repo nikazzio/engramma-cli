@@ -261,18 +261,18 @@ pub(crate) fn run(
 /// Targets that belong to this computer instead of a workspace.
 fn computer_operation(names: &[&str]) -> Option<crate::workstation::Operation> {
     match names {
-        ["global"] => Some(crate::workstation::Operation::SyncGlobal),
+        ["shared"] => Some(crate::workstation::Operation::SyncGlobal),
         ["tools"] => Some(crate::workstation::Operation::SyncTools),
         _ => None,
     }
 }
 
-/// Options of a global sync, without its target.
+/// Options of a shared sync, without its target.
 fn global_words<'a>(words: &[&'a str]) -> Vec<&'a str> {
     words
         .iter()
         .copied()
-        .filter(|&word| !matches!(word, "global" | "tools"))
+        .filter(|&word| !matches!(word, "shared" | "tools"))
         .collect()
 }
 

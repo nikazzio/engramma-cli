@@ -4,14 +4,14 @@ load helpers
 
 setup() {
 	setup_sandbox
-	GLOBAL="$ENGRAMMA_DIR/global"
-	mkdir -p "$GLOBAL/claude" "$ENGRAMMA_DIR/skills/demo-workflow" "$HOME/.local/bin"
-	printf '# Test rules\n' >"$GLOBAL/claude/CLAUDE.md"
-	printf '{}\n' >"$GLOBAL/claude/settings.json"
-	printf 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md\nclaude/settings.json ${CLAUDE_HOME}/settings.json merge\n' >"$GLOBAL/links.txt"
+	SHARED="$ENGRAMMA_DIR/shared"
+	mkdir -p "$SHARED/claude" "$ENGRAMMA_DIR/skills/demo-workflow" "$HOME/.local/bin"
+	printf '# Test rules\n' >"$SHARED/claude/CLAUDE.md"
+	printf '{}\n' >"$SHARED/claude/settings.json"
+	printf 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md\nclaude/settings.json ${CLAUDE_HOME}/settings.json merge\n' >"$SHARED/links.txt"
 	printf '# Fake skill\n' >"$ENGRAMMA_DIR/skills/demo-workflow/SKILL.md"
 	printf '# Workspace rules\n' >"$NOTES/AGENTS.md"
-	printf 'claude\n' >"$GLOBAL/requires.txt"
+	printf 'claude\n' >"$SHARED/requires.txt"
 	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
 	cp "$HOME/.local/bin/claude" "$HOME/.local/bin/copilot"
 	cp "$HOME/.local/bin/claude" "$HOME/.local/bin/codex"
@@ -78,9 +78,9 @@ teardown() {
 @test "selection is independent for separate archives on the same computer" {
 	"$SYNC" setup --yes --agents copilot
 	local other="$TEST_ROOT/other"
-	mkdir -p "$other/workspaces" "$other/global"
+	mkdir -p "$other/workspaces" "$other/shared"
 	git -C "$other" init -q
-	printf 'none off\n' >"$other/global/agents-defaults.txt"
+	printf 'none off\n' >"$other/shared/agents-defaults.txt"
 	run "$SYNC" --data-dir "$other" agents
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"copilot  disabled"* ]]
@@ -218,7 +218,7 @@ teardown() {
 
 @test "default_agents replaces the agents of the archive defaults until this computer chooses" {
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	printf 'claude,codex off\n' >"$GLOBAL/agents-defaults.txt"
+	printf 'claude,codex off\n' >"$SHARED/agents-defaults.txt"
 	echo "default_agents = copilot" >"$XDG_CONFIG_HOME/engramma/config"
 	run "$SYNC" agents
 	[ "$status" -eq 0 ]

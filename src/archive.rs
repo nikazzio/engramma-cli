@@ -31,6 +31,19 @@ pub(crate) fn valid_workspace(name: &str) -> bool {
 }
 
 pub(crate) fn select(explicit: Option<&str>) -> Result<PathBuf> {
+    let dir = locate(explicit)?;
+    // Without this stop the shared settings would look absent, and everything in place.
+    if dir.join("global").is_dir() && !dir.join("shared").is_dir() {
+        let path = crate::style::shell_path(&dir);
+        return Err(Error::fail(format!(
+            "This archive keeps the shared settings in global/, this release in shared/. If another computer has already renamed the folder, run: eng receive. Otherwise run: git -C {path} mv global shared"
+        )));
+    }
+    Ok(dir)
+}
+
+/// The archive in any layout, for the command that can bring the current one.
+pub(crate) fn locate(explicit: Option<&str>) -> Result<PathBuf> {
     let mut selected = explicit
         .map(String::from)
         .or_else(|| variable("ENGRAMMA_DATA_DIR"));
@@ -94,16 +107,16 @@ pub(crate) fn status_short(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn unknown_workspace(dir: &Path, name: &str, global: bool) -> Result<String> {
+pub(crate) fn unknown_workspace(dir: &Path, name: &str, shared: bool) -> Result<String> {
     let names = workspaces(dir)?;
     let names = if names.is_empty() {
         "none".into()
     } else {
         names.join(" ")
     };
-    let global = if global { ", or global" } else { "" };
+    let shared = if shared { ", or shared" } else { "" };
     Ok(format!(
-        "Unknown workspace: '{name}' (available: {names}{global})"
+        "Unknown workspace: '{name}' (available: {names}{shared})"
     ))
 }
 
@@ -120,13 +133,13 @@ pub(crate) fn list(
     } else {
         requested.to_vec()
     };
-    if requested.contains(&"global") {
+    if requested.contains(&"shared") {
         return Err(Error::usage(
             "list",
             if requested.len() == 1 {
-                "eng list does not accept global"
+                "eng list does not accept shared"
             } else {
-                "global must be used alone: eng list global"
+                "shared must be used alone: eng list shared"
             },
         ));
     }

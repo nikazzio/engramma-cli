@@ -72,7 +72,7 @@ impl<'a> Arguments<'a> {
             }
         }
         crate::programs::alone("check", &names)?;
-        let computer = matches!(names.as_slice(), ["global" | "tools"]);
+        let computer = matches!(names.as_slice(), ["shared" | "tools"]);
         if repo.is_some() && (names.len() != 1 || computer || select) {
             return Err(Error::usage(
                 "check",

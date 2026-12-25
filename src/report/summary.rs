@@ -460,7 +460,7 @@ pub(crate) fn check_findings(
     }
     for name in missing {
         let mut buttons = Vec::new();
-        if crate::archive::valid_workspace(name) && *name != "global" {
+        if crate::archive::valid_workspace(name) && *name != "shared" {
             buttons.push(
                 Button::new("s", format!("Sync {name}"), commands.actions.len())
                     .suggested("creates it here"),

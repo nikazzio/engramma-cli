@@ -182,9 +182,9 @@ for row in rows:
 	mkdir -p "$TEST_ROOT/bin" "$HOME/.codex"
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/bin/codex"
 	chmod +x "$TEST_ROOT/bin/codex"
-	mkdir -p "$ENGRAMMA_DIR/global/codex"
-	echo codex >"$ENGRAMMA_DIR/global/requires.txt"
-	echo 'skill absent  # install-the-skill' >"$ENGRAMMA_DIR/global/codex/plugins.txt"
+	mkdir -p "$ENGRAMMA_DIR/shared/codex"
+	echo codex >"$ENGRAMMA_DIR/shared/requires.txt"
+	echo 'skill absent  # install-the-skill' >"$ENGRAMMA_DIR/shared/codex/plugins.txt"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[[ "$output" == *"skill absent missing in Codex"$'\n'*"> install-the-skill"* ]]
@@ -335,9 +335,9 @@ for row in rows:
 	[[ "$output" == *"alpha  develop, already up to date"* ]]
 }
 
-@test "sync global keeps its command title" {
-	run "$SYNC" sync --yes global --plain
-	[[ "$output" == *"sync global  ·"* ]]
+@test "sync shared keeps its command title" {
+	run "$SYNC" sync --yes shared --plain
+	[[ "$output" == *"sync shared  ·"* ]]
 }
 
 @test "verbose check repeats missing links on stderr" {

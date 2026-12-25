@@ -36,7 +36,7 @@ fn catalog(dir: &Path, config: &Config) -> Result<(Catalog, Vec<Row<Target>>)> {
     let mut problems = Vec::new();
     for name in archive::workspaces(dir)? {
         let read = || {
-            if !archive::valid_workspace(&name) || name == "global" {
+            if !archive::valid_workspace(&name) || name == "shared" {
                 return Err(Error::fail("Invalid workspace name"));
             }
             let work = Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)?;
@@ -603,7 +603,7 @@ pub(super) fn home(
                     if applied {
                         home.notice = Some(check::after_sync(
                             explicit,
-                            Some("global"),
+                            Some("shared"),
                             None,
                             &config,
                             &style,
@@ -612,7 +612,7 @@ pub(super) fn home(
                     Ok(())
                 }),
             (_, Target::Computer) => {
-                check::app_report(explicit, &["global", "--browse"], &config, &style)
+                check::app_report(explicit, &["shared", "--browse"], &config, &style)
             }
 
             (Action::Review, target) => {

@@ -34,8 +34,8 @@ The app and the CLI run the same operations on the same files.
 | Sync, before you apply | `eng sync <ws> [--repo <repo>] --dry-run` |
 | Apply sync | `eng sync <ws> [--repo <repo>]`, then `y`, or `--yes` |
 | Use registered address | `eng repair <ws> <repo>` |
-| Sync, on This computer | `eng sync global` |
-| Choose version | `eng conflicts <ws>` or `eng conflicts global` |
+| Sync, on This computer | `eng sync shared` |
+| Choose version | `eng conflicts <ws>` or `eng conflicts shared` |
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
 | Save here only | `eng save <ws> --no-push` |

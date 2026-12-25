@@ -1,26 +1,26 @@
 eng: keeps notes, memory and agent configuration in a private Git archive
 and links them to your projects, on every computer.
 
-Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
+Usage: eng [--data-dir <archive>] [command] [workspace | shared] [options]
 
 Run eng for a quick local check. Run eng app to open the dashboard or current workspace.
 Use eng app sync|check|log|settings|context|search|note|help to open a screen directly.
 
 Daily commands
-  check [ws | global | tools]
+  check [ws | shared | tools]
                            checks this computer, its workspaces and what is new on
                            the remotes, without changing files. --local skips them.
                            Use --select to choose a workspace or repository.
                            Use check tools for the programs alone.
-  sync [ws | global | tools]
+  sync [ws | shared | tools]
                            show the plan, ask, then receive the archive, update repos,
                            link workspace context, send the archive and install
                            the programs that mise manages.
                            Use --yes to apply without asking. A workspace preview
                            fetches references unless you add --local.
-                           Use sync global to apply this computer's configuration
+                           Use sync shared to apply this computer's configuration
                            and sync tools to install programs alone.
-  save <ws | global>       save and push archive changes without updating repos
+  save <ws | shared>       save and push archive changes without updating repos
                            Use save --push-only to retry the current archive branch.
                            Add --run <id> to retry the recorded commits from a failed run.
                            Add --no-push to keep the commit on this computer.
@@ -32,10 +32,10 @@ Inspect and review
   status                   summarize Git state and what still needs to be sent
                            -v for project details, --browse to inspect a project,
                            --short for a prompt or status line
-  diff <ws | global>       show which archive files would be saved, sent or received
+  diff <ws | shared>       show which archive files would be saved, sent or received
                            --patch also prints the differences
   repair <ws> <repo>       use the registered address when a checkout has another origin
-  conflicts <ws | global>  list files with different versions in the archive and on this
+  conflicts <ws | shared>  list files with different versions in the archive and on this
                            computer, compare them and choose one
   changes <ws>             show files changed since the last run and mark them as seen
   list [ws]                list workspaces, directories and repositories
@@ -46,7 +46,7 @@ Workspaces and archive
   init [directory]         create and select a private archive
   new <ws> [directory]     add a workspace to the archive
   add <ws> <url> [branch]  add a repository to a workspace
-  detach <ws|global|all>   replace Engramma links with independent copies
+  detach <ws|shared|all>   replace Engramma links with independent copies
 
 Configuration and maintenance
   setup [archive]          choose an archive and prepare this computer

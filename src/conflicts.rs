@@ -45,7 +45,7 @@ enum Keep {
 /// Reads the same findings as a check of the workspace or of this computer.
 fn collect(dir: &Path, target: &str, config: &Config, style: &Style) -> Result<Vec<Conflict>> {
     let profile = ComputerProfile::load(dir, config, style)?;
-    let audit = if target == "global" {
+    let audit = if target == "shared" {
         crate::workstation::linked_files(dir, &profile)?
     } else {
         if !archive::valid_workspace(target) || !dir.join("workspaces").join(target).is_dir() {
@@ -93,7 +93,7 @@ pub(crate) fn run(
     style: &Style,
     interactive: bool,
 ) -> Result<()> {
-    let usage = "Usage: eng conflicts <workspace | global> [--keep archive|computer <file>]";
+    let usage = "Usage: eng conflicts <workspace | shared> [--keep archive|computer <file>]";
     let (target, keep) = match words {
         [target] if !target.starts_with('-') => (*target, None),
         [target, "--keep", side, file] | ["--keep", side, target, file] => {

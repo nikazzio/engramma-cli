@@ -208,7 +208,7 @@ impl Audit {
     /// Name to use after `eng sync` and `eng conflicts`.
     pub(crate) fn target(&self) -> &str {
         if self.scope == AuditScope::Computer {
-            "global"
+            "shared"
         } else {
             &self.name
         }
@@ -323,7 +323,7 @@ impl Audit {
                             Status::Done,
                             format!(
                                 "{label} → symlink created ({})",
-                                config::short(if target.starts_with(archive.join("global")) {
+                                config::short(if target.starts_with(archive.join("shared")) {
                                     link
                                 } else {
                                     target

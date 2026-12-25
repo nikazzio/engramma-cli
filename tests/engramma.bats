@@ -263,16 +263,16 @@ push_from_other_computer() {
 	[[ "$output" != *"fpath"* ]]
 }
 
-# A global file linked on this computer, in the archive and on the remote.
+# A shared file linked on this computer, in the archive and on the remote.
 link_global_profile() {
-	mkdir -p "$ENGRAMMA_DIR/global/shell"
-	printf 'export FROM_ENGRAMMA=1\n' >"$ENGRAMMA_DIR/global/shell/profile"
-	printf 'shell/profile ${HOME}/.profile-test\n' >"$ENGRAMMA_DIR/global/links.txt"
+	mkdir -p "$ENGRAMMA_DIR/shared/shell"
+	printf 'export FROM_ENGRAMMA=1\n' >"$ENGRAMMA_DIR/shared/shell/profile"
+	printf 'shell/profile ${HOME}/.profile-test\n' >"$ENGRAMMA_DIR/shared/links.txt"
 	git -C "$ENGRAMMA_DIR" add -A
-	git -C "$ENGRAMMA_DIR" commit --quiet -m "global profile"
+	git -C "$ENGRAMMA_DIR" commit --quiet -m "shared profile"
 	git -C "$ENGRAMMA_DIR" push --quiet
 	"$SYNC" setup --yes >/dev/null || true
-	[ "$(readlink "$HOME/.profile-test")" = "$ENGRAMMA_DIR/global/shell/profile" ]
+	[ "$(readlink "$HOME/.profile-test")" = "$ENGRAMMA_DIR/shared/shell/profile" ]
 }
 
 # The other computer stops sharing the file: entry and file removed.
@@ -280,8 +280,8 @@ remove_global_profile_on_other_computer() {
 	local other="$TEST_ROOT/other"
 	[[ -d "$other" ]] || git clone --quiet "$TEST_ROOT/remotes/engramma.git" "$other"
 	git -C "$other" pull --quiet
-	git -C "$other" rm --quiet global/shell/profile
-	: >"$other/global/links.txt"
+	git -C "$other" rm --quiet shared/shell/profile
+	: >"$other/shared/links.txt"
 	git -C "$other" commit --quiet -am "profile no longer shared"
 	git -C "$other" push --quiet
 }
@@ -343,9 +343,9 @@ remove_global_profile_on_other_computer() {
 	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
 }
 
-@test "a global file deleted but not committed is reported, never restored" {
+@test "a shared file deleted but not committed is reported, never restored" {
 	link_global_profile
-	rm "$ENGRAMMA_DIR/global/shell/profile"
+	rm "$ENGRAMMA_DIR/shared/shell/profile"
 
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -439,9 +439,9 @@ complete_eng_zsh() {
 @test "bash completes commands, workspaces of engramma and options" {
 	[[ "$(complete_eng "")" == *"sync"*"setup"*"detach"* ]]
 	[[ "$(complete_eng "")" == *"demo"* ]]
-	[ "$(complete_eng --data-dir "$ENGRAMMA_DIR" save "")" = $'global\ndemo' ]
-	[[ "$(complete_eng detach "")" == *"all"*"global"* ]]
-	[ "$(complete_eng --data-dir "$ENGRAMMA_DIR" sync "")" = $'global\ndemo\ntools' ]
+	[ "$(complete_eng --data-dir "$ENGRAMMA_DIR" save "")" = $'shared\ndemo' ]
+	[[ "$(complete_eng detach "")" == *"all"*"shared"* ]]
+	[ "$(complete_eng --data-dir "$ENGRAMMA_DIR" sync "")" = $'shared\ndemo\ntools' ]
 	[[ "$(complete_eng "")" == *"check"* ]]
 	[ "$(complete_eng app lo)" = log ]
 	[ "$(complete_eng_zsh app lo | grep -x log)" = log ]
@@ -459,8 +459,8 @@ complete_eng_zsh() {
 
 @test "save commits and pushes only the files of one workspace" {
 	echo "note" >"$NOTES/docs/new.md"
-	mkdir -p "$ENGRAMMA_DIR/global"
-	echo "other" >"$ENGRAMMA_DIR/global/other.txt"
+	mkdir -p "$ENGRAMMA_DIR/shared"
+	echo "other" >"$ENGRAMMA_DIR/shared/other.txt"
 
 	run "$SYNC" save demo
 	[ "$status" -eq 0 ]
@@ -468,7 +468,7 @@ complete_eng_zsh() {
 	[[ "$output" == *"pushed"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s origin/main)" = "docs(demo): update notes and memory" ]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain -- workspaces/demo)" ]
-	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain -- global)" ]
+	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain -- shared)" ]
 
 	run "$SYNC" save demo
 	[[ "$output" == *"nothing to save"* ]]
@@ -495,13 +495,13 @@ complete_eng_zsh() {
 	! grep -q -- "-n" "$NOTES/repos.txt"
 }
 
-@test "save global works without a skills folder" {
-	mkdir -p "$ENGRAMMA_DIR/global"
-	echo "new" >"$ENGRAMMA_DIR/global/file.txt"
+@test "save shared works without a skills folder" {
+	mkdir -p "$ENGRAMMA_DIR/shared"
+	echo "new" >"$ENGRAMMA_DIR/shared/file.txt"
 	[ ! -e "$ENGRAMMA_DIR/skills" ]
-	run "$SYNC" save global
+	run "$SYNC" save shared
 	[ "$status" -eq 0 ]
-	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s)" = "chore(global): update global configuration" ]
+	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s)" = "chore(shared): update shared configuration" ]
 }
 
 @test "save retries a failed push when there are no new files" {
@@ -573,9 +573,9 @@ complete_eng_zsh() {
 	[ "$status" -eq 1 ]
 }
 
-@test "new refuses the names of commands and of the global part" {
+@test "new refuses the names of commands and of the shared part" {
 	local name
-	for name in sync check global all help app; do
+	for name in sync check shared all help app; do
 		run "$SYNC" new "$name"
 		[ "$status" -eq 2 ]
 		[[ "$output" == *"reserved"* ]]
@@ -588,7 +588,7 @@ complete_eng_zsh() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Run eng for a quick local check. Run eng app to open the dashboard or current workspace."*"check"*"checks"* ]]
 	[[ "$output" == *"Daily commands"*"Inspect and review"*"Workspaces and archive"*"Configuration and maintenance"* ]]
-	[[ "$output" == *"global"* ]]
+	[[ "$output" == *"shared"* ]]
 	[[ "$output" != *"drift"* && "$output" != *"projected"* ]]
 	run "$SYNC" app --help
 	[[ "$output" == *"Usage: eng app"*"Example: eng app sync"* ]]

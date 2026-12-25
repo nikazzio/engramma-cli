@@ -40,7 +40,7 @@ impl Inspection {
                 let group = item.section.or(if session {
                     Some("session start")
                 } else if area == "configuration" {
-                    Some("global files")
+                    Some("shared files")
                 } else {
                     None
                 });
@@ -69,8 +69,8 @@ impl Inspection {
         );
         let tools = by_area(Some("tools"));
         let configuration = by_area(None);
-        display("tools", "mise · global/requires.txt", &tools);
-        display("configuration", "global/ · skills/", &configuration);
+        display("tools", "mise · shared/requires.txt", &tools);
+        display("configuration", "shared/ · skills/", &configuration);
         crate::report::section("AGENTS", style, width);
         let mut found = false;
         for (area, enabled, detail) in [

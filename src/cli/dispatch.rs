@@ -233,7 +233,7 @@ impl Options<'_> {
             None
         };
         let profile = profile::ComputerProfile::load(&dir, config, style)?;
-        if command != "diff" || workspace != "global" {
+        if command != "diff" || workspace != "shared" {
             review::validate_workspace(&dir, command, workspace)?;
         }
         if self.json {

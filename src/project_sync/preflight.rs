@@ -51,7 +51,7 @@ impl Session<'_> {
                 previous.trim_end(),
                 "HEAD",
                 "--",
-                "global",
+                "shared",
                 "skills",
                 "skills-ignore.txt",
             ])?

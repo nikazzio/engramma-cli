@@ -181,7 +181,7 @@ pub(crate) fn sanitize(line: &str) -> String {
 }
 
 const COMMANDS: &[&str] = &[
-    "sync global",
+    "sync shared",
     "check",
     "sync",
     "setup",

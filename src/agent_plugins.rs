@@ -397,7 +397,7 @@ pub(crate) fn codex(
                 }
             }
         } else {
-            audit.notice(None, Status::Problem, format!("global/codex/plugins.txt: invalid line \"{kind} {name}\" (types: plugin, skill, path)"));
+            audit.notice(None, Status::Problem, format!("shared/codex/plugins.txt: invalid line \"{kind} {name}\" (types: plugin, skill, path)"));
         }
     }
     Ok(())

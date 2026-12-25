@@ -1,7 +1,7 @@
 # Command reference
 
 ```text
-eng [--data-dir <archive>] [command] [workspace | global] [options]
+eng [--data-dir <archive>] [command] [workspace | shared] [options]
 ```
 
 Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` alias accepts the same arguments.
@@ -23,7 +23,7 @@ Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to o
 | `eng` | Quick check of the workstation and present workspaces, without contacting the remotes. |
 | `eng check` | Complete check: the same, plus new commits in the archive and in every repository. |
 | `eng <ws>`, `eng check <ws>` | Quick or complete check of one workspace. |
-| `eng global`, `eng check global` | Check workstation configuration. |
+| `eng shared`, `eng check shared` | Check workstation configuration. |
 | `eng check <ws> --repo <folder>` | Check one registered checkout and its context. |
 | `eng check [ws] --select` | Choose a workspace or repository before running the check. |
 | `eng check --local` | Leave the remotes alone, for example when you are offline. |
@@ -53,7 +53,7 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng sync [ws] --select` | Choose a workspace or repository. Review the selected scope before applying. Add `--dry-run` to preview it. |
 | `eng receive [-n]` | Update the archive from its remote without touching projects. With `-n`, refresh the remote state and list what would arrive. |
 | `eng repair <ws> <repo> [-n]` | Point a checkout at the address registered in the archive, after verifying that both hold the same project. Files, branches and commits stay as they are. |
-| `eng sync global` | Receive the archive, apply workstation configuration and install the missing shared programs. |
+| `eng sync shared` | Receive the archive, apply workstation configuration and install the missing shared programs. |
 | `eng sync tools` | Receive the archive and install every missing program, without touching repositories and settings. |
 | `eng session-start` | Run the configured Claude Code session action. In `check` mode it reports incoming commits. In `update` mode it attempts a fast-forward. |
 | `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-data`. |
@@ -62,15 +62,15 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng setup <directory>` | Validate and attach an existing archive, then configure the workstation. |
 | `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
 | `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
-| `eng save global [message]` | Commit changes under `global/` and `skills/`, then push the archive branch. |
+| `eng save shared [message]` | Commit changes under `shared/` and `skills/`, then push the archive branch. |
 | `eng save --push-only` | Retry delivery of existing commits from the current archive branch to its configured Git push destination. Leaves uncommitted files and the Git index untouched. |
 | `eng save --push-only --run <id>` | Retry delivery for a failed run. Requires the same archive, committed state and push destination recorded by that run. |
 | `eng new <ws> [location]` | Create a workspace definition. The project directory appears on its first sync. |
 | `eng add <ws> <url> [branch]` | Add a repository to the workspace. The next sync clones it. |
 | `eng detach all --uninstall` | Show the plan and ask. Then detach the active archive and remove unchanged workstation files recorded by Engramma. See [Uninstall Engramma](faq.md#uninstall-engramma). |
-| <code>eng detach &lt;ws &#124; global &#124; all&gt;</code> | Show the plan and ask. Then replace managed links with independent copies. See [Detach Engramma](faq.md#detach-engramma). |
+| <code>eng detach &lt;ws &#124; shared &#124; all&gt;</code> | Show the plan and ask. Then replace managed links with independent copies. See [Detach Engramma](faq.md#detach-engramma). |
 
-Use `eng setup` for first-time workstation configuration and `eng sync global` to apply global settings, skills, and agent plugins. Workspace sync reports how to apply global updates. Existing links can reflect files received from the archive immediately. Syncing a workspace with the program’s full path also works before the command links are installed.
+Use `eng setup` for first-time workstation configuration and `eng sync shared` to apply shared settings, skills, and agent plugins. Workspace sync reports how to apply shared updates. Existing links can reflect files received from the archive immediately. Syncing a workspace with the program’s full path also works before the command links are installed.
 
 ### Sync one repository
 
@@ -96,7 +96,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | Status | None | None | None |
 | `eng`, `check --local` | None | Log | None |
 | `check` | Archive and repositories, references only | Git references and log | None |
-| Setup or global sync | Archive and installation services as needed | Workstation and merged archive settings | None |
+| Setup or shared sync | Archive and installation services as needed | Workstation and merged archive settings | None |
 | Workspace sync | Archive and selected repositories | Project checkouts and references, workspace links and memory | Workspace commit and archive branch push |
 | Save | Archive push | Archive index and branch | Scoped commit and push, including earlier pending commits |
 | Init, new, add | None | Archive or manifest | Init creates the first commit |
@@ -148,7 +148,7 @@ Settings of this computer live in `~/.config/engramma/config`. `eng config` show
 
 ## Reserved names
 
-Workspace names cannot match a command or the reserved targets `global`, `tools` and `all`.
+Workspace names cannot match a command or the reserved targets `shared`, `tools` and `all`.
 
 ## Exit codes
 
@@ -171,7 +171,7 @@ Run `eng check studio --browse` in an interactive terminal to scan and review di
 
 Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it.
 
-Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` also applies without asking. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories, an interactive sync shows a new plan and asks again. For `eng sync global` and `eng setup`, a new archive commit also triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
+Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` also applies without asking. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories, an interactive sync shows a new plan and asks again. For `eng sync shared` and `eng setup`, a new archive commit also triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
 
 Use `--dry-run` to read the plan alone. Choose a repository with `--repo <folder>` or open the scope chooser with `--select`.
 
@@ -243,7 +243,7 @@ The inventory tracks local acquisition and linking, receipt from the archive rem
 | Command | Result |
 |---|---|
 | `eng diff studio` | Labels each file to save, send or receive. Unmerged index entries are marked for comparison. Uses the last fetched reference. A push or fast-forward covers the whole archive branch. |
-| <code>eng conflicts &lt;ws &#124; global&gt;</code> | List the files that have one version in the archive and another on this computer. In a terminal, compare them and choose one, or press Enter to skip. Without a terminal, use `--keep archive` or `--keep computer` with the file. Engramma saves both versions and the replaced file first. The backup and the replaced file must share a filesystem. Run sync afterwards to link the file. The former name `eng resolve` still works. |
+| <code>eng conflicts &lt;ws &#124; shared&gt;</code> | List the files that have one version in the archive and another on this computer. In a terminal, compare them and choose one, or press Enter to skip. Without a terminal, use `--keep archive` or `--keep computer` with the file. Engramma saves both versions and the replaced file first. The backup and the replaced file must share a filesystem. Run sync afterwards to link the file. The former name `eng resolve` still works. |
 | `eng note studio "Text"` | Appends text to the workspace’s `docs/notes.md`. Add a repository name before the text for its personal repository note. Use `eng note studio -- --short` to save text beginning with a dash. Send it later with save. |
 | `eng changes studio` | Records the current commit on the first review. Later reviews list committed file changes in this workspace since the last review on this computer. |
 | `eng search "query"` | Searches instructions, notes, and memory across all workspaces locally. Narrow with `--workspace <ws>`, `--scope all\|instructions\|notes\|memory`, `--limit <n>`, or `--json`. |

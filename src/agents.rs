@@ -9,7 +9,7 @@ pub(crate) fn installed(program: &str) -> bool {
 
 pub(crate) fn implicit_codex(dir: &Path, profile: &AgentProfile) -> Result<bool> {
     Ok(if profile.selected.is_none() && installed("codex") {
-        let requirements = storage::read_optional(&dir.join("global/requires.txt"))?;
+        let requirements = storage::read_optional(&dir.join("shared/requires.txt"))?;
         requirements.lines().any(|line| {
             let entry = line.split_once('#').map_or(line, |(entry, _)| entry);
             entry.split_whitespace().next() == Some("codex")

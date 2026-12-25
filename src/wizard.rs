@@ -229,7 +229,7 @@ fn guide(
             }
             if matches!(choice.source, Source::Local | Source::Reuse) {
                 let list =
-                    storage::read_optional(&choice.directory.join("global/integrations.txt"))?;
+                    storage::read_optional(&choice.directory.join("shared/integrations.txt"))?;
                 let names = manifest(&list)
                     .filter_map(|line| line.split_whitespace().next())
                     .collect::<Vec<_>>();

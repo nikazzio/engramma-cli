@@ -132,16 +132,16 @@ impl Session<'_> {
             }
         } else if global_received || verbose {
             let hint = if global_received {
-                "global updates received, to apply them:"
+                "shared updates received, to apply them:"
             } else {
                 "update the configuration of this computer:"
             };
-            log.line(&format!("   {hint} eng sync global"));
+            log.line(&format!("   {hint} eng sync shared"));
             if !quiet {
                 println!(
                     "   {} {}",
                     style.dim(hint),
-                    style.command("eng sync global")
+                    style.command("eng sync shared")
                 );
             }
         }

@@ -49,10 +49,10 @@ teardown() {
 
 @test "config all reports the selected archive and current workstation without writing" {
 	local selected="$TEST_ROOT/selected archive"
-	mkdir -p "$selected/workspaces/one" "$selected/global"
+	mkdir -p "$selected/workspaces/one" "$selected/shared"
 	git init -q "$selected"
-	printf 'codex off\n' >"$selected/global/agents-defaults.txt"
-	printf 'boost\nrepomix\n' >"$selected/global/integrations.txt"
+	printf 'codex off\n' >"$selected/shared/agents-defaults.txt"
+	printf 'boost\nrepomix\n' >"$selected/shared/integrations.txt"
 	printf 'one %s\ndemo %s\n' "$HOME/one" "$HOME/unrelated" >"$(dirname "$CONFIG")/paths"
 	run "$SYNC" --data-dir "$selected" config --all
 	[ "$status" -eq 0 ]

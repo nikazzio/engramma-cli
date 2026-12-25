@@ -156,7 +156,7 @@ teardown() {
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"--browse requires --dry-run"* ]]
 
-	run "$SYNC" sync global --dry-run --browse
+	run "$SYNC" sync shared --dry-run --browse
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"--browse works only with workspace sync"* ]]
 

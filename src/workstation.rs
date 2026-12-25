@@ -296,7 +296,7 @@ fn save_preferences(
         ));
     }
     if let Some(request) = args.integrations {
-        let entries = storage::read_optional(&archive.join("global/integrations.txt"))?;
+        let entries = storage::read_optional(&archive.join("shared/integrations.txt"))?;
         let known = entries
             .lines()
             .filter_map(|line| line.split('#').next()?.split_whitespace().next())
@@ -313,7 +313,7 @@ fn save_preferences(
                 .unwrap_or(request);
             return Err(Error::fail(format!(
                 "{unknown}: not in {}",
-                config::short(&archive.join("global/integrations.txt"))
+                config::short(&archive.join("shared/integrations.txt"))
             )));
         }
     }
@@ -709,7 +709,7 @@ fn execute(
     collected: &mut Vec<Audit>,
 ) -> Result<Outcome> {
     let command = match operation {
-        Operation::SyncGlobal => "sync global",
+        Operation::SyncGlobal => "sync shared",
         Operation::SyncTools => "sync tools",
         Operation::Setup | Operation::Preview => "setup",
     };
@@ -777,7 +777,7 @@ fn execute(
         Some(Cancellation::new()?)
     };
     match operation {
-        Operation::SyncGlobal => log.record_scope(&["global"]),
+        Operation::SyncGlobal => log.record_scope(&["shared"]),
         Operation::SyncTools => log.record_scope(&["tools"]),
         Operation::Setup | Operation::Preview => {}
     }
@@ -1148,11 +1148,11 @@ pub(crate) fn inspect(
         }
     }
     audit.mark_area(commands_start, "engramma");
-    activity("mise and global program requirements");
+    activity("mise and shared program requirements");
     let tools_start = audit.items.len();
     let mise = crate::workstation_tools::mise(&mut audit);
-    let global = archive.join("global");
-    let entries = storage::read_optional(&global.join("requires.txt"))?;
+    let shared_dir = archive.join("shared");
+    let entries = storage::read_optional(&shared_dir.join("requires.txt"))?;
     crate::workstation_tools::report(
         &mut audit,
         &entries,
@@ -1166,7 +1166,7 @@ pub(crate) fn inspect(
             format!("mise {}", config::short(tool.executable())),
         );
     }
-    activity("Shell configuration and global links");
+    activity("Shell configuration and shared links");
     workstation_checks::shell(&mut audit, mise.as_ref(), &entries)?;
     audit.mark_area(tools_start, "tools");
     global_links(&mut audit, archive, profile, interactive)?;

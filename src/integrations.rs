@@ -168,7 +168,7 @@ pub(crate) fn report(
     selection: &Selection,
     style: &Style,
 ) -> Result<()> {
-    let file = dir.join("global/integrations.txt");
+    let file = dir.join("shared/integrations.txt");
     let entries = storage::read_optional(&file)?;
     let entries: Vec<_> = entries
         .lines()
