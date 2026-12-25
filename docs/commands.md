@@ -21,7 +21,7 @@ Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to o
 | Command | Result |
 |---|---|
 | `eng` | Quick check of the workstation and present workspaces, without contacting the remotes. |
-| `eng check` | Complete check: the same, plus new commits in the archive and in every repository. |
+| `eng check` | Complete check of everything on this computer: the same, plus new commits in the archive and in every repository. |
 | `eng <ws>`, `eng check <ws>` | Quick or complete check of one workspace. |
 | `eng shared`, `eng check shared` | Check the shared settings on this computer. |
 | `eng check <ws> --repo <folder>` | Check one registered checkout and its context. |
@@ -42,7 +42,7 @@ Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to o
 | `eng status --browse` | Open project details in a terminal. Press `/` to filter projects, use arrows and Enter to inspect branches, local changes and the latest 20 commits absent from known remote branches. Home/End jump to the first/last match, Page Up/Down move a page and Esc clears the filter or closes the list. |
 | `eng status --short` | Print one line for a status line or prompt: archive files to save and commits to push, nothing when everything is sent. See [Status line](multi-computer.md#status-line). |
 
-Check reports uncommitted files, stashes, and work that appears local according to the available Git references.
+Check covers the same parts as sync: everything without a name, one workspace, or the shared settings. For each part it lists what a sync would receive, save, send and repair, with the command that does it. It also reports uncommitted files, stashes and branches of the project repositories, which a sync leaves alone.
 
 ## Apply changes
 
@@ -171,7 +171,7 @@ Run `eng check studio --browse` in an interactive terminal to scan and review di
 
 ### Follow a sync
 
-Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, apply the shared settings when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it.
+Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, apply the shared settings when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it. The plan names the files that arrive, and the workspaces of the archive left out because they are not on this computer. When both sides changed the same file, it says so and gives the Git command that aligns them: the sync then saves your version here and sends nothing. Without a remote, the archive stays on this computer.
 
 Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` asks nothing and applies nothing by itself; with `--yes` it applies without any question. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories or the shared settings, an interactive sync shows a new plan and asks again. For `eng setup`, any new archive commit triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
 

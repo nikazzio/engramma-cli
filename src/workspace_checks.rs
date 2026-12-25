@@ -87,8 +87,8 @@ pub(crate) struct Notice {
     pub(crate) runnable: bool,
     /// Command from requires.txt. It can hold private details, so JSON and logs leave it out.
     pub(crate) by_hand: Option<String>,
-    /// Workspace, or this computer, that lists the program.
-    pub(crate) program_of: Option<String>,
+    /// Workspace, or `shared`, that lists the program or holds the archive files.
+    pub(crate) owner: Option<String>,
 }
 
 #[derive(Clone)]
@@ -115,7 +115,7 @@ impl Notice {
             suggestion: None,
             runnable: false,
             by_hand: None,
-            program_of: None,
+            owner: None,
         }
     }
 

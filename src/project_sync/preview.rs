@@ -200,12 +200,18 @@ pub(super) struct Preview {
     deleted_branches: usize,
 }
 
+/// Incoming files named in the plan.
+const INCOMING: usize = 12;
+
 pub(super) struct Target<'a> {
+    pub(super) archive: &'a Path,
     pub(super) name: &'a str,
     pub(super) files: Vec<(TextStyle, &'static str, String)>,
     pub(super) overview: &'a Overview,
     /// Other changes on this computer, such as links to removed files.
     pub(super) notes: Vec<String>,
+    /// Workspaces of the archive without a folder on this computer.
+    pub(super) absent: Vec<String>,
     /// The user asked to leave the remotes alone.
     pub(super) local: bool,
     /// The archive remote was contacted for this plan.
@@ -532,6 +538,7 @@ impl Preview {
             .map_or((0, 0), |branch| (branch.ahead, branch.behind));
         let remote = target.overview.branch.is_some();
         let save = target.files.len();
+        let paused = behind > 0 && (ahead > 0 || !target.overview.both_sides().is_empty());
         let mut step = 0;
         let mut group = |title: String| {
             step += 1;
@@ -564,7 +571,7 @@ impl Preview {
                 (
                     Style::cyan,
                     plural(behind, "commit"),
-                    "If they change the selected repositories, the plan is shown again.".into(),
+                    "If they change what this sync covers, the plan is shown again before applying it.".into(),
                 )
             } else {
                 (
@@ -580,19 +587,79 @@ impl Preview {
                 vec![(Style::text, detail)],
             );
             receive.attention = !target.refreshed;
+            let place = receive.group.clone();
             findings.push(receive);
+            if paused {
+                let files = target.overview.both_sides().into_iter().collect::<Vec<_>>();
+                let mut item = row(
+                    place.clone(),
+                    (Style::warn, style.warning_icon().into()),
+                    "Changed on both sides: your version is saved here, nothing is sent".into(),
+                    files
+                        .iter()
+                        .map(|file| (Style::file as TextStyle, (*file).to_owned()))
+                        .chain([(
+                            Style::command as TextStyle,
+                            crate::check::archive::align(target.archive),
+                        )])
+                        .collect(),
+                );
+                item.attention = true;
+                findings.push(item);
+            }
+            let incoming = target
+                .overview
+                .branch
+                .as_ref()
+                .map_or(&[][..], |branch| &branch.incoming);
+            for file in incoming.iter().take(INCOMING) {
+                findings.push(row(
+                    place.clone(),
+                    (file.change.tone(), file.change.mark().into()),
+                    file.path.clone(),
+                    vec![(Style::text, "Arrives with the archive.".into())],
+                ));
+            }
+            if incoming.len() > INCOMING {
+                findings.push(row(
+                    place,
+                    (Style::dim, style.behind().into()),
+                    format!("{} more", plural(incoming.len() - INCOMING, "file")),
+                    Vec::new(),
+                ));
+            }
         }
         if self.shared.is_some() {
-            findings.extend(self.shared_rows(
-                &group("Apply the shared settings to this computer".into()),
-                style,
-            ));
+            let place = group("Apply the shared settings to this computer".into());
+            findings.extend(self.shared_rows(&place, style));
+            let arriving = target
+                .overview
+                .branch
+                .iter()
+                .flat_map(|branch| &branch.incoming);
+            if arriving
+                .clone()
+                .any(|file| crate::archive::shared_path(&file.path))
+            {
+                let mut item = row(
+                    place,
+                    (Style::cyan, style.preview().into()),
+                    "New shared files arrive with the archive and are applied too".into(),
+                    vec![(
+                        Style::text,
+                        "They are listed in the first step. A sync that asks shows its plan again once they are here.".into(),
+                    )],
+                );
+                item.attention = true;
+                findings.push(item);
+            }
         }
-        let code = if self.workspaces.is_empty() && target.notes.is_empty() {
-            String::new()
-        } else {
-            group("Update code and links on this computer".into())
-        };
+        let code =
+            if self.workspaces.is_empty() && target.notes.is_empty() && target.absent.is_empty() {
+                String::new()
+            } else {
+                group("Update code and links on this computer".into())
+            };
         for mut finding in self.rows(&Vec::new, style) {
             finding.group.clone_from(&code);
             findings.push(finding);
@@ -606,6 +673,17 @@ impl Preview {
             );
             item.attention = true;
             findings.push(item);
+        }
+        if !target.absent.is_empty() {
+            findings.push(row(
+                code.clone(),
+                (Style::dim, style.absent().into()),
+                format!(
+                    "Not on this computer, left out: {}",
+                    target.absent.join(", ")
+                ),
+                vec![(Style::command, "eng sync <workspace>".into())],
+            ));
         }
         let archive = group(format!(
             "Save the archive on this computer · {}",
@@ -642,7 +720,7 @@ impl Preview {
                 "No remote configured".into(),
                 "The archive stays on this computer.",
             )
-        } else if target.overview.diverged() {
+        } else if paused {
             (
                 group(format!("Send the archive to {host} · push")),
                 Style::warn,
@@ -855,7 +933,7 @@ fn notice_rows<A>(
         item.message = style.message(&item.message);
         let mut lines = Vec::new();
         append_notice(&mut lines, &item, true);
-        let place = item.program_of.as_deref().or(item.area).unwrap_or(place);
+        let place = item.owner.as_deref().or(item.area).unwrap_or(place);
         let (tone, attention): (TextStyle, bool) = match item.status {
             Status::Problem => (Style::error, true),
             Status::Warning | Status::Local | Status::Skipped => (Style::warn, true),

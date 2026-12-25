@@ -265,7 +265,17 @@ impl Completion<'_> {
                 "settings changed on this computer".into(),
             ));
         }
+        let absent = if args.shared && !args.only_shared {
+            crate::archive::workspaces(archive)?
+                .into_iter()
+                .filter(|name| !jobs.iter().any(|job| job.name == *name))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let target = preview::Target {
+            archive,
+            absent,
             name: self.view.heading.target(),
             files,
             overview: &state,

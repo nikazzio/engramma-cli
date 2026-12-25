@@ -166,6 +166,7 @@ impl Session<'_> {
             ..
         } = *self;
         let git = Repository::new(archive);
+        let selection_memory = selection.claude_memory;
         cancel.check()?;
         let scan = browser.map(crate::picker::ScanBrowser::progress);
         if let Some(scan) = &scan {
@@ -210,7 +211,14 @@ impl Session<'_> {
         );
         cancel.check()?;
         if let Err(error) = sent {
-            let mut item = crate::check::archive_state(archive, config, None, true)?;
+            let mut item = crate::check::archive::inspect(
+                archive,
+                config,
+                None,
+                crate::check::archive::Part::Everything,
+                selection_memory,
+                None,
+            )?;
             item.name = "archive".into();
             if args.json() {
                 run.archive_findings

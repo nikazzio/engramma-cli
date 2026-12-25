@@ -65,14 +65,13 @@ push_from_other_computer() {
 @test "reports changes of engramma not saved or not sent" {
 	echo "new note" >>"$NOTES/docs/guide.md"
 	run "$SYNC" setup --yes
-	[[ "$output" == *"1 uncommitted file"* ]]
+	[[ "$output" == *"demo: 1 file to save and send"* ]]
 	[[ "$output" == *"eng save demo"* ]]
-	[[ "$output" != *"push engramma:"* ]]
+	[[ "$output" != *"commit to send"* ]]
 
 	git -C "$ENGRAMMA_DIR" commit --quiet -am "note"
 	run "$SYNC" setup --yes
-	[[ "$output" == *"1 commit"*"not pushed to the remote"* ]]
-	[[ "$output" == *"push engramma:"* ]]
+	[[ "$output" == *"1 commit to send"*"eng sync"* ]]
 	[[ "$output" != *"eng save demo"* ]]
 }
 
@@ -684,9 +683,8 @@ complete_eng_zsh() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Saved on this computer: "* ]]
 	[[ "$output" == *"2 archive commits pushed"* ]]
-	[[ "$output" != *"not pushed to the remote"* ]]
-	[[ "$output" != *"push engramma:"* ]]
-	[[ "$output" != *"uncommitted file"* ]]
+	[[ "$output" != *"commit to send"* ]]
+	[[ "$output" != *"to save and send"* ]]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" -eq 0 ]
 }
@@ -700,8 +698,7 @@ complete_eng_zsh() {
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"push failed"* ]]
-	[[ "$output" == *"archive"*"1 commit not pushed to the remote"* ]]
-	[[ "$output" == *"push engramma:"* ]]
+	[[ "$output" == *"archive"*"1 commit to send"* ]]
 }
 
 @test "archive save messages belong to the archive, not to the last workspace" {
@@ -709,10 +706,9 @@ complete_eng_zsh() {
 	git -C "$ENGRAMMA_DIR" branch --unset-upstream
 
 	run "$SYNC" sync --yes demo
-	[ "$status" -eq 1 ]
-	local summary="${output##*────}"
-	[[ "$summary" =~ archive[[:space:]]+Local-only\ archive ]]
-	[[ ! "$summary" =~ demo[[:space:]]+Local-only\ archive ]]
+	[ "$status" -eq 0 ]
+	[ "$(grep -c "No remote configured: the archive stays on this computer" <<<"$output")" -eq 1 ]
+	[[ ! "$output" =~ demo[[:space:]]+No\ remote ]]
 }
 
 @test "status separates local project edits from an archive without an upstream" {

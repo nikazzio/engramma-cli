@@ -283,3 +283,103 @@ findings() {
 	run "$SYNC" setup --yes
 	[[ "$output" == *"added to the archive, not sent yet"*"eng sync shared"* ]]
 }
+
+@test "check and sync name the same archive work for every part" {
+	"$SYNC" sync --yes >/dev/null
+	echo "New note" >>"$NOTES/docs/guide.md"
+	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away"
+	echo "# Away" >"$ENGRAMMA_DIR/workspaces/away/README.md"
+
+	run findings
+	[[ "$output" == *"sync | eng sync demo | demo: 1 file to save and send"* ]]
+	[[ "$output" == *"sync | eng sync shared | shared: 1 file to save and send"* ]]
+	run findings demo
+	[[ "$output" == *"demo: 1 file"* && "$output" != *"shared: 1 file"* ]]
+	run findings shared
+	[[ "$output" == *"shared: 1 file"* && "$output" != *"demo: 1 file"* ]]
+	run "$SYNC" check --local
+	[[ "$output" == *"away: 1 file to save and send"*"eng save away"* ]]
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"Not on this computer, left out: away"* ]]
+
+	"$SYNC" save demo --no-push >/dev/null
+	for part in "" demo shared; do
+		# shellcheck disable=SC2086 # the empty part covers everything
+		run findings $part
+		[[ "$output" == *"1 commit to send"* ]]
+	done
+	"$SYNC" sync demo --yes >/dev/null
+	[ "$(findings demo)" = read ]
+	"$SYNC" sync --yes >/dev/null
+	[ "$(findings)" = read ]
+}
+
+@test "the plan names what arrives and warns when both sides changed a file" {
+	"$SYNC" sync --yes >/dev/null
+	publish 'echo "From there" | cat - shared/claude/CLAUDE.md >t; mv t shared/claude/CLAUDE.md; mkdir -p skills/new; echo new >skills/new/SKILL.md'
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"skills/new/SKILL.md"*"New shared files arrive with the archive"* && "$output" != *"Changed on both sides"* ]]
+
+	printf '\n\n\n\nFrom here\n' >>"$SHARED/claude/CLAUDE.md"
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"Changed on both sides"*"shared/claude/CLAUDE.md"*"pull --rebase --autostash"*"Paused"* ]]
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Both sides changed: nothing was sent"* ]]
+	run "$SYNC" check
+	[ "$status" -eq 1 ]
+	local command
+	command="$(grep -o 'git -C .* pull --rebase --autostash' <<<"$output" | head -1)"
+	[ -n "$command" ]
+	eval "$command"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[ "$(sent shared/claude/CLAUDE.md | grep -c 'From')" -eq 2 ]
+}
+
+@test "without a remote check and sync agree that all is in place" {
+	git -C "$ENGRAMMA_DIR" remote remove origin
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"No remote configured: the archive stays on this computer"* ]]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	run "$SYNC" check
+	[ "$status" -eq 0 ]
+}
+
+@test "programs alone never look complete when the archive did not arrive" {
+	"$SYNC" sync --yes >/dev/null
+	publish 'echo more >>shared/claude/CLAUDE.md'
+	run "$SYNC" check tools
+	[[ "$output" == *"1 commit to receive"* ]]
+	mv "$TEST_ROOT/archive.git" "$TEST_ROOT/away.git"
+	run "$SYNC" sync tools --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"the archive was not received"* ]]
+}
+
+@test "a refused file is named in JSON without its value" {
+	"$SYNC" sync --yes >/dev/null
+	local token
+	token="ghp_$(printf 'a1B2%.0s' {1..9})"
+	echo "$token" >>"$NOTES/docs/guide.md"
+	run bash -c '"$SYNC" sync demo --yes --json 2>/dev/null'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Cannot commit workspace context"*"guide.md"* && "$output" != *"$token"* ]]
+}
+
+@test "without an archive check sends nobody to sync" {
+	run env -u ENGRAMMA_DIR "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"eng init"* && "$output" != *"eng sync"* ]]
+}
+
+@test "the app offers the sync of the checked part and it solves the finding" {
+	"$SYNC" sync --yes >/dev/null
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run_in_terminal 130 '/demo\tcs\033[C\n\033[D\033\033\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
+	[[ "$output" == *"demo: 1 file to save and send"*"Sync solves this"*"[ Sync demo  s ]"*"Sync results"* ]]
+	sent workspaces/demo/docs/guide.md | grep -q "New note"
+}

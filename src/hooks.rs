@@ -46,21 +46,28 @@ pub(crate) fn commit_with_output(
     let mut setting = std::ffi::OsString::from("core.hooksPath=");
     setting.push(wrapper.path());
     let mut command = git.command(&["-c"]);
-    if structured {
-        command.stdout(std::process::Stdio::null());
-    }
-    let status = command
+    command
         .arg(setting)
         .args(["commit", "-q", "-m", message, "--"])
         .args(paths)
         .env(ORIGINAL, original)
-        .env(WRAPPER, wrapper.path())
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(Error::invalid_status(status))
+        .env(WRAPPER, wrapper.path());
+    if !structured {
+        let status = command.status()?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err(Error::invalid_status(status))
+        };
     }
+    // The app and JSON show the reason themselves.
+    let output = command.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let text = crate::log::sanitize(&String::from_utf8_lossy(&output.stderr));
+    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    Err(Error::fail(lines.collect::<Vec<_>>().join(" ")))
 }
 
 pub(crate) fn invoked_hook() -> Option<Result<()>> {

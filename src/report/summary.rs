@@ -43,7 +43,7 @@ fn group_notices(audits: &[Audit], status: Status) -> Vec<(String, Vec<&Notice>)
 }
 
 fn notice_place(audit: &Audit, item: &Notice) -> String {
-    if let Some(owner) = &item.program_of {
+    if let Some(owner) = &item.owner {
         return owner.clone();
     }
     let area = item.area.unwrap_or(&audit.name);
@@ -349,7 +349,7 @@ fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {
                     ],
                     (None, Status::Local) => vec![(
                         Style::text,
-                        "Work that exists only here. Sync leaves it alone. Save, commit or push it when you are ready.".into(),
+                        "Work that exists only here. Sync leaves it alone. Commit or push it when you are ready.".into(),
                     )],
                     (None, Status::Problem) => vec![(
                         Style::warn,
@@ -407,7 +407,7 @@ pub(crate) fn check_findings(
             // A missing checkout explains the findings that follow it.
             items.sort_by_key(|item| !absent(item));
             for item in items {
-                let place = match (&item.program_of, &item.repo) {
+                let place = match (&item.owner, &item.repo) {
                     (Some(owner), _) => owner.clone(),
                     (None, Some(repo)) => format!("{}/{repo}", audit.name),
                     (None, None) => audit.name.clone(),
@@ -465,8 +465,8 @@ pub(crate) fn check_findings(
                 Button::new("s", format!("Sync {name}"), commands.actions.len())
                     .suggested("creates it here"),
             );
-            commands.actions.push(CheckAction::Preview {
-                workspace: (*name).to_owned(),
+            commands.actions.push(CheckAction::Sync {
+                names: vec![(*name).to_owned()],
                 repo: None,
             });
         }

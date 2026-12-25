@@ -1,12 +1,11 @@
 pub(crate) mod actions;
+pub(crate) mod archive;
 mod arguments;
 mod inspection;
 mod outcome;
-use crate::report::plural;
 use crate::{
-    Error, Result, archive,
+    Error, Result,
     config::{self, Config},
-    git::Repository,
     log::RunLog,
     profile::ComputerProfile,
     project_destinations,
@@ -16,7 +15,6 @@ use crate::{
 use actions::{CheckAction, CheckTargets};
 use arguments::Arguments;
 use serde_json::json;
-use std::path::Path;
 
 pub(crate) fn app_report(
     explicit: Option<&str>,
@@ -28,9 +26,9 @@ pub(crate) fn app_report(
         // Finish the check (including its log and terminal guard) before starting sync.
         match run_once(explicit, words, config, style, false, false, false) {
             Ok(Some((archive, action))) => match action {
-                CheckAction::Preview { workspace, repo } => crate::project_sync::app_preview(
+                CheckAction::Sync { names, repo } => crate::project_sync::app_preview(
                     &archive,
-                    vec![&workspace],
+                    names.iter().map(String::as_str).collect(),
                     repo.as_deref(),
                     config,
                     style,
@@ -40,15 +38,6 @@ pub(crate) fn app_report(
                 CheckAction::Command(command) => crate::picker::copy(&command, style)?,
                 CheckAction::Conflicts(target) => {
                     crate::conflicts::app(&archive, &target, config, style)?
-                }
-                CheckAction::Shared => {
-                    crate::project_sync::app_preview(
-                        &archive,
-                        vec!["shared"],
-                        None,
-                        config,
-                        style,
-                    )?;
                 }
                 CheckAction::Repair(workspace, repo) => {
                     if let Some(line) =
@@ -164,13 +153,13 @@ fn run_once(
         "Local check"
     };
     let check_computer = !select && (names.is_empty() || names == ["shared"]);
-    let directory = match archive::select(explicit) {
+    let directory = match crate::archive::select(explicit) {
         Ok(directory) => directory,
         Err(error) => return unavailable(error, config, style, verbose, browse, json_output),
     };
     let dir = directory.as_path();
     let profile = ComputerProfile::load(dir, config, style)?;
-    let available = archive::workspaces(dir)?;
+    let available = crate::archive::workspaces(dir)?;
     // Programs alone: neither the workspaces nor the rest of this computer.
     let tools = names == ["tools"];
     if tools {
@@ -178,7 +167,8 @@ fn run_once(
     }
     for &name in &names {
         if name != "shared"
-            && (!archive::valid_workspace(name) || !available.iter().any(|entry| entry == name))
+            && (!crate::archive::valid_workspace(name)
+                || !available.iter().any(|entry| entry == name))
         {
             let available = if available.is_empty() {
                 "none".into()
@@ -338,14 +328,17 @@ fn run_once(
             verbose,
             width,
         };
-        if !tools && (check_computer || refresh) {
-            inspection.computer(
-                check_computer,
-                names == ["shared"],
-                &mut actions,
-                &mut audits,
-            )?;
-        }
+        inspection.computer(
+            if tools {
+                archive::Part::Tools
+            } else if check_computer && names != ["shared"] {
+                archive::Part::Everything
+            } else {
+                archive::Part::Named(&names, repo)
+            },
+            &mut actions,
+            &mut audits,
+        )?;
         if !tools && names != ["shared"] {
             inspection.workspaces(&names, repo, &mut audits)?;
         }
@@ -407,7 +400,11 @@ fn run_once(
             cancel.check()?;
             let targets = CheckTargets {
                 missing: &missing,
-                include_computer: check_computer,
+                names: if check_computer && names != ["shared"] {
+                    &[]
+                } else {
+                    &names
+                },
                 repo,
                 actions,
             };
@@ -452,152 +449,6 @@ fn run_once(
     } else {
         Ok(None)
     }
-}
-
-pub(crate) fn archive_state(
-    dir: &Path,
-    config: &Config,
-    refresh: Option<&crate::cancellation::Cancellation>,
-    include_computer: bool,
-) -> Result<Audit> {
-    archive_inspection(dir, config, refresh, include_computer, None)
-}
-
-fn archive_inspection(
-    dir: &Path,
-    config: &Config,
-    refresh: Option<&crate::cancellation::Cancellation>,
-    include_computer: bool,
-    mut actions: Option<&mut Vec<CheckAction>>,
-) -> Result<Audit> {
-    let git = Repository::new(dir);
-    let mut audit = Audit {
-        scope: crate::workspace_checks::AuditScope::Archive,
-        mode: workspace_checks::Mode::Check,
-        name: if include_computer {
-            "engramma"
-        } else {
-            "archive"
-        }
-        .into(),
-        directory: dir.to_owned(),
-        items: Vec::new(),
-        repos: Vec::new(),
-        memory: Vec::new(),
-    };
-    if include_computer && let Some(revision) = git.probe(&["log", "-1", "--format=%h · %cs"])? {
-        audit.notice(
-            None,
-            Status::Info,
-            String::from_utf8_lossy(&revision).trim_end(),
-        );
-    }
-    workspace_checks::report_lock(&mut audit, None, dir);
-    let upstream = git.has_upstream()?;
-    if !upstream {
-        audit.items.push(workspace_checks::Notice::no_upstream());
-    } else {
-        let fetched = match refresh {
-            // Another operation may hold the archive. Its state is then the last known one.
-            Some(cancel) => match archive::lock(dir) {
-                Ok(_lock) => {
-                    git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)?
-                }
-                Err(_) => false,
-            },
-            None => false,
-        };
-        if refresh.is_some() && !fetched {
-            audit.notice(None, Status::Warning, "git fetch failed: the archive was not compared with its remote (check network and SSH key)");
-        } else {
-            let behind = git.commit_count("HEAD..@{upstream}")?;
-            let ahead = git.commit_count("@{upstream}..HEAD")?;
-            let remote = if fetched {
-                "on the remote"
-            } else {
-                "in the local Git reference"
-            };
-            let suffix = if fetched { "" } else { " · last known state" };
-            if behind > 0 && ahead > 0 {
-                audit.notice(None, Status::Problem, format!("engramma: {} only on this computer and {behind} only {remote}; a rebase is needed{suffix}", plural(ahead, "commit")));
-            } else if behind > 0 {
-                audit.sync_updates(
-                    None,
-                    format!("{} to receive{suffix}", plural(behind, "commit")),
-                );
-                audit.suggest("eng sync, or eng receive for the archive alone");
-            } else {
-                audit.notice(
-                    None,
-                    Status::Fine,
-                    format!("in line with the remote reference{suffix}"),
-                );
-            }
-        }
-    }
-    if include_computer {
-        let changed = git.changed_files()?;
-        if changed != 0 {
-            let pronoun = if changed == 1 { "it" } else { "them" };
-            audit.notice(
-                None,
-                Status::Local,
-                format!(
-                    "{} (other computers cannot see {pronoun})",
-                    plural(changed, "uncommitted file")
-                ),
-            );
-            let mut suggestions = Vec::new();
-            let names = archive::workspaces(dir)?;
-            for name in names {
-                if git
-                    .probe(&[
-                        "status",
-                        "--porcelain",
-                        "--",
-                        &format!(":(literal)workspaces/{name}"),
-                    ])?
-                    .is_some_and(|changed| !changed.is_empty())
-                {
-                    if let Some(list) = actions.as_deref_mut()
-                        && archive::valid_workspace(&name)
-                        && name != "shared"
-                    {
-                        list.push(CheckAction::Review(name.clone()));
-                    }
-                    suggestions.push(format!("eng save {name}"));
-                }
-            }
-            if git
-                .probe(&[&["status", "--porcelain", "--"], &archive::SHARED_PATHS[..]].concat())?
-                .is_some_and(|changed| !changed.is_empty())
-            {
-                suggestions.push("eng save shared".to_owned());
-            }
-            if !suggestions.is_empty() {
-                audit.suggest(suggestions.join(" · "));
-            }
-        }
-        if upstream {
-            let ahead = git.commit_count("@{upstream}..HEAD")?;
-            if ahead > 0 {
-                audit.notice(
-                    None,
-                    Status::Local,
-                    format!("{} not pushed to the remote", plural(ahead, "commit")),
-                );
-                if let Some(list) = actions
-                    && git.commit_count("HEAD..@{upstream}")? == 0
-                    && let Some(run) = crate::log::RecordedRetry::matching(dir)
-                {
-                    list.push(CheckAction::Retry(run));
-                } else {
-                    audit.suggest("push engramma: eng save --push-only");
-                }
-            }
-        }
-    }
-    Ok(audit)
 }
 
 fn unavailable(

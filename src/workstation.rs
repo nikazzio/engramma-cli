@@ -436,6 +436,12 @@ pub(crate) fn unavailable(
     } else {
         audit.notice(None, Status::Problem, "git not installed");
     }
+    // Nothing can be synced without an archive.
+    for item in &mut audit.items {
+        if item.fix.take().is_some() {
+            item.suggestion = None;
+        }
+    }
     if setup && mode == Mode::Dry {
         audit.notice(None, Status::Info, "dry run finished");
     }
@@ -724,6 +730,8 @@ fn execute(
     if matches!(operation, Operation::SyncTools) {
         log.record_scope(&["tools"]);
     }
+    // The remote has, or can have, newer lists than those used here.
+    let mut stale = false;
     if let Some(cancel) = &cancel {
         let mut memory = MemoryReport::default();
         let received = archive_sync::receive(
@@ -738,7 +746,9 @@ fn execute(
         if received.is_err() {
             interrupted(Some(cancel), command, &mut log)?;
         }
-        received?;
+        let fetched = received?;
+        let git = Repository::new(&archive);
+        stale = git.has_upstream()? && (!fetched || git.commit_count("HEAD..@{upstream}")? > 0);
         memory.finish(&mut log);
         if let Some(approved) = args.approved
             && archive_commit(&archive)? != approved
@@ -767,6 +777,7 @@ fn execute(
             config,
             style,
             cancel.as_ref(),
+            stale,
             log,
             started,
             collected,
@@ -849,7 +860,14 @@ fn execute(
     }
     crate::report::section("THIS COMPUTER", style, width);
 
-    let archive_info = crate::check::archive_state(&archive, config, None, true)?;
+    let archive_info = crate::check::archive::inspect(
+        &archive,
+        config,
+        None,
+        crate::check::archive::Part::Everything,
+        profile.agents.claude_memory,
+        None,
+    )?;
     crate::report::log_audit(&archive_info, &mut log);
     let mut inspection = inspect(&archive, config, &profile, mode, interactive, &|_| {})?;
 
@@ -963,6 +981,7 @@ fn tools(
     config: &Config,
     style: &Style,
     cancel: Option<&Cancellation>,
+    stale: bool,
     mut log: RunLog,
     started: std::time::Instant,
     collected: &mut Vec<Audit>,
@@ -986,6 +1005,14 @@ fn tools(
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     let lists = crate::programs::everything(archive, config)?;
     let mut programs = Inventory::new(archive, lists, mode, false);
+    if stale {
+        programs.audit.notice(
+            None,
+            Status::Problem,
+            "the archive was not received: these lists can be out of date",
+        );
+        programs.audit.suggest("eng check");
+    }
     if let Some(cancel) = cancel {
         install(&mut programs, cancel, config, style);
     }

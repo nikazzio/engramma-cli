@@ -265,11 +265,15 @@ fn save(
     }
     progress.staged = true;
     cancel.check()?;
-    if hooks::commit_with_output(&git, message, &paths, progress.structured).is_err() {
+    if let Err(error) = hooks::commit_with_output(&git, message, &paths, progress.structured) {
         cancel.check()?;
-        return Ok(Some(format!(
-            "Cannot commit {name}: check the archive status"
-        )));
+        // Outside the app and JSON, Git has already printed the reason.
+        let reason = if error.message.is_empty() {
+            "check the archive status"
+        } else {
+            &error.message
+        };
+        return Ok(Some(format!("Cannot commit {name}: {reason}")));
     }
     progress.staged = false;
     if let Some(previous) = previous {
@@ -291,9 +295,11 @@ fn push(
     progress: &mut SendProgress,
 ) -> Result<()> {
     if !git.has_upstream()? {
-        return Err(Error::fail(
-            "Local-only archive: configure the remote branch to push the context",
-        ));
+        progress.message(
+            " No remote configured: the archive stays on this computer".into(),
+            log,
+        );
+        return Ok(());
     }
     if !fetched {
         return Err(Error::fail(
@@ -301,9 +307,10 @@ fn push(
         ));
     }
     if git.commit_count("HEAD..@{upstream}")? > 0 {
-        return Err(Error::fail(
-            "Remote updates not applied: local context kept, push suspended",
-        ));
+        return Err(Error::fail(format!(
+            "Both sides changed: nothing was sent, your version is saved here. Align them with: {} and then sync again",
+            crate::check::archive::align(archive)
+        )));
     }
     let ahead = git.commit_count("@{upstream}..HEAD")?;
     if ahead > 0 {

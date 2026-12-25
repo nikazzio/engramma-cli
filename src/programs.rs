@@ -15,7 +15,7 @@ use std::{
 };
 
 pub(crate) const MISE_INSTALL: &str = "curl https://mise.run | sh";
-pub(crate) const SHARED: &str = "this computer";
+pub(crate) const SHARED: &str = "shared";
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Program {
@@ -188,7 +188,7 @@ impl Inventory {
     }
 
     fn push(&mut self, list: &List, mut item: Notice) {
-        item.program_of = Some(list.area().into());
+        item.owner = Some(list.area().into());
         self.audit.items.push(item);
     }
 
@@ -320,8 +320,8 @@ impl Inventory {
         crate::report::section("PROGRAMS", style, width);
         let mut area = None;
         for item in items {
-            if item.program_of != area {
-                area.clone_from(&item.program_of);
+            if item.owner != area {
+                area.clone_from(&item.owner);
                 println!("   {}", style.repo(area.as_deref().unwrap_or("mise")));
             }
             crate::report::status_line("     ", &item.message, item.status, style, width, verbose);

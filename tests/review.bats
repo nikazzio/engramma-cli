@@ -131,7 +131,7 @@ HOOK
 	echo local >>"$NOTES/docs/guide.md"
 	run "$SYNC" setup --non-interactive --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1 uncommitted file"*"eng save demo"* ]]
+	[[ "$output" == *"demo: 1 file to save"*"eng save demo"* ]]
 	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"eng save demo"*"done with warnings"* ]]
