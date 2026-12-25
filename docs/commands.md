@@ -63,7 +63,7 @@ Check covers the same parts as sync: everything without a name, one workspace, o
 | `eng setup <directory>` | Validate and attach an existing archive, then configure the workstation. |
 | `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
 | `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
-| `eng save shared [message]` | Commit changes under `shared/` and `skills/` and to `skills-ignore.txt`, then push the archive branch. |
+| `eng save shared [message]` | Commit changes under `shared/` and `skills/` and to `engramma.toml`, then push the archive branch. |
 | `eng save --push-only` | Retry delivery of existing commits from the current archive branch to its configured Git push destination. Leaves uncommitted files and the Git index untouched. |
 | `eng save --push-only --run <id>` | Retry delivery for a failed run. Requires the same archive, committed state and push destination recorded by that run. |
 | `eng new <ws> [location]` | Create a workspace definition. The project directory appears on its first sync. |
@@ -85,7 +85,7 @@ eng sync studio --repo catalog-api --dry-run
 eng sync studio --repo catalog-api
 ```
 
-Use the repository’s folder from the workspace manifest. Sync can receive the shared archive, then updates the selected checkout and links its repository notes, files, skills, and memory. The local commit is limited to that repository’s archive data. A push can still carry earlier commits on the same archive branch. Use a workspace sync to apply shared workspace links and context.
+Use the repository’s folder from `workspace.toml`. Sync can receive the shared archive, then updates the selected checkout and links its repository notes, files, skills, and memory. The local commit is limited to that repository’s archive data. A push can still carry earlier commits on the same archive branch. Use a workspace sync to apply shared workspace links and context.
 
 ## Operation effects
 
@@ -101,7 +101,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | Sync of the shared settings | Archive and installation services as needed | Workstation and merged archive settings | Shared settings commit and archive branch push |
 | Workspace sync | Archive and selected repositories | Project checkouts and references, workspace links and memory | Workspace commit and archive branch push |
 | Save | Archive push | Archive index and branch | Scoped commit and push, including earlier pending commits |
-| Init, new, add | None | Archive or manifest | Init creates the first commit |
+| Init, new, add | None | Archive or `workspace.toml` | Init creates the first commit |
 | Uninstall | None | Independent project copies and removal of unchanged, recorded workstation files and command links | None |
 | Detach | None | Independent copies and, on successful `all`, selection and command removal | None |
 | Session start | Archive fetch | With `update`, archive fast-forward and settings merge; with `check` or `off`, none | None |
@@ -131,7 +131,7 @@ Commands that change many things at once, `sync`, `setup` and `detach`, show a p
 | `--path <dir>` | Sync of one workspace | Set and remember its local directory. |
 | `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
 | `--require-push` | Save | Keep the local commit and return a failure if the remote push cannot be confirmed, including when no upstream branch is configured. |
-| `--prune` | Sync | Delete completed branches only when their commits are present on origin. The main branches (`main`, `master`, `develop`, the branch in `repos.txt` and the default branch of origin) are never deleted. |
+| `--prune` | Sync | Delete completed branches only when their commits are present on origin. The main branches (`main`, `master`, `develop`, the `branch` in `workspace.toml` and the default branch of origin) are never deleted. |
 | `--plain` | All | Disable colors and animation. |
 | `--color auto\|always\|never` | All | Choose colors for this run, over `color` in the settings and the `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` variables. |
 | `--local` | Check, workspace sync `--dry-run` | Use the last known state of the remotes without contacting them. |

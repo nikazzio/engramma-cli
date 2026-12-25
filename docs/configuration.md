@@ -6,14 +6,13 @@ Engramma reads settings from two places. What every computer shares lives in the
 
 | Place | Files | Content |
 |---|---|---|
-| Archive | `shared/links.txt`, `shared/requires.txt`, `shared/integrations.txt` | Linked and merged files, required programs, agent integrations. See [Archive format](archive-format.md). |
-| Archive | `shared/agents-defaults.txt` | Agents and Claude memory proposed to a new computer. |
-| Archive | `workspaces/<ws>/repos.txt`, `location.txt` | Repositories of a workspace and its directory under the workspaces root. |
+| Archive | `engramma.toml` | Linked and merged files, required programs, integrations, and the agents proposed to a new computer. See [Archive format](archive-format.md#engrammatoml). |
+| Archive | `workspaces/<ws>/workspace.toml` | Repositories of a workspace and its directory under the workspaces root. |
 | Archive | `engramma.toml`, table `[settings]` | Settings shared by every computer. |
 | This computer | `config.toml` | The settings of this computer. They win over the shared ones. |
 | This computer | `archive` | Path of the archive, written by `eng init` and `eng setup`. |
 | This computer | `paths` | Workspace directories chosen with `eng sync <ws> --path`. |
-| This computer | `agent-profiles/` | Agents and Claude memory chosen on this computer. They replace `agents-defaults.txt`. |
+| This computer | `agent-profiles/` | Agents and Claude memory chosen on this computer. They replace `[agents]` of `engramma.toml`. |
 | This computer | `integration-profiles/` | Integrations of the archive active on this computer, chosen with `eng setup --integrations`. Without it every integration is active. |
 
 The archive path cannot live in the archive: Engramma reads it to find the archive.
@@ -64,7 +63,7 @@ context_budget_bytes = 32768     # warning threshold for combined agent instruct
 | `progress` | `live` | `live`, `plain` | `live` shows progress and navigable reports in terminal check and workspace sync. `plain` keeps the text report in the terminal. |
 | `prune` | `ask` | `ask`, `never` | `ask`: at the end of a workspace, sync asks whether to delete the finished branches. `never`: it only lists them; `eng sync --prune` still deletes them. |
 | `fetch_timeout` | `20` | seconds, from 1 | How long to wait for the archive remote. At the start of a Claude session the wait is at most 8 seconds. |
-| `default_agents` | `archive` | `archive`, `none`, or `claude`, `codex`, `copilot` separated by commas | Agents of a computer without its own choice (`eng setup --agents`), proposed by setup too. `archive` uses `shared/agents-defaults.txt`. Claude memory sync follows the archive defaults when Claude is in the list. |
+| `default_agents` | `archive` | `archive`, `none`, or `claude`, `codex`, `copilot` separated by commas | Agents of a computer without its own choice (`eng setup --agents`), proposed by setup too. `archive` uses `[agents]` of `engramma.toml`. Claude memory sync follows the archive defaults when Claude is in the list. |
 | `session_start` | `off` | `off`, `check`, `update` | The Claude Code hook that runs when a session starts or resumes on this computer. `check` fetches the archive and tells Claude what is new or unsaved, without changing files. `update` also fast-forwards the archive and merges the shared settings. `off` means no hook, and removes an existing one. `eng config set` and `eng config unset` add or remove the hook at once. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start). |
 | `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/` | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
 | `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |

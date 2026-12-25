@@ -83,7 +83,7 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 - [x] Declare a format version in the archive. A release that does not know the version leaves the archive as it is and asks for `eng update`, also in the session-start hook.
 - [ ] Simplify the setup wizard in a separate pull request. Cover cancellation, partial failure and retry before moving code. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
 - [ ] Reorganize detach and uninstall in the same pull request, with the same tests first. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
-- [ ] Define global and workspace TOML schemas, shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
+- [x] Define global and workspace TOML schemas, shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
 - [ ] Provide a one-time conversion with preview and backup. Preserve originals on failure and report invalid settings in `eng check`.
 - [ ] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [ ] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)

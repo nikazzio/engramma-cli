@@ -14,9 +14,10 @@ environment:
   API_KEY: "${API_KEY}"
 ```
 
-```text
-# workspaces/studio/excludes.txt
-api .env
+```toml
+# workspaces/studio/workspace.toml
+[repos]
+api = { url = "git@example.com:team/api.git", exclude = [".env"] }
 ```
 
 Engramma reports the names of required Docker Compose variables that are missing or empty in the repository’s `.env`.

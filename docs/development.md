@@ -19,6 +19,7 @@ Engramma builds with Rust 1.100.1 and the 2024 edition. Linux releases contain a
 | `src/wizard.rs`, `src/wizard/`, `src/wizard_ssh.rs` | Guided setup: questions, archive source, SSH access, plan and application |
 | `src/detach.rs`, `src/detach/` | Detach request and order, replacement of each link, targets, agents left out by setup and uninstall records |
 | `src/report.rs`, `src/report/` | Command output and diagnostics |
+| `src/manifest.rs`, `src/manifest/` | `engramma.toml` and `workspace.toml`: the only code that knows their keys |
 | `completions/` | Bash and Zsh completions |
 | `tests/` | Bats and Python tests with isolated profiles and local Git remotes |
 | `examples/archive/` | Sample archive layout |

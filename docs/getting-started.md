@@ -39,7 +39,7 @@ Setup asks for:
 6. **Confirmation.** Review the archive and workstation settings. Press `y` to apply, `e` to edit, or Enter to cancel. SSH changes you approve during the access check take effect immediately. Cancelling setup keeps any keys you created and hosts you trusted.
 7. **First workspace.** Optionally sync one right away.
 
-Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. It installs the shared [programs](tools.md) that its plan lists. For a required command outside mise or a selected agent that is missing, it shows the install command written next to it in `shared/requires.txt`. Setup ends with the next steps: `eng check` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. It installs the shared [programs](tools.md) that its plan lists. For a required command outside mise or a selected agent that is missing, it shows the install command written next to it in `engramma.toml`. Setup ends with the next steps: `eng check` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
 
 ## 2. Connect the archive to a private remote
@@ -79,8 +79,8 @@ The archive does not manage the shell, personal files outside it, or system pack
   ```
 
   `eng check` reports a missing mise activation, zoxide init or completion path, with the line to add.
-- **Personal files.** Files that are the same everywhere can live in the archive and be linked by `shared/links.txt`, for example `git/gitconfig ${HOME}/.gitconfig` or `starship/starship.toml ${XDG_CONFIG_HOME}/starship.toml`. Keep secrets out: link the non-secret part of `~/.ssh/config`, never the keys. Files on the Windows side of WSL, such as `.wslconfig`, stay out of the archive.
-- **System packages.** List the commands you need in `shared/requires.txt` with the install command after `#`, for example `git # sudo apt install git`. `eng check` reports the missing ones with that command. Package names change between distribution releases, so keep the line in sync with the release you use.
+- **Personal files.** Files that are the same everywhere can live in the archive and be linked by a `[[links]]` table of `engramma.toml`, for example `file = "git/gitconfig"` with `to = "${HOME}/.gitconfig"`. Keep secrets out: link the non-secret part of `~/.ssh/config`, never the keys. Files on the Windows side of WSL, such as `.wslconfig`, stay out of the archive.
+- **System packages.** List the commands you need under `[requires]` in `engramma.toml` with their install command, for example `git = "sudo apt install git"`. `eng check` reports the missing ones with that command. Package names change between distribution releases, so keep the line in sync with the release you use.
 
 [Sync across computers →](multi-computer.md)
 
