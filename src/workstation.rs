@@ -209,7 +209,10 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
         if let Some(socket) = archive_push::agent_socket() {
             git.env("SSH_AUTH_SOCK", socket);
         }
-        if !git.status()?.success() {
+        let cancel = Cancellation::new()?;
+        let cloned = cancel.run(&mut git);
+        cancel.check()?;
+        if !cloned?.success() {
             return Err(Error::fail(format!(
                 "clone of {source} failed (right address? SSH key in the agent?)"
             )));

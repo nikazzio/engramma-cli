@@ -392,3 +392,22 @@ nothing_installed() {
 	[[ "$output" == *"Selected archive:"*"Agents: none"* ]]
 	[ -L "$HOME/.local/bin/eng" ]
 }
+
+@test "Ctrl+C during the clone leaves nothing and the same answers work later" {
+	local real answers="3\nfile://$TEST_ROOT/archive.git\n\nnone\ny\n" command
+	real="$(command -v git)"
+	mkdir "$TEST_ROOT/bin"
+	printf '#!/bin/bash\nif [ "$1" = clone ]; then mkdir -p "${!#}/workspaces"; touch "%s/cloning"; sleep 5; fi\nexec %s "$@"\n' "$TEST_ROOT" "$real" >"$TEST_ROOT/bin/git"
+	chmod +x "$TEST_ROOT/bin/git"
+	for command in '"$SYNC" setup --wizard --plain' "\"\$SYNC\" setup file://$TEST_ROOT/archive.git --agents none --plain"; do
+		rm -f "$TEST_ROOT/cloning"
+		[[ "$command" == *--wizard* ]] || answers='y\n'
+		PATH="$TEST_ROOT/bin:$PATH" type_in_terminal "$command" true "$answers" '[ -e "$TEST_ROOT/cloning" ]' '\003'
+		[ "$status" -eq 130 ]
+		nothing_installed
+	done
+
+	run "$SYNC" setup "file://$TEST_ROOT/archive.git" --agents none --yes
+	[ "$status" -eq 0 ]
+	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/engramma-data" ]
+}
