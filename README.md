@@ -2,9 +2,20 @@
   <img src="docs/assets/engramma-logo.svg" width="528" alt="Engramma">
 </h1>
 
+<p align="center"><strong>Take your project context to the next computer.</strong></p>
+
+<p align="center">
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.100.1-b7410e?logo=rust" alt="Rust 1.100.1"></a>
+  <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/Linux%20%2F%20WSL-x86--64%20%7C%20ARM64-305e83" alt="Linux and WSL"></a>
+  <a href="https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml"><img src="https://github.com/nikazzio/engramma-cli/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml"><img src="https://github.com/nikazzio/engramma-cli/actions/workflows/docs.yml/badge.svg?branch=main" alt="Docs build"></a>
+  <a href="https://github.com/nikazzio/engramma-cli/releases"><img src="https://img.shields.io/github/v/release/nikazzio/engramma-cli?include_prereleases&label=release" alt="GitHub release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/nikazzio/engramma-cli" alt="License"></a>
+</p>
+
 Engramma keeps your project instructions, personal notes, skills and optional Claude Code memory in a private Git archive. Use the terminal app to see what will change and sync a workspace across computers. Use direct CLI commands from a shell, script or agent.
 
-[Quickstart](docs/getting-started.md) · [Terminal app](docs/terminal-app.md) · [CLI reference](docs/commands.md) · [Agent setup](docs/agents.md)
+[**Read the docs**](https://nikazzio.github.io/engramma-cli/) · [Quickstart](docs/getting-started.md) · [Terminal app](docs/terminal-app.md) · [CLI reference](docs/commands.md) · [Agent setup](docs/agents.md)
 
 ## Get started
 
