@@ -141,16 +141,16 @@ STOP
 	for i in "${!destinations[@]}"; do
 		[ "$(readlink "${destinations[i]}")" = "${new_targets[i]}" ]
 	done
-	run "$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --non-interactive
+	run "$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"theme: conflict"* ]]
 	cmp "$settings" "$TEST_ROOT/settings-before"
 	cp "$settings" "$config/claude/settings.json"
-	run "$SYNC" setup --non-interactive
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$("$command_link" --print-data-dir)" = "$ENGRAMMA_DIR" ]
 	[ "$("$command_link" --version)" = "$("$SYNC" --version)" ]
-	run "$command_link" sync demo --non-interactive
+	run "$command_link" sync demo --yes
 	[ "$status" -eq 0 ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$before_head" ]
 	[ "$(git -C "$WORKSPACE/alpha" status --porcelain)" = "$before_status" ]

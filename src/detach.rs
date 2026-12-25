@@ -426,7 +426,7 @@ pub(crate) fn run(
     words: &[&str],
     config: &Config,
     style: &Style,
-    unattended: bool,
+    interactive: bool,
 ) -> Result<()> {
     let yes = |word: &&str| matches!(*word, "-y" | "--yes");
     let dry = words.iter().any(|word| matches!(*word, "-n" | "--dry-run"));
@@ -442,7 +442,7 @@ pub(crate) fn run(
             "--yes and --dry-run cannot be combined",
         ));
     }
-    if !dry && !approved && !unattended {
+    if !dry && !approved {
         let plan = [&words[..], &["--dry-run"]].concat();
         crate::terminal_prompt::planned(detach(explicit, &plan, config, style))?;
         let question = if words.contains(&"--uninstall") {
@@ -451,7 +451,7 @@ pub(crate) fn run(
             let target = words.iter().find(|word| !word.starts_with('-'));
             format!("Detach {}?", target.copied().unwrap_or("this selection"))
         };
-        if !crate::terminal_prompt::approved(&question)? {
+        if !crate::terminal_prompt::approved(&question, interactive)? {
             return Ok(());
         }
     }

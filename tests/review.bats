@@ -131,7 +131,7 @@ HOOK
 	run "$SYNC" setup --non-interactive --dry-run
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 uncommitted file"*"eng save demo"* ]]
-	run "$SYNC" setup --non-interactive
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"eng save demo"*"done with warnings"* ]]
 	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]

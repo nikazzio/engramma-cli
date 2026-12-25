@@ -30,7 +30,7 @@ teardown() {
 }
 
 install_fixture() {
-	"$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --non-interactive >/dev/null
+	"$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --yes >/dev/null
 }
 
 @test "uninstall previews removes unchanged installation files and allows reinstall" {
@@ -90,7 +90,7 @@ install_fixture() {
 	chmod +x "$HOME/.local/bin/copilot"
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	printf '{"theme":"dark","userSetting":true}\n' >"$settings"
-	"$SYNC" setup "$ENGRAMMA_DIR" --agents claude,copilot --claude-memory on --non-interactive >/dev/null
+	"$SYNC" setup "$ENGRAMMA_DIR" --agents claude,copilot --claude-memory on --yes >/dev/null
 	local instructions="$COPILOT_HOME/copilot-instructions.md"
 	[ -f "$instructions" ]
 	printf '\nmy changes\n' >>"$instructions"
@@ -203,7 +203,7 @@ STUB
 	local clone="$TEST_ROOT/clone"
 	git clone -q "$(remote_path archive)" "$clone"
 
-	run "$SYNC" setup "$clone" --agents claude --claude-memory on --non-interactive
+	run "$SYNC" setup "$clone" --agents claude --claude-memory on --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"from another source"* ]]
 	grep -q dark "$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -217,7 +217,7 @@ STUB
 	local clone="$TEST_ROOT/clone"
 	git clone -q "$(remote_path archive)" "$clone"
 
-	run "$SYNC" setup "$clone" --agents claude --claude-memory on --non-interactive
+	run "$SYNC" setup "$clone" --agents claude --claude-memory on --yes
 	[[ "$output" == *"from another source"* ]]
 	grep -q userSetting "$settings"
 }

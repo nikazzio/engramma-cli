@@ -55,7 +55,7 @@ teardown() {
 }
 
 @test "non-interactive terminal sync uses static progress and report" {
-	run_in_terminal 110 '' 'timeout 6 "$SYNC" sync demo --non-interactive'
+	run_in_terminal 110 '' 'timeout 6 "$SYNC" sync demo --yes --non-interactive'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"all in place"* ]]
 	[[ "$output" != *$'\e[?1049h'* && "$output" != *$'\e[?25l'* ]]

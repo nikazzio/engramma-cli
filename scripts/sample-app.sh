@@ -28,7 +28,7 @@ commit "$DEMO/seed" "Add readme"
 	project platform worker
 	project labs prototype
 	project travel booking
-	eng sync studio platform --non-interactive --plain
+	eng sync studio platform --yes --non-interactive --plain
 } >/dev/null 2>&1 || true
 rm -f "$DEMO/remote.git/hooks/rejected-once"
 

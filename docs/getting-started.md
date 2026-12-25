@@ -104,7 +104,7 @@ make app
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash -s -- --no-setup
 ~/.local/share/engramma/program/bin/eng init
 ~/.local/share/engramma/program/bin/eng setup --agents codex,copilot --dry-run
-~/.local/share/engramma/program/bin/eng setup --agents codex,copilot --non-interactive
+~/.local/share/engramma/program/bin/eng setup --agents codex,copilot --yes
 ```
 
 To attach an existing archive, pass its path or Git URL to `setup`. See [Commands](commands.md) for every option.

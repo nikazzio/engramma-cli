@@ -155,7 +155,6 @@ pub(crate) fn run(
     config: &Config,
     style: &Style,
     non_interactive: bool,
-    unattended: bool,
     json_output: bool,
 ) -> Result<()> {
     let mut args = Arguments::parse(words)?;
@@ -175,7 +174,7 @@ pub(crate) fn run(
     if args.json()
         && let Some(operation) = computer_operation(&args.names)
     {
-        let apply = !args.dry() && (args.yes || unattended);
+        let apply = !args.dry() && args.yes;
         let (audits, outcome) = crate::workstation::sync_silently(
             explicit,
             operation,
@@ -209,11 +208,11 @@ pub(crate) fn run(
             },
         );
     }
-    if args.json() && !args.dry() && !args.yes && !unattended {
+    if args.json() && !args.dry() && !args.yes {
         // JSON cannot ask, so it answers with the plan.
         args.phase = Phase::Plan;
     }
-    if args.dry() || args.yes || (unattended && !args.select) {
+    if args.dry() || args.yes {
         return run(words, args).map(|_| ());
     }
     if let Some(operation) = computer_operation(&args.names) {
@@ -244,7 +243,8 @@ pub(crate) fn run(
             ([], _) => "all workspaces on this computer".into(),
             (names, _) => names.join(", "),
         };
-        if !crate::terminal_prompt::approved(&format!("Apply sync to {scope}?"))? {
+        let interactive = crate::terminal_prompt::interactive(non_interactive);
+        if !crate::terminal_prompt::approved(&format!("Apply sync to {scope}?"), interactive)? {
             return Ok(());
         }
         let apply = Arguments {

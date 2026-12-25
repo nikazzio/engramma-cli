@@ -13,7 +13,7 @@ echo "Demo directory: $DEMO"
 step "Preview, then sync and check the workspace"
 eng sync studio --dry-run --plain
 test ! -e "$HOME/workspace/studio"
-eng sync studio --non-interactive --plain
+eng sync studio --yes --plain
 eng check studio --plain
 test -d "$HOME/workspace/studio/catalog-api/.git"
 

@@ -48,7 +48,7 @@ push_from_other_computer() {
 }
 
 @test "a new computer has no hook until it chooses one" {
-	run "$SYNC" setup --agents claude --non-interactive
+	run "$SYNC" setup --agents claude --yes
 	[ "$status" -eq 0 ]
 	[ -z "$(session_hooks "$SETTINGS")" ]
 	[[ "$output" == *"session_start = manual: no hook"* ]]
@@ -66,7 +66,7 @@ push_from_other_computer() {
 }
 
 @test "config set adds and removes only the hook of engramma" {
-	"$SYNC" setup --agents claude --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --yes >/dev/null
 	run "$SYNC" config set session_start check
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"session-start hook added to ~/.claude/settings.json"* ]]
@@ -87,7 +87,7 @@ push_from_other_computer() {
 }
 
 @test "unset goes back to manual and leaves the hook where it is" {
-	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --session-start update --yes >/dev/null
 	run "$SYNC" config unset session_start
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"engramma no longer manages the session-start hook"* ]]
@@ -104,7 +104,7 @@ push_from_other_computer() {
 	[ ! -e "$SETTINGS" ] || [ -z "$(session_hooks "$SETTINGS")" ]
 	[ "$("$SYNC" config get session_start)" = manual ]
 
-	run "$SYNC" setup --agents claude --session-start check --non-interactive
+	run "$SYNC" setup --agents claude --session-start check --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"session_start = check in"* ]]
 	[[ "$output" == *"added the session-start hook"* ]]
@@ -122,13 +122,13 @@ push_from_other_computer() {
 	[[ "$output" == *"--session-start needs manual, off, check or update"* ]]
 	run "$SYNC" check --session-start check
 	[ "$status" -eq 2 ]
-	run "$SYNC" setup --agents none --session-start check --non-interactive
+	run "$SYNC" setup --agents none --session-start check --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"--session-start needs Claude Code among the agents"* ]]
 }
 
 @test "check reports a hook removed by hand and setup puts it back" {
-	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --session-start update --yes >/dev/null
 	"$PYTHON" -c 'import json, sys; from pathlib import Path; path = Path(sys.argv[1]); settings = json.loads(path.read_text()); settings["hooks"].pop("SessionStart"); path.write_text(json.dumps(settings))' "$SETTINGS"
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
@@ -139,7 +139,7 @@ push_from_other_computer() {
 }
 
 @test "a hook written by hand in another form is replaced by the standard one" {
-	"$SYNC" setup --agents claude --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --yes >/dev/null
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["hooks"]["SessionStart"] = [{"hooks": [{"type": "command", "command": "eng session-start"}, {"type": "command", "command": "other.sh"}]}]; json.dump(d, open(p, "w"))' "$SETTINGS"
 	run "$SYNC" config set session_start check
 	[ "$status" -eq 0 ]
@@ -148,7 +148,7 @@ push_from_other_computer() {
 }
 
 @test "settings that are not valid JSON are reported and left untouched" {
-	"$SYNC" setup --agents claude --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --yes >/dev/null
 	echo '{"theme": ' >"$SETTINGS"
 	run "$SYNC" config set session_start check
 	[ "$status" -eq 1 ]
@@ -157,7 +157,7 @@ push_from_other_computer() {
 }
 
 @test "the hook stays on its computer and never reaches the archive" {
-	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --session-start update --yes >/dev/null
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["theme"] = "light"; json.dump(d, open(p, "w"))' "$SETTINGS"
 	run "$SYNC" session-start
 	[ "$status" -eq 0 ]
@@ -168,7 +168,7 @@ push_from_other_computer() {
 
 @test "a hook still in the archive copy reaches no computer and check points it out" {
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["hooks"]["SessionStart"] = [{"hooks": [{"type": "command", "command": "eng session-start"}]}]; json.dump(d, open(p, "w"))' "$SHARED/claude/settings.json"
-	run "$SYNC" setup --agents claude --non-interactive
+	run "$SYNC" setup --agents claude --yes
 	[ "$status" -eq 0 ]
 	[ -z "$(session_hooks "$SETTINGS")" ]
 	grep -q notify.sh "$SETTINGS"
@@ -180,7 +180,7 @@ push_from_other_computer() {
 }
 
 @test "check fetches and reports without changing the archive, off does nothing" {
-	"$SYNC" setup --agents claude --session-start check --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --session-start check --yes >/dev/null
 	push_from_other_computer "from the other computer"
 	echo '{"theme": "blue", "hooks": {}}' >"$SHARED/claude/settings.json"
 	local head
@@ -204,7 +204,7 @@ push_from_other_computer() {
 }
 
 @test "session start and sync preserve an ignored file when the archive starts tracking it" {
-	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --session-start update --yes >/dev/null
 	local other="$TEST_ROOT/other" file=local-preferences.txt before
 	before="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	printf '%s\n' "$file" >>"$ENGRAMMA_DIR/.git/info/exclude"
@@ -230,7 +230,7 @@ push_from_other_computer() {
 
 @test "settings linked to the archive are fine with manual and reported with a choice" {
 	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json' >"$SHARED/links.txt"
-	run "$SYNC" setup --agents claude --non-interactive
+	run "$SYNC" setup --agents claude --yes
 	[ "$status" -eq 0 ]
 	[ -L "$SETTINGS" ]
 	[[ "$output" != *"session_start"*"needs"* ]]
@@ -244,7 +244,7 @@ push_from_other_computer() {
 }
 
 @test "detach all --uninstall removes the hook and keeps the other hooks" {
-	"$SYNC" setup --agents claude --session-start check --non-interactive >/dev/null
+	"$SYNC" setup --agents claude --session-start check --yes >/dev/null
 	run "$SYNC" detach all --uninstall --dry-run
 	[[ "$output" == *"would remove the session-start hook"* ]]
 	[ "$(session_hooks "$SETTINGS")" = "$HOOK" ]

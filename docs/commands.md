@@ -107,7 +107,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 
 ## Options
 
-Commands that change many things at once, `sync`, `setup` and `detach`, show a plan and ask. Without a terminal they show the plan, change nothing and exit with 1, until you add `--yes`. `--non-interactive` also applies the plan. Commands that make the one change you request, such as `save` or `repair`, act at once and offer `--dry-run`.
+Commands that change many things at once, `sync`, `setup` and `detach`, show a plan and ask. Without a terminal they show the plan, change nothing and exit with 1, until you add `--yes`. `--non-interactive` asks nothing and approves nothing: the same happens in a terminal. Commands that make the one change you request, such as `save` or `repair`, act at once and offer `--dry-run`.
 
 | Option | Applies to | Effect |
 |---|---|---|
@@ -138,7 +138,7 @@ Commands that change many things at once, `sync`, `setup` and `detach`, show a p
 | `--scope <scope>` | Search | Select `all` (default), `instructions`, `notes` or `memory`. |
 | `--limit <n>` | Search | Return up to this many matches. The default is 30. |
 | `--json` | Check, status, list, search, diff, sync, receive, save and repair | Print the result as one JSON document. See [JSON output](#json-output). |
-| `--non-interactive` | All | Skip prompts and approve sync, setup and detach unless previewing. |
+| `--non-interactive` | All | Ask nothing. Sync, setup and detach apply their plan only with `--yes`. |
 | `--version` | Anywhere | Print the version before reading the archive. |
 | `-h`, `--help` | All | Show command syntax and help. |
 
@@ -171,7 +171,7 @@ Run `eng check studio --browse` in an interactive terminal to scan and review di
 
 Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it.
 
-Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` also applies without asking. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories, an interactive sync shows a new plan and asks again. For `eng sync shared` and `eng setup`, a new archive commit also triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
+Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` asks nothing and applies nothing by itself; with `--yes` it applies without any question. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories, an interactive sync shows a new plan and asks again. For `eng sync shared` and `eng setup`, a new archive commit also triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
 
 Use `--dry-run` to read the plan alone. Choose a repository with `--repo <folder>` or open the scope chooser with `--select`.
 

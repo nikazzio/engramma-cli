@@ -93,6 +93,39 @@ command_words() {
 	done
 }
 
+@test "--non-interactive alone approves no plan, with or without a terminal" {
+	local entry before words
+	before="$(everything)"
+	for entry in "${PLANNED[@]}"; do
+		command_words "$entry"
+		run "$SYNC" "${words[@]}" --non-interactive
+		[ "$status" -eq 1 ] || { echo "$entry: $output"; return 1; }
+		[[ "$output" == *"Nothing changed. Apply this plan with --yes."* ]] || { echo "$entry: $output"; return 1; }
+		[ "$(everything)" = "$before" ] || { echo "Changed by: $entry"; return 1; }
+		export entry
+		run_in_terminal 110 '' 'timeout 10 "$SYNC" $entry --non-interactive'
+		[ "$status" -eq 1 ] || { echo "$entry in a terminal: $output"; return 1; }
+		[[ "$output" == *"Nothing changed. Apply this plan with --yes."* ]] || { echo "$entry: $output"; return 1; }
+		[[ "$output" != *"[y/N]"* ]] || { echo "$entry asked: $output"; return 1; }
+		[ "$(everything)" = "$before" ] || { echo "Changed in a terminal by: $entry"; return 1; }
+	done
+}
+
+@test "--yes with --non-interactive applies a plan without asking" {
+	local entry before
+	for entry in "${PLANNED[@]}"; do
+		before="$(everything)"
+		# The shared sync before it left a plain setup nothing to do.
+		[[ "$entry" != setup ]] || entry="setup --agents codex"
+		export entry
+		run_in_terminal 110 '' 'timeout 20 "$SYNC" $entry --yes --non-interactive'
+		[ "$status" -eq 0 ] || { echo "$entry: $output"; return 1; }
+		[[ "$output" != *"[y/N]"* && "$output" != *"Nothing changed. Apply"* ]] || { echo "$entry: $output"; return 1; }
+		# The shared settings of this archive hold no program to install.
+		[[ "$entry" == "sync tools" ]] || [ "$(everything)" != "$before" ] || { echo "Not applied: $entry"; return 1; }
+	done
+}
+
 @test "commands with one effect can be previewed" {
 	local entry before words
 	for entry in "${PREVIEWED[@]}"; do
