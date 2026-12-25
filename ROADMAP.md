@@ -4,7 +4,7 @@
 
 | Capability | Automated coverage |
 |---|---|
-| Separate workspace and workstation sync | Project sync updates selected projects. Global sync applies settings and installs declared plugins. |
+| One sync and one check | Everything on the computer, one workspace, or the shared settings, with the same steps in the shell and in the app. Each finding that a check gives to sync is solved by the sync it names. |
 | Guided setup | Preview, confirmation, cancellation, and repeat setup on an isolated workstation |
 | Destination checks | Wrong remotes, contested paths, worktrees, and manifests received from the archive |
 | Safe writes | Failed exclusions and settings writes, team note protection, and retry |
