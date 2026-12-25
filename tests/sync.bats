@@ -1657,7 +1657,7 @@ GIT
 	rm -rf "$WORKSPACE"
 	run "$SYNC" sync demo --yes --dry-run
 	[ "$status" -eq 2 ]
-	run "$SYNC" sync demo --non-interactive
+	run "$SYNC" sync demo --yes
 	[ "$status" -eq 0 ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 }

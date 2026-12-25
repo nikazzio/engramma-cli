@@ -80,8 +80,8 @@ Options
   --workspace <ws>     with search: limit results to one workspace
   --scope <scope>      with search: all, instructions, notes or memory
   --limit <n>          with search: maximum number of matches (default 30)
-  --non-interactive    avoid interactive questions; sync, setup and detach
-                       apply their plan
+  --non-interactive    ask nothing; sync, setup and detach apply their plan
+                       only with --yes
   -n, --dry-run        show what it would do without doing it
                        (init, sync, setup, detach, repair, receive,
                        save, update)

@@ -57,7 +57,6 @@ impl Options<'_> {
                 &config,
                 &style,
                 self.non_interactive,
-                self.unattended,
                 self.json,
             ),
             Command::Repair => repair::run(self.directory, args, &config, &style, self.json),
@@ -69,7 +68,13 @@ impl Options<'_> {
                 &style,
                 terminal_prompt::interactive(self.non_interactive || self.plain),
             ),
-            Command::Detach => detach::run(self.directory, args, &config, &style, self.unattended),
+            Command::Detach => detach::run(
+                self.directory,
+                args,
+                &config,
+                &style,
+                terminal_prompt::interactive(self.non_interactive),
+            ),
             Command::Update => update::run(self.directory, args, &config, &style),
             Command::Setup => workstation::run(
                 self.directory,
@@ -78,7 +83,6 @@ impl Options<'_> {
                 &style,
                 self.plain,
                 self.non_interactive,
-                self.unattended,
             ),
             Command::Save => {
                 save::run(self.directory, args, &config, &style, self.plain, self.json)

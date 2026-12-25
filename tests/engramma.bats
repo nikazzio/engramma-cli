@@ -596,7 +596,7 @@ complete_eng_zsh() {
 	[[ "$output" == *"--browse"* ]]
 	[[ "$output" == *"Fetching updates Git references"* ]]
 	run "$SYNC" help sync
-	[[ "$output" == *"--dry-run"*"--local"*"--yes or --non-interactive"* ]]
+	[[ "$output" == *"--dry-run"*"--local"*"--yes to apply"* ]]
 	run "$SYNC" config --help
 	[[ "$output" == *"--all"* ]]
 

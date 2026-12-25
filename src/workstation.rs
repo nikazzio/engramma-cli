@@ -355,7 +355,6 @@ pub(crate) fn run(
     style: &Style,
     plain: bool,
     non_interactive: bool,
-    unattended: bool,
 ) -> Result<()> {
     let args = Arguments::parse(words)?;
     let interactive = crate::terminal_prompt::interactive(non_interactive);
@@ -376,7 +375,7 @@ pub(crate) fn run(
     if args.wizard || (interactive && !direct) {
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
     }
-    if !args.dry && !args.yes && !unattended {
+    if !args.dry && !args.yes {
         return confirm(
             explicit,
             args,
@@ -525,15 +524,15 @@ fn confirm(
     loop {
         let commit = planned_commit(explicit, &args)?;
         let mut planned = false;
-        // With nothing to install, the sync only receives the archive. Outside a
-        // terminal the plan is always the whole answer.
+        // With nothing to install, the sync only receives the archive. When nobody
+        // can be asked, the plan is always the whole answer.
         if !interactive
             || !matches!(operation, Operation::SyncTools)
             || programs_missing(explicit, config)?
         {
             args.dry = true;
             crate::terminal_prompt::planned(run(&args).map(|_| ()))?;
-            if !crate::terminal_prompt::approved(question)? {
+            if !crate::terminal_prompt::approved(question, interactive)? {
                 return Ok(());
             }
             planned = true;

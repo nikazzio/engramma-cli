@@ -10,8 +10,6 @@ pub(super) struct Options<'a> {
     pub(super) color: Option<&'a str>,
     pub(super) plain: bool,
     non_interactive: bool,
-    /// Asked by the user. JSON output also avoids questions but approves nothing.
-    unattended: bool,
     json: bool,
     help: bool,
     words: Vec<&'a str>,
@@ -41,10 +39,7 @@ impl<'a> Options<'a> {
                     break;
                 }
                 "--plain" => options.plain = true,
-                "--non-interactive" => {
-                    options.non_interactive = true;
-                    options.unattended = true;
-                }
+                "--non-interactive" => options.non_interactive = true,
                 "--json" => {
                     options.json = true;
                     options.plain = true;

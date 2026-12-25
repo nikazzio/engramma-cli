@@ -117,7 +117,7 @@ fn description(command: Command) -> &'static str {
             "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive or f to refresh it. Press Esc twice on the dashboard to quit."
         }
         Command::Sync => {
-            "Review the plan before receiving the archive, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Workspace previews fetch Git references unless you add --local. Without a terminal, use --yes or --non-interactive to apply."
+            "Review the plan before receiving the archive, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Workspace previews fetch Git references unless you add --local. Without a terminal, use --yes to apply."
         }
         Command::Check => {
             "Compare this computer, a workspace or a repository with the archive and the remotes. Fetching updates Git references and leaves working files alone. Use --local to skip the remotes or --browse to inspect findings in a terminal."
@@ -142,10 +142,10 @@ fn description(command: Command) -> &'static str {
             "Register a Git repository inside an existing workspace. Sync downloads its checkout."
         }
         Command::Setup => {
-            "Connect or create an archive and choose agents, memory and integrations for this computer. In a terminal it asks one question at a time, starting from your current choices. With options it shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
+            "Connect or create an archive and choose agents, memory and integrations for this computer. In a terminal it asks one question at a time, starting from your current choices. With options it shows the plan and asks before applying it. Use --yes to apply without asking."
         }
         Command::Detach => {
-            "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
+            "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes to apply without asking."
         }
         Command::Update => "Install a verified release of Engramma.",
         Command::Init => "Create and select a private archive.",

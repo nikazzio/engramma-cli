@@ -258,7 +258,7 @@ for row in rows:
 }
 
 @test "plain disables control codes in a terminal" {
-	run_in_terminal 90 "" '"$SYNC" sync demo --plain --non-interactive'
+	run_in_terminal 90 "" '"$SYNC" sync demo --plain --yes --non-interactive'
 	[ "$status" -eq 0 ]
 	[[ "$output" != *$'\e'* ]]
 	[[ "$output" == *"all in place"* ]]

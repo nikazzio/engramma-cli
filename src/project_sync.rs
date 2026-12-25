@@ -170,7 +170,6 @@ pub(crate) fn run(
     config: &Config,
     style: &Style,
     non_interactive: bool,
-    unattended: bool,
     json_output: bool,
 ) -> Result<()> {
     let mut args = Arguments::parse(words)?;
@@ -178,15 +177,15 @@ pub(crate) fn run(
         args.output = Output::Json;
     }
     if args.names == ["tools"] {
-        return tools(explicit, args, config, style, non_interactive, unattended);
+        return tools(explicit, args, config, style, non_interactive);
     }
     let run =
         |args: Arguments<'_>| run_selected(explicit, None, args, config, style, non_interactive);
-    if args.json() && !args.dry() && !args.yes && !unattended {
+    if args.json() && !args.dry() && !args.yes {
         // JSON cannot ask, so it answers with the plan.
         args.phase = Phase::Plan;
     }
-    if args.dry() || args.yes || (unattended && !args.select) {
+    if args.dry() || args.yes {
         return run(args).map(|_| ());
     }
     if args.select {
@@ -208,7 +207,8 @@ pub(crate) fn run(
             ([], _) => completion::EVERYTHING.into(),
             (names, _) => names.join(", "),
         };
-        if !crate::terminal_prompt::approved(&format!("Apply sync to {scope}?"))? {
+        let interactive = crate::terminal_prompt::interactive(non_interactive);
+        if !crate::terminal_prompt::approved(&format!("Apply sync to {scope}?"), interactive)? {
             return Ok(());
         }
         let apply = Arguments {
@@ -229,9 +229,8 @@ fn tools(
     config: &Config,
     style: &Style,
     non_interactive: bool,
-    unattended: bool,
 ) -> Result<()> {
-    let approved = args.yes || unattended;
+    let approved = args.yes;
     if !args.json() {
         return crate::workstation::sync_tools(
             explicit,

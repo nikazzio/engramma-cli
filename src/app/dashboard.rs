@@ -585,15 +585,7 @@ pub(super) fn home(
             (Action::Help, _) => super::open(session, "help", explicit, color),
             (_, Target::Section(section)) => super::open(session, section, explicit, color),
             (_, Target::Setup) => session.suspend(|| {
-                crate::workstation::run(
-                    explicit,
-                    &["--wizard"],
-                    &config,
-                    &style,
-                    false,
-                    false,
-                    false,
-                )
+                crate::workstation::run(explicit, &["--wizard"], &config, &style, false, false)
             }),
             (_, Target::Problem(message)) => {
                 super::report("Workspace", message, Style::error, &style)
