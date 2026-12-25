@@ -113,15 +113,17 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
 }
 
 pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
+    let setting = config.get("session_start");
+    if setting == "off" {
+        return Ok(());
+    }
     let _locked = archive::lock(dir)?;
     let profile = ComputerProfile::load(dir, config, style)?;
-    let setting = config.get("session_start");
-    if setting == "off"
-        || profile
-            .agents
-            .selected
-            .as_ref()
-            .is_some_and(|agents| !agents.split(',').any(|agent| agent == "claude"))
+    if profile
+        .agents
+        .selected
+        .as_ref()
+        .is_some_and(|agents| !agents.split(',').any(|agent| agent == "claude"))
     {
         return Ok(());
     }

@@ -852,12 +852,12 @@ json_value() {
 	"$SYNC" setup --yes >/dev/null
 	echo '{"theme": "dark", "enabledPlugins": {"new@m": true}}' >"$SHARED/claude/settings.json"
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"settings brought from engramma to this computer: enabledPlugins.new@m"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["enabledPlugins"]')" = '{"new@m": true}' ]
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[[ "$output" != *"settings"* ]]
 }
 
@@ -890,7 +890,7 @@ json_value() {
 	[[ "$output" != *"local -> engramma"* ]]
 	[ "$(cat "$SHARED/claude/settings.json")" = '{"theme": "dark"}' ]
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"settings merge failed"* ]]
 	[[ "$output" != *"settings changed on this computer copied"* ]]
@@ -1041,7 +1041,7 @@ EOF2
 
 	# A change made here reaches engramma without dropping the hooks of the other computers.
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["theme"] = "light"; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"light"' ]
 	grep -q tool-agent-state "$SHARED/claude/settings.json"
@@ -1161,7 +1161,7 @@ EOF2
 
 	# A folder added here and a rule changed here: the rule goes to engramma, the folder does not.
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["permissions"]["additionalDirectories"].append("/tmp/here"); d["permissions"]["allow"] = ["Bash(ls:*)", "Bash(pwd)"]; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$(json_value "$SHARED/claude/settings.json" '["permissions"]')" = '{"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)", "Bash(pwd)"]}' ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$here\", \"/tmp/here\"]" ]
 }

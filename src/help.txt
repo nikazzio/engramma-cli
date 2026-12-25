@@ -69,7 +69,7 @@ Options
   --select             with check or sync: choose a workspace or repository
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync
-  --session-start <mode>  with setup: Claude Code hook, manual, off, check or update
+  --session-start <mode>  with setup: Claude Code hook, off, check or update
   --integrations <list>   with setup: integrations of the archive active on this
                        computer (comma-separated), all or none
   --plain              static output without colors

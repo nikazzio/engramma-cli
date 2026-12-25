@@ -170,3 +170,13 @@ snapshot() {
 		cat "$repo/.git/info/exclude"
 	done
 }
+
+# Who solves the finding whose message contains the text, and the suggested command.
+solution() {
+	"$SYNC" check shared --json 2>/dev/null | "$PYTHON" -c '
+import json, sys
+for item in json.load(sys.stdin)["results"]:
+    if sys.argv[1] in (item["message"] or ""):
+        print(item.get("solved_by"), item["suggestion"])
+' "$1"
+}

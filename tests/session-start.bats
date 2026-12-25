@@ -51,9 +51,48 @@ push_from_other_computer() {
 	run "$SYNC" setup --agents claude --non-interactive
 	[ "$status" -eq 0 ]
 	[ -z "$(session_hooks "$SETTINGS")" ]
-	[[ "$output" == *"session_start = manual: no hook"* ]]
+	[[ "$output" == *"session_start = off: no hook"* ]]
 	run "$SYNC" config get session_start
-	[ "$output" = manual ]
+	[ "$output" = off ]
+}
+
+@test "setup and shared sync remove a hook that session_start does not ask for" {
+	local command
+	for command in "setup --agents claude" "sync shared"; do
+		mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+		printf '{"theme": "dark", "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "%s"}]}]}}\n' "$HOOK" >"$SETTINGS"
+		# shellcheck disable=SC2086 # command and options
+		run "$SYNC" $command --dry-run
+		[ "$status" -eq 0 ]
+		[[ "$output" == *"would remove the session-start hook in ~/.claude/settings.json (session_start = off)"* ]]
+		[ "$(session_hooks "$SETTINGS")" = "$HOOK" ]
+		run "$SYNC" check
+		[ "$status" -eq 1 ]
+		[[ "$output" == *"session_start = off, but the session-start hook is still there"*"eng sync shared"* ]]
+
+		# shellcheck disable=SC2086
+		run "$SYNC" $command --yes
+		[ "$status" -eq 0 ]
+		[[ "$output" == *"removed the session-start hook in ~/.claude/settings.json (session_start = off)"* ]]
+		[ -z "$(session_hooks "$SETTINGS")" ]
+		run "$SYNC" check
+		[ "$status" -eq 0 ]
+	done
+}
+
+@test "manual is an invalid value: reported and read as off" {
+	run "$SYNC" config set session_start manual
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"Invalid value for session_start: 'manual' (expected off, check or update)"* ]]
+	mkdir -p "$XDG_CONFIG_HOME/engramma"
+	echo 'session_start = manual' >"$XDG_CONFIG_HOME/engramma/config"
+	run "$SYNC" config
+	[[ "$output" == *"session_start = manual is not valid (expected off, check or update): using off"* ]]
+	[ "$("$SYNC" config get session_start)" = off ]
+	push_from_other_computer "from the other computer"
+	run "$SYNC" session-start
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
 }
 
 @test "config set adds the hook to settings without any hook" {
@@ -86,14 +125,16 @@ push_from_other_computer() {
 	[ "$(json_value "$SETTINGS" '["theme"]')" = '"dark"' ]
 }
 
-@test "unset goes back to manual and leaves the hook where it is" {
+@test "unset goes back to off and removes the hook at once" {
 	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
 	run "$SYNC" config unset session_start
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"engramma no longer manages the session-start hook"* ]]
-	[ "$(session_hooks "$SETTINGS")" = "$HOOK" ]
+	[[ "$output" == *"session-start hook removed from ~/.claude/settings.json"* ]]
+	[ -z "$(session_hooks "$SETTINGS")" ]
+	[ "$("$SYNC" config get session_start)" = off ]
 	run "$SYNC" check
-	[[ "$output" == *"session_start = manual: hook added outside engramma"* ]]
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"session_start = off: no hook"* ]]
 }
 
 @test "setup --session-start saves the choice and adds the hook, the preview changes nothing" {
@@ -102,7 +143,7 @@ push_from_other_computer() {
 	[[ "$output" == *"would set session_start = check"* ]]
 	[[ "$output" == *"would add the session-start hook"* ]]
 	[ ! -e "$SETTINGS" ] || [ -z "$(session_hooks "$SETTINGS")" ]
-	[ "$("$SYNC" config get session_start)" = manual ]
+	[ "$("$SYNC" config get session_start)" = off ]
 
 	run "$SYNC" setup --agents claude --session-start check --non-interactive
 	[ "$status" -eq 0 ]
@@ -119,7 +160,9 @@ push_from_other_computer() {
 @test "setup rejects an unknown mode and a mode without Claude Code" {
 	run "$SYNC" setup --yes --session-start always
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"--session-start needs manual, off, check or update"* ]]
+	[[ "$output" == *"--session-start needs off, check or update"* ]]
+	run "$SYNC" setup --yes --session-start manual
+	[ "$status" -eq 2 ]
 	run "$SYNC" check --session-start check
 	[ "$status" -eq 2 ]
 	run "$SYNC" setup --agents none --session-start check --non-interactive
@@ -127,14 +170,29 @@ push_from_other_computer() {
 	[[ "$output" == *"--session-start needs Claude Code among the agents"* ]]
 }
 
-@test "check reports a hook removed by hand and setup puts it back" {
+@test "check reports a hook removed by hand and shared sync puts it back" {
 	"$SYNC" setup --agents claude --session-start update --non-interactive >/dev/null
 	"$PYTHON" -c 'import json, sys; from pathlib import Path; path = Path(sys.argv[1]); settings = json.loads(path.read_text()); settings["hooks"].pop("SessionStart"); path.write_text(json.dumps(settings))' "$SETTINGS"
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"session_start = update, but the hook does not match: eng setup will add the session-start hook"* ]]
-	run "$SYNC" setup --yes
+	[[ "$output" == *"session_start = update, but the session-start hook is missing"* ]]
+	[ "$(solution "session-start hook is missing")" = "sync eng sync shared" ]
+	run "$SYNC" sync shared --dry-run
+	[[ "$output" == *"would add the session-start hook"* ]]
+	[ -z "$(session_hooks "$SETTINGS")" ]
+	run "$SYNC" sync shared --yes
 	[ "$status" -eq 0 ]
+	[ "$(session_hooks "$SETTINGS")" = "$HOOK" ]
+}
+
+@test "shared sync adds the hook even before Claude Code has a settings directory" {
+	"$SYNC" setup --agents claude --non-interactive >/dev/null
+	rm -r "$ENGRAMMA_CLAUDE_HOME"
+	echo >"$SHARED/links.txt"
+	run "$SYNC" config set session_start check
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"eng sync shared adds the hook"* ]]
+	run "$SYNC" sync shared --yes
 	[ "$(session_hooks "$SETTINGS")" = "$HOOK" ]
 }
 
@@ -228,12 +286,12 @@ push_from_other_computer() {
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
 }
 
-@test "settings linked to the archive are fine with manual and reported with a choice" {
+@test "settings linked to the archive are fine without a hook and never edited for one" {
 	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json' >"$SHARED/links.txt"
 	run "$SYNC" setup --agents claude --non-interactive
 	[ "$status" -eq 0 ]
 	[ -L "$SETTINGS" ]
-	[[ "$output" != *"session_start"*"needs"* ]]
+	[[ "$output" == *"session_start = off: no hook"* ]]
 	run "$SYNC" config set session_start check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"symbolic link to a shared file"* ]]
@@ -241,6 +299,25 @@ push_from_other_computer() {
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"session_start = check needs ~/.claude/settings.json as a file of this computer, not a link"* ]]
+
+	# A hook in the shared file belongs to every computer that links it.
+	run "$SYNC" config unset session_start
+	[ "$status" -eq 0 ]
+	printf '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "%s"}]}]}}\n' "$HOOK" >"$SHARED/claude/settings.json"
+	run "$SYNC" sync shared --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"session_start = off, but ~/.claude/settings.json is linked to the archive and has the session-start hook"* ]]
+	[ "$(session_hooks "$SHARED/claude/settings.json")" = "$HOOK" ]
+	[ "$(solution "is linked to the archive and has")" = "None None" ]
+
+	# With merge, a sync replaces the link and only the local copy loses the hook.
+	echo 'claude/settings.json  ${CLAUDE_HOME}/settings.json  merge' >"$SHARED/links.txt"
+	[ "$(solution "session-start hook is still there")" = "sync eng sync shared" ]
+	run "$SYNC" sync shared --yes
+	[ "$status" -eq 0 ]
+	[ ! -L "$SETTINGS" ]
+	[ -z "$(session_hooks "$SETTINGS")" ]
+	[ "$(session_hooks "$SHARED/claude/settings.json")" = "$HOOK" ]
 }
 
 @test "detach all --uninstall removes the hook and keeps the other hooks" {

@@ -70,7 +70,7 @@ teardown() {
 	cmp "$NOTES/AGENTS.md" "$WORKSPACE/alpha/.engramma-workspace.md"
 	cmp "$NOTES/repo-notes/alpha.md" "$WORKSPACE/alpha/.engramma-notes.md"
 	git -C "$WORKSPACE/alpha" check-ignore .engramma-workspace.md .engramma-notes.md
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[ -z "$output" ]
 }

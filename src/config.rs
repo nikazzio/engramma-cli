@@ -93,9 +93,9 @@ const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "session_start",
-        default: "manual",
-        expected: "manual, off, check or update",
-        description: "Claude Code hook at session start; check: fetch and report, update: also apply; manual: engramma leaves it alone",
+        default: "off",
+        expected: "off, check or update",
+        description: "Claude Code hook at session start; off: no hook, check: fetch and report, update: also apply",
     },
     Setting {
         key: "workspaces_root",
@@ -127,7 +127,7 @@ impl Setting {
             "density" => &["compact", "detailed"],
             "progress" => &["live", "plain"],
             "prune" => &["ask", "never"],
-            "session_start" => &["manual", "off", "check", "update"],
+            "session_start" => &["off", "check", "update"],
             _ => &[],
         }
     }
@@ -317,6 +317,14 @@ impl Config {
             .find(|s| s.key == key)
             .map(|s| self.resolve(s).0)
             .unwrap_or_default()
+    }
+
+    /// Whether this computer has its own value, different from a missing or invalid one.
+    pub(crate) fn chosen(&self, key: &str) -> bool {
+        SETTINGS
+            .iter()
+            .find(|s| s.key == key)
+            .is_some_and(|s| self.resolve(s).1 != "default")
     }
 
     pub(crate) fn problems(&self) -> Vec<String> {

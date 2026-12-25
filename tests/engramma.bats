@@ -97,13 +97,13 @@ push_from_other_computer() {
 }
 
 @test "the session start report is empty when everything is saved" {
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[ -z "$output" ]
 
 	push_from_other_computer "from the other computer"
 	echo "new note" >>"$NOTES/repo-notes/alpha.md"
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"downloaded 1 commit"*"from the other computer"* ]]
 	[[ "$output" == *"1 file"*"with unsaved changes"* ]]
@@ -290,14 +290,14 @@ remove_global_profile_on_other_computer() {
 	link_global_profile
 	remove_global_profile_on_other_computer
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"shell/profile was removed from engramma; ~/.profile-test is now an independent copy of its last version."* ]]
 	[ ! -L "$HOME/.profile-test" ]
 	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
 	[ "$(stat -c %a "$HOME/.profile-test")" = 644 ]
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[[ "$output" != *"profile"* ]]
 }
 
@@ -351,7 +351,7 @@ remove_global_profile_on_other_computer() {
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"shell/profile: deleted in engramma but not committed, ~/.profile-test points to nothing"* ]]
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[[ "$output" == *"shell/profile is deleted in engramma but not committed"* ]]
 	[ -L "$HOME/.profile-test" ]
 }

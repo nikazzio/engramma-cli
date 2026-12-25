@@ -46,7 +46,7 @@ _eng() {
 			return 0
 			;;
 		--session-start)
-			mapfile -t COMPREPLY < <(compgen -W 'manual off check update' -- "$current")
+			mapfile -t COMPREPLY < <(compgen -W 'off check update' -- "$current")
 			return 0
 			;;
 		--integrations)

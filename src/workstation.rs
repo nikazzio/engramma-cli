@@ -77,16 +77,14 @@ impl<'a> Arguments<'a> {
                         {
                             options.integrations = Some(value)
                         }
-                        "--session-start"
-                            if matches!(value, "manual" | "off" | "check" | "update") =>
-                        {
+                        "--session-start" if matches!(value, "off" | "check" | "update") => {
                             options.session = Some(value)
                         }
                         _ => {
                             return Err(Error::usage(
                                 "setup",
                                 if word == "--session-start" {
-                                    "--session-start needs manual, off, check or update".into()
+                                    "--session-start needs off, check or update".into()
                                 } else {
                                     format!("Invalid value for {word}: {value}")
                                 },
@@ -913,12 +911,7 @@ fn execute(
     let stopped = || cancel.as_ref().is_some_and(Cancellation::stopped);
     if !stopped() && project_destinations::agent(&profile.agents, "claude") {
         let start = inspection.audit.items.len();
-        let setting = config.get("session_start");
-        session::inspect(
-            &mut inspection.audit,
-            &archive,
-            args.session.unwrap_or(&setting),
-        )?;
+        let mut setting = config.get("session_start");
         if let Some(value) = args.session {
             if args.dry {
                 inspection.audit.notice(
@@ -926,34 +919,21 @@ fn execute(
                     Status::Planned,
                     format!("would set session_start = {value}"),
                 );
+                setting = value.to_owned();
             } else {
-                let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
-                if matches!(value, "check" | "update") {
-                    fs::create_dir_all(&settings)?;
-                }
                 let message = Config::save_session(value, style)?;
                 inspection.audit.notice(None, Status::Done, message);
-                let actual = Config::load()?.get("session_start");
-                if actual != value {
+                setting = Config::load()?.get("session_start");
+                if setting != value {
                     inspection.audit.notice(
                         None,
                         Status::Warning,
-                        format!("This shell overrides session_start with {actual}"),
-                    );
-                }
-                if settings.is_dir() && session::change(&actual)? && actual != "manual" {
-                    let action = if actual == "off" { "removed" } else { "added" };
-                    inspection.audit.notice(
-                        None,
-                        Status::Done,
-                        format!(
-                            "{action} the session-start hook in {} (session_start = {actual})",
-                            config::short(&settings.join("settings.json"))
-                        ),
+                        format!("This shell overrides session_start with {setting}"),
                     );
                 }
             }
         }
+        session::inspect(&mut inspection.audit, &archive, &setting)?;
         inspection.audit.mark_area(start, "claude code");
         for item in &mut inspection.audit.items[start..] {
             item.section = Some("session start");
@@ -979,13 +959,6 @@ fn execute(
         .iter()
         .flat_map(|audit| &audit.items)
         .any(|item| item.status == Status::Problem);
-    if !args.dry
-        && !stopped()
-        && args.session.is_none()
-        && project_destinations::agent(&profile.agents, "claude")
-    {
-        session::apply(&config.get("session_start"), style)?;
-    }
     if failed && linked {
         eprintln!("archive linked, configuration to complete. Try again with: eng setup");
     }
