@@ -1,4 +1,4 @@
-use crate::{Error, Result, config, program};
+use crate::{Error, Result, cancellation::Cancellation, config, program};
 use serde_json::Value;
 use std::{
     env,
@@ -126,18 +126,25 @@ impl Mise {
         Ok(tools)
     }
 
-    /// Runs without a terminal, so mise cannot ask or draw over a screen.
+    /// Runs in a session without a terminal, so mise cannot ask or draw over a
+    /// screen and a signal ends all its downloads.
     pub(crate) fn install(
         &self,
         dir: &Path,
         versions: &[String],
+        cancel: &Cancellation,
     ) -> std::result::Result<(), String> {
-        let output = self
-            .command(dir)
+        let mut command = Command::new("setsid");
+        command
+            .arg(&self.executable)
             .arg("install")
             .args(versions)
-            .stdin(Stdio::null())
-            .output()
+            .current_dir(dir);
+        if let Some(path) = &self.path {
+            command.env("PATH", path);
+        }
+        let output = cancel
+            .output(&mut command)
             .map_err(|error| error.to_string())?;
         if output.status.success() {
             Ok(())

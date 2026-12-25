@@ -2,6 +2,7 @@
 //! ones and sync installs them. Everything outside mise is only reported.
 use crate::{
     Error, Result, archive,
+    cancellation::Cancellation,
     config::{self, Config, Workspace},
     log::RunLog,
     mise::{Mise, Tool},
@@ -9,7 +10,7 @@ use crate::{
     workspace_checks::{Audit, AuditScope, Fix, Mode, Notice, Status},
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -131,7 +132,8 @@ pub(crate) struct Inventory {
 }
 
 impl Inventory {
-    pub(crate) fn new(archive: &Path, lists: Vec<List>, mode: Mode) -> Self {
+    /// `computer` says that the findings of this computer already cover mise.
+    pub(crate) fn new(archive: &Path, lists: Vec<List>, mode: Mode, computer: bool) -> Self {
         let mut inventory = Self {
             audit: Audit {
                 scope: AuditScope::Programs,
@@ -152,12 +154,14 @@ impl Inventory {
             return inventory;
         }
         let Some(mise) = Mise::load() else {
-            inventory.audit.notice(
-                None,
-                Status::Problem,
-                "mise not installed: it installs the programs of the archive",
-            );
-            inventory.audit.suggest(MISE_INSTALL);
+            if !computer {
+                inventory.audit.notice(
+                    None,
+                    Status::Problem,
+                    "mise not installed: it installs the programs of the archive",
+                );
+                inventory.audit.suggest_command(MISE_INSTALL);
+            }
             return inventory;
         };
         for list in lists {
@@ -220,7 +224,7 @@ impl Inventory {
             format!("cannot read the programs in {file}: {reason}"),
         );
         if reason.contains("not trusted") {
-            item.suggestion = Some(format!(
+            item.suggest_command(format!(
                 "mise trust {}",
                 crate::style::shell_path(&list.file)
             ));
@@ -247,23 +251,30 @@ impl Inventory {
             .collect()
     }
 
-    /// Installs what is missing. A failed program never stops the others.
-    pub(crate) fn install(&mut self, progress: &dyn Fn(&str)) {
+    /// Installs what is missing, each program once. A failed program never stops
+    /// the others, a signal stops them all.
+    pub(crate) fn install(&mut self, cancel: &Cancellation, progress: &dyn Fn(&str)) {
         let Some(mise) = (!self.missing().is_empty()).then(Mise::load).flatten() else {
             return;
         };
+        let mut outcomes = BTreeMap::new();
         for (list, programs) in std::mem::take(&mut self.lists) {
-            if programs.is_empty() || crate::cancellation::interrupted() {
-                continue;
-            }
-            let names = programs
+            let new = programs
                 .iter()
-                .map(|program| program.name.as_str())
+                .filter(|program| !outcomes.contains_key(*program))
+                .cloned()
                 .collect::<Vec<_>>();
-            progress(&names.join(", "));
-            for (program, outcome) in install(&mise, &list, programs) {
+            if !new.is_empty() {
+                let names = new
+                    .iter()
+                    .map(|program| program.name.as_str())
+                    .collect::<Vec<_>>();
+                progress(&names.join(", "));
+                outcomes.extend(install(&mise, &list, new, cancel));
+            }
+            for program in programs {
                 let label = program.label();
-                let item = match outcome {
+                let item = match &outcomes[&program] {
                     Ok(()) => Notice::new(None, Status::Done, format!("installed {label}")),
                     Err(reason) => {
                         let mut item = Notice::new(
@@ -328,26 +339,47 @@ fn install(
     mise: &Mise,
     list: &List,
     programs: Vec<Program>,
+    cancel: &Cancellation,
 ) -> Vec<(Program, std::result::Result<(), String>)> {
-    let requests = programs.iter().map(Program::request).collect::<Vec<_>>();
-    let error = mise.install(&list.directory, &requests).err();
-    // One failure can stop the whole request, so mise says what is still missing.
-    let missing = list.missing(mise);
-    let several = programs.len() > 1;
+    let attempt = |programs: &[Program]| {
+        let requests = programs.iter().map(Program::request).collect::<Vec<_>>();
+        mise.install(&list.directory, &requests, cancel)
+    };
+    let mut errors = BTreeMap::new();
+    let first = attempt(&programs);
+    // Only the list tells what is installed: mise can also succeed without installing.
+    let mut missing = list.missing(mise);
+    if let [program] = programs.as_slice() {
+        errors.extend(first.err().map(|reason| (program.clone(), reason)));
+    } else if let Ok(left) = &missing {
+        // One failure can stop the whole request.
+        let mut retried = false;
+        for program in programs.iter().filter(|program| left.contains(program)) {
+            if cancel.stopped() {
+                break;
+            }
+            retried = true;
+            if let Err(reason) = attempt(std::slice::from_ref(program)) {
+                errors.insert(program.clone(), reason);
+            }
+        }
+        if retried {
+            missing = list.missing(mise);
+        }
+    }
     programs
         .into_iter()
         .map(|program| {
-            let absent = missing
-                .as_ref()
-                .map_or(error.is_some(), |missing| missing.contains(&program));
-            let outcome = if !absent {
-                Ok(())
-            } else if several && !crate::cancellation::interrupted() {
-                mise.install(&list.directory, &[program.request()])
-            } else {
-                Err(error
-                    .clone()
-                    .unwrap_or_else(|| "mise did not install it".into()))
+            let outcome = match &missing {
+                Ok(missing) if !missing.contains(&program) => Ok(()),
+                Err(error) => Err(error.message.clone()),
+                Ok(_) => Err(errors.remove(&program).unwrap_or_else(|| {
+                    if cancel.stopped() {
+                        "interrupted".into()
+                    } else {
+                        "mise did not install it".into()
+                    }
+                })),
             };
             (program, outcome)
         })

@@ -143,7 +143,7 @@ impl Inspection<'_> {
             }
         }
         let inventory = self.progress.during("Programs", |_| {
-            Inventory::new(self.dir, lists, workspace_checks::Mode::Check)
+            Inventory::new(self.dir, lists, workspace_checks::Mode::Check, computer)
         });
         if self.show_details {
             inventory.print(self.style, self.width, self.verbose);

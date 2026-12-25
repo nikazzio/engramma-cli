@@ -4,14 +4,17 @@ use signal_hook::{
     consts::{SIGHUP, SIGINT, SIGTERM},
 };
 use std::{
-    io,
+    io::{self, Read},
     os::unix::process::CommandExt,
-    process::{Command, ExitStatus},
+    process::{Child, Command, ExitStatus, Output, Stdio},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicUsize, Ordering},
     },
 };
+
+/// `eng log` recognizes an interrupted run by this line.
+pub(crate) const SYNC_INTERRUPTED: &str = "Sync interrupted. No further changes will be started.";
 
 static SIGNAL: OnceLock<Arc<AtomicUsize>> = OnceLock::new();
 
@@ -48,10 +51,38 @@ impl Cancellation {
     }
 
     pub(crate) fn run(&self, command: &mut Command) -> io::Result<ExitStatus> {
+        let mut child = self.spawn(command.process_group(0))?;
+        self.wait(&mut child)
+    }
+
+    /// Collects the output of a command that leads its own session, such as
+    /// one started with `setsid`.
+    pub(crate) fn output(&self, command: &mut Command) -> io::Result<Output> {
+        let mut child = self.spawn(
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        )?;
+        let stdout = collect(child.stdout.take());
+        let stderr = collect(child.stderr.take());
+        let status = self.wait(&mut child)?;
+        Ok(Output {
+            status,
+            stdout: stdout.join().unwrap_or_default(),
+            stderr: stderr.join().unwrap_or_default(),
+        })
+    }
+
+    fn spawn(&self, command: &mut Command) -> io::Result<Child> {
         if self.stopped() {
-            return Err(io::Error::other("Git command interrupted"));
+            return Err(interruption());
         }
-        let mut child = command.process_group(0).spawn()?;
+        command.spawn()
+    }
+
+    /// Ends the command and everything it started as soon as a signal arrives.
+    fn wait(&self, child: &mut Child) -> io::Result<ExitStatus> {
         loop {
             let pending = match child.try_wait() {
                 Ok(Some(status)) => return Ok(status),
@@ -67,7 +98,7 @@ impl Cancellation {
                 }
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(io::Error::other("Git command interrupted"));
+                return Err(interruption());
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
@@ -84,6 +115,20 @@ impl Cancellation {
             })
         }
     }
+}
+
+fn interruption() -> io::Error {
+    io::Error::other("interrupted")
+}
+
+fn collect(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        bytes
+    })
 }
 
 impl Drop for Cancellation {

@@ -13,7 +13,11 @@ impl SyncRun {
                     || audit.name.clone(),
                     |repo| format!("{}/{repo}", audit.name),
                 );
-                self.changed.push(format!("{scope}: {}", notice.message));
+                let change = format!("{scope}: {}", notice.message);
+                // Two lists can name the same program.
+                if !self.changed.contains(&change) {
+                    self.changed.push(change);
+                }
             }
         }
     }
@@ -118,10 +122,9 @@ impl SyncRun {
         );
     }
 
-    pub(super) fn interrupted(&self, log: &mut RunLog) {
-        let heading = "Sync interrupted. No further changes will be started.";
-        eprintln!("{heading}");
-        log.line(heading);
+    /// What an interrupted sync did and what is left.
+    pub(super) fn interrupted(&self, log: &mut RunLog) -> Vec<String> {
+        let mut lines = vec![crate::cancellation::SYNC_INTERRUPTED.to_owned()];
         for (label, items) in [
             (
                 "Changed",
@@ -141,12 +144,8 @@ impl SyncRun {
             ),
         ] {
             if !items.is_empty() {
-                eprintln!(" {label}");
-                log.line(label);
-                for item in items {
-                    eprintln!("   {item}");
-                    log.line(&format!("  {item}"));
-                }
+                lines.push(format!(" {label}"));
+                lines.extend(items.iter().map(|item| format!("   {item}")));
             }
         }
         let delivery = if self.delivery.push_confirmed {
@@ -156,8 +155,10 @@ impl SyncRun {
         } else {
             "Archive push was not started."
         };
-        eprintln!(" {delivery}");
-        log.line(delivery);
-        eprintln!(" Details: eng log");
+        lines.push(format!(" {delivery}"));
+        for line in &lines {
+            log.line(line);
+        }
+        lines
     }
 }

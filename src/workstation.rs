@@ -2,6 +2,7 @@ mod display;
 mod links;
 use crate::{
     Error, Result, archive, archive_config, archive_push, archive_sync,
+    cancellation::{Cancellation, SYNC_INTERRUPTED},
     config::{self, Config},
     destination,
     git::Repository,
@@ -11,6 +12,7 @@ use crate::{
     memory_report::MemoryReport,
     mise::Mise,
     profile::ComputerProfile,
+    programs::Inventory,
     project_destinations, session, storage,
     style::{Style, shell_path},
     workspace_checks::{Audit, Mode, Status},
@@ -523,10 +525,17 @@ fn confirm(
     };
     loop {
         let commit = planned_commit(explicit, &args)?;
-        args.dry = true;
-        crate::terminal_prompt::planned(run(&args).map(|_| ()))?;
-        if !crate::terminal_prompt::approved(question)? {
-            return Ok(());
+        // With nothing to install, the sync only receives the archive. Outside a
+        // terminal the plan is always the whole answer.
+        if !interactive
+            || !matches!(operation, Operation::SyncTools)
+            || programs_missing(explicit, config)?
+        {
+            args.dry = true;
+            crate::terminal_prompt::planned(run(&args).map(|_| ()))?;
+            if !crate::terminal_prompt::approved(question)? {
+                return Ok(());
+            }
         }
         args.dry = false;
         let approved = Arguments {
@@ -538,6 +547,13 @@ fn confirm(
         }
         println!("\n {NEW_PLAN}");
     }
+}
+
+fn programs_missing(explicit: Option<&str>, config: &Config) -> Result<bool> {
+    let archive = archive::select(explicit)?;
+    let lists = crate::programs::everything(&archive, config)?;
+    let inventory = Inventory::new(&archive, lists, Mode::Dry, false);
+    Ok(!inventory.missing().is_empty())
 }
 
 pub(crate) fn confirm_sync(
@@ -661,10 +677,20 @@ pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Res
             updated = true;
             continue;
         }
-        crate::terminal_prompt::planned(outcome.map(|_| ()))?;
+        // Ctrl+C stops the sync, not the app.
+        let interrupted = matches!(&outcome, Err(error) if error.code == 130);
+        if !interrupted {
+            crate::terminal_prompt::planned(outcome.map(|_| ()))?;
+        }
         let mut result = crate::report::computer_report(&audits, false, style);
         result.findings.extend(crate::log::latest_finding(style));
-        browser.findings(&result, &mut 0, style)?;
+        if interrupted {
+            result.summary = (Style::warn, SYNC_INTERRUPTED.into());
+            drop(browser);
+            crate::picker::findings::open(&result, &mut 0, style)?;
+        } else {
+            browser.findings(&result, &mut 0, style)?;
+        }
         return Ok(true);
     }
 }
@@ -740,7 +766,13 @@ fn execute(
         Some(archive::lock(&archive)?)
     };
     let mut log = start_log();
-    if !args.dry {
+    // One registration for the whole run, so a signal also reaches the last step.
+    let cancel = if args.dry {
+        None
+    } else {
+        Some(Cancellation::new()?)
+    };
+    if let Some(cancel) = &cancel {
         let mut memory = MemoryReport::default();
         archive_sync::receive(
             &archive,
@@ -748,7 +780,7 @@ fn execute(
             &mut log,
             &mut memory,
             &crate::activity::Activity::new(config, style, false),
-            &crate::cancellation::Cancellation::new()?,
+            cancel,
             false,
         )?;
         memory.finish(&mut log);
@@ -771,8 +803,17 @@ fn execute(
     }
     let profile = ComputerProfile::load(&archive, config, style)?;
     if matches!(operation, Operation::SyncTools) {
+        drop(guard);
         return tools(
-            &archive, args, &profile, config, style, guard, log, started, collected,
+            &archive,
+            args,
+            &profile,
+            config,
+            style,
+            cancel.as_ref(),
+            log,
+            started,
+            collected,
         );
     }
     let changes = save_preferences(&archive, &profile, args, config, style)?;
@@ -856,7 +897,8 @@ fn execute(
     crate::report::log_audit(&archive_info, &mut log);
     let mut inspection = inspect(&archive, config, &profile, mode, interactive, &|_| {})?;
 
-    if project_destinations::agent(&profile.agents, "claude") {
+    let stopped = || cancel.as_ref().is_some_and(Cancellation::stopped);
+    if !stopped() && project_destinations::agent(&profile.agents, "claude") {
         let start = inspection.audit.items.len();
         let setting = config.get("session_start");
         session::inspect(
@@ -908,9 +950,11 @@ fn execute(
     drop(guard);
     let lists = vec![crate::programs::List::shared(&archive)];
     let mode = if cloned { Mode::Check } else { mode };
-    let mut programs = programs(&archive, lists, mode, config, style);
+    let mut programs = Inventory::new(&archive, lists, mode, true);
     if cloned {
         programs.postpone();
+    } else if let Some(cancel) = &cancel {
+        install(&mut programs, cancel, config, style);
     }
     inspection.display(&archive_info, style, width, verbose, true);
     programs.print(style, width, verbose);
@@ -922,7 +966,10 @@ fn execute(
         .iter()
         .flat_map(|audit| &audit.items)
         .any(|item| item.status == Status::Problem);
-    if !args.dry && args.session.is_none() && project_destinations::agent(&profile.agents, "claude")
+    if !args.dry
+        && !stopped()
+        && args.session.is_none()
+        && project_destinations::agent(&profile.agents, "claude")
     {
         session::apply(&config.get("session_start"), style)?;
     }
@@ -941,6 +988,7 @@ fn execute(
         width,
     );
     collected.extend(audits);
+    interrupted(cancel.as_ref(), command, &mut log)?;
     if failed {
         Err(Error::fail(""))
     } else {
@@ -948,27 +996,27 @@ fn execute(
     }
 }
 
-/// Reads the lists and, when applying, installs what is missing.
-fn programs(
-    archive: &Path,
-    lists: Vec<crate::programs::List>,
-    mode: Mode,
-    config: &Config,
-    style: &Style,
-) -> crate::programs::Inventory {
-    let mut inventory = crate::programs::Inventory::new(archive, lists, mode);
-    if mode == Mode::Apply {
-        crate::activity::Activity::new(config, style, crate::picker::in_app()).during(
-            "programs",
-            |detail| {
-                inventory.install(&|names| {
-                    detail(&format!("Installing {names}"));
-                    crate::picker::phase(format!("Programs · {names}"));
-                });
-            },
-        );
-    }
-    inventory
+fn install(programs: &mut Inventory, cancel: &Cancellation, config: &Config, style: &Style) {
+    crate::activity::Activity::new(config, style, crate::picker::in_app()).during(
+        "programs",
+        |detail| {
+            programs.install(cancel, &|names| {
+                detail(&format!("Installing {names}"));
+                crate::picker::phase(format!("Programs · {names}"));
+            });
+        },
+    );
+}
+
+/// Reports a signal after the results of what was already done.
+fn interrupted(cancel: Option<&Cancellation>, command: &str, log: &mut RunLog) -> Result<()> {
+    let Some(Err(error)) = cancel.map(Cancellation::check) else {
+        return Ok(());
+    };
+    eprintln!("{SYNC_INTERRUPTED}");
+    log.line(SYNC_INTERRUPTED);
+    log.line(&format!("Engramma · {command} · result {}", error.code));
+    Err(error)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -978,12 +1026,11 @@ fn tools(
     profile: &ComputerProfile,
     config: &Config,
     style: &Style,
-    guard: Option<fs::File>,
+    cancel: Option<&Cancellation>,
     mut log: RunLog,
     started: std::time::Instant,
     collected: &mut Vec<Audit>,
 ) -> Result<Outcome> {
-    drop(guard);
     let verbose = crate::report::verbose(config, args.verbose);
     let width = crate::report::width(config);
     crate::report::header(
@@ -1002,7 +1049,10 @@ fn tools(
     );
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     let lists = crate::programs::everything(archive, config)?;
-    let programs = programs(archive, lists, mode, config, style);
+    let mut programs = Inventory::new(archive, lists, mode, false);
+    if let Some(cancel) = cancel {
+        install(&mut programs, cancel, config, style);
+    }
     programs.print(style, width, verbose);
     programs.log(&mut log);
     let failed = programs.failed();
@@ -1026,6 +1076,7 @@ fn tools(
         width,
     );
     collected.extend(audits);
+    interrupted(cancel, "sync tools", &mut log)?;
     if failed {
         Err(Error::fail(""))
     } else {

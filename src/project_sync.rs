@@ -493,8 +493,9 @@ fn run_selected(
     if !args.json() && (outcome.is_err() || cancellation.is_err()) {
         memory.finish(&mut log);
     }
+    let mut interrupted = Vec::new();
     let outcome = if let Err(error) = cancellation {
-        run.interrupted(&mut log);
+        interrupted = run.interrupted(&mut log);
         log.line(&format!(
             " Sync elapsed · {:.3}s",
             started.elapsed().as_secs_f64()
@@ -510,6 +511,31 @@ fn run_selected(
     }
     if args.json() && !args.dry() {
         run.write_json(&outcome, &log);
+    }
+    if !interrupted.is_empty() {
+        // Ctrl+C stops the sync, not the app.
+        if crate::picker::in_app()
+            && !args.dry()
+            && outcome.as_ref().is_err_and(|error| error.code == 130)
+        {
+            let failed = run
+                .programs
+                .iter()
+                .filter(|item| item["status"] == "problem");
+            interrupted.extend(
+                failed.filter_map(|item| Some(format!("   {}", item["message"].as_str()?))),
+            );
+            let lines = interrupted
+                .into_iter()
+                .map(|line| (Style::text as crate::picker::TextStyle, line))
+                .collect();
+            crate::picker::plan::acknowledge("Sync results", lines, style)?;
+            return Ok(run.selection);
+        }
+        for line in &interrupted {
+            eprintln!("{line}");
+        }
+        eprintln!(" Details: eng log");
     }
     // The app already showed the failed or partial result. Closing it goes
     // back to the selected target. The CLI and the recorded run keep the failure.
@@ -552,7 +578,7 @@ impl Session<'_> {
             .filter(|_| self.args.repo.is_none())
             .map(|job| List::workspace(self.archive, &job.name, &job.directory))
             .collect();
-        let inventory = Inventory::new(self.archive, lists, mode);
+        let inventory = Inventory::new(self.archive, lists, mode, false);
         for job in jobs {
             job.programs = inventory.of(&job.name);
         }
@@ -684,7 +710,7 @@ impl Session<'_> {
             crate::activity::Activity::new(config, style, non_interactive || app)
                 .with_scan(scan.clone())
                 .during("programs", |detail| {
-                    programs.install(&|names| {
+                    programs.install(cancel, &|names| {
                         detail(&format!("Installing {names}"));
                         if let Some(scan) = &scan {
                             scan.phase(format!("Programs · {names}"));
@@ -700,7 +726,6 @@ impl Session<'_> {
                 if programs.failed() { "failed" } else { "done" },
             );
             run.record_changes(&programs.audit);
-            cancel.check()?;
         }
         failures |= programs.failed();
         run.programs = crate::report::results(std::slice::from_ref(&programs.audit), style);
@@ -710,6 +735,7 @@ impl Session<'_> {
             programs.print(style, width, verbose);
         }
         programs.log(log);
+        cancel.check()?;
         if !programs.audit.items.is_empty() {
             summaries.push(programs.audit);
         }

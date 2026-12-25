@@ -12,14 +12,16 @@ setup() {
 	touch "$FAKE_DONE/node"
 	list_programs node:22:"$GLOBAL/mise/config.toml" jq:1.7.1:"$GLOBAL/mise/config.toml" \
 		php:8.3:"$NOTES/mise.toml" stranger:1:"$TEST_ROOT/other/mise.toml"
-	# A mise that remembers what it installed. FAKE_FAIL names programs it cannot download.
+	# A mise that remembers what it installed. FAKE_FAIL names programs it cannot
+	# download, FAKE_LIE those it reports as installed without installing them and
+	# FAKE_SLOW those whose download does not end by itself.
 	cat >"$ENGRAMMA_MISE" <<'EOF'
 #!/bin/sh
 case "$1" in
 	ls)
 		sed_args=""
-		for file in "$FAKE_DONE"/*; do sed_args="$sed_args;s/@${file##*/}@/true/"; done
-		sed -e "${sed_args#;}" -e 's/@[a-z]*@/false/' "$FAKE_MISE_LS"
+		for file in "$FAKE_DONE"/*; do sed_args="$sed_args;s/@${file##*/}@/true/g"; done
+		sed -e "${sed_args#;}" -e 's/@[a-z]*@/false/g' "$FAKE_MISE_LS"
 		;;
 	install)
 		shift
@@ -27,7 +29,10 @@ case "$1" in
 		for request; do
 			case " $FAKE_FAIL " in *" ${request%@*} "*) echo "mise ERROR cannot download ${request%@*}" >&2; exit 1 ;; esac
 		done
-		for request; do touch "$FAKE_DONE/${request%@*}"; done
+		for request; do
+			case " $FAKE_SLOW " in *" ${request%@*} "*) touch "$TEST_ROOT/downloading"; sleep 15 ;; esac
+			case " $FAKE_LIE " in *" ${request%@*} "*) ;; *) touch "$FAKE_DONE/${request%@*}" ;; esac
+		done
 		;;
 esac
 exit 0
@@ -54,6 +59,23 @@ list_programs() {
 		printf '"%s": [{"version": "%s", "requested_version": "%s", "installed": @%s@, "source": {"path": "%s"}}]\n' \
 			"${entry%%:*}" "${rest%%:*}" "${rest%%:*}" "${entry%%:*}" "${rest#*:}"
 	done | paste -sd, | sed 's/^/{/;s/$/}/;s/, *"\([a-z-]*\)": \[/,\n"\1": [/g' >"$FAKE_MISE_LS"
+}
+
+# Sends a signal to eng as soon as a slow download starts.
+interrupt_download() {
+	local signal="$1"
+	shift
+	rm -f "$TEST_ROOT/downloading" "$FAKE_MISE_LOG"
+	SECONDS=0
+	run bash -c '
+		(for ((i = 0; i < 100; i++)); do
+			if [ -e "$TEST_ROOT/downloading" ]; then kill -"$1" "$(cat "$TEST_ROOT/eng.pid")"; break; fi
+			sleep 0.1
+		done) &
+		echo $$ >"$TEST_ROOT/eng.pid"
+		shift
+		exec env --default-signal=INT,TERM "$SYNC" "$@" 2>"$TEST_ROOT/errors"' _ "$signal" "$@"
+	[ "$SECONDS" -lt 10 ]
 }
 
 @test "links the mise.toml of a workspace into its folder" {
@@ -108,7 +130,13 @@ list_programs() {
 	run "$SYNC" sync demo --repo alpha --yes
 	[ "$status" -eq 0 ]
 	"$SYNC" config set session_start update >/dev/null
+	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
+	echo 'ruby = "3"' >>"$TEST_ROOT/publisher/global/mise/config.toml"
+	git -C "$TEST_ROOT/publisher" commit -qam "Add ruby"
+	git -C "$TEST_ROOT/publisher" push -q
 	run "$SYNC" session-start
+	[ "$status" -eq 0 ]
+	grep -q ruby "$GLOBAL/mise/config.toml"
 	[ ! -e "$FAKE_MISE_LOG" ]
 }
 
@@ -188,8 +216,120 @@ list_programs() {
 		[ "$status" -eq 1 ]
 		[[ "$output" == *"mise not installed"*"curl https://mise.run | sh"* ]]
 	done
-	run_in_terminal 120 'y\ny\n' 'timeout 20 "$SYNC" sync global'
-	[[ "$output" != *"install it now"* ]]
+	run "$SYNC" sync global --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"mise not installed"*"curl https://mise.run | sh"* ]]
+	[ ! -e "$FAKE_MISE_LOG" ]
+	run bash -c '"$SYNC" check --local --json 2>/dev/null'
+	[ "$(grep -c '"message": "mise not installed' <<<"$output")" = 1 ]
+}
+
+@test "sync tools asks only when there is something to install" {
+	touch "$FAKE_DONE/jq" "$FAKE_DONE/php"
+	run_in_terminal 120 '' 'timeout 20 "$SYNC" sync tools'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Every program is installed"* && "$output" != *"[y/N]"* ]]
+
+	# A list that arrives with the archive still needs an answer.
+	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
+	echo 'ruby = "3"' >>"$TEST_ROOT/publisher/workspaces/demo/mise.toml"
+	git -C "$TEST_ROOT/publisher" commit -qam "Add ruby"
+	git -C "$TEST_ROOT/publisher" push -q
+	sed -i 's#^case "$1" in#[ "$1" = ls ] \&\& ! grep -q ruby "'"$NOTES"'/mise.toml" \&\& { echo "{}"; exit 0; }\n&#' "$ENGRAMMA_MISE"
+	list_programs ruby:3:"$NOTES/mise.toml"
+	run_in_terminal 120 'n\n' 'timeout 20 "$SYNC" sync tools'
+	[[ "$output" == *"The archive changed"*"install ruby 3"*"[y/N]"*"Nothing changed"* ]]
+	[ ! -e "$FAKE_MISE_LOG" ]
+
+	export ENGRAMMA_MISE="$TEST_ROOT/nobody/mise"
+	run_in_terminal 120 '' 'timeout 20 "$SYNC" sync tools'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"mise not installed"* && "$output" != *"[y/N]"* ]]
+}
+
+@test "Ctrl+C stops the installation without trying the other programs" {
+	printf '[tools]\njq = "1.7.1"\nrg = "14"\n' >"$GLOBAL/mise/config.toml"
+	printf '[tools]\nphp = "8.3"\nrg = "14"\n' >"$NOTES/mise.toml"
+	git -C "$ENGRAMMA_DIR" commit -qam "Two programs for each list"
+	git -C "$ENGRAMMA_DIR" push -q
+	export FAKE_SLOW=rg
+	for target in global tools demo; do
+		rm -f "$FAKE_DONE"/{jq,php,rg}
+		if [ "$target" = demo ]; then
+			list_programs php:8.3:"$NOTES/mise.toml" rg:14:"$NOTES/mise.toml"
+		else
+			list_programs jq:1.7.1:"$GLOBAL/mise/config.toml" rg:14:"$GLOBAL/mise/config.toml"
+		fi
+		interrupt_download INT sync "$target" --yes
+		[ "$status" -eq 130 ]
+		[ "$(wc -l <"$FAKE_MISE_LOG")" -eq 1 ]
+		[[ "$output" == *"installed "*"cannot install rg 14: interrupted"* ]]
+		grep -q "Sync interrupted" "$TEST_ROOT/errors"
+		run "$SYNC" log
+		[[ "$output" == *"cannot install rg 14: interrupted"* ]]
+	done
+	interrupt_download TERM sync demo --yes
+	[ "$status" -eq 143 ]
+	list_programs jq:1.7.1:"$GLOBAL/mise/config.toml" rg:14:"$GLOBAL/mise/config.toml"
+	interrupt_download TERM sync global --yes
+	[ "$status" -eq 143 ]
+}
+
+@test "the JSON of an interrupted sync lists the programs" {
+	export FAKE_SLOW=php
+	interrupt_download INT sync demo --yes --json
+	[ "$status" -eq 130 ]
+	"$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); assert d["interrupted"]; assert [p["message"] for p in d["programs"]] == ["cannot install php 8.3: interrupted"], d' <<<"$output"
+}
+
+@test "Ctrl+C during an installation in the app shows the results and goes back" {
+	export TEST_ROOT
+	for keys in '\033[B' '\033[B\033[B'; do
+		rm -f "$TEST_ROOT/downloading" "$TEST_ROOT/frame"
+		FAKE_SLOW="jq php" KEYS="$keys" run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+			wait_for() { for ((i = 0; i < 100; i++)); do eval "$1" && return; sleep 0.1; done; }
+			{
+				printf "$KEYS"; printf "s\033[C\n"
+				wait_for "[ -e \"\$TEST_ROOT/downloading\" ]"; printf "\003"
+				wait_for "grep -q \"cannot install\" \"\$TEST_ROOT/frame\""; printf "\033"
+				wait_for "grep -q \"Last sync\" \"\$TEST_ROOT/frame\""; printf "\033\033"
+			} | timeout 30 script -qefc "stty rows 34 cols 110; \"$SYNC\" --color never app" "$TEST_ROOT/frame"
+		'
+		[ "$status" -eq 0 ]
+		[[ "$output" == *"Sync interrupted"*"interrupted"*"Last sync"* ]]
+	done
+}
+
+@test "a program is installed only when mise lists it afterwards" {
+	export FAKE_LIE="php"
+	run "$SYNC" sync demo --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cannot install php 8.3: mise did not install it"* && "$output" != *"installed php"* ]]
+	printf '[tools]\nphp = "8.3"\nrg = "14"\n' >"$NOTES/mise.toml"
+	list_programs php:8.3:"$NOTES/mise.toml" rg:14:"$NOTES/mise.toml"
+	run "$SYNC" sync demo --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cannot install php 8.3: mise did not install it"* && "$output" == *"installed rg 14"* ]]
+}
+
+@test "a program in two lists is installed once" {
+	printf '{"jq": [{"version": "1.7.1", "requested_version": "1.7.1", "installed": @jq@, "source": {"path": "%s"}}, {"version": "1.7.1", "requested_version": "1.7.1", "installed": @jq@, "source": {"path": "%s"}}]}\n' \
+		"$GLOBAL/mise/config.toml" "$NOTES/mise.toml" >"$FAKE_MISE_LS"
+	run "$SYNC" sync tools --yes
+	[ "$status" -eq 0 ]
+	[ "$(cat "$FAKE_MISE_LOG")" = "jq@1.7.1" ]
+	rm "$FAKE_DONE/jq" "$FAKE_MISE_LOG"
+	FAKE_FAIL=jq run "$SYNC" sync tools --yes
+	[ "$status" -eq 1 ]
+	[ "$(cat "$FAKE_MISE_LOG")" = "jq@1.7.1" ]
+}
+
+@test "the command to copy stays on one line in a narrow terminal" {
+	local command="curl -fsSL https://example.com/a/rather/long/address/of/an/installer.sh | sudo bash -s -- --prefix /usr/local"
+	echo "missing-here # $command" >"$GLOBAL/requires.txt"
+	run_in_terminal 55 '/This comp\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Copy the command"*"$command"* ]]
 }
 
 @test "a list that mise cannot read is a problem and the other lists still install" {
