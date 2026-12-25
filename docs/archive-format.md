@@ -119,7 +119,7 @@ Every key is optional, and a workspace without the file has no repositories. `en
 | `memory/<repo>/` | Claude memory for a repository |
 | `README.md` | A description for you |
 
-Use `[a-z0-9][a-z0-9._-]*` for a workspace name and avoid [reserved names](commands.md#reserved-names). Repository folders are single path components. The names `.claude`, `docs`, `AGENTS.md`, `mise.toml`, `.git`, and `_workspace` are reserved. Skill names use `[a-z0-9][a-z0-9-]*`. If a repository entry omits the branch, Engramma uses `develop` when available, then `main`. Specify any other branch explicitly.
+Use `[a-z0-9][a-z0-9._-]*` for a workspace name and avoid [reserved names](commands.md#reserved-names). Repository folders use letters, digits, `.`, `_` and `-`, without `-` at the start. Integration names use `[a-z0-9][a-z0-9-]*`. The names `.claude`, `docs`, `AGENTS.md`, `mise.toml`, `.git`, and `_workspace` are reserved. Skill names use `[a-z0-9][a-z0-9-]*`. If a repository entry omits the branch, Engramma uses `develop` when available, then `main`. Specify any other branch explicitly.
 
 Engramma resolves a workspace directory in this order. It uses `--path`, then the saved workstation path, then `<root>/<location>`, and finally `<root>/<ws>`. The root is `workspaces_root` in the [configuration](configuration.md), `~/workspace` by default.
 

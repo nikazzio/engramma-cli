@@ -403,11 +403,23 @@ fn codex_parts(codex: &Table<'_>, key: &str, valid: fn(&str) -> Check) -> Result
         .collect()
 }
 
-fn repository(folder: &str, node: &Node<'_>) -> Result<Repository> {
-    node.check(reader::word(folder))?;
-    if folder.contains('/') || matches!(folder, "." | ".." | ".git" | "_workspace") {
-        return Err(node.error("not a valid folder name for a repository"));
+/// Folder of a repository. The name also reaches the shell completions.
+pub(crate) fn check_folder(folder: &str) -> Check {
+    let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"._-".contains(&byte);
+    if folder.is_empty()
+        || folder.starts_with('-')
+        || !folder.bytes().all(safe)
+        || matches!(folder, "." | ".." | ".git" | "_workspace")
+    {
+        return Err(
+            "not a valid folder name for a repository (letters, digits, . _ - and no - at the start)",
+        );
     }
+    Ok(())
+}
+
+fn repository(folder: &str, node: &Node<'_>) -> Result<Repository> {
+    node.check(check_folder(folder))?;
     let mut repository = Repository {
         folder: folder.into(),
         url: String::new(),

@@ -244,6 +244,9 @@ fn unsafe_values_of_a_workspace_are_refused() {
         "hosts = [\"two words\"]",
         "[repos]\n\"../x\" = \"secret\"",
         "[repos]\n\"-x\" = \"secret\"",
+        "[repos]\n\"x$(touch pwned)\" = \"secret\"",
+        "[repos]\n\"x`id`\" = \"secret\"",
+        "[repos]\n\"x;y\" = \"secret\"",
         "[repos]\n\".git\" = \"secret\"",
         "[repos]\n_workspace = \"secret\"",
         "[repos]\n\"\" = \"secret\"",
@@ -267,6 +270,13 @@ fn unsafe_values_of_a_workspace_are_refused() {
         "[repos]\ndocs = \"git@example.com:team/docs.git\"",
     ));
     assert!(reserved.contains("reserved") && reserved.contains("team-docs"));
+}
+
+#[test]
+fn ordinary_repository_names_are_accepted() {
+    for folder in ["catalog-api", "Site.js", ".github", "a_b", "1"] {
+        assert!(check_folder(folder).is_ok(), "{folder}");
+    }
 }
 
 #[test]

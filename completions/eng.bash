@@ -3,9 +3,21 @@
 # Linked by eng into ~/.local/share/bash-completion/completions, which
 # bash-completion loads by itself.
 
+# Offers the words that start with the typed text. Words can come from the archive:
+# they are compared and quoted, never expanded, so a name cannot run a command.
+_eng_offer() {
+	local typed="$1" word
+	COMPREPLY=()
+	for word in "${@:2}"; do
+		[[ -n "$word" && "$word" == "$typed"* ]] || continue
+		printf -v word '%q' "$word"
+		COMPREPLY+=("$word")
+	done
+}
+
 _eng() {
 	local current="${COMP_WORDS[COMP_CWORD]}" previous="${COMP_WORDS[COMP_CWORD - 1]}"
-	local command dir workspaces words offset=1
+	local command dir words="" offset=1 workspaces=() found=()
 	COMPREPLY=()
 	local archive_args=()
 	command="$(command -v "${COMP_WORDS[0]}")" || return 0
@@ -14,14 +26,14 @@ _eng() {
 		offset=3
 	fi
 	dir="$("$command" "${archive_args[@]}" --print-data-dir 2>/dev/null)" || dir=""
-	workspaces=""
 	if [[ -n "$dir" ]]; then
-		workspaces="$(cd "$dir/workspaces" 2>/dev/null && for entry in */; do [[ -d "$entry" ]] && printf '%s ' "${entry%/}"; done)"
+		mapfile -t workspaces < <(cd "$dir/workspaces" 2>/dev/null && for entry in */; do [[ -d "$entry" ]] && printf '%s\n' "${entry%/}"; done)
 	fi
 	case "$previous" in
 		--repo)
 			local workspace="${COMP_WORDS[offset + 1]}"
-			mapfile -t COMPREPLY < <(compgen -W "$("$command" "${archive_args[@]}" --manifest-candidates repos "$workspace" 2>/dev/null)" -- "$current")
+			mapfile -t found < <("$command" "${archive_args[@]}" --manifest-candidates repos "$workspace" 2>/dev/null)
+			_eng_offer "$current" "${found[@]}"
 			return 0
 			;;
 		--path | --data-dir)
@@ -40,32 +52,34 @@ _eng() {
 			return 0
 			;;
 		--claude-memory)
-			mapfile -t COMPREPLY < <(compgen -W 'on off' -- "$current")
+			_eng_offer "$current" on off
 			return 0
 			;;
 		--session-start)
-			mapfile -t COMPREPLY < <(compgen -W 'off check update' -- "$current")
+			_eng_offer "$current" off check update
 			return 0
 			;;
 		--integrations)
-			mapfile -t COMPREPLY < <(compgen -W "all none $("$command" "${archive_args[@]}" --manifest-candidates integrations 2>/dev/null)" -- "$current")
+			mapfile -t found < <("$command" "${archive_args[@]}" --manifest-candidates integrations 2>/dev/null)
+			_eng_offer "$current" all none "${found[@]}"
 			return 0
 			;;
 		-j | --jobs) return 0 ;;
 		--color)
-			mapfile -t COMPREPLY < <(compgen -W 'auto always never' -- "$current")
+			_eng_offer "$current" auto always never
 			return 0
 			;;
 		--workspace)
-			mapfile -t COMPREPLY < <(compgen -W "$workspaces" -- "$current")
+			_eng_offer "$current" "${workspaces[@]}"
 			return 0
 			;;
 		--scope)
-			mapfile -t COMPREPLY < <(compgen -W 'all instructions notes memory' -- "$current")
+			_eng_offer "$current" all instructions notes memory
 			return 0
 			;;
 		--run)
-			mapfile -t COMPREPLY < <(compgen -W "$("$command" log browse --ids 2>/dev/null | cut -f1)" -- "$current")
+			mapfile -t found < <("$command" log browse --ids 2>/dev/null | cut -f1)
+			_eng_offer "$current" "${found[@]}"
 			return 0
 			;;
 		--limit) return 0 ;;
@@ -108,15 +122,20 @@ _eng() {
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="app check sync setup init detach list integrations agents save note changes search diff receive repair conflicts update new add log config status help shared $workspaces"
+		words="app check sync setup init detach list integrations agents save note changes search diff receive repair conflicts update new add log config status help shared"
+		found=("${workspaces[@]}")
 	elif [[ "${COMP_WORDS[offset]}" == app ]]; then
 		((COMP_CWORD == offset + 1)) && words="sync check log settings context search note update help"
 	elif [[ "${COMP_WORDS[offset]}" == log ]]; then
-		((COMP_CWORD == offset + 1)) && words="browse $("$command" log browse --ids 2>/dev/null | cut -f1)"
+		((COMP_CWORD == offset + 1)) || return 0
+		words="browse"
+		mapfile -t found < <("$command" log browse --ids 2>/dev/null | cut -f1)
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then
-		words="all shared $workspaces"
+		words="all shared"
+		found=("${workspaces[@]}")
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(save|sync|check|diff|conflicts)$ ]]; then
-		words="shared $workspaces"
+		words="shared"
+		found=("${workspaces[@]}")
 		[[ "${COMP_WORDS[offset]}" =~ ^(sync|check)$ ]] && words+=" tools"
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(init|setup)$ ]]; then
 		mapfile -t COMPREPLY < <(compgen -d -- "$current")
@@ -124,16 +143,18 @@ _eng() {
 	elif [[ "${COMP_WORDS[offset]}" == config ]]; then
 		case "$((COMP_CWORD - offset)):${COMP_WORDS[offset + 1]}" in
 			1:*) words="path get set unset edit --all" ;;
-			2:get | 2:set | 2:unset) words="$("$command" --config-candidates 2>/dev/null)" ;;
-			3:set) words="$("$command" --config-candidates "${COMP_WORDS[offset + 2]}" 2>/dev/null)" ;;
+			2:get | 2:set | 2:unset) mapfile -t found < <("$command" --config-candidates 2>/dev/null) ;;
+			3:set) mapfile -t found < <("$command" --config-candidates "${COMP_WORDS[offset + 2]}" 2>/dev/null) ;;
 			*) return 0 ;;
 		esac
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(new|log|status|integrations|agents|help)$ ]] || { [[ "${COMP_WORDS[offset]}" == add ]] && ((COMP_CWORD > offset + 1)); }; then
 		return 0
 	else
-		words="$workspaces"
+		found=("${workspaces[@]}")
 	fi
-	mapfile -t COMPREPLY < <(compgen -W "$words" -- "$current")
+	local options
+	read -ra options <<<"$words"
+	_eng_offer "$current" "${options[@]}" "${found[@]}"
 }
 
 complete -F _eng eng engramma

@@ -175,3 +175,32 @@ break_other_workspace() {
 		complete_words eng sync demo --repo ""; complete_words eng setup --integrations t' _ "$TEST_PROGRAM_ROOT/completions/eng.bash"
 	[ "$output" = $'alpha beta\nterminal' ]
 }
+
+@test "a name with a command in it never runs when Tab completes it" {
+	printf '"x$(touch pwned)" = "https://example.com/x.git"\n' >>"$NOTES/workspace.toml"
+	mkdir -p "$TEST_ROOT/tab" "$HOME/.local/bin"
+	cd "$TEST_ROOT/tab"
+	run "$SYNC" --manifest-candidates repos demo
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"workspace.toml, line 7: "*"not a valid folder name"* ]]
+	# shellcheck disable=SC2016 # expanded by the inner shell
+	local complete='source "$1"; shift; COMP_WORDS=("$@"); COMP_CWORD=$(($# - 1)); _eng; printf "%s\n" "${COMPREPLY[@]}"'
+	local completions="$TEST_PROGRAM_ROOT/completions/eng.bash"
+	ln -s "$SYNC" "$HOME/.local/bin/eng"
+	run bash -c "$complete" _ "$completions" eng sync demo --repo ""
+	[ -z "$output" ]
+
+	# The completion does not trust the names of the program or of the folders either.
+	rm "$HOME/.local/bin/eng"
+	mkdir -p "$TEST_ROOT/names/workspaces/x\$(touch pwned)"
+	# shellcheck disable=SC2016 # a name, not a command
+	printf '#!/bin/sh\ncase "$*" in *--print-data-dir) echo "%s" ;; *) echo '"'"'x$(touch pwned)'"'"' ;; esac\n' "$TEST_ROOT/names" >"$HOME/.local/bin/eng"
+	chmod +x "$HOME/.local/bin/eng"
+	local arguments
+	for arguments in "sync demo --repo" "setup --integrations" "search --workspace" "save --push-only --run" "sync" "note" "log" "detach" "config get" "config set theme" ""; do
+		# shellcheck disable=SC2086 # words of the command
+		run bash -c "$complete" _ "$completions" eng $arguments x
+		[ "$output" = 'x\$\(touch\ pwned\)' ] || { echo "$arguments: $output"; return 1; }
+	done
+	[ -z "$(ls -A)" ]
+}

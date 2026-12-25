@@ -158,8 +158,7 @@ impl NewRepository {
             .rsplit(['/', ':'])
             .next()
             .unwrap_or_default();
-        if matches!(folder, "" | "." | ".." | ".git" | "_workspace")
-            || folder.starts_with('-')
+        if manifest::check_folder(folder).is_err()
             || url.starts_with('-')
             || url.contains(char::is_whitespace)
         {
