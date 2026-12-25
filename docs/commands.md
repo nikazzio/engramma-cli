@@ -211,7 +211,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 | `engramma.receive` | `outcome` (`current`, `waiting`, `received`, `diverged`, `kept_local_edits`, `unreachable` or `no_remote`), `commits` and `files` |
 | `engramma.save`, `engramma.save-preview` | The new `commit`, or null, and the commits left `to_send`. With `--dry-run`, the `files` to commit |
 | `engramma.repair` | `current` and `registered` address, a separate `push` address, and `changed` |
-| `engramma.sync-global`, `engramma.sync-tools` | `applied`, `next_step` and `results` with the same rows as `engramma.check` |
+| `engramma.sync-global`, `engramma.sync-tools` | `applied`, `interrupted`, `next_step` and `results` with the same rows as `engramma.check` |
 | `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local` or `refreshed`), `archive_has_upstream`, optional `workspace_path_override`, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. `programs` lists what mise would install, with the same rows as `engramma.check`. |
 | `engramma.sync`, with `--yes` | `ok`, `exit_status`, `interrupted`, `error`, `log`, `log_id`, completed workspace reports, processed and remaining repository names, archive delivery state, and `programs` with what mise installed. |
 

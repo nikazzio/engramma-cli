@@ -525,6 +525,7 @@ fn confirm(
     };
     loop {
         let commit = planned_commit(explicit, &args)?;
+        let mut planned = false;
         // With nothing to install, the sync only receives the archive. Outside a
         // terminal the plan is always the whole answer.
         if !interactive
@@ -536,6 +537,7 @@ fn confirm(
             if !crate::terminal_prompt::approved(question)? {
                 return Ok(());
             }
+            planned = true;
         }
         args.dry = false;
         let approved = Arguments {
@@ -545,7 +547,9 @@ fn confirm(
         if run(&approved)? == Outcome::Finished {
             return Ok(());
         }
-        println!("\n {NEW_PLAN}");
+        if planned {
+            println!("\n {NEW_PLAN}");
+        }
     }
 }
 
@@ -772,9 +776,14 @@ fn execute(
     } else {
         Some(Cancellation::new()?)
     };
+    match operation {
+        Operation::SyncGlobal => log.record_scope(&["global"]),
+        Operation::SyncTools => log.record_scope(&["tools"]),
+        Operation::Setup | Operation::Preview => {}
+    }
     if let Some(cancel) = &cancel {
         let mut memory = MemoryReport::default();
-        archive_sync::receive(
+        let received = archive_sync::receive(
             &archive,
             config,
             &mut log,
@@ -782,7 +791,11 @@ fn execute(
             &crate::activity::Activity::new(config, style, false),
             cancel,
             false,
-        )?;
+        );
+        if received.is_err() {
+            interrupted(Some(cancel), command, &mut log)?;
+        }
+        received?;
         memory.finish(&mut log);
         if let Some(approved) = args.approved
             && archive_commit(&archive)? != approved

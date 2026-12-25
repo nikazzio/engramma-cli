@@ -4,9 +4,10 @@ use signal_hook::{
     consts::{SIGHUP, SIGINT, SIGTERM},
 };
 use std::{
-    io::{self, Read},
+    fs::File,
+    io::{self, Read, Seek},
     os::unix::process::CommandExt,
-    process::{Child, Command, ExitStatus, Output, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicUsize, Ordering},
@@ -55,23 +56,25 @@ impl Cancellation {
         self.wait(&mut child)
     }
 
-    /// Collects the output of a command that leads its own session, such as
-    /// one started with `setsid`.
-    pub(crate) fn output(&self, command: &mut Command) -> io::Result<Output> {
+    /// Collects what a command prints. The command has to lead its own session,
+    /// such as one started with `setsid`.
+    pub(crate) fn output(&self, command: &mut Command) -> io::Result<(ExitStatus, Vec<u8>)> {
+        // A pipe stays open as long as a process left behind holds it. A file does not.
+        let mut file = File::from(rustix::fs::memfd_create(
+            "eng-output",
+            rustix::fs::MemfdFlags::CLOEXEC,
+        )?);
         let mut child = self.spawn(
             command
                 .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped()),
+                .stdout(file.try_clone()?)
+                .stderr(file.try_clone()?),
         )?;
-        let stdout = collect(child.stdout.take());
-        let stderr = collect(child.stderr.take());
         let status = self.wait(&mut child)?;
-        Ok(Output {
-            status,
-            stdout: stdout.join().unwrap_or_default(),
-            stderr: stderr.join().unwrap_or_default(),
-        })
+        let mut text = Vec::new();
+        file.rewind()?;
+        file.read_to_end(&mut text)?;
+        Ok((status, text))
     }
 
     fn spawn(&self, command: &mut Command) -> io::Result<Child> {
@@ -119,16 +122,6 @@ impl Cancellation {
 
 fn interruption() -> io::Error {
     io::Error::other("interrupted")
-}
-
-fn collect(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        bytes
-    })
 }
 
 impl Drop for Cancellation {

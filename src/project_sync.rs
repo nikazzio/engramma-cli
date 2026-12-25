@@ -192,10 +192,12 @@ pub(crate) fn run(
             crate::report::width(config),
         );
         let waiting = !args.dry() && !apply;
+        let interrupted = outcome.as_ref().is_err_and(Error::interrupted);
         return crate::output::report(
             &format!("sync-{}", args.names[0]),
             serde_json::json!({
                 "applied": apply,
+                "interrupted": interrupted,
                 "next_step": waiting
                     .then_some("Nothing changed. Repeat with --yes to apply this plan."),
                 "results": crate::report::results(&audits, style),

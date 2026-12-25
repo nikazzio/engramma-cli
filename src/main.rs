@@ -110,6 +110,11 @@ impl Error {
             code: code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1),
         }
     }
+
+    /// Stopped by a signal, such as Ctrl+C.
+    fn interrupted(&self) -> bool {
+        self.code > 128
+    }
     fn usage(command: &str, message: impl Into<String>) -> Self {
         let prefix = if command.is_empty() {
             String::new()

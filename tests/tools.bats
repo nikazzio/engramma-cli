@@ -76,6 +76,7 @@ interrupt_download() {
 		shift
 		exec env --default-signal=INT,TERM "$SYNC" "$@" 2>"$TEST_ROOT/errors"' _ "$signal" "$@"
 	[ "$SECONDS" -lt 10 ]
+	! pgrep -f "$ENGRAMMA_MISE install" >/dev/null
 }
 
 @test "links the mise.toml of a workspace into its folder" {
@@ -238,7 +239,7 @@ interrupt_download() {
 	sed -i 's#^case "$1" in#[ "$1" = ls ] \&\& ! grep -q ruby "'"$NOTES"'/mise.toml" \&\& { echo "{}"; exit 0; }\n&#' "$ENGRAMMA_MISE"
 	list_programs ruby:3:"$NOTES/mise.toml"
 	run_in_terminal 120 'n\n' 'timeout 20 "$SYNC" sync tools'
-	[[ "$output" == *"The archive changed"*"install ruby 3"*"[y/N]"*"Nothing changed"* ]]
+	[[ "$output" == *"install ruby 3"*"[y/N]"*"Nothing changed"* && "$output" != *"new plan"* ]]
 	[ ! -e "$FAKE_MISE_LOG" ]
 
 	export ENGRAMMA_MISE="$TEST_ROOT/nobody/mise"
@@ -275,11 +276,56 @@ interrupt_download() {
 	[ "$status" -eq 143 ]
 }
 
+@test "a second Ctrl+C keeps the programs already installed in the results" {
+	printf '[tools]\njq = "1.7.1"\nrg = "14"\n' >"$GLOBAL/mise/config.toml"
+	list_programs jq:1.7.1:"$GLOBAL/mise/config.toml" rg:14:"$GLOBAL/mise/config.toml"
+	sed -i 's#^	ls)#&\n		[ ! -e "$TEST_ROOT/downloading" ] || { touch "$TEST_ROOT/reading"; sleep 1; }#' "$ENGRAMMA_MISE"
+	export FAKE_SLOW=rg TEST_ROOT
+	# The terminal sends each Ctrl+C to the whole foreground group.
+	run env -u CI TERM=xterm-256color bash -c '
+		wait_for() { for ((i = 0; i < 100; i++)); do [ -e "$TEST_ROOT/$1" ] && return; sleep 0.1; done; }
+		{ wait_for downloading; printf "\003"; wait_for reading; sleep 0.2; printf "\003"; sleep 2; } |
+			timeout 15 script -qefc "\"$SYNC\" sync global --yes" /dev/null'
+	[ "$status" -eq 130 ]
+	[[ "$output" == *"installed jq 1.7.1"*"cannot install rg 14: interrupted"* ]]
+}
+
+@test "a process left behind by an installer does not hold the sync" {
+	sed -i 's#^	install)#&\n		sleep 20 \& echo $! >"$TEST_ROOT/left"#' "$ENGRAMMA_MISE"
+	SECONDS=0
+	run bash -c '"$SYNC" sync tools --yes >"$TEST_ROOT/result" 2>&1 3>&-'
+	kill "$(cat "$TEST_ROOT/left")"
+	[ "$status" -eq 0 ]
+	[ "$SECONDS" -lt 10 ]
+	grep -q "installed php 8.3" "$TEST_ROOT/result"
+}
+
+@test "Ctrl+C while a global sync receives the archive says what happened" {
+	use_slow_fetch 15
+	for target in global tools; do
+		rm -f "$TEST_ROOT/slow/fetching"
+		run bash -c '
+			(for ((i = 0; i < 100; i++)); do
+				if [ -e "$TEST_ROOT/slow/fetching" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi
+				sleep 0.1
+			done) &
+			echo $$ >"$TEST_ROOT/eng.pid"
+			exec env --default-signal=INT "$SYNC" sync "$1" --yes' _ "$target"
+		[ "$status" -eq 130 ]
+		[[ "$output" == *"Sync interrupted"* ]]
+		run "$SYNC" log
+		[[ "$output" == *"Sync interrupted"* ]]
+	done
+}
+
 @test "the JSON of an interrupted sync lists the programs" {
 	export FAKE_SLOW=php
 	interrupt_download INT sync demo --yes --json
 	[ "$status" -eq 130 ]
 	"$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); assert d["interrupted"]; assert [p["message"] for p in d["programs"]] == ["cannot install php 8.3: interrupted"], d' <<<"$output"
+	interrupt_download TERM sync tools --yes --json
+	[ "$status" -eq 143 ]
+	"$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); assert d["interrupted"] and d["exit_status"] == 143, d' <<<"$output"
 }
 
 @test "Ctrl+C during an installation in the app shows the results and goes back" {
@@ -292,11 +338,11 @@ interrupt_download() {
 				printf "$KEYS"; printf "s\033[C\n"
 				wait_for "[ -e \"\$TEST_ROOT/downloading\" ]"; printf "\003"
 				wait_for "grep -q \"cannot install\" \"\$TEST_ROOT/frame\""; printf "\033"
-				wait_for "grep -q \"Last sync\" \"\$TEST_ROOT/frame\""; printf "\033\033"
+				wait_for "grep -q \"Last sync interrupted\" \"\$TEST_ROOT/frame\""; printf "\033\033"
 			} | timeout 30 script -qefc "stty rows 34 cols 110; \"$SYNC\" --color never app" "$TEST_ROOT/frame"
 		'
 		[ "$status" -eq 0 ]
-		[[ "$output" == *"Sync interrupted"*"interrupted"*"Last sync"* ]]
+		[[ "$output" == *"Sync interrupted"*"interrupted"*"Last sync interrupted"* ]]
 	done
 }
 
@@ -330,6 +376,10 @@ interrupt_download() {
 	run_in_terminal 55 '/This comp\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Copy the command"*"$command"* ]]
+
+	printf 'missing-here # install\033[8m-hidden\n' >"$GLOBAL/requires.txt"
+	run_in_terminal 55 '/This comp\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
+	[[ "$output" == *"Copy the command"*"install?[8m-hidden"* ]]
 }
 
 @test "a list that mise cannot read is a problem and the other lists still install" {

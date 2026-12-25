@@ -99,7 +99,7 @@ impl SyncRun {
                 "version": 1,
                 "ok": outcome.is_ok(),
                 "exit_status": error.map_or(0, |error| error.code),
-                "interrupted": error.is_some_and(|error| error.code == 130),
+                "interrupted": error.is_some_and(crate::Error::interrupted),
                 "error": error.filter(|error| !error.message.is_empty())
                     .map(|error| crate::log::sanitize(&error.message)),
                 "log": log.path(),

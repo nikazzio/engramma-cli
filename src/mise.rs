@@ -3,6 +3,7 @@ use serde_json::Value;
 use std::{
     env,
     ffi::{OsStr, OsString},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -79,8 +80,10 @@ impl Mise {
 
     pub(crate) fn list(&self, config: &Path, dir: &Path) -> Result<Vec<Tool>> {
         let config = config.canonicalize()?;
+        // Ctrl+C ends a download, not the reading of what is installed.
         let output = self
             .command(dir)
+            .process_group(0)
             .args(["ls", "--current", "--json"])
             .output()?;
         if !output.status.success() {
@@ -143,15 +146,13 @@ impl Mise {
         if let Some(path) = &self.path {
             command.env("PATH", path);
         }
-        let output = cancel
+        let (status, output) = cancel
             .output(&mut command)
             .map_err(|error| error.to_string())?;
-        if output.status.success() {
+        if status.success() {
             Ok(())
         } else {
-            Err(crate::programs::reason(
-                &[output.stdout, output.stderr].concat(),
-            ))
+            Err(crate::programs::reason(&output))
         }
     }
 }
