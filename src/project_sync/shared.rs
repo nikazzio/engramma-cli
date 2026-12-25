@@ -1,12 +1,12 @@
 //! The shared settings: linked files, agent settings, plugins, skills and commands.
 use super::{Session, SyncRun, completion::View};
 use crate::{
-    Result, config,
+    Result,
     git::Repository,
     log::RunLog,
     profile::ComputerProfile,
     project_destinations, session,
-    workspace_checks::{Audit, AuditScope, Mode, Status},
+    workspace_checks::{Audit, AuditScope, Mode},
 };
 
 /// Content of the shared settings in the last commit. A plan covers only this one.
@@ -93,22 +93,6 @@ impl Session<'_> {
 fn session_start(audit: &mut Audit, archive: &std::path::Path, setting: &str) -> Result<()> {
     let start = audit.items.len();
     session::inspect(audit, archive, setting)?;
-    let directory = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
-    if audit.mode == Mode::Apply && setting != "manual" && directory.is_dir() {
-        match session::change(setting) {
-            Ok(true) => audit.notice(
-                None,
-                Status::Done,
-                format!("session-start hook updated (session_start = {setting})"),
-            ),
-            Ok(false) => {}
-            Err(error) => audit.notice(
-                None,
-                Status::Problem,
-                format!("session-start hook not changed: {}", error.message),
-            ),
-        }
-    }
     audit.mark_area(start, "claude code");
     for item in &mut audit.items[start..] {
         item.section = Some("session start");

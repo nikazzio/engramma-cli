@@ -470,6 +470,8 @@ EOF2
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"shell_snapshot is on"* ]]
 	[[ "$output" == *"project_doc_fallback_filenames is missing"* ]]
+	[ "$(PATH="$TEST_ROOT/bin:$PATH" solution "shell_snapshot is on")" = "sync eng sync shared" ]
+	[ "$(PATH="$TEST_ROOT/bin:$PATH" solution "project_doc_fallback_filenames is missing")" = "sync eng sync shared" ]
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
@@ -533,6 +535,38 @@ EOF2
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[[ "$output" == *"marketplace team declared in settings.json but not registered in Claude Code"* ]]
 	[[ "$output" == *"marketplace manual: automatic update off"* ]]
+	[ "$(PATH="$TEST_ROOT/bin:$PATH" solution "marketplace team declared")" = "sync eng sync shared" ]
+}
+
+@test "check offers a sync only for the plugins a sync can install" {
+	fake_command "$TEST_ROOT/bin/claude"
+	cat >"$TEST_ROOT/bin/codex" <<'EOF2'
+#!/bin/sh
+case "$*" in
+	*"marketplace list --json") echo '{"marketplaces": [{"name": "known"}]}' ;;
+	*"list"*"--json"*) echo '{"installed": [], "available": []}' ;;
+esac
+exit 0
+EOF2
+	chmod +x "$TEST_ROOT/bin/codex"
+	export PATH="$TEST_ROOT/bin:$PATH"
+	printf 'claude\ncodex\n' >"$SHARED/requires.txt"
+	echo '{"extraKnownMarketplaces": {"team": {"source": {"url": "git@example.com:a/b.git"}}, "lost": {}}, "enabledPlugins": {"one@team": true, "two@lost": true}}' >"$SHARED/claude/settings.json"
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	ln -s "$SHARED/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	mkdir -p "$SHARED/codex"
+	printf 'plugin a@known\nplugin b@added git@example.com:a/b.git\nplugin c@lost\nplugin d@lost\n' >"$SHARED/codex/plugins.txt"
+
+	[ "$(solution "marketplace team declared")" = "sync eng sync shared" ]
+	[ "$(solution "one@team: enabled")" = "sync eng sync shared" ]
+	[ "$(solution "marketplace lost declared")" = "None None" ]
+	[ "$(solution "two@lost: enabled")" = "None None" ]
+	[ "$(solution "a@known not installed in Codex")" = "sync eng sync shared" ]
+	[ "$(solution "marketplace added not registered in Codex")" = "sync eng sync shared" ]
+	[ "$(solution "marketplace lost not registered in Codex")" = "None None" ]
+	[ "$(solution "d@lost not installed in Codex")" = "None None" ]
+	run "$SYNC" check shared
+	[[ "$output" != *"eng setup"* ]]
 }
 
 @test "removes the Codex link of a skill removed from engramma" {
@@ -561,6 +595,7 @@ EOF2
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"shared AGENTS.md"*"out of date with the shared rules"* ]]
+	[ "$(PATH="$TEST_ROOT/bin:$PATH" solution "out of date with the shared rules")" = "sync eng sync shared" ]
 	[ "$(cat "$HOME/.codex/AGENTS.md")" = '@BOOST.md' ]
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
@@ -731,8 +766,8 @@ EOF2
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"claude mcp add -s user code-review-graph -- ~/.local/share/mise/shims/code-review-graph serve --auto-watch"* ]]
-	[[ "$output" == *"codex mcp add code-review-graph -- "* ]]
+	[ "$(PATH="$TEST_ROOT/bin:$PATH" solution "MCP code-review-graph not registered in Claude Code")" = "sync eng sync shared" ]
+	[ "$(PATH="$TEST_ROOT/bin:$PATH" solution "MCP code-review-graph not registered in Codex")" = "sync eng sync shared" ]
 
 	echo '{"mcpServers": {"code-review-graph": {}}}' >"$HOME/.claude.json"
 	printf '[mcp_servers.code-review-graph]\n' >>"$HOME/.codex/config.toml"
@@ -790,6 +825,8 @@ json_value() {
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"enabledPlugins.a@m ← engramma, to apply"* ]]
 	[[ "$output" == *"enabledPlugins.b@m -> engramma, to adopt"* ]]
+	[ "$(solution "enabledPlugins.a@m")" = "sync eng sync shared" ]
+	[ "$(solution "enabledPlugins.b@m")" = "sync eng sync shared" ]
 
 	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
@@ -822,7 +859,10 @@ json_value() {
 	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"theme: conflict, changed on both sides"* ]]
-	[[ "$output" == *"eng setup in an interactive terminal: resolve the conflicts in claude/settings.json"* ]]
+	[ "$(solution "theme: conflict")" = "None eng sync shared in an interactive terminal: choose a version for each conflict in claude/settings.json" ]
+	# Two versions of one key are not two versions of a file.
+	run "$SYNC" conflicts shared
+	[[ "$output" == *"No conflicts in shared"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
 	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"blue"' ]
 }
@@ -835,6 +875,7 @@ json_value() {
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"is still a symlink"* ]]
+	[ "$(solution "is still a symlink")" = "sync eng sync shared" ]
 
 	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
@@ -851,12 +892,12 @@ json_value() {
 	"$SYNC" setup --yes >/dev/null
 	echo '{"theme": "dark", "enabledPlugins": {"new@m": true}}' >"$SHARED/claude/settings.json"
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"settings brought from engramma to this computer: enabledPlugins.new@m"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["enabledPlugins"]')" = '{"new@m": true}' ]
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[[ "$output" != *"settings"* ]]
 }
 
@@ -889,7 +930,7 @@ json_value() {
 	[[ "$output" != *"local -> engramma"* ]]
 	[ "$(cat "$SHARED/claude/settings.json")" = '{"theme": "dark"}' ]
 
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"settings merge failed"* ]]
 	[[ "$output" != *"settings changed on this computer copied"* ]]
@@ -1040,7 +1081,7 @@ EOF2
 
 	# A change made here reaches engramma without dropping the hooks of the other computers.
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["theme"] = "light"; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"light"' ]
 	grep -q tool-agent-state "$SHARED/claude/settings.json"
@@ -1092,6 +1133,7 @@ EOF2
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"integration tool off on this computer, still linked in ~/.config/tool/config.toml"* ]]
+	[ "$(solution "integration tool off on this computer")" = "sync eng sync shared" ]
 
 	run "$SYNC" setup --yes
 	[ ! -L "$XDG_CONFIG_HOME/tool/config.toml" ]
@@ -1160,7 +1202,7 @@ EOF2
 
 	# A folder added here and a rule changed here: the rule goes to engramma, the folder does not.
 	"$PYTHON" -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d["permissions"]["additionalDirectories"].append("/tmp/here"); d["permissions"]["allow"] = ["Bash(ls:*)", "Bash(pwd)"]; json.dump(d, open(p, "w"))' "$ENGRAMMA_CLAUDE_HOME/settings.json"
-	run "$SYNC" session-start
+	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[ "$(json_value "$SHARED/claude/settings.json" '["permissions"]')" = '{"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)", "Bash(pwd)"]}' ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$here\", \"/tmp/here\"]" ]
 }
@@ -1206,6 +1248,10 @@ startup_timeout_sec = 17
 command = "$shim"
 CONFIG
 	cp "$file" "$file.before"
+	"$SYNC" setup --agents codex --dry-run >/dev/null
+	echo codex >"$SHARED/requires.txt"
+	[ "$(solution "depend on project mise trust")" = "sync eng sync shared" ]
+	rm "$SHARED/requires.txt"
 	run "$SYNC" setup --agents codex --dry-run
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Would register the direct"* ]]

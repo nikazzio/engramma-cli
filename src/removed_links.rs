@@ -121,14 +121,20 @@ pub(crate) fn check(dir: &Path, audit: &mut crate::workspace_checks::Audit) -> R
     } in list(dir)?
     {
         let path = config::short(&link);
-        let message = if committed {
-            format!(
-                "{source}: removed from engramma, {path} points to nothing (eng setup keeps the last version)"
-            )
+        if committed {
+            audit.sync_solves(
+                None,
+                format!("{source}: removed from engramma, {path} points to nothing"),
+            );
         } else {
-            format!("{source}: deleted in engramma but not committed, {path} points to nothing")
-        };
-        audit.notice(None, Status::Problem, message);
+            audit.notice(
+                None,
+                Status::Problem,
+                format!(
+                    "{source}: deleted in engramma but not committed, {path} points to nothing"
+                ),
+            );
+        }
     }
     Ok(())
 }
@@ -179,7 +185,7 @@ pub(crate) fn report_to(
             }
         } else {
             emit(&format!(
-                "{source}: removed from engramma and its last version could not be restored in {path}. Retry with eng setup."
+                "{source}: removed from engramma and its last version could not be restored in {path}. Retry with eng sync shared."
             ));
         }
     }

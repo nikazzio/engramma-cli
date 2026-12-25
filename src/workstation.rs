@@ -77,16 +77,14 @@ impl<'a> Arguments<'a> {
                         {
                             options.integrations = Some(value)
                         }
-                        "--session-start"
-                            if matches!(value, "manual" | "off" | "check" | "update") =>
-                        {
+                        "--session-start" if matches!(value, "off" | "check" | "update") => {
                             options.session = Some(value)
                         }
                         _ => {
                             return Err(Error::usage(
                                 "setup",
                                 if word == "--session-start" {
-                                    "--session-start needs manual, off, check or update".into()
+                                    "--session-start needs off, check or update".into()
                                 } else {
                                     format!("Invalid value for {word}: {value}")
                                 },
@@ -853,12 +851,7 @@ fn execute(
     let stopped = || cancel.as_ref().is_some_and(Cancellation::stopped);
     if !stopped() && project_destinations::agent(&profile.agents, "claude") {
         let start = inspection.audit.items.len();
-        let setting = config.get("session_start");
-        session::inspect(
-            &mut inspection.audit,
-            &archive,
-            args.session.unwrap_or(&setting),
-        )?;
+        let mut setting = config.get("session_start");
         if let Some(value) = args.session {
             if args.dry {
                 inspection.audit.notice(
@@ -866,34 +859,21 @@ fn execute(
                     Status::Planned,
                     format!("would set session_start = {value}"),
                 );
+                setting = value.to_owned();
             } else {
-                let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
-                if matches!(value, "check" | "update") {
-                    fs::create_dir_all(&settings)?;
-                }
                 let message = Config::save_session(value, style)?;
                 inspection.audit.notice(None, Status::Done, message);
-                let actual = Config::load()?.get("session_start");
-                if actual != value {
+                setting = Config::load()?.get("session_start");
+                if setting != value {
                     inspection.audit.notice(
                         None,
                         Status::Warning,
-                        format!("This shell overrides session_start with {actual}"),
-                    );
-                }
-                if settings.is_dir() && session::change(&actual)? && actual != "manual" {
-                    let action = if actual == "off" { "removed" } else { "added" };
-                    inspection.audit.notice(
-                        None,
-                        Status::Done,
-                        format!(
-                            "{action} the session-start hook in {} (session_start = {actual})",
-                            config::short(&settings.join("settings.json"))
-                        ),
+                        format!("This shell overrides session_start with {setting}"),
                     );
                 }
             }
         }
+        session::inspect(&mut inspection.audit, &archive, &setting)?;
         inspection.audit.mark_area(start, "claude code");
         for item in &mut inspection.audit.items[start..] {
             item.section = Some("session start");
@@ -919,15 +899,8 @@ fn execute(
         .iter()
         .flat_map(|audit| &audit.items)
         .any(|item| item.status == Status::Problem);
-    if !args.dry
-        && !stopped()
-        && args.session.is_none()
-        && project_destinations::agent(&profile.agents, "claude")
-    {
-        session::apply(&config.get("session_start"), style)?;
-    }
     if failed && linked {
-        eprintln!("archive linked, configuration to complete. Try again with: eng setup");
+        eprintln!("archive linked, configuration to complete. Try again with: eng sync shared");
     }
     crate::report::summary_details(&audits, style, verbose, width, &mut log);
     crate::report::summary_outcome(
@@ -1128,7 +1101,7 @@ pub(crate) fn inspect(
                     None,
                     Status::Problem,
                     format!(
-                        "{source}: settings merge failed ({}). Try again with eng setup",
+                        "{source}: settings merge failed ({}). Solve the cause, then run eng sync shared",
                         error.message
                     ),
                 );
@@ -1137,71 +1110,55 @@ pub(crate) fn inspect(
                 for event in events {
                     adopted |= event.kind == Kind::Adopted;
                     if event.path.is_empty() && event.detail.starts_with("symlink → copy") {
-                        audit.notice(
-                            None,
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            if mode == Mode::Check {
-                            format!("{source} is still a symlink: Claude Code rewrites it and breaks it (eng setup switches to the 3-way merge)")
-                        } else { format!("{source}: {}", event.detail) },
-                        );
+                        match mode {
+                            Mode::Check => audit.sync_solves(
+                                None,
+                                format!("{source} is still a symlink: Claude Code rewrites it and breaks it"),
+                            ),
+                            Mode::Dry => audit.notice(
+                                None,
+                                Status::Planned,
+                                format!("{source}: {}", event.detail),
+                            ),
+                            Mode::Apply => audit.notice(
+                                None,
+                                Status::Done,
+                                format!("{source}: {}", event.detail),
+                            ),
+                        }
                         continue;
                     }
                     merge_ok &=
                         !matches!(event.kind, Kind::Conflict | Kind::Invalid | Kind::Blocked);
-                    let (status, message) = match event.kind {
-                        Kind::Applied => (
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            format!(
-                                "{source} {} ← engramma{}",
-                                event.path,
-                                if mode == Mode::Apply {
-                                    ""
-                                } else {
-                                    ", to apply"
-                                }
-                            ),
-                        ),
-                        Kind::Adopted => (
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            format!(
-                                "{source} {} → engramma{}",
-                                event.path,
-                                if mode == Mode::Apply {
-                                    ""
-                                } else {
-                                    ", to adopt"
-                                }
-                            ),
-                        ),
-                        Kind::Conflict => (
-                            Status::Problem,
-                            format!("{source} {}: conflict, changed on both sides", event.path),
-                        ),
+                    let (change, pending) = match event.kind {
+                        Kind::Applied => ("← engramma", "to apply"),
+                        Kind::Adopted => ("→ engramma", "to adopt"),
+                        Kind::Conflict => {
+                            audit.notice(
+                                None,
+                                Status::Problem,
+                                format!("{source} {}: conflict, changed on both sides", event.path),
+                            );
+                            // A sync asks only in a terminal, so it does not solve this alone.
+                            audit.suggest(format!("eng sync shared in an interactive terminal: choose a version for each conflict in {source}"));
+                            continue;
+                        }
                         Kind::Invalid | Kind::Blocked => {
-                            (Status::Problem, format!("{source}: {}", event.detail))
+                            audit.notice(
+                                None,
+                                Status::Problem,
+                                format!("{source}: {}", event.detail),
+                            );
+                            continue;
                         }
                     };
-                    audit.notice(None, status, message);
-                    if event.kind == Kind::Conflict {
-                        audit.suggest(format!("eng setup in an interactive terminal: resolve the conflicts in {source}"));
+                    let message = format!("{source} {} {change}", event.path);
+                    match mode {
+                        Mode::Check => audit.sync_solves(None, format!("{message}, {pending}")),
+                        Mode::Dry => {
+                            audit.notice(None, Status::Planned, format!("{message}, {pending}"));
+                        }
+                        Mode::Apply => audit.notice(None, Status::Done, message),
                     }
                 }
             }

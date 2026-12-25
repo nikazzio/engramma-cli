@@ -82,10 +82,10 @@ List active tools in `shared/integrations.txt`, one per line: `<name> [hooks=<te
 |---|---|
 | `boost` | Tool, Claude hooks, and Codex boost instructions |
 | `caveman` | Claude plugin and Codex installation |
-| `code-review-graph` | Tool and MCP registration for Claude and Codex, which `eng setup` adds when missing |
+| `code-review-graph` | Tool and MCP registration for Claude and Codex, which `eng sync shared` adds when missing |
 | `repomix` | Claude plugin and Codex skill |
 
-For Codex, `eng setup` registers the direct Code Review Graph executable. If a registration uses the mise shim, setup replaces the command and keeps the arguments and other server settings. Project trust stays unchanged. After a tool upgrade, check the registered path if the executable moved.
+For Codex, `eng sync shared` registers the direct Code Review Graph executable. If a registration uses the mise shim, sync replaces the command and keeps the arguments and other server settings. Project trust stays unchanged. After a tool upgrade, check the registered path if the executable moved.
 
 For an active local integration, `eng check shared` starts the recognized executable with its configured `serve` arguments in a temporary directory and checks MCP initialization. The probe waits up to 10 seconds by default. An integer `startup_timeout_sec` sets the limit between 1 and 30 seconds. The probe does not load project settings or reproduce Codex environment overrides. It skips disabled servers, remote servers and custom commands.
 
@@ -106,7 +106,7 @@ eng setup --integrations boost      # only boost here
 eng setup --integrations all        # back to every integration
 ```
 
-On a computer where an integration is off, its files in `links.txt` are not linked, and the merge of the Claude settings leaves its hooks out: they stay in the archive for the other computers, and changes made here never remove them. Turning an integration off replaces its links with independent copies and removes its hooks from this computer at the next merge. `eng setup` does the same for a file the archive marks later for an integration already off here, and `eng check` reports it. The guided setup asks the same question for an archive already on the computer.
+On a computer where an integration is off, its files in `links.txt` are not linked, and the merge of the Claude settings leaves its hooks out: they stay in the archive for the other computers, and changes made here never remove them. Turning an integration off replaces its links with independent copies and removes its hooks from this computer at the next merge. `eng sync shared` does the same for a file the archive marks later for an integration already off here, and `eng check` reports it. The guided setup asks the same question for an archive already on the computer.
 
 ## Optional project notes plugin
 

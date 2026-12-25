@@ -45,17 +45,16 @@ Engramma can add a Claude Code hook that runs `eng session-start` each time a se
 
 | Value | What the hook does |
 |---|---|
+| `off` | The default. There is no Engramma hook on this computer: setup and `eng sync` remove one they find. |
 | `check` | Fetches the archive and reports new commits on the remote, files not saved and commits not pushed. It changes no file: run `eng sync` to receive the commits. |
 | `update` | Reports the same, then fast-forwards the archive and merges the shared settings. It never pushes, and it gives up after 8 seconds without a reply from the remote. |
-| `off` | Nothing: Engramma removes the hook. |
-| `manual` | The default. Engramma neither adds nor removes the hook. A hook added by hand works as `update`. |
 
 Setup asks for the value and proposes `check`. To choose it directly:
 
 ```bash
 eng config set session_start check   # add the hook on this computer
 eng config set session_start off     # remove it
-eng config unset session_start       # back to manual: the hook stays as it is
+eng config unset session_start       # back to off
 eng setup --session-start update     # choose it during setup
 ```
 
@@ -66,13 +65,12 @@ The new value takes effect at once. Engramma changes only its own entry in `~/.c
 The hook never travels through the archive. The merge of the Claude settings leaves it out in both directions, so a hook added on one computer never reaches the others, and removing it here changes nothing elsewhere.
 
 - A new computer has no hook until it chooses a value.
-- A computer that received the hook from the archive before this setting existed keeps it, with `session_start = manual`. It works as before.
 - A hook still written in the archive copy of the Claude settings reaches no computer. `eng check` points it out: delete it from that file and run `eng save shared`.
-- When `~/.claude/settings.json` is linked to the archive instead of merged, its hooks are shared by every computer that links it. `manual` keeps working; the other values need the `merge` mode in `shared/links.txt`.
+- When `~/.claude/settings.json` is linked to the archive instead of merged, its hooks are shared by every computer that links it, so Engramma never adds or removes the hook there. `check` and `update` need the `merge` mode in `shared/links.txt`.
 
 ### Check and remove
 
-The header of `eng check` shows the value and whether the hook is in place, for example `session start check (hook on)`. `eng check` reports a hook that does not match the value, such as one removed by hand, and `eng setup` puts it back in line. A settings file that is not valid JSON is reported and left untouched.
+The header of `eng check` shows the value and whether the hook is in place, for example `session start check (hook on)`. `eng check` reports a hook that does not match the value, such as one removed by hand, and `eng sync shared` puts it back in line. The plan of a sync or a setup shows the hook it would add or remove. A settings file that is not valid JSON is reported and left untouched.
 
 `eng detach all` and `eng detach all --uninstall` remove the hook, because the command it calls is removed too. After a new setup, the hook comes back according to `session_start`.
 
@@ -102,7 +100,7 @@ eng status --short 2>/dev/null
 
 ## Merged settings
 
-Use `merge` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, the values are preserved and interactive setup asks which to keep.
+Use `merge` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, the values are preserved and `eng sync shared` in a terminal asks which to keep. `eng conflicts shared` covers linked files with two versions, not single settings.
 
 `permissions.additionalDirectories` of the Claude Code settings holds folders of one computer's disk, so the merge never moves it: each side keeps its own. The session-start hook of Engramma belongs to each computer in the same way, see [Update at Claude session start](#update-at-claude-session-start). Setup adds the archive folder of the computer there, because the workspace notes are links into the archive and Claude Code reads a linked file without asking only when its real location is allowed too.
 

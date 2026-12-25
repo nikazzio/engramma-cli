@@ -169,3 +169,38 @@ json() {
 	run "$SYNC" check --local
 	[ "$status" -eq 0 ]
 }
+
+# Findings of a check with their solution, one per line.
+findings() {
+	bash -c '"$SYNC" check "$@" --local --json 2>/dev/null' _ "$@" |
+		"$PYTHON" -c 'import json,sys; [print(r["solved_by"], "|", r["suggestion"], "|", r["message"]) for r in json.load(sys.stdin)["results"] if r["status"] in ("problem", "planned")]'
+}
+
+@test "everything that check gives to sync is solved by the sync it names" {
+	"$SYNC" sync --yes >/dev/null
+	local broken
+	broken() {
+		rm "$HOME/.claude/CLAUDE.md" "$HOME/.claude/skills/review" "$HOME/.local/bin/eng" "$WORKSPACE/docs" "$WORKSPACE/alpha/CLAUDE.local.md"
+		echo '{"theme": "light"}' >"$HOME/.claude/settings.json"
+		"$SYNC" config set session_start check >/dev/null
+		echo '{"theme": "light"}' >"$HOME/.claude/settings.json"
+	}
+	broken
+	run findings
+	[ "$(grep -c '^sync |' <<<"$output")" -ge 6 ]
+	[[ "$output" == *"eng sync shared"* && "$output" == *"eng sync demo"* && "$output" != *"eng setup"* ]]
+
+	# The complete sync solves all of them.
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[ -z "$(findings)" ]
+
+	# Each part solves its own.
+	"$SYNC" config set session_start off >/dev/null
+	broken
+	"$SYNC" sync shared --yes >/dev/null
+	run findings
+	[[ "$output" == *"eng sync demo"* && "$output" != *"eng sync shared"* ]]
+	"$SYNC" sync demo --yes >/dev/null
+	[ -z "$(findings)" ]
+}

@@ -746,12 +746,10 @@ pub(crate) fn release_integration(
             || "agent disabled on this computer".to_owned(),
             |name| format!("integration {name} off on this computer"),
         );
-        audit.notice(
+        audit.sync_solves(
             None,
-            Status::Problem,
             format!("{label}: {reason}, still linked in {}", config::short(file)),
         );
-        audit.suggest("eng setup keeps an independent copy");
     } else {
         detacher.link(file, label, Some(source), None)?;
         audit.items.extend(detacher.audit.items);

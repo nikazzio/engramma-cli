@@ -144,7 +144,9 @@ STOP
 	run "$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"theme: conflict"* ]]
-	cmp "$settings" "$TEST_ROOT/settings-before"
+	# The conflict stays as it was, and only the hook this computer did not ask for goes.
+	grep -q '"light"' "$settings"
+	! grep -q session-start "$settings"
 	cp "$settings" "$config/claude/settings.json"
 	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]

@@ -99,13 +99,13 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
     }
     if !conflicts.is_empty() {
         println!(
-            "engramma: settings changed both here and in engramma ({}): the user must run eng setup in a terminal to choose.",
+            "engramma: settings changed both here and in engramma ({}): the user must run eng sync shared in a terminal to choose.",
             conflicts.join(",")
         );
     }
     if !failed.is_empty() {
         println!(
-            "engramma: settings merge failed ({}). Retry with eng setup.",
+            "engramma: settings merge failed ({}). Retry with eng sync shared.",
             failed.join(",")
         );
     }
@@ -113,15 +113,17 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
 }
 
 pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
+    let setting = config.get("session_start");
+    if setting == "off" {
+        return Ok(());
+    }
     let _locked = archive::lock(dir)?;
     let profile = ComputerProfile::load(dir, config, style)?;
-    let setting = config.get("session_start");
-    if setting == "off"
-        || profile
-            .agents
-            .selected
-            .as_ref()
-            .is_some_and(|agents| !agents.split(',').any(|agent| agent == "claude"))
+    if profile
+        .agents
+        .selected
+        .as_ref()
+        .is_some_and(|agents| !agents.split(',').any(|agent| agent == "claude"))
     {
         return Ok(());
     }

@@ -34,7 +34,7 @@ courier = false                # optional animated archive delivery indicator
 prune = ask                    # ask or never, for finished branches
 fetch_timeout = 20             # seconds to wait for the archive remote
 default_agents = archive       # agents without a choice on this computer
-session_start = manual         # Claude Code hook: manual, off, check or update
+session_start = off            # Claude Code hook: off, check or update
 workspaces_root = ~/workspace  # where workspace directories are created
 logs_keep = 20                 # run logs kept
 context_budget_bytes = 32768   # warning threshold for combined agent instructions
@@ -54,7 +54,7 @@ context_budget_bytes = 32768   # warning threshold for combined agent instructio
 | `prune` | `ask` | `ask`, `never` | `ask`: at the end of a workspace, sync asks whether to delete the finished branches. `never`: it only lists them; `eng sync --prune` still deletes them. |
 | `fetch_timeout` | `20` | seconds, from 1 | How long to wait for the archive remote. At the start of a Claude session the wait is at most 8 seconds. |
 | `default_agents` | `archive` | `archive`, `none`, or `claude`, `codex`, `copilot` separated by commas | Agents of a computer without its own choice (`eng setup --agents`), proposed by setup too. `archive` uses `shared/agents-defaults.txt`. Claude memory sync follows the archive defaults when Claude is in the list. |
-| `session_start` | `manual` | `manual`, `off`, `check`, `update` | The Claude Code hook that runs when a session starts or resumes on this computer. `check` fetches the archive and tells Claude what is new or unsaved, without changing files. `update` also fast-forwards the archive and merges the shared settings. `off` removes the hook. `manual` leaves the hook as it is, and a hook added by hand works as `update`. `eng config set` adds or removes the hook at once. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start). |
+| `session_start` | `off` | `off`, `check`, `update` | The Claude Code hook that runs when a session starts or resumes on this computer. `check` fetches the archive and tells Claude what is new or unsaved, without changing files. `update` also fast-forwards the archive and merges the shared settings. `off` means no hook, and removes an existing one. `eng config set` and `eng config unset` add or remove the hook at once. See [Update at Claude session start](multi-computer.md#update-at-claude-session-start). |
 | `workspaces_root` | `~/workspace` | an absolute path or one starting with `~/` | Directory under which workspaces are created. `eng new <ws> <directory>` takes a path relative to it. |
 | `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |
 | `context_budget_bytes` | `32768` | bytes, from 1 | Warning threshold in `eng check` for combined shared, workspace, and repository instructions per enabled agent, imported files included (Codex uses `project_doc_max_bytes` from `~/.codex/config.toml`). |

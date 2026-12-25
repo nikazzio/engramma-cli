@@ -199,7 +199,7 @@ pub(crate) fn claude_settings(
             }
         }
         Ok(true) if audit.mode == Mode::Dry => audit.notice(None, Status::Planned, format!("archive folder → Claude Code permissions.additionalDirectories ({})", config::short(archive))),
-        Ok(true) => audit.notice(None, Status::Problem, "Claude Code asks before reading the workspace notes: the archive folder is not in permissions.additionalDirectories"),
+        Ok(true) => audit.sync_solves(None, "Claude Code asks before reading the workspace notes: the archive folder is not in permissions.additionalDirectories"),
         Err(_) => audit.notice(None, Status::Problem, format!("cannot add the archive folder to {}", config::short(&file))),
     }
     Ok(())

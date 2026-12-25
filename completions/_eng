@@ -72,7 +72,7 @@ case $words[CURRENT-1] in
 	--limit) _message 'maximum number of matches'; return ;;
 	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;
-	--session-start) compadd manual off check update; return ;;
+	--session-start) compadd off check update; return ;;
 	--integrations) compadd all none ${(f)"$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/shared/integrations.txt" 2>/dev/null)"}; return ;;
 	-j | --jobs) _message 'number of repos at once'; return ;;
 	--color) compadd auto always never; return ;;

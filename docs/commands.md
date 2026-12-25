@@ -56,7 +56,7 @@ Check reports uncommitted files, stashes, and work that appears local according 
 | `eng repair <ws> <repo> [-n]` | Point a checkout at the address registered in the archive, after verifying that both hold the same project. Files, branches and commits stay as they are. |
 | `eng sync shared` | The same steps for the shared settings alone: linked files, agent settings, plugins, skills, commands and shared programs. |
 | `eng sync tools` | Receive the archive and install every missing program, without touching repositories and settings. |
-| `eng session-start` | Run the configured Claude Code session action. In `check` mode it reports incoming commits. In `update` mode it attempts a fast-forward. |
+| `eng session-start` | Run the configured Claude Code session action. With `off` it does nothing. In `check` mode it reports incoming commits. In `update` mode it attempts a fast-forward. |
 | `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-data`. |
 | `eng setup` | Connect an archive and choose agents, memory and integrations. In a terminal it asks one question at a time, starting from your current choices, and shows the plan before applying it. |
 | `eng setup --agents claude` | Set the options directly. Shows the plan and asks. |
@@ -104,7 +104,7 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | Init, new, add | None | Archive or manifest | Init creates the first commit |
 | Uninstall | None | Independent project copies and removal of unchanged, recorded workstation files and command links | None |
 | Detach | None | Independent copies and, on successful `all`, selection and command removal | None |
-| Session start | Archive fetch | With `update` or `manual`, archive fast-forward and settings merge; with `check`, none | None |
+| Session start | Archive fetch | With `update`, archive fast-forward and settings merge; with `check` or `off`, none | None |
 | Install step of a sync | Downloads through mise | Installed programs | None |
 
 ## Options
@@ -122,7 +122,7 @@ Commands that change many things at once, `sync`, `setup` and `detach`, show a p
 | `--uninstall` | Detach all | Remove unchanged files recorded by Engramma during installation. |
 | `--agents <list>` | Setup | Choose comma-separated agents or `none`. |
 | <code>--claude-memory on&#124;off</code> | Setup | Enable or disable Claude memory sync. Select Claude to enable it. |
-| `--session-start <mode>` | Setup | Save `session_start` for this computer (`manual`, `off`, `check` or `update`) and add or remove the Claude Code hook to match. Claude must be among the agents. |
+| `--session-start <mode>` | Setup | Save `session_start` for this computer (`off`, `check` or `update`) and add or remove the Claude Code hook to match. Claude must be among the agents. |
 | `--integrations <list>` | Setup | Integrations of the archive active on this computer, comma-separated, `all` or `none`. |
 | `-v`, `--verbose` | Check, sync, setup, detach, status | Show full details and successful checks. |
 | `--repo <folder>` | Check or sync of one named workspace | Use only this registered repository. Use separately from `--select` and `--path`. |

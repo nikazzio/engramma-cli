@@ -47,8 +47,26 @@ pub(crate) fn claude(
         for (name, entry) in markets {
             if !registered.contains(name) {
                 match audit.mode {
-                    Mode::Dry => audit.notice(None, Status::Planned, format!("marketplace {name}: would register it in Claude Code")),
-                    Mode::Check => audit.notice(None, Status::Problem, format!("marketplace {name} declared in settings.json but not registered in Claude Code (eng setup registers it)")),
+                    Mode::Dry => audit.notice(
+                        None,
+                        Status::Planned,
+                        format!("marketplace {name}: would register it in Claude Code"),
+                    ),
+                    Mode::Check => {
+                        let message = format!(
+                            "marketplace {name} declared in settings.json but not registered in Claude Code"
+                        );
+                        if marketplace_source(entry).is_some() {
+                            audit.sync_solves(None, message);
+                        } else {
+                            failed.insert(name.as_str());
+                            audit.notice(
+                                None,
+                                Status::Problem,
+                                format!("{message}: its source has no address"),
+                            );
+                        }
+                    }
                     Mode::Apply => {
                         if add_claude(audit, archive, profile, file, name, entry)? {
                             registered.insert(name.clone());
@@ -105,24 +123,26 @@ pub(crate) fn claude(
                 audit.notice(None, Status::Fine, plugin);
             }
         } else {
+            let market = plugin
+                .split_once('@')
+                .map_or(plugin.as_str(), |(_, market)| market);
+            let installable = !failed.contains(market) && !plugin.starts_with('-');
             match audit.mode {
                 Mode::Dry => audit.notice(
                     None,
                     Status::Planned,
                     format!("claude plugin install {plugin}"),
                 ),
-                Mode::Check => audit.notice(
-                    None,
-                    Status::Problem,
-                    format!(
-                        "{plugin}: enabled in settings.json, not installed (eng setup installs it)"
-                    ),
-                ),
+                Mode::Check => {
+                    let message = format!("{plugin}: enabled in settings.json, not installed");
+                    if installable {
+                        audit.sync_solves(None, message);
+                    } else {
+                        audit.notice(None, Status::Problem, message);
+                    }
+                }
                 Mode::Apply => {
-                    let market = plugin
-                        .split_once('@')
-                        .map_or(plugin.as_str(), |(_, market)| market);
-                    if !failed.contains(market) && !plugin.starts_with('-') {
+                    if installable {
                         action(
                             audit,
                             "300",
@@ -140,6 +160,17 @@ pub(crate) fn claude(
     Ok(())
 }
 
+/// Address to register a marketplace from. Without one a sync cannot add it.
+fn marketplace_source(entry: &Value) -> Option<&str> {
+    let source = entry.get("source")?;
+    ["url", "repo", "path"].into_iter().find_map(|key| {
+        source
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty() && !value.starts_with('-'))
+    })
+}
+
 fn add_claude(
     audit: &mut Audit,
     archive: &Path,
@@ -148,15 +179,7 @@ fn add_claude(
     name: &str,
     entry: &Value,
 ) -> Result<bool> {
-    let source = entry.get("source").and_then(|source| {
-        ["url", "repo", "path"].into_iter().find_map(|key| {
-            source
-                .get(key)
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty() && !value.starts_with('-'))
-        })
-    });
-    let Some(source) = source else {
+    let Some(source) = marketplace_source(entry) else {
         return Ok(true);
     };
     let actual = file.canonicalize()?;
@@ -271,6 +294,7 @@ pub(crate) fn codex(
         audit.notice(None, Status::Warning, "Codex plugins not checked: incomplete response or timeout (15s) (nothing installed or reinstalled)");
     }
     let mut touched = BTreeSet::new();
+    let mut unavailable = BTreeSet::new();
     for (kind, name, source, hint) in entries {
         if kind == "plugin" {
             let Some((markets, plugins)) = &state else {
@@ -278,15 +302,22 @@ pub(crate) fn codex(
             };
             let market = name.split_once('@').map_or(name, |(_, market)| market);
             if !markets.contains(market) && touched.insert(market) {
+                let addable = !source.is_empty() && !source.starts_with('-');
                 match audit.mode {
                     Mode::Check => {
-                        audit.notice(
-                            None,
-                            Status::Problem,
-                            format!(
-                                "marketplace {market} not registered in Codex (eng setup adds it)"
-                            ),
-                        );
+                        let message = format!("marketplace {market} not registered in Codex");
+                        if addable {
+                            audit.sync_solves(None, message);
+                        } else {
+                            unavailable.insert(market);
+                            audit.notice(
+                                None,
+                                Status::Problem,
+                                format!(
+                                    "{message}: shared/codex/plugins.txt has no address for it"
+                                ),
+                            );
+                        }
                         continue;
                     }
                     Mode::Dry => audit.notice(
@@ -295,8 +326,7 @@ pub(crate) fn codex(
                         format!("codex plugin marketplace add {source}"),
                     ),
                     Mode::Apply => {
-                        if source.is_empty()
-                            || source.starts_with('-')
+                        if !addable
                             || !action(
                                 audit,
                                 "180",
@@ -314,11 +344,14 @@ pub(crate) fn codex(
                 audit.notice(None, Status::Fine, name);
             } else {
                 match audit.mode {
-                    Mode::Check => audit.notice(
-                        None,
-                        Status::Problem,
-                        format!("{name} not installed in Codex (eng setup installs it)"),
-                    ),
+                    Mode::Check => {
+                        let message = format!("{name} not installed in Codex");
+                        if unavailable.contains(market) || name.starts_with('-') {
+                            audit.notice(None, Status::Problem, message);
+                        } else {
+                            audit.sync_solves(None, message);
+                        }
+                    }
                     Mode::Dry => {
                         audit.notice(None, Status::Planned, format!("codex plugin add {name}"))
                     }

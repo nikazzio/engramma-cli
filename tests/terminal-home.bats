@@ -99,7 +99,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Reset to default (auto)"*"theme = auto"* ]]
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
-	run_in_terminal 110 '/session\t\033[B\033[B\n\033[D\033\033' 'timeout 6 "$SYNC" app settings'
+	run_in_terminal 110 '/session\t\033[B\n\033[D\033\033' 'timeout 6 "$SYNC" app settings'
 	[ "$status" -eq 0 ]
 	run "$SYNC" config get session_start
 	[ "$output" = check ]

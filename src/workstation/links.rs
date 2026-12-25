@@ -60,9 +60,8 @@ pub(super) fn command_links(
             } else {
                 let previous = config::short(&old);
                 match audit.mode {
-                    Mode::Check => audit.notice(
+                    Mode::Check => audit.sync_solves(
                         None,
-                        Status::Problem,
                         format!("{label}: points to {previous}, which no longer exists"),
                     ),
                     Mode::Dry => audit.notice(
@@ -122,7 +121,7 @@ pub(super) fn command_links(
                     config::short(&old)
                 );
                 match audit.mode {
-                    Mode::Check => audit.notice(None, Status::Problem, message),
+                    Mode::Check => audit.sync_solves(None, message),
                     Mode::Dry => audit.notice(
                         None,
                         Status::Planned,
