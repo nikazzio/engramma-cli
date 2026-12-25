@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.1.0-beta.10](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.9...v0.1.0-beta.10) (2026-12-25)
+
+
+### ✨ Features
+
+* compare with the remotes in check and confirm the sync plan ([45e3abb](https://github.com/nikazzio/engramma-cli/commit/45e3abbd5114735a3e370522950cc555d61f93d1))
+* give every command the same rules and simplify settings ([c158a9e](https://github.com/nikazzio/engramma-cli/commit/c158a9ede83c2153479540ed45ec69aad3dffc36))
+* give the app and the CLI the same operations and one screen structure ([7a00479](https://github.com/nikazzio/engramma-cli/commit/7a0047976adaecac44efbe8847767c4effa999f6))
+* install programs with sync and simplify check, sync and menus ([3cf3a67](https://github.com/nikazzio/engramma-cli/commit/3cf3a67684c0fa561a901b642caa82dfe548545f))
+* install the programs of mise with sync and report them in check ([a468428](https://github.com/nikazzio/engramma-cli/commit/a4684281f1508c4436d5474b5fb65bda6bfd1ba6))
+* rebuild the terminal app and align every command ([ed83117](https://github.com/nikazzio/engramma-cli/commit/ed8311769d3c33c8489187e51d82be96913d345a))
+* rebuild the terminal app around one tree, archive review and scoped sync ([d3d855b](https://github.com/nikazzio/engramma-cli/commit/d3d855ba146dd4ffd4e736764fa47b6110e8dd1a))
+* separate saving from sending and rebuild check results in the terminal app ([52cc945](https://github.com/nikazzio/engramma-cli/commit/52cc9451133b8e2ed18c6aeff8715222c0ae36b9))
+* share one report across check, sync results and run history ([851985f](https://github.com/nikazzio/engramma-cli/commit/851985fa875ba916cda41f0727b8191d6b81642e))
+* unify terminal workflows and sync reporting ([d42562b](https://github.com/nikazzio/engramma-cli/commit/d42562b7b6f66eb9d827455a500280a6419b0af9))
+
+
+### 🐛 Bug Fixes
+
+* apply the sync checks to eng repair and report a separate push address ([7c93666](https://github.com/nikazzio/engramma-cli/commit/7c93666c9db534c8784d3a053ae362fb193a5b58))
+* ask again in setup when receiving changes the approved plan ([3afa283](https://github.com/nikazzio/engramma-cli/commit/3afa283a61bca974a3570f2db98eb3a6c8f52e2a))
+* ask again when the archive changes after the global plan ([0dadf22](https://github.com/nikazzio/engramma-cli/commit/0dadf2201082e19ec9f99b4546e561c16fa74d7d))
+* keep CLI output inline and unify terminal app navigation and themes ([a1e9e6c](https://github.com/nikazzio/engramma-cli/commit/a1e9e6c1d16ee8f102d97dcae810e3c87955453c))
+* keep settings choices visible in short terminals ([57f7523](https://github.com/nikazzio/engramma-cli/commit/57f7523c545424d7b4fa33b40c104710dedc4102))
+* let the agent plugin write without reading the help text ([5c76773](https://github.com/nikazzio/engramma-cli/commit/5c76773aad20743000739e9fcbc2e5289f665267))
+* move a global link when its destination changes ([9f9ed76](https://github.com/nikazzio/engramma-cli/commit/9f9ed761a42c51ca9ff7e80f4b19a88fbe199025))
+* neutralize control characters in a command to copy ([3b9a079](https://github.com/nikazzio/engramma-cli/commit/3b9a079ee11d6b0977840d511b00d554650aac26))
+* offer to copy only commands that run and keep them whole ([3a1a852](https://github.com/nikazzio/engramma-cli/commit/3a1a852e1d9a0ccb74d5d069427f985f138f456e))
+* preserve edits made while reviewing conflicting files ([4d2cf3b](https://github.com/nikazzio/engramma-cli/commit/4d2cf3b747c8d44d1aa96a03ba0494fc263e22e4))
+* preserve reviewed sync scope and push destination ([070c546](https://github.com/nikazzio/engramma-cli/commit/070c5467f422ab02d010f55a42904e0e0dbd9061))
+* protect private diagnostics and distinguish workspaces from system sections ([bbabcdc](https://github.com/nikazzio/engramma-cli/commit/bbabcdcbbf5e50084c37777b0e24ef6ba9c71659))
+* report every interrupted global sync and read installed programs safely ([0c90502](https://github.com/nikazzio/engramma-cli/commit/0c90502345d0e92734241b0c13f8b3930252be54))
+* start Code Review Graph in Codex without the mise shim ([6728295](https://github.com/nikazzio/engramma-cli/commit/672829575faee0365dfedf05b4052b199388f29e))
+* stop every long step of a sync on Ctrl+C and keep its outcome ([637d7ad](https://github.com/nikazzio/engramma-cli/commit/637d7ad1fa41046f7054c7ed8925ba6b48af0779))
+* stop program installations at once and trust only the list of mise ([a8066af](https://github.com/nikazzio/engramma-cli/commit/a8066af06354dfbf2daf28b6dfef532efb1162dc))
+
+
+### ♻️ Refactoring
+
+* give findings a typed status instead of comparing strings ([2b11cc0](https://github.com/nikazzio/engramma-cli/commit/2b11cc06f560c440bddc19713d0227afefb935d8))
+* remove unused picker confirmations and separate archive review presentation ([0804df0](https://github.com/nikazzio/engramma-cli/commit/0804df02f604ff7298945624b3aeb2bf27d905e8))
+* separate check arguments, inspection, actions and reporting ([4893bc6](https://github.com/nikazzio/engramma-cli/commit/4893bc6867c425bdca3353188d5f3cf37b4ef8ba))
+* separate sync phases, checkout work, archive delivery and outcomes ([2fbfc88](https://github.com/nikazzio/engramma-cli/commit/2fbfc88651de31b7349af822f1434545ba17e3db))
+* separate workspace batches and completion from the sync coordinator ([fb3ffc2](https://github.com/nikazzio/engramma-cli/commit/fb3ffc2a80a8b4518c5b68566f70bbaf3ab4be69))
+* share typed commands between CLI dispatch and offline help ([e19ff0c](https://github.com/nikazzio/engramma-cli/commit/e19ff0cce411e4fa2309a8bbdff9f74179ae4dd2))
+* use one list and one confirmation in every interactive menu ([96f7391](https://github.com/nikazzio/engramma-cli/commit/96f73910b5145ae31217f488d7a48bef8b5a1ad6))
+
 ## [0.1.0-beta.9](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.8...v0.1.0-beta.9) (2026-12-22)
 
 ### Installer changes
