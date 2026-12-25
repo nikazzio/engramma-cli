@@ -10,7 +10,7 @@ use std::{
     process::{Child, Command, ExitStatus, Output, Stdio},
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -18,6 +18,37 @@ use std::{
 pub(crate) const SYNC_INTERRUPTED: &str = "Sync interrupted. No further changes will be started.";
 
 static SIGNAL: OnceLock<Arc<AtomicUsize>> = OnceLock::new();
+/// Operations that handle signals now. One can run inside another, and the
+/// signal belongs to all of them.
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
+/// Who handles signals, operations and screens together. Without anyone a signal
+/// has its default action and ends the process.
+pub(crate) struct Handling(());
+
+static HANDLING: AtomicUsize = AtomicUsize::new(0);
+
+impl Handling {
+    /// Set while the default action applies.
+    pub(crate) fn default_action() -> &'static Arc<AtomicBool> {
+        static DEFAULT: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+        DEFAULT.get_or_init(|| Arc::new(AtomicBool::new(HANDLING.load(Ordering::SeqCst) == 0)))
+    }
+
+    pub(crate) fn start() -> Self {
+        HANDLING.fetch_add(1, Ordering::SeqCst);
+        Self::default_action().store(false, Ordering::SeqCst);
+        Self(())
+    }
+}
+
+impl Drop for Handling {
+    fn drop(&mut self) {
+        if HANDLING.fetch_sub(1, Ordering::SeqCst) == 1 {
+            Self::default_action().store(true, Ordering::SeqCst);
+        }
+    }
+}
 
 pub(crate) fn interrupted() -> bool {
     SIGNAL
@@ -28,6 +59,7 @@ pub(crate) fn interrupted() -> bool {
 pub(crate) struct Cancellation {
     code: Arc<AtomicUsize>,
     registered: Vec<SigId>,
+    _handling: Handling,
 }
 
 impl Cancellation {
@@ -35,8 +67,11 @@ impl Cancellation {
         let mut signals = Self {
             code: SIGNAL.get_or_init(|| Arc::new(AtomicUsize::new(0))).clone(),
             registered: Vec::new(),
+            _handling: Handling::start(),
         };
-        signals.code.store(0, Ordering::Relaxed);
+        if ACTIVE.fetch_add(1, Ordering::SeqCst) == 0 {
+            signals.code.store(0, Ordering::Relaxed);
+        }
         for signal in [SIGHUP, SIGINT, SIGTERM] {
             signals.registered.push(signal_hook::flag::register_usize(
                 signal,
@@ -139,7 +174,9 @@ impl Drop for Cancellation {
         for registration in self.registered.drain(..) {
             signal_hook::low_level::unregister(registration);
         }
-        // The signal belonged to this operation, not to the next one.
-        self.code.store(0, Ordering::Relaxed);
+        // The signal belonged to this operation and to those around it, not to the next.
+        if ACTIVE.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.code.store(0, Ordering::Relaxed);
+        }
     }
 }

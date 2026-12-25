@@ -12,6 +12,18 @@ use std::collections::BTreeSet;
 pub(crate) struct SelectionState {
     filter: Option<String>,
     cursor: usize,
+    /// The filter is always open, so letters never need the slash.
+    typing: bool,
+}
+
+impl SelectionState {
+    pub(super) fn typing() -> Self {
+        Self {
+            filter: Some(String::new()),
+            typing: true,
+            ..Self::default()
+        }
+    }
 }
 
 /// Keeps one terminal open across consecutive choices.
@@ -64,7 +76,7 @@ pub(crate) fn choose_many(
     Ok(accepted.map(|_| marked.into_iter().collect()))
 }
 
-fn show(
+pub(super) fn show(
     terminal: &mut Terminal,
     (title, summary): (&str, &str),
     labels: &[String],
@@ -129,10 +141,10 @@ fn show(
         } else {
             "Enter Choose"
         };
-        let back = if state.filter.is_some() {
-            "Esc Clear filter"
-        } else {
-            "← Back · / Find"
+        let back = match &state.filter {
+            Some(filter) if state.typing && filter.is_empty() => "Type to find · Esc Back",
+            Some(_) => "Esc Clear filter",
+            None => "← Back · / Find",
         };
         let place = if matches.len() > page {
             format!(" · {} of {}", state.cursor + 1, matches.len())
@@ -171,8 +183,11 @@ fn show(
                             filter.pop();
                             true
                         }
+                        Key::Left | Key::Cancel if state.typing && filter.is_empty() => {
+                            return Ok(None);
+                        }
                         Key::Left | Key::Cancel | Key::Clear => {
-                            state.filter = None;
+                            state.filter = state.typing.then(String::new);
                             true
                         }
                         _ => false,

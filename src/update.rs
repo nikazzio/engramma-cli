@@ -85,6 +85,18 @@ fn releases() -> Result<BTreeMap<Version, String>> {
     Ok(versions)
 }
 
+/// Program file at the start of this process. An update moves the running one to
+/// the copy it keeps, where a second update must never work.
+static PROGRAM: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+pub(crate) fn remember_program() {
+    PROGRAM.get_or_init(running_program);
+}
+
+fn running_program() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.canonicalize().ok()
+}
+
 /// The installed program. It holds the lock that keeps another update out.
 pub(crate) struct Installation {
     root: PathBuf,
@@ -112,7 +124,11 @@ pub(crate) struct Updated {
 
 impl Installation {
     pub(crate) fn open(explicit: Option<&str>) -> Result<Self> {
-        let binary = std::env::current_exe()?.canonicalize()?;
+        let binary = PROGRAM
+            .get()
+            .cloned()
+            .flatten()
+            .ok_or_else(|| Error::fail("Cannot determine the installation directory"))?;
         let root = binary
             .ancestors()
             .skip(1)
@@ -128,6 +144,11 @@ impl Installation {
         }
         let guard = storage::lock(File::open(parent(&root)?)?, 0)
             .map_err(|_| Error::fail("Another update is running"))?;
+        if running_program().as_ref() != Some(&binary) {
+            return Err(Error::fail(
+                "Engramma was updated meanwhile. Close it and open it again",
+            ));
+        }
         Ok(Self {
             clone: root.join(".git").symlink_metadata().is_ok(),
             version: installed_version(&root)?,

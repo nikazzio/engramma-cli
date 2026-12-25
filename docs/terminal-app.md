@@ -20,11 +20,14 @@ Every screen has the same parts: a list on the left, its details on the right an
 | `r` | Scan local checkouts again |
 | `n` | Add a workspace |
 | `+` | Add a repository to the selected workspace |
+| `:` | List all commands |
 | `/` | Find a row, including repositories in closed workspaces |
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
 
 Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared settings and every workspace present, for both check and sync.
+
+Press `:` on the dashboard to list every command of the selected row and of the whole app, such as **Sync studio/catalog-api**, **Settings** or **Help**. Type to filter and press Enter to run one. It does the same as its button or shortcut, with the same confirmations. Esc clears the filter, then goes back to the same row. While you type in the filter of the tree, `:` is text.
 
 ## The same commands in the shell
 
@@ -67,6 +70,14 @@ After a dashboard sync, the app checks the same target using the references just
 In a window with at least 24 rows and 76 columns, the header of every screen shows where the archive is on this computer, its remote repository and branch, and what is waiting to be saved, sent or received. `as of 2 days ago` is the age of the last successful refresh.
 
 At 76 columns or wider, the details show the facts for the selected row: checkout changes, archive files to save, programs to install, and the latest recorded check and sync. Repository counts use local Git references. ASCII icons are available in Settings.
+
+Select **Everything on this computer** for the sum:
+
+- **Needs attention** names each place with a problem and its reason, such as a checkout that points to another address or programs to install. It comes from the local scan and shows its age. Press `r` to scan again.
+- **Last runs** shows the outcome and the age of the latest check and sync. When a run did not cover everything, its target follows.
+- **Run history** counts how many recorded runs ended well, without warnings, failures or something left to solve. Previews stay out. It appears when the window has room for it.
+
+A workspace, a repository and **Shared settings** show their own last check and sync. A run that is no longer recorded, or never was, reads `not in the run history`. The `logs_keep` setting decides how many runs stay.
 
 ## Save, send and sync
 

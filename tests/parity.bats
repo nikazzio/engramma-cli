@@ -265,3 +265,19 @@ settings_theme() {
 	[[ "$output" == *"Updated Engramma to $PUBLISHED_VERSION"*"eng app"*"fix stale list (closes #27)"*$'\e[?1049l'* ]]
 	diff -r "$TEST_ROOT/from-cli" "$PROGRAM"
 }
+
+@test "the command list of the app gives the same clone as the button and the CLI" {
+	local keys
+	for keys in s ':sync demo/alpha\n'; do
+		rm -rf "$WORKSPACE"
+		app "\033[B\033[B\033[C\033[B$keys\033[C\n\033[D\033\033"
+		[[ "$output" == *"Sync preview"*"[ Apply sync to demo/alpha"*"Sync results"* ]]
+		[ -d "$WORKSPACE/alpha/.git" ]
+		[ ! -e "$WORKSPACE/beta" ]
+		git -C "$WORKSPACE/alpha" rev-parse HEAD >>"$TEST_ROOT/heads"
+	done
+	rm -rf "$WORKSPACE"
+	run "$SYNC" sync demo --repo alpha --yes
+	git -C "$WORKSPACE/alpha" rev-parse HEAD >>"$TEST_ROOT/heads"
+	[ "$(sort -u "$TEST_ROOT/heads" | wc -l)" -eq 1 ]
+}

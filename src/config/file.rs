@@ -94,7 +94,11 @@ impl Values {
                 Some(_) => {}
             }
         }
+        // Names and values come from a file: they must not act on the terminal.
         problems
+            .iter()
+            .map(|problem| crate::conflicts::shown_key(problem))
+            .collect()
     }
 }
 

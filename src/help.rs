@@ -114,7 +114,7 @@ fn topic(syntax: &str, example: &str, command: Command) -> Pane {
 fn description(command: Command) -> &'static str {
     match command {
         Command::App => {
-            "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive or f to refresh it. Press Esc twice on the dashboard to quit."
+            "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive, f to refresh it or : for the list of all commands. Press Esc twice on the dashboard to quit."
         }
         Command::Sync => {
             "Review the plan before receiving the archive, applying the shared settings, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Previews fetch Git references unless you add --local. Without a terminal, use --yes to apply."

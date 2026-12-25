@@ -100,3 +100,20 @@ installed_clone() {
 		[ -z "$(git -C "$PROGRAM" status --porcelain)" ]
 	done
 }
+
+@test "an app left open during another update never touches the program it kept" {
+	fake_releases
+	export TEST_ROOT PROGRAM
+	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 80; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && sleep 0.2 && return; sleep 0.1; done; }
+		{
+			wait_for "Update Engramma"
+			"$PROGRAM/bin/eng" update >"$TEST_ROOT/first" 2>&1
+			printf "/Update E\\t\\n"
+			wait_for "updated meanwhile"; printf "\\033\\033\\033\\033"
+		} | timeout 25 script -qefc "stty rows 34 cols 110; \"$PROGRAM/bin/eng\" --color never app" "$TEST_ROOT/frame"'
+	grep -q "Previous version kept in" "$TEST_ROOT/first"
+	[[ "$output" == *"Engramma was updated meanwhile"* ]]
+	[ "$(cat "$PROGRAM/VERSION")" = "$PUBLISHED_VERSION" ]
+	[ "$(cat "$TEST_ROOT"/engramma-*/program/VERSION)" = "$INSTALLED_VERSION" ]
+}

@@ -1,5 +1,12 @@
-use crate::Result;
-use std::io::{self, BufRead, IsTerminal, Write};
+use crate::{Result, cancellation::Cancellation};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    io::Errno,
+};
+use std::{
+    fs::File,
+    io::{self, BufRead, IsTerminal, Write},
+};
 
 pub(crate) fn interactive(disabled: bool) -> bool {
     !disabled
@@ -12,16 +19,34 @@ pub(crate) fn interactive(disabled: bool) -> bool {
             .is_ok()
 }
 
+/// Waits for an answer or for Ctrl+C. Returning, instead of ending the process,
+/// lets the caller remove what it has prepared.
+pub(crate) fn wait(terminal: &File, cancel: &Cancellation) -> Result<()> {
+    let timeout = Timespec {
+        tv_sec: 0,
+        tv_nsec: 100_000_000,
+    };
+    loop {
+        cancel.check()?;
+        let mut terminal = [PollFd::new(terminal, PollFlags::IN)];
+        match poll(&mut terminal, Some(&timeout)) {
+            Ok(0) | Err(Errno::INTR) => {}
+            Ok(_) => return Ok(()),
+            Err(error) => return Err(io::Error::from(error).into()),
+        }
+    }
+}
+
 pub(crate) fn read(prompt: &str) -> Result<String> {
-    let tty = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open("/dev/tty")?;
-    let mut tty = io::BufReader::new(tty);
-    write!(tty.get_mut(), "     {prompt} ")?;
-    tty.get_mut().flush()?;
+    let mut tty = File::options().read(true).write(true).open("/dev/tty")?;
+    write!(tty, "     {prompt} ")?;
+    tty.flush()?;
+    if let Err(error) = wait(&tty, &Cancellation::new()?) {
+        writeln!(tty)?;
+        return Err(error);
+    }
     let mut answer = String::new();
-    tty.read_line(&mut answer)?;
+    io::BufReader::new(tty).read_line(&mut answer)?;
     Ok(answer.trim().to_ascii_lowercase())
 }
 
@@ -32,14 +57,9 @@ pub(crate) fn approved(question: &str, interactive: bool) -> Result<bool> {
         println!("\n Nothing changed. Apply this plan with --yes.");
         return Err(crate::Error::fail(""));
     }
-    // Earlier steps handled Ctrl+C themselves. While waiting it has to stop the command.
-    let always = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let handler =
-        signal_hook::flag::register_conditional_shutdown(signal_hook::consts::SIGINT, 130, always)?;
     println!();
-    let answer = read(&format!("{question} [y/N]"));
-    signal_hook::low_level::unregister(handler);
-    let accepted = matches!(answer?.as_str(), "y" | "yes");
+    let answer = read(&format!("{question} [y/N]"))?;
+    let accepted = matches!(answer.as_str(), "y" | "yes");
     if !accepted {
         println!(" Nothing changed.");
     }

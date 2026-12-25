@@ -75,7 +75,12 @@ impl<'a> Detacher<'a> {
             return Ok(());
         }
         let source = config::short(&target);
-        let (status, message) = if !self.personal(local, &location, repo)? {
+        let personal = self.personal(local, &location, repo)?;
+        // Ctrl+C also ends the question to Git, and leaves it without an answer.
+        if self.audit.stopped() {
+            return Ok(());
+        }
+        let (status, message) = if !personal {
             (
                 Status::Problem,
                 "cannot detach a team file, leaving the link untouched".into(),
@@ -159,27 +164,28 @@ impl<'a> Detacher<'a> {
         if !note.is_file() {
             return Ok(());
         }
-        let (status, message) =
-            if repository_context::untracked(&Repository::new(repo), "CLAUDE.local.md")?
-                != Some(true)
-            {
-                (
-                    Status::Problem,
-                    "cannot detach a team file, leaving the note untouched",
-                )
-            } else if self.dry() {
-                (Status::Planned, "@import → note text")
-            } else if repository_context::detached_note(&note, keep_team_import)
-                .ok()
-                .is_some_and(|bytes| copy.publish(&bytes).is_ok())
-            {
-                (Status::Done, "@import → note text")
-            } else {
-                (
-                    Status::Problem,
-                    "note copy failed, the original reference stays",
-                )
-            };
+        let personal = repository_context::untracked(&Repository::new(repo), "CLAUDE.local.md")?;
+        if self.audit.stopped() {
+            return Ok(());
+        }
+        let (status, message) = if personal != Some(true) {
+            (
+                Status::Problem,
+                "cannot detach a team file, leaving the note untouched",
+            )
+        } else if self.dry() {
+            (Status::Planned, "@import → note text")
+        } else if repository_context::detached_note(&note, keep_team_import)
+            .ok()
+            .is_some_and(|bytes| copy.publish(&bytes).is_ok())
+        {
+            (Status::Done, "@import → note text")
+        } else {
+            (
+                Status::Problem,
+                "note copy failed, the original reference stays",
+            )
+        };
         self.notice(status, format!("CLAUDE.local.md: {message}"));
         Ok(())
     }

@@ -1671,11 +1671,8 @@ GIT
 }
 
 @test "Ctrl+C at the confirmation stops the sync before any change" {
-	export TEST_ROOT
-	run_in_terminal 100 "" '(for i in $(seq 100); do if grep -q "y/N" "$TEST_ROOT/frame" 2>/dev/null; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" sync demo" | tee "$TEST_ROOT/frame"; true'
-	sleep 0.2
-	run ps -p "$(cat "$TEST_ROOT/eng.pid")"
-	[ "$status" -ne 0 ]
+	type_in_terminal '"$SYNC" sync demo --plain' "$(shown 'y/N')" '\003'
+	[ "$status" -eq 130 ]
 	[ ! -e "$WORKSPACE" ]
 }
 
