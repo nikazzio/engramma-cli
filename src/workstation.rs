@@ -1144,13 +1144,12 @@ pub(crate) fn inspect(
                         Kind::Applied => ("← engramma", "to apply"),
                         Kind::Adopted => ("→ engramma", "to adopt"),
                         Kind::Conflict => {
-                            audit.notice(
+                            // The values can be secrets, so the finding names only the key.
+                            audit.conflict(
                                 None,
-                                Status::Problem,
                                 format!("{source} {}: conflict, changed on both sides", event.path),
+                                Vec::new(),
                             );
-                            // A sync asks only in a terminal, so it does not solve this alone.
-                            audit.suggest(format!("eng sync shared in an interactive terminal: choose a version for each conflict in {source}"));
                             continue;
                         }
                         Kind::Invalid | Kind::Blocked => {

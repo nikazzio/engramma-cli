@@ -100,15 +100,16 @@ eng status --short 2>/dev/null
 
 ## Merged settings
 
-Use `merge` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, the values are preserved and `eng sync shared` in a terminal asks which to keep. `eng conflicts shared` covers linked files with two versions, not single settings.
+Use `merge` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, both values are preserved until you choose one with `eng conflicts shared`, with **Choose version** in the terminal app, or when `eng sync shared` asks in a terminal. The choice aligns both files at once, and `eng sync shared` then sends the archive.
 
 `permissions.additionalDirectories` of the Claude Code settings holds folders of one computer's disk, so the merge never moves it: each side keeps its own. The session-start hook of Engramma belongs to each computer in the same way, see [Update at Claude session start](#update-at-claude-session-start). Setup adds the archive folder of the computer there, because the workspace notes are links into the archive and Claude Code reads a linked file without asking only when its real location is allowed too.
 
-JSON objects merge by key. An array is one value. An empty local object restores keys from the archive. Engramma keeps bases for each archive and destination. Give archives separate destinations when they manage different settings. If a previous base has uncertain origin and the copies differ, Engramma preserves both and asks you to compare them. Compare values in the interactive terminal. Persistent logs record keys, direction, and outcome.
+JSON objects merge by key. An array is one value. An empty local object restores keys from the archive. Engramma keeps bases for each archive and destination. Give archives separate destinations when they manage different settings. If a previous base has uncertain origin and the copies differ, Engramma preserves both and asks you to compare them. Values appear only in a terminal. Persistent logs and JSON name the keys, direction, and outcome.
 
 ## Conflicts and backups
 
 - An identical local copy can be replaced with a link. A different copy needs review.
+- Choosing a side for a merged setting saves both files first.
 - Engramma verifies a backup when adopting locally written memory.
 - If a manually cloned project occupies a notes directory, Engramma reports how to move it into the workspace.
 - A conflicting personal or team note stays in place.

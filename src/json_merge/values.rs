@@ -1,4 +1,4 @@
-use super::{Event, Kind, Options};
+use super::{Event, Kind, Options, Side, Versions};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, fmt::Write as _};
 
@@ -57,7 +57,7 @@ fn ordered_keys<'a>(
     )
 }
 
-fn describe(value: Option<&Value>) -> String {
+pub(super) fn describe(value: Option<&Value>) -> String {
     let Some(value) = value else {
         return "missing".into();
     };
@@ -166,16 +166,23 @@ fn walk<'a>(
         });
     }
     let name = path.join(".");
-    let choose = options.choices.get(&name).map(String::as_str);
+    let choose = options
+        .choices
+        .get(&name)
+        .filter(|choice| {
+            equal(archive, choice.reviewed.archive.as_ref())
+                && equal(computer, choice.reviewed.computer.as_ref())
+        })
+        .map(|choice| choice.side);
     let decision = if equal(archive, base) {
         Some((Kind::Adopted, computer))
     } else if equal(computer, base) {
         Some((Kind::Applied, archive))
     } else {
         match choose {
-            Some("computer") => Some((Kind::Adopted, computer)),
-            Some("engramma") => Some((Kind::Applied, archive)),
-            _ => None,
+            Some(Side::Computer) => Some((Kind::Adopted, computer)),
+            Some(Side::Archive) => Some((Kind::Applied, archive)),
+            None => None,
         }
     };
     if let Some((kind, value)) = decision {
@@ -183,22 +190,18 @@ fn walk<'a>(
             kind,
             path: name,
             detail: String::new(),
+            versions: None,
         });
         return std::array::from_fn(|_| value.cloned());
     }
-    let detail = if options.show_values {
-        format!(
-            "engramma {} | computer {}",
-            describe(archive),
-            describe(computer)
-        )
-    } else {
-        String::new()
-    };
     events.push(Event {
         kind: Kind::Conflict,
         path: name,
-        detail,
+        detail: String::new(),
+        versions: Some(Versions {
+            archive: archive.cloned(),
+            computer: computer.cloned(),
+        }),
     });
     input.map(|entry| entry.cloned())
 }

@@ -68,17 +68,11 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
                     match event.kind {
                         Kind::Applied => applied.push(event.path),
                         Kind::Adopted => adopted.push(event.path),
-                        Kind::Blocked => println!(
+                        Kind::Blocked | Kind::Invalid => println!(
                             "engramma: merge of {} suspended. {}.",
                             outcome.source, event.detail
                         ),
-                        Kind::Conflict | Kind::Invalid => {
-                            conflicts.push(if event.path.is_empty() {
-                                outcome.source.clone()
-                            } else {
-                                event.path
-                            });
-                        }
+                        Kind::Conflict => conflicts.push(event.path),
                     }
                 }
             }
@@ -99,7 +93,7 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
     }
     if !conflicts.is_empty() {
         println!(
-            "engramma: settings changed both here and in engramma ({}): the user must run eng sync shared in a terminal to choose.",
+            "engramma: settings changed both here and in engramma ({}): the user must run eng conflicts shared in a terminal to choose.",
             conflicts.join(",")
         );
     }

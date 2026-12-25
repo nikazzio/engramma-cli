@@ -20,12 +20,45 @@ pub(crate) struct Event {
     pub(crate) kind: Kind,
     pub(crate) path: String,
     pub(crate) detail: String,
+    /// Both values of a conflicting key.
+    pub(crate) versions: Option<Versions>,
 }
+
+/// Archive and computer values of one key. They can hold secrets, so they are shown
+/// only in a terminal, never in logs or JSON.
+#[derive(Clone)]
+pub(crate) struct Versions {
+    pub(crate) archive: Option<Value>,
+    pub(crate) computer: Option<Value>,
+}
+
+impl Versions {
+    pub(crate) fn summary(&self) -> String {
+        format!(
+            "engramma {} | computer {}",
+            values::describe(self.archive.as_ref()),
+            values::describe(self.computer.as_ref())
+        )
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Side {
+    Archive,
+    Computer,
+}
+
+/// The side to keep for one key, valid only while both sides hold the reviewed values.
+pub(crate) struct Choice {
+    pub(crate) side: Side,
+    pub(crate) reviewed: Versions,
+}
+
+pub(crate) type Choices = BTreeMap<String, Choice>;
 
 pub(crate) struct Options<'a> {
     pub(crate) excluded: &'a [String],
-    pub(crate) choices: &'a BTreeMap<String, String>,
-    pub(crate) show_values: bool,
+    pub(crate) choices: &'a Choices,
 }
 
 fn without_local(mut value: Option<Value>) -> Option<Value> {
@@ -122,6 +155,7 @@ fn plan(input: [Option<&Value>; 3], options: &Options<'_>) -> ([Option<Value>; 3
             kind: Kind::Applied,
             path: "hooks".into(),
             detail: "hooks of integrations off on this computer removed".into(),
+            versions: None,
         });
     }
     ([new_archive, new_computer, new_base], events)

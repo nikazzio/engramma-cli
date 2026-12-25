@@ -86,7 +86,7 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
         Command::Repair,
     ),
     (
-        "conflicts <workspace | shared> [--keep archive|computer <file>]",
+        "conflicts <workspace | shared> [--keep archive|computer <file[:key]>]",
         "eng conflicts studio",
         Command::Conflicts,
     ),

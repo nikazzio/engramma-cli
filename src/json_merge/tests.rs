@@ -1,5 +1,5 @@
 use super::{
-    Event, Kind, Mode, Options, destination_state,
+    Choice, Choices, Event, Kind, Mode, Options, Side, Versions, destination_state,
     files::{merge_at, publish_with, state_path},
     plan,
 };
@@ -29,7 +29,7 @@ impl Fixture {
         Self { dir, paths }
     }
 
-    fn merge(&self, excluded: &[String], choices: BTreeMap<String, String>) -> Vec<Event> {
+    fn merge(&self, excluded: &[String], choices: Choices) -> Vec<Event> {
         let [archive, computer, base] = &self.paths;
         merge_at(
             archive,
@@ -40,7 +40,6 @@ impl Fixture {
             &Options {
                 excluded,
                 choices: &choices,
-                show_values: false,
             },
         )
         .unwrap_or_else(|error| panic!("{}", error.message))
@@ -104,9 +103,42 @@ fn choice_follows_key() {
         Some(json!({"x":2,"y":2})),
         Some(json!({"x":0,"y":0})),
     ]);
-    fixture.merge(&[], BTreeMap::from([("y".into(), "computer".into())]));
+    fixture.merge(&[], keep_computer("y", json!(1), json!(2)));
     assert_eq!(fixture.data(0), json!({"x":1,"y":2}));
     assert_eq!(fixture.data(1), json!({"x":2,"y":2}));
+}
+
+fn keep_computer(key: &str, archive: Value, computer: Value) -> Choices {
+    let reviewed = Versions {
+        archive: Some(archive),
+        computer: Some(computer),
+    };
+    BTreeMap::from([(
+        key.into(),
+        Choice {
+            side: Side::Computer,
+            reviewed,
+        },
+    )])
+}
+
+#[test]
+fn choice_does_not_cover_a_value_changed_after_the_review() {
+    let fixture = Fixture::new([
+        Some(json!({"x":3})),
+        Some(json!({"x":2})),
+        Some(json!({"x":0})),
+    ]);
+    let events = fixture.merge(&[], keep_computer("x", json!(1), json!(2)));
+    assert!(matches!(
+        events[..],
+        [Event {
+            kind: Kind::Conflict,
+            ..
+        }]
+    ));
+    assert_eq!(fixture.data(0), json!({"x":3}));
+    assert_eq!(fixture.data(1), json!({"x":2}));
 }
 
 #[test]
@@ -146,7 +178,6 @@ fn partial_publication_keeps_original_base_and_retries() {
         &Options {
             excluded: &[],
             choices: &choices,
-            show_values: false,
         },
     );
     let changes = ["archive", "computer", "base"]
@@ -386,7 +417,6 @@ fn session_hook_and_file_merge_share_destination_lock() {
         &Options {
             excluded: &[],
             choices: &choices,
-            show_values: false,
         },
     );
     assert_eq!(
