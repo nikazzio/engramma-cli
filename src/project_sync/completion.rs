@@ -18,7 +18,7 @@ use crate::{
 };
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
-pub(super) const EVERYTHING: &str = "the shared settings and every workspace on this computer";
+pub(super) const EVERYTHING: &str = "everything on this computer";
 pub(super) const SHARED: &str = "the shared settings";
 
 /// Names the target of the run on the screen and in the plan.

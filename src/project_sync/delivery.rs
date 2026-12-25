@@ -118,7 +118,8 @@ impl Session<'_> {
         }
         let executable = std::env::current_exe()?;
         let installed = config::home().join(".local/bin/eng");
-        if installed.canonicalize().as_deref().ok() != Some(&executable) {
+        // A sync of the shared settings links the commands itself.
+        if !self.args.shared && installed.canonicalize().as_deref().ok() != Some(&executable) {
             log.line(&format!(
                 "   set up this computer: {} setup",
                 crate::style::shell_path(&executable)

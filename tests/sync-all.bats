@@ -51,7 +51,7 @@ json() {
 	run_in_terminal 120 'y\n' 'timeout 30 "$SYNC" sync'
 	[ "$status" -eq 0 ]
 	[ "$(grep -o 'y/N' <<<"$output" | wc -l)" -eq 1 ]
-	[[ "$output" == *"Apply sync to the shared settings and every workspace on this computer?"* ]]
+	[[ "$output" == *"Apply sync to everything on this computer?"* ]]
 	[ -L "$HOME/.claude/CLAUDE.md" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
@@ -138,7 +138,7 @@ json() {
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	run_in_terminal 130 '\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Everything on this computer"*"Apply the shared settings"*"Apply sync to the shared settings and every workspace"*"Sync results"* ]]
+	[[ "$output" == *"Everything on this computer"*"Apply the shared settings"*"Apply sync to everything on this computer"*"Sync results"* ]]
 	[ -L "$HOME/.claude/CLAUDE.md" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
