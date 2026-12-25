@@ -24,7 +24,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Arguments<'a> {
     inputs: Vec<&'a str>,
     agents: Option<&'a str>,
@@ -226,6 +226,7 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
             )));
         }
         println!(" ✓ archive cloned into {}", config::short(&archive));
+        remember(&archive, style)?;
     } else {
         return Err(Error::fail(format!(
             "'{source}' is neither a directory nor a Git address"
@@ -238,20 +239,23 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
             config::short(&archive),
             config::short(&archive_config::path())
         );
-    } else {
-        archive_config::remember(&archive, style).map_err(|_| {
-            Error::fail(format!(
-                "archive available in {}, path not saved. To link it: eng setup {}",
-                config::short(&archive),
-                shell_path(&archive)
-            ))
-        })?;
-        println!(
-            " ✓ path saved in {}",
-            config::short(&archive_config::path())
-        );
     }
     Ok(Some(archive))
+}
+
+fn remember(archive: &Path, style: &Style) -> Result<()> {
+    archive_config::remember(archive, style).map_err(|_| {
+        Error::fail(format!(
+            "archive available in {}, path not saved. To link it: eng setup {}",
+            config::short(archive),
+            shell_path(archive)
+        ))
+    })?;
+    println!(
+        " ✓ path saved in {}",
+        config::short(&archive_config::path())
+    );
+    Ok(())
 }
 
 fn selected_agents(profile: &ComputerProfile, args: &Arguments<'_>) -> config::AgentProfile {
@@ -351,7 +355,7 @@ pub(crate) fn run(
     non_interactive: bool,
     unattended: bool,
 ) -> Result<()> {
-    let mut args = Arguments::parse(words)?;
+    let args = Arguments::parse(words)?;
     let interactive = crate::terminal_prompt::interactive(non_interactive);
     let requested = !args.inputs.is_empty()
         || args.agents.is_some()
@@ -371,23 +375,15 @@ pub(crate) fn run(
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
     }
     if !args.dry && !args.yes && !unattended {
-        args.dry = true;
-        crate::terminal_prompt::planned(
-            execute(
-                explicit,
-                &args,
-                config,
-                style,
-                interactive,
-                Operation::Setup,
-                &mut Vec::new(),
-            )
-            .map(|_| ()),
-        )?;
-        if !crate::terminal_prompt::approved("Apply the setup?")? {
-            return Ok(());
-        }
-        args.dry = false;
+        return confirm(
+            explicit,
+            args,
+            config,
+            style,
+            interactive,
+            Operation::Setup,
+            "Apply the setup?",
+        );
     }
     execute(
         explicit,
@@ -458,13 +454,15 @@ pub(crate) enum Operation {
 pub(crate) fn apply(
     explicit: Option<&str>,
     words: &[&str],
+    approved: Option<&str>,
     config: &Config,
     style: &Style,
     interactive: bool,
     operation: Operation,
-) -> Result<()> {
+) -> Result<Outcome> {
     let mut args = Arguments::parse(words)?;
     args.dry |= matches!(operation, Operation::Preview);
+    args.approved = approved;
     execute(
         explicit,
         &args,
@@ -474,27 +472,41 @@ pub(crate) fn apply(
         operation,
         &mut Vec::new(),
     )
-    .map(|_| ())
 }
 
-/// Archive commit a plan is based on. Empty when there is no archive or commit.
-fn planned_commit(explicit: Option<&str>) -> Result<String> {
-    let Ok(archive) = archive::select(explicit) else {
-        return Ok(String::new());
-    };
-    let commit = Repository::new(&archive).probe(&["rev-parse", "HEAD"])?;
+pub(crate) const NEW_PLAN: &str = "The archive changed after the plan. This is the new plan.";
+
+/// Commit of an archive, empty before the first one.
+pub(crate) fn archive_commit(archive: &Path) -> Result<String> {
+    let commit = Repository::new(archive).probe(&["rev-parse", "HEAD"])?;
     Ok(String::from_utf8_lossy(&commit.unwrap_or_default())
         .trim_end()
         .to_owned())
 }
 
-/// Shows the plan for this computer in a terminal, asks and applies it.
-pub(crate) fn confirm_global(
+/// Archive commit a plan is based on. An archive still to clone has none.
+fn planned_commit(explicit: Option<&str>, args: &Arguments<'_>) -> Result<Option<String>> {
+    let source = match args.inputs.first() {
+        Some(source) if Path::new(source).is_dir() => Some(*source),
+        Some(_) => return Ok(None),
+        None => explicit,
+    };
+    match archive::select(source) {
+        Ok(archive) => archive_commit(&archive).map(Some),
+        Err(_) => Ok(Some(String::new())),
+    }
+}
+
+/// Shows the plan in a terminal, asks and applies it. Asks again when receiving
+/// the archive changes the plan.
+fn confirm(
     explicit: Option<&str>,
-    words: &[&str],
+    mut args: Arguments<'_>,
     config: &Config,
     style: &Style,
     interactive: bool,
+    operation: Operation,
+    question: &str,
 ) -> Result<()> {
     let run = |args: &Arguments<'_>| {
         execute(
@@ -503,25 +515,45 @@ pub(crate) fn confirm_global(
             config,
             style,
             interactive,
-            Operation::SyncGlobal,
+            operation,
             &mut Vec::new(),
         )
     };
     loop {
-        let mut args = Arguments::parse(words)?;
-        let commit = planned_commit(explicit)?;
+        let commit = planned_commit(explicit, &args)?;
         args.dry = true;
         crate::terminal_prompt::planned(run(&args).map(|_| ()))?;
-        if !crate::terminal_prompt::approved("Apply sync to this computer?")? {
+        if !crate::terminal_prompt::approved(question)? {
             return Ok(());
         }
         args.dry = false;
-        args.approved = Some(&commit);
-        if run(&args)? == Outcome::Finished {
+        let approved = Arguments {
+            approved: commit.as_deref(),
+            ..args.clone()
+        };
+        if run(&approved)? == Outcome::Finished {
             return Ok(());
         }
-        println!("\n The archive changed after the plan. This is the new plan.");
+        println!("\n {NEW_PLAN}");
     }
+}
+
+pub(crate) fn confirm_global(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+    interactive: bool,
+) -> Result<()> {
+    confirm(
+        explicit,
+        Arguments::parse(words)?,
+        config,
+        style,
+        interactive,
+        Operation::SyncGlobal,
+        "Apply sync to this computer?",
+    )
 }
 
 /// Findings on the files linked from the shared configuration.
@@ -583,7 +615,7 @@ pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Res
     loop {
         let browser = open("Sync preview")?;
         crate::picker::phase("Comparing the configuration");
-        let commit = planned_commit(explicit)?;
+        let commit = planned_commit(explicit, &Arguments::default())?;
         let (audits, outcome) = sync_global(explicit, true, false, None, config, style)?;
         crate::terminal_prompt::planned(outcome.map(|_| ()))?;
         let mut plan = crate::report::computer_report(&audits, true, style);
@@ -602,7 +634,8 @@ pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Res
         }
         let browser = open("Sync results")?;
         crate::picker::phase("Applying the configuration");
-        let (audits, outcome) = sync_global(explicit, false, false, Some(&commit), config, style)?;
+        let (audits, outcome) =
+            sync_global(explicit, false, false, commit.as_deref(), config, style)?;
         if matches!(outcome, Ok(Outcome::Changed)) {
             updated = true;
             continue;
@@ -673,8 +706,6 @@ fn execute(
         Some(archive::lock(&archive)?)
     };
     let mut log = start_log();
-    let profile = ComputerProfile::load(&archive, config, style)?;
-    let changes = save_preferences(&archive, &profile, args, config, style)?;
     if !args.dry {
         let mut memory = MemoryReport::default();
         archive_sync::receive(
@@ -688,14 +719,24 @@ fn execute(
         )?;
         memory.finish(&mut log);
         if let Some(approved) = args.approved
-            && planned_commit(explicit)? != approved
+            && archive_commit(&archive)? != approved
         {
             log.line(&format!("Engramma · {command}"));
             log.line("Run outcome · Review required");
             log.line("Run summary · The archive changed after the plan. Nothing was applied.");
             return Ok(Outcome::Changed);
         }
+        // attach has already linked a clone.
+        if args
+            .inputs
+            .first()
+            .is_some_and(|source| Path::new(source).is_dir())
+        {
+            remember(&archive, style)?;
+        }
     }
+    let profile = ComputerProfile::load(&archive, config, style)?;
+    let changes = save_preferences(&archive, &profile, args, config, style)?;
     crate::removed_links::report(&archive, !args.dry, false)?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     crate::report::header(

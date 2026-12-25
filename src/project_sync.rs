@@ -714,12 +714,13 @@ fn run_selected(
         return crate::workstation::apply(
             explicit,
             &global_words(words),
+            None,
             config,
             style,
             crate::terminal_prompt::interactive(non_interactive) && !args.yes,
             crate::workstation::Operation::SyncGlobal,
         )
-        .map(|()| SelectionOutcome::Closed);
+        .map(|_| SelectionOutcome::Closed);
     }
     let archive = match selected_archive {
         Some(archive) => archive.to_path_buf(),
