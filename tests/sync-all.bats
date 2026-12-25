@@ -370,6 +370,25 @@ findings() {
 	[[ "$output" == *"Cannot commit workspace context"*"guide.md"* && "$output" != *"$token"* ]]
 }
 
+@test "the output of a hook of the archive stays out of JSON and logs" {
+	"$SYNC" sync --yes >/dev/null
+	echo "New note" >>"$NOTES/docs/guide.md"
+	printf '#!/bin/sh\necho private-hook-text >&2\nexit 1\n' >"$ENGRAMMA_DIR/.git/hooks/pre-commit"
+	chmod +x "$ENGRAMMA_DIR/.git/hooks/pre-commit"
+	run bash -c '"$SYNC" sync demo --yes --json 2>/dev/null'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Cannot commit workspace context"* && "$output" != *"private-hook-text"* ]]
+	refute grep -rq private-hook-text "$XDG_STATE_HOME"
+}
+
+@test "a workspace folder with shell characters never enters a command" {
+	mkdir "$ENGRAMMA_DIR/workspaces/x;touch pwned"
+	echo note >"$ENGRAMMA_DIR/workspaces/x;touch pwned/README.md"
+	run findings
+	[[ "$output" == *"None | None | 1 file in a workspace with an invalid name"* ]]
+	[[ "$output" != *"eng save x;"* && "$output" != *"eng sync x;"* ]]
+}
+
 @test "without an archive check sends nobody to sync" {
 	run env -u ENGRAMMA_DIR "$SYNC" check
 	[ "$status" -eq 1 ]

@@ -597,7 +597,7 @@ impl Preview {
                     "Changed on both sides: your version is saved here, nothing is sent".into(),
                     files
                         .iter()
-                        .map(|file| (Style::file as TextStyle, (*file).to_owned()))
+                        .map(|file| (Style::file as TextStyle, crate::log::sanitize(file)))
                         .chain([(
                             Style::command as TextStyle,
                             crate::check::archive::align(target.archive),
@@ -616,7 +616,7 @@ impl Preview {
                 findings.push(row(
                     place.clone(),
                     (file.change.tone(), file.change.mark().into()),
-                    file.path.clone(),
+                    crate::log::sanitize(&file.path),
                     vec![(Style::text, "Arrives with the archive.".into())],
                 ));
             }

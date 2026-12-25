@@ -72,6 +72,9 @@ fn scan_blob(git: &Repository<'_>, blob: &str) -> Result<bool> {
     Ok(read?)
 }
 
+/// Starts the line that names a refused file.
+pub(crate) const FOUND: &str = "Possible secret in";
+
 pub(crate) fn staged(git: &Repository<'_>) -> Result<()> {
     let changes = git.read(&[
         "diff",
@@ -111,7 +114,7 @@ pub(crate) fn staged(git: &Repository<'_>) -> Result<()> {
             blocked = true;
             let name = OsStr::from_bytes(file);
             eprintln!(
-                "Possible secret in {name:?}. Remove it before saving. For a verified false positive, retry with ENGRAMMA_ALLOW_SECRET_BLOB={blob}."
+                "{FOUND} {name:?}. Remove it before saving. For a verified false positive, retry with ENGRAMMA_ALLOW_SECRET_BLOB={blob}."
             );
         }
     }

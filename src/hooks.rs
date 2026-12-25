@@ -60,13 +60,17 @@ pub(crate) fn commit_with_output(
             Err(Error::invalid_status(status))
         };
     }
-    // The app and JSON show the reason themselves.
+    // The app and JSON show the reason themselves. A hook of the archive can print
+    // private text, so only the lines of the secret check get out.
     let output = command.output()?;
     if output.status.success() {
         return Ok(());
     }
     let text = crate::log::sanitize(&String::from_utf8_lossy(&output.stderr));
-    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with(crate::secret_scan::FOUND));
     Err(Error::fail(lines.collect::<Vec<_>>().join(" ")))
 }
 

@@ -256,7 +256,13 @@ impl Completion<'_> {
                 args.repo
                     .is_none_or(|repo| archive_overview::in_repo(&file.path, &jobs[0].name, repo))
             })
-            .map(|file| (file.change.tone(), file.change.mark(), file.path.clone()))
+            .map(|file| {
+                (
+                    file.change.tone(),
+                    file.change.mark(),
+                    crate::log::sanitize(&file.path),
+                )
+            })
             .collect::<Vec<_>>();
         if run.settings_adopted {
             files.push((

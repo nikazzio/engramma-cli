@@ -127,6 +127,18 @@ pub(crate) fn inspect(
             continue;
         }
         let files = plural(count, "file");
+        // Its name could change the meaning of a command to copy.
+        if !archive::valid_workspace(area) {
+            audit.notice(
+                None,
+                Status::Problem,
+                format!(
+                    "{files} in a workspace with an invalid name: {}",
+                    crate::log::sanitize(area)
+                ),
+            );
+            continue;
+        }
         if area == OTHER {
             audit.notice(
                 None,
