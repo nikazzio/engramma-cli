@@ -527,7 +527,7 @@ pub(super) fn home(
     let mut first = detect_checkout;
     loop {
         session.section("");
-        let config = Config::load()?;
+        let config = Config::load(explicit)?;
         let style = Style::new(&config, false, color);
         let selected = archive::select(explicit);
         // An archive that this release cannot use is not an absent one.

@@ -44,7 +44,7 @@ The app and the CLI run the same operations on the same files.
 | Refresh state | `eng receive --dry-run` |
 | Receive | `eng receive` |
 | Logs | `eng log browse` |
-| Settings | `eng config set <key> <value>` or `eng config unset <key>` |
+| Settings | `eng config set <key> <value>` or `eng config unset <key>`, with `--shared` for every computer |
 
 After a dashboard sync, the app checks the same target using the references just fetched. The shell equivalent for one workspace is `eng check <ws> --local`.
 
@@ -160,7 +160,7 @@ Open **Logs** or run `eng app log`. Runs are grouped by day. The details show th
 
 ## Settings
 
-Open **Settings** to see effective values and their sources. Select a setting to see its possible values on the right, with the one in use marked. Press Tab, choose a value and press Enter to apply it. **Reset to default** removes the local value. Settings with a free value, such as a number, show the `eng config set` command. An environment variable can still take precedence. [Configuration](configuration.md)
+Open **Settings** to see the value in use of each setting and where it comes from: a variable, this computer, the shared settings or the default. Press Tab to choose on the right. A setting with a fixed list shows its values, with the default marked. For a number or a path choose **edit** and type the value. **Share … with every computer** writes the value in use to the archive, **Stop sharing** removes it, and **Remove from this computer** goes back to the shared value or the default. [Configuration](configuration.md)
 
 ## Find context and add notes
 

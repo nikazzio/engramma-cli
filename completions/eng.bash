@@ -106,7 +106,7 @@ _eng() {
 				conflicts) words+=" --keep" ;;
 				search) words+=" --workspace --scope --limit --json" ;;
 				status) words+=" --json --browse --short -v --verbose" ;;
-				config) words+=" --all" ;;
+				config) words+=" --all --shared" ;;
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then

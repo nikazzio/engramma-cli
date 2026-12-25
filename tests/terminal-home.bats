@@ -95,9 +95,9 @@ teardown() {
 	[[ "$output" == *"Appearance & output"*"mocha"*"light"*"theme = light"* ]]
 	run "$SYNC" config get theme
 	[ "$output" = light ]
-	run_in_terminal 110 '\t\033[F\n\033[D\033' 'timeout 6 "$SYNC" app settings'
+	run_in_terminal 110 '\t\033[B\033[B\n\033[D\033' 'timeout 6 "$SYNC" app settings'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Reset to default (auto)"*"theme = auto"* ]]
+	[[ "$output" == *"Remove from this computer (default auto)"*"theme = auto"* ]]
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	run_in_terminal 110 '/session\t\033[B\n\033[D\033\033' 'timeout 6 "$SYNC" app settings'
 	[ "$status" -eq 0 ]

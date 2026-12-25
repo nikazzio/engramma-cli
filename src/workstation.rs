@@ -890,7 +890,7 @@ fn execute(
             } else {
                 let message = Config::save_session(value, style)?;
                 inspection.audit.notice(None, Status::Done, message);
-                setting = Config::load()?.get("session_start");
+                setting = Config::load(None)?.get("session_start");
                 if setting != value {
                     inspection.audit.notice(
                         None,
@@ -1082,7 +1082,7 @@ pub(crate) fn inspect(
     activity("Engramma commands and completions");
     command_links(&mut audit, archive, Some(profile))?;
     workstation_checks::commands(&mut audit, config)?;
-    let settings = config::root().join("config");
+    let settings = config::root().join("config.toml");
     if mode == Mode::Apply && !settings.exists() {
         match storage::create_if_missing(&settings, config::template().as_bytes()) {
             Ok(()) => audit.notice(

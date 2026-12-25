@@ -32,7 +32,7 @@ fn open(
     explicit: Option<&str>,
     color: Option<&str>,
 ) -> Result<()> {
-    let config = Config::load()?;
+    let config = Config::load(explicit)?;
     let style = Style::new(&config, false, color);
     let label = match section {
         "search" | "note" => "Search & notes",

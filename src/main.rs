@@ -167,7 +167,7 @@ fn main() -> ExitCode {
                     |opts| opts.plain,
                 );
                 let color = parsed.as_ref().and_then(|opts| opts.color);
-                if let Ok(config) = config::Config::load() {
+                if let Ok(config) = config::Config::load(None) {
                     let style = style::Style::new(&config, plain, color);
                     if let Some((reason, command)) = error.message.rsplit_once("\nHelp: ") {
                         eprintln!(

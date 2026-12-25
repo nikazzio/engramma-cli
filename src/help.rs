@@ -126,7 +126,7 @@ fn description(command: Command) -> &'static str {
             "Read a past run. Use browse --ids to list run IDs, or open a run by ID and add --verbose for its details."
         }
         Command::Config => {
-            "Read effective local settings and where they come from. Change one value with set or remove a local override with unset. Environment variables take precedence."
+            "Read the settings in use and where they come from. Change one value of this computer with set or remove it with unset. Add --shared to change the value of every computer, in the archive. The value of this computer wins over the shared one, and an environment variable over both."
         }
         Command::Save => {
             "Commit workspace or shared changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."

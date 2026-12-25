@@ -146,7 +146,7 @@ Commands that change many things at once, `sync`, `setup` and `detach`, show a p
 
 ## Configuration
 
-Settings of this computer live in `~/.config/engramma/config`. `eng config` shows the value in use for each key. See [Configuration](configuration.md) for the keys and for what lives in the archive instead.
+Settings of this computer live in `~/.config/engramma/config.toml`. `eng config` shows the value in use for each key. See [Configuration](configuration.md) for the keys and for what lives in the archive instead.
 
 ## Reserved names
 

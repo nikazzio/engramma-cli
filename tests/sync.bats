@@ -940,7 +940,7 @@ stable_output() {
 
 	git -C "$WORKSPACE/beta" reset --quiet --hard HEAD~1
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	echo "parallel = false  # one at a time" >"$XDG_CONFIG_HOME/engramma/config"
+	echo "parallel = false  # one at a time" >"$XDG_CONFIG_HOME/engramma/config.toml"
 	[ "$(stable_output sync --yes demo)" = "$first" ]
 }
 

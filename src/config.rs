@@ -1,3 +1,4 @@
+mod file;
 mod terminal;
 mod workspace;
 pub(crate) use workspace::{
@@ -6,7 +7,6 @@ pub(crate) use workspace::{
 
 use crate::{Error, Result, session, storage, style::Style};
 use std::{
-    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -118,6 +118,22 @@ const SETTINGS: &[Setting] = &[
 ];
 
 impl Setting {
+    /// Values that only make sense on one computer. The archive has its own list
+    /// of agents.
+    fn shareable(&self) -> bool {
+        !matches!(
+            self.key,
+            "threads" | "icons" | "width" | "session_start" | "default_agents"
+        )
+    }
+
+    fn numeric(&self) -> bool {
+        matches!(
+            self.key,
+            "threads" | "logs_keep" | "fetch_timeout" | "context_budget_bytes" | "width"
+        )
+    }
+
     fn choices(&self) -> &'static [&'static str] {
         match self.key {
             "parallel" | "courier" => &["true", "false"],
@@ -140,12 +156,37 @@ impl Setting {
             }
             "workspaces_root" => {
                 (value.starts_with('/') || value.starts_with("~/"))
-                    && !value.contains('#')
                     && value == value.trim()
                     && !value.contains(char::is_control)
             }
             "default_agents" => matches!(value, "archive" | "none") || valid_agents(value),
             _ => self.choices().contains(&value),
+        }
+    }
+
+    fn verify(&self, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(v) if !self.accepts(v) => Err(Error::usage(
+                "config",
+                format!(
+                    "Invalid value for {}: '{v}' (expected {})",
+                    self.key, self.expected
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// The value as TOML: a number, a boolean or a string.
+    fn literal(&self, value: &str) -> toml_edit::Value {
+        if self.numeric()
+            && let Ok(number) = value.parse::<i64>()
+        {
+            number.into()
+        } else if self.choices() == ["true", "false"] {
+            (value == "true").into()
+        } else {
+            value.into()
         }
     }
 
@@ -201,17 +242,29 @@ pub(crate) fn short(path: &Path) -> String {
     }
 }
 
-fn assignment(line: &str) -> Option<(&str, &str)> {
-    let (key, value) = line.split('#').next()?.split_once('=')?;
-    let key = key.trim();
-    if key.is_empty() || key.contains(char::is_whitespace) {
-        return None;
+/// Where a value in use comes from, by precedence.
+enum Source {
+    Variable(String),
+    Computer,
+    Shared,
+    Default,
+}
+
+impl std::fmt::Display for Source {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.pad(match self {
+            Self::Variable(name) => name,
+            Self::Computer => "this computer",
+            Self::Shared => "shared",
+            Self::Default => "default",
+        })
     }
-    Some((key, value.trim()))
 }
 
 pub(crate) struct Config {
-    values: BTreeMap<String, String>,
+    computer: file::Values,
+    /// Values that every computer takes from the archive.
+    shared: file::Values,
 }
 
 pub(crate) struct AgentProfile {
@@ -290,25 +343,29 @@ impl Config {
         })
     }
 
-    pub(crate) fn load() -> Result<Self> {
-        let text = storage::read_optional(&root().join("config"))?;
-        let values = text
-            .lines()
-            .filter_map(assignment)
-            .map(|(k, v)| (k.to_owned(), v.to_owned()))
-            .collect();
-        Ok(Self { values })
+    pub(crate) fn load(explicit: Option<&str>) -> Result<Self> {
+        let computer = file::computer(&storage::read_optional(&path())?);
+        // Without an archive this computer has only its own values.
+        let shared = crate::archive::locate(explicit)
+            .ok()
+            .and_then(|dir| storage::read_optional(&dir.join(crate::archive_format::FILE)).ok())
+            .map(|text| file::shared(&text))
+            .unwrap_or_default();
+        Ok(Self { computer, shared })
     }
 
-    fn resolve(&self, s: &Setting) -> (String, String) {
+    fn resolve(&self, s: &Setting) -> (String, Source) {
         let name = s.variable();
         if let Some(value) = variable(&name).filter(|v| s.accepts(v)) {
-            return (value, name);
+            return (value, Source::Variable(name));
         }
-        if let Some(value) = self.values.get(s.key).filter(|v| s.accepts(v)) {
-            return (value.clone(), "file".into());
+        if let Some(value) = self.computer.valid(s) {
+            return (value, Source::Computer);
         }
-        (s.default.into(), "default".into())
+        if let Some(value) = self.shared.valid(s).filter(|_| s.shareable()) {
+            return (value, Source::Shared);
+        }
+        (s.default.into(), Source::Default)
     }
 
     pub(crate) fn get(&self, key: &str) -> String {
@@ -324,30 +381,24 @@ impl Config {
         SETTINGS
             .iter()
             .find(|s| s.key == key)
-            .is_some_and(|s| self.resolve(s).1 != "default")
+            .is_some_and(|s| !matches!(self.resolve(s).1, Source::Default))
     }
 
     pub(crate) fn problems(&self) -> Vec<String> {
-        let mut errors = Vec::new();
-        for key in self
-            .values
-            .keys()
-            .filter(|k| !SETTINGS.iter().any(|s| s.key == k.as_str()))
-        {
-            errors.push(format!(
-                "unknown key '{key}' in {}",
-                root().join("config").display()
-            ));
-        }
+        let mut errors = self.computer.problems(&short(&path()), |s| {
+            // The next level that has a valid value.
+            self.shared
+                .valid(s)
+                .filter(|_| s.shareable())
+                .unwrap_or_else(|| s.default.into())
+        });
+        let shared = format!("{} of the archive", crate::archive_format::FILE);
+        errors.extend(self.shared.problems(&shared, |s| s.default.into()));
         for s in SETTINGS {
-            if let Some(value) = self
-                .values
-                .get(s.key)
-                .filter(|v| !v.is_empty() && !s.accepts(v))
-            {
+            let key = s.key;
+            if !s.shareable() && self.shared.contains(key) {
                 errors.push(format!(
-                    "{} = {value} is not valid (expected {}): using {}",
-                    s.key, s.expected, s.default
+                    "{key} in {shared} has no effect: each computer has its own"
                 ));
             }
             let name = s.variable();
@@ -363,39 +414,72 @@ impl Config {
             .iter()
             .find(|setting| setting.key == "session_start")
             .expect("session setting");
-        Self::persist(setting, Some(mode), style)
+        Self::load(None)?.persist(setting, Some(mode), style)
     }
 
-    fn persist(s: &Setting, value: Option<&str>, style: &Style) -> Result<String> {
+    fn persist(&self, s: &Setting, value: Option<&str>, style: &Style) -> Result<String> {
         let key = s.key;
-        let path = root().join("config");
+        let path = path();
         let shown = short(&path);
-        if let Some(v) = value
-            && !s.accepts(v)
-        {
-            return Err(Error::usage(
-                "config",
-                format!("Invalid value for {key}: '{v}' (expected {})", s.expected),
-            ));
-        }
+        s.verify(value)?;
         fs::create_dir_all(root())?;
         let _lock = storage::lock(fs::File::open(root())?, 5)?;
         let original = storage::Snapshot::read(&path)?;
-        let updated = match original.text()? {
-            Some(text) => rewrite(text, s, value),
-            None => rewrite(&template(), s, value),
-        };
+        let template = template();
+        let updated = file::rewrite(original.text()?.unwrap_or(&template), s, value)
+            .map_err(|error| Error::fail(format!("{shown}: {}", error.message)))?;
         original.publish(updated.as_bytes()).map_err(|error| {
             Error::fail(format!(
                 " {} cannot write {shown}: {error}",
                 style.error("✗")
             ))
         })?;
-        let message = match value {
+        Ok(match value {
             Some(v) => format!("{key} = {v} in {shown}"),
-            None => format!("{key} removed from {shown}: default {}", s.default),
+            None => match self.shared.valid(s).filter(|_| s.shareable()) {
+                Some(shared) => format!("{key} removed from {shown}: shared value {shared}"),
+                None => format!("{key} removed from {shown}: default {}", s.default),
+            },
+        })
+    }
+
+    /// Writes a value for every computer. It reaches them with the archive.
+    fn share(
+        &self,
+        explicit: Option<&str>,
+        s: &Setting,
+        value: Option<&str>,
+        style: &Style,
+    ) -> Result<String> {
+        let key = s.key;
+        if !s.shareable() {
+            return Err(Error::usage(
+                "config",
+                format!("{key} belongs to each computer and cannot be shared"),
+            ));
+        }
+        s.verify(value)?;
+        let archive = crate::archive::select(explicit)?;
+        let _lock = crate::archive::lock(&archive)?;
+        let path = archive.join(crate::archive_format::FILE);
+        let original = storage::Snapshot::read(&path)?;
+        let shown = short(&path);
+        let updated = file::share(original.text()?.unwrap_or_default(), s, value)
+            .map_err(|error| Error::fail(format!("{shown}: {}", error.message)))?;
+        original.publish(updated.as_bytes())?;
+        let change = match value {
+            Some(value) => format!("{key} = {value} shared in {shown}"),
+            None => format!("{key} no longer shared in {shown}"),
         };
-        Ok(message)
+        let own = self
+            .computer
+            .valid(s)
+            .map(|own| format!("\n   this computer keeps its own value: {own}"))
+            .unwrap_or_default();
+        Ok(format!(
+            "{change}{own}\n   send it to the other computers: {}",
+            style.command("eng sync shared")
+        ))
     }
 
     fn show_selection(&self, archive: Option<&str>, style: &Style) -> Result<()> {
@@ -455,7 +539,7 @@ impl Config {
         style: &Style,
         archive: Option<&str>,
     ) -> Result<()> {
-        let path = root().join("config");
+        let path = path();
         let shown = short(&path);
         let print_problems = |c: &Config| {
             let errors = c.problems();
@@ -464,7 +548,14 @@ impl Config {
             }
             errors.is_empty()
         };
-        let (key, change) = match args {
+        // `--shared` can stand anywhere after the action.
+        let shared = matches!(args.first(), Some(&("set" | "unset"))) && args.contains(&"--shared");
+        let args = args
+            .iter()
+            .copied()
+            .filter(|word| !shared || *word != "--shared")
+            .collect::<Vec<_>>();
+        let (key, change) = match args.as_slice() {
             [] | ["--all"] => {
                 if args == ["--all"] {
                     self.show_selection(archive, style)?;
@@ -506,7 +597,7 @@ impl Config {
                         style.error("✗")
                     )));
                 }
-                if !print_problems(&Self::load()?) {
+                if !print_problems(&Self::load(archive)?) {
                     return Err(Error::fail(""));
                 }
                 println!(" {} settings checked: {shown}", style.ok(style.ok_icon()));
@@ -518,7 +609,7 @@ impl Config {
             _ => {
                 return Err(Error::usage(
                     "config",
-                    "Usage: eng config [--all | path | get <key> | set <key> <value> | unset <key> | edit]",
+                    "Usage: eng config [--all | path | get <key> | set <key> <value> [--shared] | unset <key> [--shared] | edit]",
                 ));
             }
         };
@@ -535,10 +626,15 @@ impl Config {
             println!("{}", self.resolve(s).0);
             return Ok(());
         };
-        let message = Self::persist(s, value, style)?;
+        if shared {
+            let message = self.share(archive, s, value, style)?;
+            println!(" {} {message}", style.ok(style.ok_icon()));
+            return Ok(());
+        }
+        let message = self.persist(s, value, style)?;
         println!(" {} {message}", style.ok(style.ok_icon()));
         if key == "session_start" {
-            session::apply(&Self::load()?.get(key), style)?;
+            session::apply(&Self::load(archive)?.get(key), style)?;
         }
         let name = s.variable();
         if let Some(v) = variable(&name) {
@@ -549,6 +645,11 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// Settings of this computer.
+fn path() -> PathBuf {
+    root().join("config.toml")
 }
 
 pub(crate) fn completion_candidates(args: &[&str]) -> Result<()> {
@@ -572,50 +673,14 @@ pub(crate) fn completion_candidates(args: &[&str]) -> Result<()> {
 
 pub(crate) fn template() -> String {
     let mut out = String::from(
-        "# Engramma settings for this computer: one \"key = value\" per line, # starts a comment.\n# eng config shows the values in use, eng config set <key> <value> changes one,\n# eng config unset <key> goes back to the default. ENGRAMMA_<KEY> overrides a key.\n",
+        "# Engramma settings of this computer, in TOML. They win over the shared ones.\n# eng config shows the values in use, eng config set <key> <value> changes one,\n# eng config unset <key> goes back to the default. ENGRAMMA_<KEY> overrides a key.\n",
     );
     for s in SETTINGS {
-        let line = format!("# {} = {}", s.key, s.default);
+        let line = format!("# {} = {}", s.key, s.literal(s.default));
         out.push_str(&format!(
             "{line:<34} # {} ({})\n",
             s.description, s.expected
         ));
-    }
-    out
-}
-
-fn rewrite(text: &str, s: &Setting, value: Option<&str>) -> String {
-    let matches = |line: &str| assignment(line).is_some_and(|(k, _)| k == s.key);
-    let active = text.lines().position(matches);
-    let target = active.or_else(|| {
-        text.lines()
-            .position(|line| line.strip_prefix('#').is_some_and(matches))
-    });
-    let mut out = String::new();
-    for (i, line) in text.lines().enumerate() {
-        if Some(i) == target && (active.is_some() || value.is_some()) {
-            let entry = format!(
-                "{}{} = {}",
-                if value.is_some() { "" } else { "# " },
-                s.key,
-                value.unwrap_or(s.default)
-            );
-            if let Some((_, comment)) = line.trim_start_matches('#').split_once('#') {
-                out.push_str(&format!("{entry:<34} #{comment}"));
-            } else {
-                out.push_str(&entry);
-            }
-        } else if matches(line) {
-            continue;
-        } else {
-            out.push_str(line);
-        }
-        out.push('\n');
-    }
-    if target.is_none()
-        && let Some(v) = value
-    {
-        out.push_str(&format!("{} = {v}\n", s.key));
     }
     out
 }

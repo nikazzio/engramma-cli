@@ -19,7 +19,7 @@ if (( CURRENT == offset )); then
 	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
 else
 	case $words[offset] in
-		config) option_list+=('--all:show effective workstation configuration') ;;
+		config) option_list+=('--all:show effective workstation configuration' '--shared:change the value of every computer') ;;
 		save)
 			option_list+=('--require-push:require confirmation from the remote' '--push-only:push existing archive commits')
 			[[ $words[offset+1] == --push-only ]] && option_list+=('--run:retry the recorded push for a run')

@@ -154,12 +154,12 @@ teardown() {
 	run_in_terminal 100 '7\n3\nq\n' 'env -u ENGRAMMA_ICONS "$SYNC" setup --wizard'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Choose 1, 2 or 3."*"o Using ascii symbols."*"Setup cancelled."* ]]
-	[ ! -e "$XDG_CONFIG_HOME/engramma/config" ]
+	[ ! -e "$XDG_CONFIG_HOME/engramma/config.toml" ]
 }
 
 @test "applying guided setup remembers the symbol choice alongside existing settings" {
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	printf 'threads = 2\n' >"$XDG_CONFIG_HOME/engramma/config"
+	printf 'threads = 2\n' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run_in_terminal 100 '3\n\n\nnone\ny\n' 'env -u ENGRAMMA_ICONS "$SYNC" setup --wizard'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"o Using ascii symbols."* ]]
@@ -186,7 +186,7 @@ teardown() {
 
 @test "a new archive in the wizard proposes default_agents of eng config" {
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	echo "default_agents = codex" >"$XDG_CONFIG_HOME/engramma/config"
+	echo 'default_agents = "codex"' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run_in_terminal 110 '\n\n\nn\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Agents [codex"* && "$output" == *"Agents: codex"* ]]

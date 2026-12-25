@@ -4,7 +4,7 @@ load helpers
 
 setup() {
 	setup_sandbox
-	CONFIG="$XDG_CONFIG_HOME/engramma/config"
+	CONFIG="$XDG_CONFIG_HOME/engramma/config.toml"
 	mkdir -p "$(dirname "$CONFIG")"
 }
 
@@ -15,7 +15,7 @@ teardown() {
 @test "config lists every setting with its default and what it does" {
 	run "$SYNC" config
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"~/.config/engramma/config"* ]]
+	[[ "$output" == *"~/.config/engramma/config.toml"* ]]
 	[[ "$output" == *"threads"*"3"*"default"*"repos cloned or updated at the same time"* ]]
 	[[ "$output" == *"parallel"*"true"*"default"* ]]
 	[[ "$output" == *"icons"*"auto"*"default"* ]]
@@ -25,22 +25,22 @@ teardown() {
 }
 
 @test "config shows values from the file and the variables that override it" {
-	printf 'threads = 5  # more at once\ntheme = basic\nicons = ascii\n' >"$CONFIG"
+	printf 'threads = 5  # more at once\ntheme = "basic"\nicons = "ascii"\n' >"$CONFIG"
 	run env ENGRAMMA_ICONS=nerd "$SYNC" config
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"threads"*"5"*"file"* ]]
-	[[ "$output" == *"theme"*"basic"*"file"* ]]
+	[[ "$output" == *"threads"*"5"*"this computer"* ]]
+	[[ "$output" == *"theme"*"basic"*"this computer"* ]]
 	[[ "$output" == *"icons"*"nerd"*"ENGRAMMA_ICONS"* ]]
 }
 
 @test "config preserves workspace root paths with spaces and comments" {
-	printf 'workspaces_root = ~/Project Files  # keep this comment\n' >"$CONFIG"
+	printf 'workspaces_root = "~/Project Files"  # keep this comment\n' >"$CONFIG"
 	run "$SYNC" config get workspaces_root
 	[ "$status" -eq 0 ]
 	[ "$output" = "~/Project Files" ]
 	run "$SYNC" config set workspaces_root "$HOME/Other Projects"
 	[ "$status" -eq 0 ]
-	[ "$(tr -s ' ' <"$CONFIG")" = "workspaces_root = $HOME/Other Projects # keep this comment" ]
+	[ "$(tr -s ' ' <"$CONFIG")" = "workspaces_root = \"$HOME/Other Projects\" # keep this comment" ]
 	run "$SYNC" config get workspaces_root
 	[ "$output" = "$HOME/Other Projects" ]
 	run "$SYNC" list demo --json
@@ -71,13 +71,13 @@ teardown() {
 }
 
 @test "invalid values and unknown keys fall back to the default and are reported" {
-	printf 'threads = many\nlog_keep = 5\n' >"$CONFIG"
+	printf 'threads = "many"\nlog_keep = 5\n' >"$CONFIG"
 	run "$SYNC" config
 	[[ "$output" == *"threads"*"3"*"default"* ]]
-	[[ "$output" == *"threads = many is not valid (expected a number from 1): using 3"* ]]
+	[[ "$output" == *"threads = \"many\" in ~/.config/engramma/config.toml is not valid (expected a number from 1): using 3"* ]]
 	[[ "$output" == *"unknown key 'log_keep'"* ]]
 	run "$SYNC" check
-	[[ "$output" == *"configuration: threads = many is not valid"* ]]
+	[[ "$output" == *"configuration: threads = \"many\" in"* ]]
 	[[ "$output" == *"configuration: unknown key 'log_keep'"* ]]
 }
 
@@ -101,19 +101,19 @@ teardown() {
 	rm -rf "$(dirname "$CONFIG")"
 	run "$SYNC" config set threads 6
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"threads = 6 in ~/.config/engramma/config"* ]]
+	[[ "$output" == *"threads = 6 in ~/.config/engramma/config.toml"* ]]
 	grep -qE '^threads = 6 +# repos cloned or updated at the same time' "$CONFIG"
 	grep -qE '^# parallel = true +# false updates one repo at a time' "$CONFIG"
 	[ "$("$SYNC" config get threads)" = 6 ]
 
-	printf 'logs_keep = 5  # mine\nlogs_keep = 7\n' >>"$CONFIG"
+	printf 'logs_keep = 5  # mine\n' >>"$CONFIG"
 	"$SYNC" config set logs_keep 9 >/dev/null
 	[ "$(grep -c '^logs_keep' "$CONFIG")" -eq 1 ]
 	grep -qE '^logs_keep = 9 +# mine$' "$CONFIG"
 
 	run "$SYNC" config unset threads
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"threads removed from ~/.config/engramma/config: default 3"* ]]
+	[[ "$output" == *"threads removed from ~/.config/engramma/config.toml: default 3"* ]]
 	grep -qE '^# threads = 3 +# repos cloned' "$CONFIG"
 	[ "$("$SYNC" config get threads)" = 3 ]
 	[ "$("$SYNC" config path)" = "$CONFIG" ]
@@ -130,15 +130,15 @@ teardown() {
 }
 
 @test "config edit opens the editor and reports the lines that are not valid" {
-	printf '#!/bin/sh\necho "threads = lots" >>"$1"\n' >"$TEST_ROOT/editor"
+	printf '#!/bin/sh\necho "threads = \\"lots\\"" >>"$1"\n' >"$TEST_ROOT/editor"
 	chmod +x "$TEST_ROOT/editor"
 	run env VISUAL="$TEST_ROOT/editor" "$SYNC" config edit
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"threads = lots is not valid"* ]]
+	[[ "$output" == *"threads = \"lots\" in"* ]]
 	grep -q '^# logs_keep = 20' "$CONFIG"
 
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/editor"
-	sed -i '/^threads = lots/d' "$CONFIG"
+	sed -i '/^threads = .lots/d' "$CONFIG"
 	run env VISUAL="$TEST_ROOT/editor --wait" "$SYNC" config edit
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"settings checked"* ]]
@@ -156,7 +156,7 @@ teardown() {
 }
 
 @test "workspaces_root chooses where workspace directories are created" {
-	printf 'workspaces_root = ~/dev\n' >"$CONFIG"
+	printf 'workspaces_root = "~/dev"\n' >"$CONFIG"
 	"$SYNC" sync --yes demo >/dev/null
 	[ -d "$HOME/dev/demo/alpha/.git" ]
 	[ ! -e "$HOME/workspace/demo" ]
@@ -178,6 +178,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[ "$("$SYNC" config get workspaces_root)" = '/tmp/new\notes' ]
 	[ "$(grep -c '^workspaces_root' "$CONFIG")" -eq 1 ]
+	sed -i '/threads/d' "$CONFIG"
 	printf 'threads = 4#keep this\n' >>"$CONFIG"
 	"$SYNC" config set threads 5 >/dev/null
 	grep -qE '^threads = 5 +#keep this$' "$CONFIG"
@@ -190,7 +191,7 @@ teardown() {
 	VISUAL=/bin/true run "$SYNC" config edit
 	[ "$status" -eq 0 ]
 	[ "$(cat "$CONFIG")" = "threads = 2" ]
-	[ -z "$(find "$(dirname "$CONFIG")" -name 'config.*')" ]
+	[ -z "$(find "$(dirname "$CONFIG")" -name 'config.toml?*')" ]
 }
 
 @test "color follows --color, then the variables, then the setting" {
@@ -205,7 +206,7 @@ teardown() {
 	[[ "$output" == *$'\e['* ]]
 	run env FORCE_COLOR=1 NO_COLOR=1 "$SYNC" config --color never
 	[[ "$output" != *$'\e['* ]]
-	echo "color = always" >"$CONFIG"
+	echo 'color = "always"' >"$CONFIG"
 	run "$SYNC" config
 	[[ "$output" == *$'\e['* ]]
 	run env NO_COLOR=1 "$SYNC" config
@@ -223,7 +224,7 @@ teardown() {
 	compact="$("$SYNC" check 2>&1 | wc -l)"
 	verbose="$("$SYNC" check -v 2>&1 | wc -l)"
 	((verbose > compact))
-	echo "density = detailed" >"$CONFIG"
+	echo 'density = "detailed"' >"$CONFIG"
 	[ "$("$SYNC" check 2>&1 | wc -l)" -eq "$verbose" ]
 	echo "width = 50" >"$CONFIG"
 	run "$SYNC" check
@@ -237,7 +238,7 @@ teardown() {
 @test "progress plain keeps the live zone off in a terminal" {
 	run_in_terminal 100 '\033' 'timeout 6 "$SYNC" check'
 	[[ "$output" == *$'\e[?25l'* ]]
-	echo "progress = plain" >"$CONFIG"
+	echo 'progress = "plain"' >"$CONFIG"
 	run_in_terminal 100 "" '"$SYNC" check'
 	[[ "$output" != *$'\e[?25l'* ]]
 }
@@ -252,7 +253,7 @@ teardown() {
 @test "prune never lists the finished branches without asking, --prune still deletes them" {
 	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
-	echo "prune = never" >"$CONFIG"
+	echo 'prune = "never"' >"$CONFIG"
 	run_in_terminal 100 'y\n' 'timeout 6 "$SYNC" sync --yes demo --plain'
 	[[ "$output" != *"Delete these local branches"* ]]
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
@@ -278,8 +279,94 @@ teardown() {
 @test "default_agents refuses an agent named twice" {
 	run "$SYNC" config set default_agents claude,claude
 	[ "$status" -eq 2 ]
-	echo "default_agents = codex,codex" >"$CONFIG"
+	echo 'default_agents = "codex,codex"' >"$CONFIG"
 	run "$SYNC" config
 	[[ "$output" == *"default_agents"*"archive"*"default"* ]]
-	[[ "$output" == *"default_agents = codex,codex is not valid"* ]]
+	[[ "$output" == *"default_agents = \"codex,codex\" in"* ]]
+}
+
+@test "a shared value reaches every computer and each one can have its own" {
+	local shared="$ENGRAMMA_DIR/engramma.toml"
+	printf '# Layout\nformat = 1\n' >"$shared"
+	git -C "$ENGRAMMA_DIR" init -q
+	run "$SYNC" config set theme light --shared
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"theme = light shared in"*"eng sync shared"* ]]
+	[ "$(cat "$shared")" = $'# Layout\nformat = 1\n\n[settings]\ntheme = "light"' ]
+	[ ! -e "$CONFIG" ]
+	run "$SYNC" config
+	[[ "$output" == *"theme"*"light"*"shared"* ]]
+
+	"$SYNC" config set theme mocha >/dev/null
+	[ "$("$SYNC" config get theme)" = mocha ]
+	run env ENGRAMMA_THEME=basic "$SYNC" config get theme
+	[ "$output" = basic ]
+	run "$SYNC" config set --shared logs_keep 7
+	[ "$status" -eq 0 ]
+	grep -qx 'logs_keep = 7' "$shared"
+	run "$SYNC" config set theme basic --shared
+	[[ "$output" == *"this computer keeps its own value: mocha"* ]]
+	run "$SYNC" config unset theme
+	[[ "$output" == *"shared value basic"* ]]
+	[ "$("$SYNC" config get theme)" = basic ]
+
+	"$SYNC" config unset theme --shared >/dev/null
+	"$SYNC" config unset logs_keep --shared >/dev/null
+	[ "$(cat "$shared")" = $'# Layout\nformat = 1' ]
+	[ "$("$SYNC" config get theme)" = auto ]
+}
+
+@test "values of one computer are never shared and a bad shared value is reported" {
+	printf 'format = 1\n\n[settings]\nwidth = 60\ntheme = "pink"\nnothing = true\n' >"$ENGRAMMA_DIR/engramma.toml"
+	run "$SYNC" config
+	[[ "$output" == *"width"*"100"*"default"* ]]
+	[[ "$output" == *"width in engramma.toml of the archive has no effect"* ]]
+	[[ "$output" == *'theme = "pink" in engramma.toml of the archive is not valid'* ]]
+	[[ "$output" == *"unknown key 'nothing' in engramma.toml of the archive"* ]]
+	for key in width icons threads session_start default_agents; do
+		run "$SYNC" config set "$key" "$("$SYNC" config get "$key")" --shared
+		[ "$status" -eq 2 ]
+		[[ "$output" == *"belongs to each computer"* ]]
+	done
+}
+
+@test "a settings file that is not TOML is reported with its line and never rewritten" {
+	printf 'threads = 4\ntheme = light\n' >"$CONFIG"
+	run "$SYNC" config
+	[[ "$output" == *"config.toml, line 2:"*"None of its settings is in use"* ]]
+	[[ "$output" == *"threads"*"3"*"default"* ]]
+	run "$SYNC" config set threads 5
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"line 2:"* ]]
+	[ "$(cat "$CONFIG")" = $'threads = 4\ntheme = light' ]
+}
+
+@test "the app edits a free value, shares it and goes back to it" {
+	printf 'format = 1\n' >"$ENGRAMMA_DIR/engramma.toml"
+	git -C "$ENGRAMMA_DIR" init -q
+	# An invalid number is explained and corrected on the same screen.
+export TEST_ROOT
+	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 80; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && sleep 0.2 && return; sleep 0.1; done; }
+		{
+			wait_for "logs_keep"; printf "/logs_keep\\t\\n"
+			wait_for "Enter continue"; printf "\\025zero\\n"
+			wait_for "is not valid"; printf "\\0257\\n"
+			wait_for "logs_keep = 7"; printf "\\033[D\\033\\033"
+		} | timeout 25 script -qefc "stty rows 34 cols 110; \"$SYNC\" --color never app settings" "$TEST_ROOT/frame"'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"logs_keep: a number from 1"*"'zero' is not valid"*"logs_keep = 7"* ]]
+	grep -qE '^logs_keep = 7 ' "$CONFIG"
+
+	run_in_terminal 110 '/logs_keep\t\033[F\n\033[D\033\033' 'stty rows 34; timeout 10 "$SYNC" --color never app settings'
+	[[ "$output" == *"Remove from this computer (default 20)"*"Share 7 with every computer"*"logs_keep = 7 for every computer"* ]]
+	grep -qx 'logs_keep = 7' "$ENGRAMMA_DIR/engramma.toml"
+
+	"$SYNC" config set logs_keep 9 >/dev/null
+	run_in_terminal 110 '/logs_keep\t\033[B\n\033[D\033\033' 'stty rows 34; timeout 10 "$SYNC" --color never app settings'
+	[[ "$output" == *"Remove from this computer (shared value 7)"* ]]
+	[ "$("$SYNC" config get logs_keep)" = 7 ]
+	run_in_terminal 55 '/threads\t\033[B\033[B\033\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app settings'
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"with every computer"* ]]
 }

@@ -1,4 +1,4 @@
-use super::{Config, SETTINGS, short};
+use super::{Config, SETTINGS, Setting, Source, short};
 use crate::{
     Result, archive,
     picker::{
@@ -26,12 +26,101 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// What a row of a setting does. Each one is an `eng config` command.
+#[derive(Clone, Copy)]
+enum Change {
+    Set(&'static str),
+    /// Asks for a value that has no fixed list.
+    Edit,
+    Unset,
+    /// Gives the value in use to every computer.
+    Share,
+    Unshare,
+}
+
 impl Config {
+    fn changes(&self, setting: &'static Setting) -> Vec<Choice<(&'static Setting, Change)>> {
+        let (value, source) = self.resolve(setting);
+        let row = |label: String, current, change| Choice {
+            label,
+            current,
+            action: (setting, change),
+        };
+        let mark = |choice: &str| {
+            if choice == setting.default {
+                format!("{choice} (default)")
+            } else {
+                choice.to_owned()
+            }
+        };
+        let mut rows = setting
+            .choices()
+            .iter()
+            .map(|&choice| row(mark(choice), choice == value, Change::Set(choice)))
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            rows.push(row(format!("{} · edit", mark(&value)), true, Change::Edit));
+        }
+        if self.computer.contains(setting.key) {
+            let next = self
+                .shared
+                .valid(setting)
+                .filter(|_| setting.shareable())
+                .map_or_else(
+                    || format!("default {}", setting.default),
+                    |shared| format!("shared value {shared}"),
+                );
+            rows.push(row(
+                format!("Remove from this computer ({next})"),
+                false,
+                Change::Unset,
+            ));
+        }
+        if setting.shareable() {
+            let shared = self.shared.valid(setting);
+            if shared.as_ref() != Some(&value) && !matches!(source, Source::Default) {
+                rows.push(row(
+                    format!("Share {value} with every computer"),
+                    false,
+                    Change::Share,
+                ));
+            }
+            if let Some(shared) = shared {
+                rows.push(row(
+                    format!("Stop sharing {shared}"),
+                    false,
+                    Change::Unshare,
+                ));
+            }
+        }
+        rows
+    }
+
+    /// Asks again until the value is valid. None when the user leaves.
+    fn ask(&self, setting: &Setting, style: &Style) -> Result<Option<String>> {
+        let mut value = self.resolve(setting).0;
+        let mut prompt = format!("{}: {}", setting.key, setting.expected);
+        loop {
+            let Some(answer) = picker::edit("Settings", &prompt, &value, style)? else {
+                return Ok(None);
+            };
+            let answer = answer.trim().to_owned();
+            if setting.accepts(&answer) {
+                return Ok(Some(answer));
+            }
+            prompt = format!(
+                "'{answer}' is not valid for {}. Expected {}",
+                setting.key, setting.expected
+            );
+            value = answer;
+        }
+    }
+
     pub(crate) fn app(explicit: Option<&str>, color: Option<&str>) -> Result<()> {
         let mut cursor = 0;
         let mut notice = None;
         loop {
-            let config = Self::load()?;
+            let config = Self::load(explicit)?;
             let style = Style::new(&config, false, color);
             let row = |group: &str, label: String, title: &str, lines| Finding {
                 group: group.into(),
@@ -60,8 +149,8 @@ impl Config {
                         format!("{} · {value}", setting.key),
                         setting.key,
                         vec![
-                            (Style::text, format!("Effective value: {value}")),
-                            (Style::text, format!("Source: {source}")),
+                            (Style::text, format!("Value in use: {value}")),
+                            (Style::text, format!("Comes from: {source}")),
                             (Style::dim, setting.description.into()),
                             (Style::text, String::new()),
                             (
@@ -70,22 +159,7 @@ impl Config {
                             ),
                         ],
                     );
-                    item.choices = setting
-                        .choices()
-                        .iter()
-                        .map(|&choice| Choice {
-                            label: choice.into(),
-                            current: choice == value,
-                            action: (setting.key, Some(choice)),
-                        })
-                        .collect();
-                    if !item.choices.is_empty() && config.values.contains_key(setting.key) {
-                        item.choices.push(Choice {
-                            label: format!("Reset to default ({})", setting.default),
-                            current: false,
-                            action: (setting.key, None),
-                        });
-                    }
+                    item.choices = config.changes(setting);
                     findings.push(item);
                 }
             }
@@ -147,37 +221,58 @@ impl Config {
                 findings,
                 decision: Vec::new(),
             };
-            let Some((key, value)) = picker::findings::open(&report, &mut cursor, &style)? else {
+            let Some((setting, change)) = picker::findings::open(&report, &mut cursor, &style)?
+            else {
                 return Ok(());
             };
+            let key = setting.key;
+            let in_use = config.resolve(setting).0;
+            let edited = if matches!(change, Change::Edit) {
+                let Some(value) = config.ask(setting, &style)? else {
+                    continue;
+                };
+                value
+            } else {
+                String::new()
+            };
             // The same operation as eng config, hooks included.
-            let words = match value {
-                Some(value) => vec!["set", key, value],
-                None => vec!["unset", key],
+            let words = match change {
+                Change::Set(value) => vec!["set", key, value],
+                Change::Edit => vec!["set", key, &edited],
+                Change::Unset => vec!["unset", key],
+                Change::Share => vec!["set", key, &in_use, "--shared"],
+                Change::Unshare => vec!["unset", key, "--shared"],
             };
             let outcome = {
                 let _silence = crate::output::Silence::everything()?;
                 config.command(&words, &style, explicit)
             };
-            let config = Self::load()?;
+            let config = Self::load(explicit)?;
             let style = Style::new(&config, false, color);
             notice = Some(match outcome {
                 Ok(()) => {
-                    let effective = config.get(key);
-                    let asked = value.unwrap_or(&effective);
-                    if effective == asked {
+                    let (effective, source) = config.resolve(setting);
+                    let ok = |text: String| {
                         (
                             Style::ok as picker::TextStyle,
-                            format!("{} {key} = {effective}", style.ok_icon()),
+                            format!("{} {text}", style.ok_icon()),
                         )
-                    } else {
-                        (
+                    };
+                    match (change, source) {
+                        (Change::Share, _) => ok(format!(
+                            "{key} = {in_use} for every computer. Sync shared settings sends it."
+                        )),
+                        (Change::Unshare, _) => ok(format!(
+                            "{key} no longer shared. Sync shared settings sends the change."
+                        )),
+                        (_, Source::Variable(name)) => (
                             Style::warn,
                             format!(
-                                "{} Saved {key} = {asked}. An environment variable keeps {effective} in this shell.",
+                                "{} Saved. {name} keeps {key} = {effective} in this shell.",
                                 style.warning_icon()
                             ),
-                        )
+                        ),
+                        _ => ok(format!("{key} = {effective}")),
                     }
                 }
                 Err(error) => (

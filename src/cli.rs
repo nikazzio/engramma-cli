@@ -179,7 +179,7 @@ impl<'a> Options<'a> {
             for &arg in args {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
-                    "--all" if id == Command::Config => {}
+                    "--all" | "--shared" if id == Command::Config => {}
                     "-p" | "--patch" if id == Command::Diff => {}
                     "--ids" | "-v" | "--verbose" if id == Command::Log => {}
                     flag if flag.starts_with('-') => {
