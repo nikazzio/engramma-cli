@@ -116,7 +116,7 @@ command_words() {
 	for entry in "${PLANNED[@]}"; do
 		before="$(everything)"
 		# The shared sync before it left a plain setup nothing to do.
-		[[ "$entry" != setup ]] || entry="setup --agents codex"
+		[[ "$entry" != setup ]] || entry="setup --agents none"
 		export entry
 		run_in_terminal 110 '' 'timeout 20 "$SYNC" $entry --yes --non-interactive'
 		[ "$status" -eq 0 ] || { echo "$entry: $output"; return 1; }
