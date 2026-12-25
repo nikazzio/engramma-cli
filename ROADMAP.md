@@ -86,10 +86,10 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 - [ ] Define global and workspace TOML schemas, shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
 - [ ] Provide a one-time conversion with preview and backup. Preserve originals on failure and report invalid settings in `eng check`.
 - [ ] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
-- [ ] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
+- [x] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [x] Add workspaces and repositories and update Engramma from the terminal app. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
-- [ ] Add a searchable command palette that preserves scope and confirmations. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
-- [ ] Prepare the context panel for an optional companion while keeping targets, warnings and controls visible. Leave Tamagotchi behavior and animation for later. [#76](https://github.com/nikazzio/engramma-cli/issues/76)
+- [x] Add a searchable command palette that preserves scope and confirmations. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
+- [x] Prepare the context panel for an optional companion while keeping targets, warnings and controls visible. Leave Tamagotchi behavior and animation for later. [#76](https://github.com/nikazzio/engramma-cli/issues/76)
 
 ### Beta.12 — Cross-workspace context and memory
 

@@ -511,3 +511,109 @@ run_sync_keys() {
 	[[ "$output" == *"workspace studio already exists"*"Directory of the code"* && "$output" != *"Workspace added"* ]]
 	[ -z "$(ls -A "$ENGRAMMA_DIR/workspaces/studio")" ]
 }
+
+past_run() {
+	local file="$XDG_STATE_HOME/engramma/logs/$1.log"
+	mkdir -p "${file%/*}"
+	printf "$3" >"$file"
+	touch -d "$2" "$file"
+}
+
+# Waits for the end of the scan before typing the last keys.
+scanned_app() {
+	command -v script >/dev/null || skip "script not installed"
+	# shellcheck disable=SC2016
+	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+		{
+			printf "%b" "$3"
+			for attempt in {1..300}; do
+				grep -q "scanned just now" "$HOME/frame" 2>/dev/null && break
+				sleep .02
+			done
+			printf "%b" "$4"
+		} | script -qfec "stty cols $1 rows $2; timeout 9 \"\$SYNC\" --color never app" "$HOME/frame"
+	' _ "$@"
+}
+
+@test "Everything on this computer sums what needs attention and the recorded runs" {
+	"$SYNC" sync --yes demo >/dev/null
+	git -C "$WORKSPACE/alpha" remote set-url origin "$(remote_path beta)"
+	rm -rf "$XDG_STATE_HOME/engramma/logs"
+	past_run 2026-04-19-100000 '9 days ago' 'Engramma · receive\nEngramma · receive · result 0\n'
+	past_run 2026-04-20-100000 '4 days ago' 'engramma  check\nWorkspace scope · demo, shared\n ✔ all in place  · 1s\n'
+	past_run 2026-04-21-100000 '3 days ago' 'engramma  sync\nWorkspace scope · demo/alpha\nRun outcome · Failed\n'
+	past_run 2026-04-22-100000 '2 days ago' 'Engramma · sync · --dry-run plan\nWorkspace scope · demo\nEngramma · sync · result 0\n'
+	scanned_app 110 34 '\033[B' '\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"▲ demo/alpha · points to another repository"* ]]
+	[[ "$output" == *"Check    ✔ all in place · 4 days ago"*"Sync     ▲ failed · 3 days ago · demo/alpha"* ]]
+	[[ "$output" == *"Run history"*"2 of 3 ended well · oldest 9 days ago"* ]]
+	[[ "$output" != *"4 days ago · demo"* && "$output" != *"alpha note"* ]]
+}
+
+@test "runs that are not recorded are declared absent and the shared settings show their own" {
+	"$SYNC" sync --yes demo >/dev/null
+	rm -rf "$XDG_STATE_HOME/engramma/logs"
+	scanned_app 110 34 '\033[B' '\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"nothing found on this computer"* ]]
+	[[ "$output" == *"Check    not in the run history"*"Sync     not in the run history"*"Run history"*"not in the run history"* ]]
+	[[ "$output" != *"ended well"* ]]
+	# A check of everything covers the shared settings as a sync of everything does.
+	run "$SYNC" check --local
+	run_in_terminal 110 '/shared\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
+	[[ "$output" == *"> Shared settings"*"Check    "*"just now"*"Sync     not in the run history"* ]]
+}
+
+@test "a small window drops the run history before anything else" {
+	past_run 2026-04-20-100000 '4 days ago' 'engramma  check\nWorkspace scope · demo, shared\n ✔ all in place  · 1s\n'
+	scanned_app 55 12 '\033[B\t' '\033[B\033[B\033[B\033[B\033[B\033[B\033[B\033[D\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Needs attention · scanned"*"Last runs"*"Check    ✔ all in place · 4 days ago"* ]]
+	[[ "$output" != *"Run history"* && "$output" != *"ended well"* && "$output" != *$'\e[38;'* ]]
+}
+
+@test "opening the dashboard and its sums never fetches or writes" {
+	"$SYNC" sync --yes demo >/dev/null
+	mkdir -p "$TEST_ROOT/spy"
+	printf '#!/bin/sh\necho "$*" >>"%s/spy/calls"\nexec %s "$@"\n' "$TEST_ROOT" "$(command -v git)" >"$TEST_ROOT/spy/git"
+	chmod +x "$TEST_ROOT/spy/git"
+	local before after
+	files() { find "$HOME" "$ENGRAMMA_DIR" -type f ! -name frame -printf '%P %s %T@\n' | sort; }
+	before="$(files)"
+	PATH="$TEST_ROOT/spy:$PATH" scanned_app 110 34 '\033[B' ':\033\033\033'
+	[ "$status" -eq 0 ]
+	after="$(files)"
+	[ "$before" = "$after" ]
+	[ -s "$TEST_ROOT/spy/calls" ]
+	refute grep -Eq '(^| )(fetch|pull|push|commit|clone)( |$)' "$TEST_ROOT/spy/calls"
+}
+
+@test "the command list keeps the selection and has the confirmations of the buttons" {
+	local size
+	for size in "110 34" "80 24" "55 12"; do
+		# shellcheck disable=SC2086
+		run_sync_keys ${size% *} '\033[B\033[B\033[C\033[B:zz\033\033[D:sync demo\n\033[D\033[D\033\033' ${size#* }
+		[ "$status" -eq 0 ]
+		[[ "$output" == *"All commands"*"> "*"Sync demo/alpha"*"/ zz · 0 matches"*"> alpha"*"/ sync demo · 1 matches"* ]]
+		[[ "${output##*1 matches}" == *"Sync preview"*">[ Cancel"*"> alpha"*"Quit Engramma?"* ]]
+		[ ! -e "$WORKSPACE" ]
+	done
+}
+
+@test "the command list opens sections and leaves the colon to the filter of the tree" {
+	run_in_terminal 110 ':settings\033[F\n\033[D\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Check shared settings"*"Appearance & output"*"Quit Engramma?"* ]]
+	run_in_terminal 110 '/a:b\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"/ a:b · 0 matches"* && "$output" != *"Scan local checkouts again"* ]]
+}
+
+@test "an unreadable workspace counts once in the sum" {
+	printf '\377' >"$NOTES/repos.txt"
+	scanned_app 110 34 '\033[B' '\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"scanned just now"*"▲ demo · "* ]]
+	[[ "$output" != *"Code     ▲"* && "$output" != *"nothing found"* ]]
+}

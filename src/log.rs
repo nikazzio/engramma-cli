@@ -235,6 +235,11 @@ fn metadata(body: &str) -> LogMetadata<'_> {
             .split_once(" · ")
             .map_or(status, |(status, _)| status)
             .trim_end();
+        // Without Unicode the icon before the status is a letter.
+        let status = ["o ", "x "]
+            .iter()
+            .find_map(|icon| status.strip_prefix(icon))
+            .unwrap_or(status);
         let outcome = match status {
             "all in place" | "dry run finished" => Some((status, false)),
             "done with warnings" => Some((status, true)),
@@ -261,39 +266,60 @@ pub(crate) fn latest() -> Option<String> {
     file_body(recent(&directory()).first()?).ok()
 }
 
-/// Latest recorded check and sync for a workspace or one of its repositories.
+/// Local run history, newest first. Previews change nothing and stay out.
 pub(crate) struct LastRuns(Vec<LastRun>);
 
 struct LastRun {
     command: &'static str,
     scope: Vec<String>,
     age: String,
-    outcome: String,
-    attention: bool,
+    /// Text of the outcome and whether it left something to look at.
+    outcome: Option<(String, bool)>,
+}
+
+impl LastRun {
+    fn parse(body: &str, age: String) -> Option<Self> {
+        let meta = metadata(body);
+        if body.lines().take(8).any(|line| line.contains("--dry-run"))
+            || matches!(meta.outcome, Some(("dry run finished", _)))
+        {
+            return None;
+        }
+        Some(Self {
+            command: COMMANDS
+                .iter()
+                .copied()
+                .find(|command| Some(*command) == meta.command)?,
+            scope: meta
+                .scope
+                .map(|scope| scope.split(", ").map(str::to_owned).collect())
+                .unwrap_or_default(),
+            age,
+            outcome: meta
+                .outcome
+                .map(|(outcome, attention)| (outcome.to_lowercase(), attention)),
+        })
+    }
+
+    fn covers(&self, name: &str) -> bool {
+        self.scope.iter().any(|scope| scope == name)
+    }
+
+    fn line(&self, style: &Style) -> picker::Line {
+        let (tone, outcome): (picker::TextStyle, _) = match &self.outcome {
+            Some((outcome, true)) => (Style::warn, format!("{} {outcome}", style.warning_icon())),
+            Some((outcome, false)) => (Style::ok, format!("{} {outcome}", style.ok_icon())),
+            None => (Style::dim, "outcome not recorded".into()),
+        };
+        (tone, format!("{outcome} · {}", self.age))
+    }
 }
 
 impl LastRuns {
     pub(crate) fn read() -> Self {
         let runs = recent(&directory()).into_iter().filter_map(|path| {
-            let body = file_body(&path).ok()?;
-            // Previews change nothing, so they do not count as a sync.
-            if body.lines().take(8).any(|line| line.contains("--dry-run")) {
-                return None;
-            }
-            let meta = metadata(&body);
-            let command = COMMANDS
-                .iter()
-                .copied()
-                .find(|command| Some(*command) == meta.command)
-                .filter(|command| matches!(*command, "check" | "sync"))?;
-            let (outcome, attention) = meta.outcome?;
-            Some(LastRun {
-                command,
-                scope: meta.scope?.split(", ").map(str::to_owned).collect(),
-                age: crate::status::age(path.metadata().ok()?.modified().ok()?),
-                outcome: outcome.to_lowercase(),
-                attention,
-            })
+            let age = crate::status::age(path.metadata().ok()?.modified().ok()?);
+            LastRun::parse(&file_body(&path).ok()?, age)
         });
         Self(runs.collect())
     }
@@ -305,8 +331,9 @@ impl LastRuns {
             .iter()
             .filter_map(|command| {
                 let run = self.0.iter().find(|run| run.command == *command)?;
-                attention |= run.attention;
-                Some(format!("{command} {}", run.outcome))
+                let (outcome, warned) = run.outcome.as_ref()?;
+                attention |= warned;
+                Some(format!("{command} {outcome}"))
             })
             .collect::<Vec<_>>()
             .join(" · ");
@@ -328,25 +355,66 @@ impl LastRuns {
         style: &Style,
     ) -> picker::Line {
         let target = repo.map(|repo| format!("{workspace}/{repo}"));
-        let run = self.0.iter().find(|run| {
-            run.command == command
-                && run
-                    .scope
-                    .iter()
-                    .any(|scope| scope == workspace || Some(scope) == target.as_ref())
-        });
-        match run {
-            Some(run) if run.attention => (
-                Style::warn,
-                format!("{} {} · {}", style.warning_icon(), run.outcome, run.age),
-            ),
-            Some(run) => (
-                Style::ok,
-                format!("{} {} · {}", style.ok_icon(), run.outcome, run.age),
-            ),
-            None => (Style::dim, "not in the run history".into()),
-        }
+        self.0
+            .iter()
+            .find(|run| {
+                run.command == command
+                    && (run.covers(workspace)
+                        || target.as_ref().is_some_and(|target| run.covers(target)))
+            })
+            .map_or_else(not_recorded, |run| run.line(style))
     }
+
+    /// Most recent run of a command on any target. It names what the run covered,
+    /// unless that is the shared settings and every workspace present.
+    pub(crate) fn latest_line(
+        &self,
+        command: &str,
+        present: &[&str],
+        style: &Style,
+    ) -> picker::Line {
+        let Some(run) = self
+            .0
+            .iter()
+            .find(|run| run.command == command && !run.scope.is_empty())
+        else {
+            return not_recorded();
+        };
+        let (tone, text) = run.line(style);
+        if run.covers("shared") && present.iter().all(|name| run.covers(name)) {
+            return (tone, text);
+        }
+        let more = match run.scope.len() - 1 {
+            0 => String::new(),
+            count => format!(" and {count} more"),
+        };
+        (tone, format!("{text} · {}{more}", run.scope[0]))
+    }
+
+    /// How the runs of the recorded history ended.
+    pub(crate) fn history(&self) -> picker::Line {
+        let Some(oldest) = self.0.last() else {
+            return not_recorded();
+        };
+        let outcomes = self.0.iter().filter_map(|run| run.outcome.as_ref());
+        let known = outcomes.clone().count();
+        let well = outcomes.filter(|(_, attention)| !attention).count();
+        let unknown = match self.0.len() - known {
+            0 => String::new(),
+            count => format!(" · {count} without an outcome"),
+        };
+        (
+            Style::text,
+            format!(
+                "{well} of {known} ended well{unknown} · oldest {}",
+                oldest.age
+            ),
+        )
+    }
+}
+
+fn not_recorded() -> picker::Line {
+    (Style::dim, "not in the run history".into())
 }
 
 fn numeric_problem(line: &str) -> bool {
@@ -783,6 +851,50 @@ Workspace scope · studio, docs
         );
         assert_eq!(early.outcome, Some(("Interrupted", true)));
         assert_eq!(metadata("unknown format").command, None);
+    }
+
+    fn runs(bodies: &[&str]) -> LastRuns {
+        LastRuns(
+            bodies
+                .iter()
+                .enumerate()
+                .filter_map(|(age, body)| LastRun::parse(body, format!("{age} days ago")))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn history_counts_only_recorded_outcomes_and_leaves_previews_out() {
+        let style = Style::test();
+        let runs = runs(&[
+            "engramma  check  · complete check\nWorkspace scope · demo/alpha\n o all in place  · 0s\n",
+            "Engramma · sync · --dry-run plan\nWorkspace scope · demo\n",
+            "engramma  sync\nWorkspace scope · demo, shared\nRun outcome · Partially completed\n",
+            "Engramma · receive\nEngramma · receive · result 0\n",
+            "Engramma · save demo\n",
+        ]);
+        assert_eq!(
+            runs.history().1,
+            "2 of 3 ended well · 1 without an outcome · oldest 4 days ago"
+        );
+        let latest = |command, present: &[&str]| runs.latest_line(command, present, &style).1;
+        assert_eq!(
+            latest("check", &["demo"]),
+            "o all in place · 0 days ago · demo/alpha"
+        );
+        assert_eq!(
+            latest("sync", &["demo"]),
+            "! partially completed · 2 days ago"
+        );
+        assert_eq!(
+            latest("sync", &["demo", "second"]),
+            "! partially completed · 2 days ago · demo and 1 more"
+        );
+        assert_eq!(
+            runs.line("check", "shared", None, &style).1,
+            "not in the run history"
+        );
+        assert_eq!(LastRuns(Vec::new()).history().1, "not in the run history");
     }
 
     #[test]

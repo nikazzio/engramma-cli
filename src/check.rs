@@ -313,7 +313,9 @@ fn run_once(
         crate::report::block("destinations", "", &[], style, width, verbose, false);
     }
     if !select && check_computer && names != ["shared"] {
-        log.record_scope(&names);
+        // Like a sync of everything, it covers the shared settings too.
+        let scope = names.iter().copied().chain(["shared"]);
+        log.record_scope(&scope.collect::<Vec<_>>());
     }
     let destinations_ok = problems.is_empty();
     let mut audits = Vec::new();
