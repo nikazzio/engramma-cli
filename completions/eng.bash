@@ -136,7 +136,7 @@ _eng() {
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(save|sync|check|diff|conflicts)$ ]]; then
 		words="shared"
 		found=("${workspaces[@]}")
-		[[ "${COMP_WORDS[offset]}" =~ ^(sync|check)$ ]] && words+=" tools"
+		[[ "${COMP_WORDS[offset]}" =~ ^(sync|check)$ ]] && found+=(tools)
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(init|setup)$ ]]; then
 		mapfile -t COMPREPLY < <(compgen -d -- "$current")
 		return 0
