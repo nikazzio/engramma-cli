@@ -765,7 +765,7 @@ fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose:
         "current" => ("Up to date", Style::dim),
         "problem" => ("To fix", Style::error),
         "local" | "skipped" => ("Skipped", Style::warn),
-        "warning" | "incomplete" => ("Warning", Style::warn),
+        "warning" => ("Warning", Style::warn),
         "fine" if verbose => ("Passed", Style::ok),
         "info" if verbose && notice.is_public() => ("Info", Style::dim),
         _ => return false,

@@ -121,7 +121,8 @@ pub(crate) enum AuditScope {
     Workspace,
     Computer,
     Archive,
-    Other,
+    Destinations,
+    Detach,
 }
 
 pub(crate) struct Audit {

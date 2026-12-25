@@ -505,7 +505,7 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
     let mut tool = Detacher {
         archive: &archive,
         audit: Audit {
-            scope: crate::workspace_checks::AuditScope::Other,
+            scope: crate::workspace_checks::AuditScope::Detach,
             mode,
             name: format!("detach {name}"),
             directory: archive.clone(),
@@ -724,7 +724,7 @@ pub(crate) fn release_integration(
     let mut detacher = Detacher {
         archive,
         audit: Audit {
-            scope: crate::workspace_checks::AuditScope::Other,
+            scope: crate::workspace_checks::AuditScope::Detach,
             mode: audit.mode,
             name: String::new(),
             directory: archive.to_owned(),
