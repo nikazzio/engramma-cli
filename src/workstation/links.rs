@@ -262,6 +262,50 @@ pub(super) fn global_links(
             skipped.insert(file);
         }
     }
+    moved_links(audit, archive)?;
     crate::portability::report(audit, archive, &[global, archive.join("skills")], &skipped)?;
+    Ok(())
+}
+
+/// Drops the link at the previous destination once the new one is in place.
+fn moved_links(audit: &mut Audit, archive: &Path) -> Result<()> {
+    for crate::removed_links::Moved {
+        source,
+        link,
+        file,
+        replaced,
+    } in crate::removed_links::moved(archive)?
+    {
+        let path = config::short(&link);
+        match audit.mode {
+            Mode::Check => audit.sync_solves(
+                None,
+                format!("{source}: its destination changed, the old link {path} is still there"),
+            ),
+            Mode::Dry => audit.notice(
+                None,
+                Status::Planned,
+                format!("{source}: its destination changed, would remove the old link {path}"),
+            ),
+            // The old link stays in use until the new destination works.
+            Mode::Apply if !replaced || audit.stopped() => {}
+            Mode::Apply => {
+                let current = fs::read_link(&link).is_ok_and(|target| target == file);
+                if current && fs::remove_file(&link).is_ok() {
+                    audit.notice(
+                        None,
+                        Status::Done,
+                        format!("{source}: old link {path} removed"),
+                    );
+                } else {
+                    audit.notice(
+                        None,
+                        Status::Problem,
+                        format!("{source}: cannot remove the old link {path}"),
+                    );
+                }
+            }
+        }
+    }
     Ok(())
 }
