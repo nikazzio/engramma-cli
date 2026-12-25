@@ -15,6 +15,7 @@ Engramma builds with Rust 1.100.1 and the 2024 edition. Linux releases contain a
 | `src/receive.rs`, `src/repair.rs` | Receive the archive and correct a checkout address, for the CLI and the app |
 | `src/workspace_picker.rs` | Workspace and repository selection for `--select` and Add note |
 | `src/project_sync.rs`, `src/project_sync/` | Sync preview, scope validation, workspace and checkout operations, delivery and results |
+| `src/detach.rs`, `src/detach/` | Detach request and order, replacement of each link, targets, agents left out by setup and uninstall records |
 | `src/report.rs`, `src/report/` | Command output and diagnostics |
 | `completions/` | Bash and Zsh completions |
 | `tests/` | Bats and Python tests with isolated profiles and local Git remotes |

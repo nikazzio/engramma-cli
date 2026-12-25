@@ -1,9 +1,7 @@
-use super::{Detacher, command};
+use super::links::{Detacher, command};
 use crate::{
-    Error, Result, config, destination,
-    git::Repository,
-    installation, storage,
-    workspace_checks::{Mode, Status},
+    Error, Result, config, destination, git::Repository, installation, storage,
+    workspace_checks::Status,
 };
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
@@ -12,7 +10,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) fn uninstall_recorded(tool: &mut Detacher<'_>) -> Result<Vec<(PathBuf, bool)>> {
+/// One file written during an installation.
+pub(super) struct Record {
+    path: PathBuf,
+    /// The installed file is no longer on this computer.
+    removed: bool,
+}
+
+/// Removes the unchanged files recorded during the installation.
+pub(super) fn remove_files(tool: &mut Detacher<'_>) -> Result<Vec<Record>> {
     let key = storage::path_hash(tool.archive)?;
     let directory = installation::state(&key);
     if directory
@@ -34,7 +40,7 @@ pub(super) fn uninstall_recorded(tool: &mut Detacher<'_>) -> Result<Vec<(PathBuf
         .map_err(|_| unreadable())?
         .collect::<io::Result<Vec<_>>>()?;
     entries.sort_by_key(fs::DirEntry::file_name);
-    let mut receipts = Vec::new();
+    let mut records = Vec::new();
     for entry in entries {
         if tool.audit.stopped() {
             break;
@@ -42,13 +48,26 @@ pub(super) fn uninstall_recorded(tool: &mut Detacher<'_>) -> Result<Vec<(PathBuf
         if !entry.file_type()?.is_file() || entry.file_name().as_encoded_bytes().starts_with(b".") {
             continue;
         }
-        let receipt = entry.path();
-        match remove_recorded(tool, &receipt) {
-            Ok(absent) => receipts.push((receipt, absent)),
-            Err(error) => tool.audit.notice(None, Status::Problem, error.message),
+        let path = entry.path();
+        match remove_recorded(tool, &path) {
+            Ok(removed) => records.push(Record { path, removed }),
+            Err(error) => tool.notice(Status::Problem, error.message),
         }
     }
-    Ok(receipts)
+    Ok(records)
+}
+
+/// Deletes the records, and the merge state of the files that are gone.
+pub(super) fn forget(records: Vec<Record>) -> Result<()> {
+    let merges = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/merge");
+    for record in records {
+        let state = merges.join(record.path.file_name().unwrap_or_default());
+        if record.removed && !state.is_symlink() && state.is_dir() {
+            fs::remove_dir_all(state)?;
+        }
+        fs::remove_file(record.path)?;
+    }
+    Ok(())
 }
 
 fn remove_recorded(tool: &mut Detacher<'_>, receipt: &Path) -> Result<bool> {
@@ -99,16 +118,14 @@ fn remove_recorded(tool: &mut Detacher<'_>, receipt: &Path) -> Result<bool> {
         && Repository::new(parent).root()?.is_none();
     let shown = config::short(&file);
     if expected != current || !outside {
-        tool.audit.notice(
-            None,
+        tool.notice(
             Status::Warning,
             format!("kept {shown}: file changed or part of a checkout"),
         );
         return Ok(false);
     }
-    if tool.audit.mode == Mode::Dry {
-        tool.audit
-            .notice(None, Status::Planned, format!("would remove {shown}"));
+    if tool.dry() {
+        tool.notice(Status::Planned, format!("would remove {shown}"));
         return Ok(false);
     }
     let stage = tempfile::Builder::new()
@@ -123,23 +140,20 @@ fn remove_recorded(tool: &mut Detacher<'_>, receipt: &Path) -> Result<bool> {
         && command("rm", &[], &[&old])
     {
         fs::remove_dir(stage)?;
-        tool.audit
-            .notice(None, Status::Done, format!("removed {shown}"));
+        tool.notice(Status::Done, format!("removed {shown}"));
         return Ok(true);
     }
     let edited = installation::fingerprint(&old).ok().flatten().as_deref() != Some(expected);
     if renameat_with(CWD, &old, CWD, &file, RenameFlags::NOREPLACE).is_ok() {
         let _ = fs::remove_dir(&stage);
     } else {
-        tool.audit.notice(
-            None,
+        tool.notice(
             Status::Problem,
             format!("previous copy of {shown} kept in {}", config::short(&old)),
         );
     }
     if edited {
-        tool.audit.notice(
-            None,
+        tool.notice(
             Status::Warning,
             format!("kept {shown}: changed during the uninstall"),
         );
