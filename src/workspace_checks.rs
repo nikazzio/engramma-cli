@@ -354,7 +354,7 @@ impl Audit {
                         links::State::Checkout(Some(origin)) => link.parent().map(|parent| {
                             let name = crate::project_destinations::suggested_repo_folder(origin);
                             format!(
-                                "mv {} {}, then in {} add under [repos]: {name} = \"{origin}\"",
+                                "mv {} {}, then in {} add under [repos]: {name} = \"{}\"",
                                 crate::style::shell_path(link),
                                 crate::style::shell_path(&parent.join(&name)),
                                 config::short(
@@ -363,6 +363,7 @@ impl Audit {
                                         .join(&self.name)
                                         .join(manifest::WORKSPACE)
                                 ),
+                                crate::checkout::display_url(origin),
                             )
                         }),
                         _ => None,

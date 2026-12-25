@@ -265,31 +265,33 @@ fn clause_hooks(
             Some(owner) => format!("it comes with {owner}"),
             None => "every event will fail".into(),
         };
-        audit.notice(
-            None,
-            Status::Problem,
-            format!(
-                "Claude Code hook to {}: file does not exist, {reason}",
-                config::short(&path)
-            ),
+        let message = format!(
+            "Claude Code hook to {}: file does not exist, {reason}",
+            config::short(&path)
         );
-        let Some(owner) = owner else {
-            continue;
+        let step = |owner: &str, hint: &str| {
+            let action = if crate::agents::installed(owner) {
+                "reinstall the hooks of"
+            } else {
+                "install"
+            };
+            format!("{action} {owner}: {hint}")
         };
-        let action = if crate::agents::installed(owner) {
-            "reinstall the hooks of"
-        } else {
-            "install"
-        };
-        let step = |hint: &str| (!hint.is_empty()).then(|| format!("{action} {owner}: {hint}"));
+        let known = integration.filter(|integration| !integration.install.is_empty());
         let mut requires = profile.manifest.requires.iter();
-        let required = requires.find(|entry| entry.name == *owner);
-        if let Some(step) = integration.and_then(|integration| step(&integration.install)) {
-            audit.suggest(step);
-        } else if let Some(step) = required.and_then(|entry| step(&entry.detail))
-            && let Some(item) = audit.items.last_mut()
-        {
-            item.by_hand = Some(step);
+        let required =
+            requires.find(|entry| Some(&entry.name) == owner && !entry.detail.is_empty());
+        match (known, required) {
+            (Some(integration), _) => {
+                audit.notice(None, Status::Problem, message);
+                audit.suggest(step(&integration.name, &integration.install));
+            }
+            // The text of a requirement is private: a suggestion would reach JSON and logs.
+            (None, Some(entry)) => audit.private_problem(
+                format!("{message} · {}", step(&entry.name, &entry.detail)),
+                message,
+            ),
+            (None, None) => audit.notice(None, Status::Problem, message),
         }
     }
     Ok(())

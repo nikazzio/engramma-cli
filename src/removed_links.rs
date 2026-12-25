@@ -37,21 +37,27 @@ fn history(git: &Repository<'_>) -> Result<BTreeSet<(String, String)>> {
         .filter_map(former_entry)
         .collect::<BTreeSet<_>>();
     // With the whole file as context each patch holds both of its versions.
-    for patch in patches(&["--unified=1000000"], &[manifest::ARCHIVE])?
-        .split("\n@@ ")
-        .skip(1)
-    {
-        for side in ['-', '+'] {
-            let version = patch
+    let patches = patches(&["--unified=1000000"], &[manifest::ARCHIVE])?;
+    for version in versions(&patches) {
+        entries.extend(manifest::listed_links(&version));
+    }
+    Ok(entries)
+}
+
+/// The text before and after each patch that has the whole file as context.
+fn versions(patches: &str) -> impl Iterator<Item = String> {
+    patches.split("\n@@ ").skip(1).flat_map(|patch| {
+        ['-', '+'].map(|side| {
+            patch
                 .lines()
+                // The rest of the line with the position.
+                .skip(1)
                 .take_while(|line| !line.starts_with("diff --git "))
                 .filter_map(|line| line.strip_prefix([side, ' ']))
                 .flat_map(|line| [line, "\n"])
-                .collect::<String>();
-            entries.extend(manifest::listed_links(&version));
-        }
-    }
-    Ok(entries)
+                .collect()
+        })
+    })
 }
 
 fn former_entry(line: &str) -> Option<(String, String)> {
@@ -281,4 +287,43 @@ fn restore(git: &Repository<'_>, relative: &str, link: &Path, expected: &Path) -
     }
     staging.persist(link).map_err(|error| error.error)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_patch_with_the_whole_file_gives_both_versions() {
+        let patches = "diff --git a/engramma.toml b/engramma.toml
+index 1..2 100644
+--- a/engramma.toml
++++ b/engramma.toml
+@@ -1,4 +1,4 @@ format = 1
+ [[links]]
+ file = \"tool\"
+-to = \"old\"
++to = \"new\"
+\\ No newline at end of file
+
+diff --git a/engramma.toml b/engramma.toml
+new file mode 100644
+--- /dev/null
++++ b/engramma.toml
+@@ -0,0 +1 @@
++format = 1
+";
+        let versions = versions(patches).collect::<Vec<_>>();
+        assert_eq!(
+            versions,
+            [
+                "[[links]]\nfile = \"tool\"\nto = \"old\"\n",
+                "[[links]]\nfile = \"tool\"\nto = \"new\"\n",
+                "",
+                "format = 1\n",
+            ]
+        );
+        let links = manifest::listed_links(&versions[0]);
+        assert_eq!(links, [("tool".to_owned(), "old".to_owned())]);
+    }
 }

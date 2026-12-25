@@ -458,7 +458,11 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     if browse_mode {
         browse(&project_labels, &project_paths, style)?;
     }
-    Ok(())
+    if unreadable.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::fail(""))
+    }
 }
 
 /// The archive and every checkout on this computer, from local references.
