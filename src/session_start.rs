@@ -138,7 +138,7 @@ pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
             let incoming = count(behind, "new commit");
             if setting == "check" {
                 println!(
-                    "engramma: {incoming} on the remote, not applied (session_start = check): run eng sync shared to receive them."
+                    "engramma: {incoming} on the remote, not applied (session_start = check): run eng sync to receive them."
                 );
             } else if git
                 .command(&[

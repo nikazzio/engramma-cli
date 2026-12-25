@@ -93,6 +93,18 @@ json() {
 	sent shared/claude/settings.json | grep -q light
 }
 
+@test "a credential in the settings of this computer is named in the plan and never sent" {
+	"$SYNC" sync --yes >/dev/null
+	local token="ghp_$(printf 'a1B2%.0s' {1..9})"
+	echo "{\"theme\": \"dark\", \"env\": {\"GITHUB_TOKEN\": \"$token\"}}" >"$HOME/.claude/settings.json"
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"env"*"to adopt"* && "$output" != *"$token"* ]]
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	run git -C "$TEST_ROOT/archive.git" log --all -p
+	[[ "$output" != *"$token"* ]]
+}
+
 @test "a shared change that arrives with the archive needs a new approval" {
 	"$SYNC" sync --yes >/dev/null
 	publish 'echo "echo extra" >shared/extra.sh; echo "extra.sh \${HOME}/extra.sh" >>shared/links.txt'

@@ -22,7 +22,7 @@ Every screen has the same parts: a list on the left, its details on the right an
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
 
-Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **All local workspaces** skips absent ones, and its check includes this computer.
+Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared settings and every workspace present, for both check and sync.
 
 ## The same commands in the shell
 
@@ -34,7 +34,8 @@ The app and the CLI run the same operations on the same files.
 | Sync, before you apply | `eng sync <ws> [--repo <repo>] --dry-run` |
 | Apply sync | `eng sync <ws> [--repo <repo>]`, then `y`, or `--yes` |
 | Use registered address | `eng repair <ws> <repo>` |
-| Sync, on This computer | `eng sync shared` |
+| Sync, on Everything on this computer | `eng sync` |
+| Sync, on Shared settings | `eng sync shared` |
 | Choose version | `eng conflicts <ws>` or `eng conflicts shared` |
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
@@ -116,10 +117,10 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
   <img loading="lazy" src="assets/engramma-demo.gif" alt="The CLI previews an archive change, retries a rejected push, and checks delivery.">
 </picture>
 
-## Sync a workspace or repository
+## Sync
 
 1. Select the target and press `s`. The app contacts the remotes to prepare the plan.
-2. Read the numbered steps in the list: receive the archive, update the code, save the archive here, send it. Select a row for its details.
+2. Read the numbered steps in the list: receive the archive, apply the shared settings, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
 A repository that points to an unexpected address is skipped, and the others go on. **Fix address** starts the repair. Confirm with **Use registered address**. When it is the only target, the sync starts after the correction.
@@ -141,7 +142,7 @@ The results list one row per repository and one for the archive delivery. The la
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or select **This computer** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
+Select a workspace or repository and press `c`, or select **Shared settings** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
 
 Each finding explains the problem and how to solve it:
 

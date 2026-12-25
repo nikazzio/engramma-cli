@@ -285,8 +285,8 @@ fn dashboard(
                     Style::text,
                     format!("{present} of {} workspaces on this computer", catalog.len()),
                 ),
-                (Style::dim, "Check includes this computer.".into()),
-                (Style::dim, "Sync skips absent workspaces.".into()),
+                (Style::dim, "Includes the shared settings.".into()),
+                (Style::dim, "Leaves out absent workspaces.".into()),
             ],
         );
         local = local.with_actions(

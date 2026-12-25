@@ -70,7 +70,7 @@ Install Engramma there and choose **clone a private Git archive** in setup. Then
 
 The archive does not manage the shell, personal files outside it, or system packages. On a new computer:
 
-- **Shell.** Keep your own `~/.zshrc` or `~/.bashrc` on each computer. A file copied from another computer can call tools that arrive only after `eng sync shared`: guard each such line, so a half-installed computer still opens a working terminal.
+- **Shell.** Keep your own `~/.zshrc` or `~/.bashrc` on each computer. A file copied from another computer can call tools that arrive only after `eng sync`: guard each such line, so a half-installed computer still opens a working terminal.
 
   ```bash
   command -v mise >/dev/null && eval "$(mise activate zsh)"
@@ -80,7 +80,7 @@ The archive does not manage the shell, personal files outside it, or system pack
 
   `eng check` reports a missing mise activation, zoxide init or completion path, with the line to add.
 - **Personal files.** Files that are the same everywhere can live in the archive and be linked by `shared/links.txt`, for example `git/gitconfig ${HOME}/.gitconfig` or `starship/starship.toml ${XDG_CONFIG_HOME}/starship.toml`. Keep secrets out: link the non-secret part of `~/.ssh/config`, never the keys. Files on the Windows side of WSL, such as `.wslconfig`, stay out of the archive.
-- **System packages.** List the commands you need in `shared/requires.txt` with the install command after `#`, for example `git # sudo apt install git`. `eng check` reports the missing ones, and setup offers to run that command. Package names change between distribution releases, so keep the line in sync with the release you use.
+- **System packages.** List the commands you need in `shared/requires.txt` with the install command after `#`, for example `git # sudo apt install git`. `eng check` reports the missing ones with that command. Package names change between distribution releases, so keep the line in sync with the release you use.
 
 [Sync across computers →](multi-computer.md)
 

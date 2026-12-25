@@ -51,7 +51,8 @@ Run the same operations directly when you know what you want to do. In these exa
 ```bash
 eng check studio                     # Find problems and new commits
 eng sync studio --repo catalog-api --dry-run  # Preview a single repository
-eng sync studio                      # Show the plan, ask, then update and send
+eng sync                             # Show the plan, ask, then bring everything here in line
+eng sync studio                      # Only this workspace
 eng log browse                       # Read earlier runs
 ```
 

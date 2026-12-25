@@ -13,13 +13,14 @@ Daily commands
                            Use --select to choose a workspace or repository.
                            Use check tools for the programs alone.
   sync [ws | shared | tools]
-                           show the plan, ask, then receive the archive, update repos,
-                           link workspace context, send the archive and install
-                           the programs that mise manages.
-                           Use --yes to apply without asking. A workspace preview
-                           fetches references unless you add --local.
-                           Use sync shared to apply this computer's configuration
-                           and sync tools to install programs alone.
+                           show the plan, ask, then receive the archive, apply the
+                           shared settings, update repos, link workspace context, send
+                           the archive and install the programs that mise manages.
+                           Without a name it covers everything on this computer.
+                           Use --yes to apply without asking. A preview fetches
+                           references unless you add --local.
+                           Use sync shared for the shared settings alone and
+                           sync tools to install programs alone.
   save <ws | shared>       save and push archive changes without updating repos
                            Use save --push-only to retry the current archive branch.
                            Add --run <id> to retry the recorded commits from a failed run.

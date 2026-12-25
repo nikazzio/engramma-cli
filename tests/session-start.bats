@@ -188,7 +188,7 @@ push_from_other_computer() {
 
 	run "$SYNC" session-start
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1 new commit on the remote, not applied (session_start = check): run eng sync shared"* ]]
+	[[ "$output" == *"1 new commit on the remote, not applied (session_start = check): run eng sync to receive them"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	[ "$(json_value "$SETTINGS" '["theme"]')" = '"dark"' ]
 

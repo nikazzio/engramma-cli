@@ -16,10 +16,10 @@ pub(crate) fn show(name: &str) -> Result<()> {
     );
     if command == Command::Sync {
         println!(
-            "\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync shared."
+            "\nWithout a name, it covers the shared settings and the workspaces present, as eng check does."
         );
         println!(
-            "For structured workspace output, add --json to sync --dry-run. To apply it, use sync --json --yes."
+            "For structured output, add --json to sync --dry-run. To apply it, use sync --json --yes."
         );
     }
     Ok(())
@@ -117,7 +117,7 @@ fn description(command: Command) -> &'static str {
             "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive or f to refresh it. Press Esc twice on the dashboard to quit."
         }
         Command::Sync => {
-            "Review the plan before receiving the archive, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Workspace previews fetch Git references unless you add --local. Without a terminal, use --yes to apply."
+            "Review the plan before receiving the archive, applying the shared settings, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Previews fetch Git references unless you add --local. Without a terminal, use --yes to apply."
         }
         Command::Check => {
             "Compare this computer, a workspace or a repository with the archive and the remotes. Fetching updates Git references and leaves working files alone. Use --local to skip the remotes or --browse to inspect findings in a terminal."
