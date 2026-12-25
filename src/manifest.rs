@@ -114,7 +114,8 @@ fn read(file: &Path, name: &str) -> Result<Option<String>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     }
-    String::from_utf8(std::fs::read(file)?)
+    let bytes = std::fs::read(file).map_err(|error| invalid(&error.to_string()))?;
+    String::from_utf8(bytes)
         .map(Some)
         .map_err(|_| invalid("is not valid UTF-8 text"))
 }
@@ -197,17 +198,20 @@ impl Archive {
 
 /// Path of the file in the archive.
 fn workspace_file(workspace: &str) -> String {
-    format!("workspaces/{workspace}/{WORKSPACE}")
+    // A folder can have any name, and this one reaches the terminal.
+    format!(
+        "workspaces/{}/{WORKSPACE}",
+        crate::conflicts::shown_key(workspace)
+    )
 }
 
 impl Workspace {
-    /// A workspace without the file has no repositories.
     pub(crate) fn load(dir: &Path) -> Result<Self> {
         let name = workspace_file(&dir.file_name().unwrap_or_default().to_string_lossy());
-        Self::parse(
-            &read(&dir.join(WORKSPACE), &name)?.unwrap_or_default(),
-            &name,
-        )
+        // An empty workspace would hide what the lost file declared.
+        let text = read(&dir.join(WORKSPACE), &name)?
+            .ok_or_else(|| Error::fail(format!("{name}: is missing")))?;
+        Self::parse(&text, &name)
     }
 
     pub(crate) fn parse(text: &str, name: &str) -> Result<Self> {

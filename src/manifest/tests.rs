@@ -123,10 +123,9 @@ node = { note = "build", optional = true }
 }
 
 #[test]
-fn a_workspace_without_the_file_has_no_repositories() {
+fn a_missing_file_is_never_an_empty_one() {
     let dir = tempfile::tempdir().unwrap();
-    let workspace = Workspace::load(dir.path()).unwrap();
-    assert!(workspace.repos.is_empty() && workspace.claude_memory);
+    assert!(failure(Workspace::load(dir.path())).contains("workspace.toml: is missing"));
     std::os::unix::fs::symlink("/etc/hostname", dir.path().join(WORKSPACE)).unwrap();
     assert!(failure(Workspace::load(dir.path())).contains("not a regular file"));
     let missing = failure(Archive::load(dir.path()));

@@ -3,7 +3,7 @@
 use super::{SETTINGS, Setting};
 use crate::{Error, Result};
 use std::collections::BTreeMap;
-use toml_edit::{DocumentMut, Item, Table, Value};
+use toml_edit::{Document, DocumentMut, Item, Table, TableLike, Value};
 
 #[derive(Default)]
 pub(super) struct Values {
@@ -21,12 +21,12 @@ fn parse(text: &str) -> Result<DocumentMut> {
     })
 }
 
-fn read(text: &str, table: impl FnOnce(&DocumentMut) -> Option<&Table>) -> Values {
+fn read(text: &str, table: impl FnOnce(&DocumentMut) -> Option<&dyn TableLike>) -> Values {
     match parse(text) {
         Ok(document) => Values {
             values: table(&document)
                 .into_iter()
-                .flat_map(Table::iter)
+                .flat_map(|table| table.iter())
                 .map(|(key, item)| {
                     // A nested table is never the value of a setting.
                     let value = item.as_value().cloned().unwrap_or_else(|| "[table]".into());
@@ -48,7 +48,7 @@ pub(super) fn computer(text: &str) -> Values {
 
 /// The archive reports a file that cannot be read.
 pub(super) fn shared(text: &str) -> Values {
-    let mut values = read(text, |document| document.get("settings")?.as_table());
+    let mut values = read(text, |document| document.get("settings")?.as_table_like());
     values.error = None;
     values
 }
@@ -102,54 +102,66 @@ impl Values {
     }
 }
 
-/// Changes one line of the settings of this computer. The template keeps every
+type Lines = std::ops::RangeInclusive<usize>;
+
+/// Lines of the keys of a table that hold a value.
+fn value_lines<'a>(text: &str, table: &'a Table) -> Vec<(&'a str, Lines)> {
+    let line = |offset: usize| text[..offset].matches('\n').count();
+    table
+        .iter()
+        .filter_map(|(name, item)| {
+            let start = table.key(name)?.span()?.start;
+            let end = item.as_value()?.span()?.end;
+            Some((name, line(start)..=line(end)))
+        })
+        .collect()
+}
+
+/// Changes one key of the settings of this computer. The template keeps every
 /// key as a comment: setting it uses that line, and unsetting it restores it.
 pub(super) fn rewrite(text: &str, setting: &Setting, value: Option<&str>) -> Result<String> {
     parse(text)?;
-    let names = |line: &str| {
-        line.split_once('=')
-            .is_some_and(|(key, _)| key.trim().trim_matches('"') == setting.key)
-    };
+    let document = Document::parse(text).map_err(|error| Error::fail(error.message()))?;
+    let values = value_lines(text, document.as_table());
     let lines = text.lines().collect::<Vec<_>>();
-    let active = lines.iter().position(|line| names(line));
-    let commented = || {
-        lines
-            .iter()
-            .position(|line| line.strip_prefix('#').is_some_and(names))
+    let free = |index: &usize| !values.iter().any(|(_, range)| range.contains(index));
+    // The settings end at the first table.
+    let end = (0..lines.len())
+        .filter(free)
+        .find(|&index| lines[index].trim_start().starts_with('['))
+        .unwrap_or(lines.len());
+    let commented = |index: &usize| {
+        lines[*index]
+            .strip_prefix('#')
+            .and_then(|line| line.split_once('='))
+            .is_some_and(|(key, _)| key.trim() == setting.key)
     };
-    let target = active.or_else(|| value.and_then(|_| commented()));
-    let entry = |line: &str| {
-        let entry = format!(
-            "{}{} = {}",
-            if value.is_some() { "" } else { "# " },
-            setting.key,
-            setting.literal(value.unwrap_or(setting.default))
-        );
-        match comment(line.strip_prefix('#').unwrap_or(line)) {
-            Some(comment) => format!("{entry:<34} {comment}"),
-            None => entry,
-        }
-    };
-    let mut updated = lines
+    let active = values
         .iter()
-        .enumerate()
-        .map(|(index, line)| {
-            if Some(index) == target {
-                entry(line)
-            } else {
-                (*line).to_owned()
-            }
-        })
-        .collect::<Vec<_>>();
-    if target.is_none() && value.is_some() {
-        // Before the first table, so that the key stays a setting.
-        let end = lines
-            .iter()
-            .position(|line| line.trim_start().starts_with('['))
-            .unwrap_or(lines.len());
-        updated.insert(end, entry(""));
+        .find(|(name, _)| *name == setting.key)
+        .map(|(_, range)| range.clone());
+    let target = match (active, value) {
+        (Some(range), _) => *range.start()..range.end() + 1,
+        (None, None) => return Ok(text.to_owned()),
+        // A new key goes before the first table, so that it stays a setting.
+        (None, Some(_)) => (0..end)
+            .filter(free)
+            .find(commented)
+            .map_or(end..end, |index| index..index + 1),
+    };
+    let old = lines[target.clone()].join("\n");
+    let mut entry = format!(
+        "{}{} = {}",
+        if value.is_some() { "" } else { "# " },
+        setting.key,
+        setting.literal(value.unwrap_or(setting.default))
+    );
+    if let Some(comment) = comment(old.strip_prefix('#').unwrap_or(&old)) {
+        entry = format!("{entry:<34} {comment}");
     }
-    let mut updated = updated.join("\n");
+    let mut updated = [&lines[..target.start], &[&entry], &lines[target.end..]]
+        .concat()
+        .join("\n");
     updated.push('\n');
     parse(&updated)?;
     Ok(updated)
@@ -172,25 +184,68 @@ fn comment(line: &str) -> Option<String> {
 /// Changes one key of the shared settings and nothing else of the archive file.
 pub(super) fn share(text: &str, setting: &Setting, value: Option<&str>) -> Result<String> {
     let mut document = parse(text)?;
+    let Some(value) = value else {
+        return unshare(text, setting);
+    };
     let table = document
         .entry("settings")
         .or_insert(Item::Table(Table::new()))
-        .as_table_mut()
+        .as_table_like_mut()
         .ok_or_else(|| Error::fail("settings is not a table"))?;
-    match value {
-        Some(value) => {
-            let mut value = setting.literal(value);
-            if let Some(old) = table.get(setting.key).and_then(Item::as_value) {
-                *value.decor_mut() = old.decor().clone();
-            }
-            table[setting.key] = Item::Value(value);
-        }
-        None => {
-            table.remove(setting.key);
-            if table.is_empty() {
-                document.remove("settings");
-            }
-        }
+    let mut value = setting.literal(value);
+    if let Some(old) = table.get(setting.key).and_then(Item::as_value) {
+        *value.decor_mut() = old.decor().clone();
     }
+    table.insert(setting.key, Item::Value(value));
     Ok(document.to_string())
+}
+
+/// Removes the lines of the key. The comments around it stay, with their table.
+fn unshare(text: &str, setting: &Setting) -> Result<String> {
+    let document = Document::parse(text).map_err(|error| Error::fail(error.message()))?;
+    let Some(item) = document.get("settings") else {
+        return Ok(text.to_owned());
+    };
+    let Some(table) = item.as_table() else {
+        // `settings = { … }` has everything on its line.
+        let mut updated = parse(text)?;
+        updated["settings"]
+            .as_table_like_mut()
+            .ok_or_else(|| Error::fail("settings is not a table"))?
+            .remove(setting.key);
+        return Ok(updated.to_string());
+    };
+    let Some((_, range)) = value_lines(text, table)
+        .into_iter()
+        .find(|(name, _)| *name == setting.key)
+    else {
+        return Ok(text.to_owned());
+    };
+    let comments = |prefix: Option<&toml_edit::RawString>| {
+        prefix
+            .and_then(|prefix| prefix.span())
+            .is_some_and(|span| text[span].contains('#'))
+    };
+    let explained = comments(table.decor().prefix())
+        || comments(
+            table
+                .key(setting.key)
+                .and_then(|key| key.leaf_decor().prefix()),
+        );
+    let kept = text
+        .split_inclusive('\n')
+        .enumerate()
+        .filter(|(index, _)| !range.contains(index))
+        .map(|(_, line)| line)
+        .collect::<String>();
+    let mut updated = parse(&kept)?;
+    let empty = updated
+        .get("settings")
+        .and_then(Item::as_table)
+        .is_some_and(Table::is_empty);
+    if empty && !explained {
+        updated.remove("settings");
+        return Ok(updated.to_string());
+    }
+    Ok(kept)
 }

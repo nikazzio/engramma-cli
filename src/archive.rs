@@ -215,7 +215,11 @@ pub(crate) fn list(
             // The others stay in the list.
             Err(error) => {
                 if !json_output {
-                    println!("\n {}  {}", style.repo(name), style.warn("needs attention"));
+                    println!(
+                        "\n {}  {}",
+                        style.repo(&crate::conflicts::shown_key(name)),
+                        style.warn("needs attention")
+                    );
                 }
                 unreadable.push(error.message);
                 continue;

@@ -910,7 +910,7 @@ setup_full_workspace() {
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"docs is a git clone of $(remote_path docs), not engramma's notes: leaving it alone"* ]]
-	[[ "$output" == *"mv ~/workspace/demo/docs ~/workspace/demo/remotes-docs"*"add under [repos]: remotes-docs = \"$(remote_path docs)\""* ]]
+	[[ "$output" == *"mv ~/workspace/demo/docs ~/workspace/demo/remotes-docs"*"add under [repos]: \"remotes-docs\" = \"$(remote_path docs)\""* ]]
 	[ -d "$WORKSPACE/docs/.git" ]
 }
 

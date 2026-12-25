@@ -373,14 +373,14 @@ impl LastRuns {
         present: &[&str],
         style: &Style,
     ) -> picker::Line {
-        let Some(run) = self
-            .0
-            .iter()
-            .find(|run| run.command == command && !run.scope.is_empty())
-        else {
+        let Some(run) = self.0.iter().find(|run| run.command == command) else {
             return not_recorded();
         };
         let (tone, text) = run.line(style);
+        // A run that stopped before choosing its targets names none.
+        let Some(first) = run.scope.first() else {
+            return (tone, text);
+        };
         if run.covers("shared") && present.iter().all(|name| run.covers(name)) {
             return (tone, text);
         }
@@ -388,7 +388,7 @@ impl LastRuns {
             0 => String::new(),
             count => format!(" and {count} more"),
         };
-        (tone, format!("{text} · {}{more}", run.scope[0]))
+        (tone, format!("{text} · {first}{more}"))
     }
 
     /// How the runs of the recorded history ended.

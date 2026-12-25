@@ -378,6 +378,8 @@ pub(crate) fn validate_selected(
 /// A folder name from the path of the address. The user information of the
 /// address can hold a password and never becomes part of the name.
 pub(crate) fn suggested_repo_folder(url: &str) -> String {
+    // A query can hold a token.
+    let url = url.split(['?', '#']).next().unwrap_or(url);
     let url = url.strip_suffix(".git").unwrap_or(url);
     let path = match url.split_once("://") {
         Some((_, rest)) => rest.split_once('/').map_or("", |(_, path)| path),

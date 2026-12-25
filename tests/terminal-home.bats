@@ -556,13 +556,63 @@ scanned_app() {
 	rm -rf "$XDG_STATE_HOME/engramma/logs"
 	scanned_app 110 34 '\033[B' '\033\033'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"nothing found on this computer"* ]]
+	[[ "$output" == *"checkouts and programs: nothing found"* ]]
 	[[ "$output" == *"Check    not in the run history"*"Sync     not in the run history"*"Run history"*"not in the run history"* ]]
 	[[ "$output" != *"ended well"* ]]
 	# A check of everything covers the shared settings as a sync of everything does.
 	run "$SYNC" check --local
 	run_in_terminal 110 '/shared\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
 	[[ "$output" == *"> Shared settings"*"Check    "*"just now"*"Sync     not in the run history"* ]]
+}
+
+@test "Everything on this computer reports settings that are not valid and an unavailable archive" {
+	"$SYNC" sync --yes demo >/dev/null
+	mkdir -p "$XDG_CONFIG_HOME/engramma"
+	printf 'theme = "pink"\n' >"$XDG_CONFIG_HOME/engramma/config.toml"
+	scanned_app 110 34 '\033[B' '\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *'▲ theme = "pink" in'* ]]
+	[[ "$output" != *"nothing found"* ]]
+	rm "$XDG_CONFIG_HOME/engramma/config.toml"
+	sed -i '1a [agents]\ndefault = ["codex"]' "$ENGRAMMA_DIR/engramma.toml"
+	"$SYNC" setup --agents codex --yes >/dev/null 2>&1 || true
+	printf 'wrong\n' | tee "$XDG_CONFIG_HOME"/engramma/agent-profiles/* >/dev/null
+	scanned_app 110 34 '\033[B' '\033\033'
+	[[ "$output" == *"▲ archive status unavailable"* ]]
+	[[ "$output" != *"nothing found"* ]]
+}
+
+@test "Everything on this computer reports an archive with new commits on both sides" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add -A
+	git -C "$ENGRAMMA_DIR" commit -qm archive
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin main
+	git -C "$ENGRAMMA_DIR" commit -q --allow-empty -m theirs
+	git -C "$ENGRAMMA_DIR" push -q
+	git -C "$ENGRAMMA_DIR" reset -q --hard HEAD~1
+	git -C "$ENGRAMMA_DIR" commit -q --allow-empty -m ours
+	scanned_app 110 34 '\033[B' '\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"▲ archive needs your decision"* ]]
+	[[ "$output" != *"nothing found"* ]]
+}
+
+@test "a sync that failed before its targets is the last one" {
+	"$SYNC" sync --yes demo >/dev/null
+	past_run 2026-04-21-100000 '3 days ago' 'engramma  sync\nWorkspace scope · demo, shared\nRun outcome · Completed\n'
+	past_run 2026-04-22-100000 '2 days ago' 'Engramma · sync\nEngramma · sync · result 1\n'
+	find "$XDG_STATE_HOME/engramma/logs" -name '*.log' ! -name '2026-04-2*' -delete
+	scanned_app 110 34 '\033[B' '\033\033'
+	[[ "$output" == *"Sync     ▲ failed · 2 days ago"* ]]
+
+	# Two workspaces on one folder: the scope is known before the refusal.
+	cp -r "$NOTES" "$ENGRAMMA_DIR/workspaces/twin"
+	printf 'location = "demo"\n' >"$ENGRAMMA_DIR/workspaces/twin/workspace.toml"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	grep -rq '^Workspace scope · demo, twin, shared' "$XDG_STATE_HOME/engramma/logs"
 }
 
 @test "a small window drops the run history before anything else" {

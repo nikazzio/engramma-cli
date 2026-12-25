@@ -221,7 +221,7 @@ fn attention(warnings: &[String], scanned: Option<SystemTime>, style: &Style) ->
         ([], None) => vec![(Style::dim as super::TextStyle, "not known yet".into())],
         ([], Some(_)) => vec![(
             Style::ok as super::TextStyle,
-            format!("{} nothing found on this computer", style.ok_icon()),
+            format!("{} checkouts and programs: nothing found", style.ok_icon()),
         )],
         _ => warnings
             .iter()

@@ -645,12 +645,6 @@ impl Session<'_> {
         let jobs = &plan.jobs;
         run.record_selection(jobs);
         let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
-        let blocked = self.destinations(&names, &profile, &activity, log, quiet)?;
-        let (probes, unreachable) = self.remotes(jobs, &blocked, threads, &activity);
-        cancel.check()?;
-        let mode = if args.dry() { Mode::Dry } else { Mode::Apply };
-        self.archive_notes(run, log, quiet, planning, global_received, verbose)?;
-        let heading = Heading::new(args, jobs.len(), run.repositories.len());
         let log_scope = if let (Some(name), Some(repo)) = (names.first(), args.repo) {
             vec![format!("{name}/{repo}")]
         } else {
@@ -664,6 +658,12 @@ impl Session<'_> {
         };
         let log_scope = log_scope.iter().map(String::as_str).collect::<Vec<_>>();
         log.record_scope(&log_scope);
+        let blocked = self.destinations(&names, &profile, &activity, log, quiet)?;
+        let (probes, unreachable) = self.remotes(jobs, &blocked, threads, &activity);
+        cancel.check()?;
+        let mode = if args.dry() { Mode::Dry } else { Mode::Apply };
+        self.archive_notes(run, log, quiet, planning, global_received, verbose)?;
+        let heading = Heading::new(args, jobs.len(), run.repositories.len());
         let mut view = View::open(&heading, args, style, activity.enabled(), verbose)?;
         let shared = args
             .shared

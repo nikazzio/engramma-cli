@@ -425,3 +425,27 @@ fn session_hook_and_file_merge_share_destination_lock() {
     );
     assert!(!computer.exists());
 }
+
+#[test]
+fn a_base_recorded_for_the_former_folder_is_still_used() {
+    let fixture = Fixture::new([None, None, None]);
+    let archive = fixture.dir.path();
+    let state = archive.join("state");
+    let computer = &fixture.paths[1];
+    let path = |folder: &str| {
+        state_path(
+            archive,
+            &archive.join(folder).join("a.json"),
+            computer,
+            &state,
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message))
+    };
+    let (former, current) = (path("global"), path("shared"));
+    assert_ne!(former, current);
+    fs::create_dir_all(former.parent().unwrap()).unwrap();
+    fs::write(&former, "{}").unwrap();
+    assert_eq!(path("shared"), former);
+    fs::write(&current, "{}").unwrap();
+    assert_eq!(path("shared"), current);
+}

@@ -127,6 +127,15 @@ impl Notice {
         self.runnable = true;
     }
 
+    /// The suggestion for JSON. That of a private notice comes from the archive too.
+    pub(crate) fn public_suggestion(&self) -> Option<&str> {
+        let private = matches!(
+            self.disclosure,
+            Disclosure::Redacted(_) | Disclosure::Hidden
+        );
+        self.suggestion.as_deref().filter(|_| !private)
+    }
+
     pub(crate) fn public_message(&self) -> Option<&str> {
         match &self.disclosure {
             Disclosure::Full => Some(&self.message),
@@ -354,7 +363,7 @@ impl Audit {
                         links::State::Checkout(Some(origin)) => link.parent().map(|parent| {
                             let name = crate::project_destinations::suggested_repo_folder(origin);
                             format!(
-                                "mv {} {}, then in {} add under [repos]: {name} = \"{}\"",
+                                "mv {} {}, then in {} add under [repos]: \"{name}\" = \"{}\"",
                                 crate::style::shell_path(link),
                                 crate::style::shell_path(&parent.join(&name)),
                                 config::short(

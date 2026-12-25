@@ -365,7 +365,69 @@ export TEST_ROOT
 	run_in_terminal 110 '/logs_keep\t\033[B\n\033[D\033\033' 'stty rows 34; timeout 10 "$SYNC" --color never app settings'
 	[[ "$output" == *"Remove from this computer (shared value 7)"* ]]
 	[ "$("$SYNC" config get logs_keep)" = 7 ]
+	"$SYNC" config set threads 6 >/dev/null
 	run_in_terminal 55 '/threads\t\033[B\033[B\033\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app settings'
 	[ "$status" -eq 0 ]
+	[[ "$output" == *"Remove from this computer"* ]]
 	[[ "$output" != *"with every computer"* ]]
+}
+
+@test "only the setting changes, not the same name in a table or in a text" {
+	local notes=$'[x]\ntheme = "keep"\nabout = """\ntheme = text\n"""'
+	printf 'workspaces_root = """\\\n~/dev"""\n# theme = "auto"  # mine\n%s\n' "$notes" >"$CONFIG"
+	run "$SYNC" config set theme mocha
+	[ "$status" -eq 0 ]
+	[ "$("$SYNC" config get theme)" = mocha ]
+	grep -qE '^theme = "mocha" +# mine$' "$CONFIG"
+	[[ "$(cat "$CONFIG")" == *"$notes" ]]
+	run "$SYNC" config set workspaces_root '~/code'
+	[ "$status" -eq 0 ]
+	[ "$("$SYNC" config get workspaces_root)" = '~/code' ]
+	"$SYNC" config unset theme >/dev/null
+	[[ "$(cat "$CONFIG")" == *'# theme = "auto"'*"$notes" ]]
+	printf '%s\n' "$notes" >"$CONFIG"
+	"$SYNC" config unset theme >/dev/null
+	[ "$(cat "$CONFIG")" = "$notes" ]
+}
+
+@test "a value no longer shared leaves the comments of the archive file" {
+	local shared="$ENGRAMMA_DIR/engramma.toml"
+	git -C "$ENGRAMMA_DIR" init -q
+	printf 'format = 1\n\n# For everyone\n[settings]\n# Easier to read\ntheme = "light"\n\n[requires]\n' >"$shared"
+	run "$SYNC" config unset theme --shared
+	[ "$status" -eq 0 ]
+	[ "$(cat "$shared")" = $'format = 1\n\n# For everyone\n[settings]\n# Easier to read\n\n[requires]' ]
+	[ "$("$SYNC" config get theme)" = auto ]
+	run "$SYNC" config unset theme --shared
+	[ "$status" -eq 0 ]
+}
+
+@test "a shared value never creates the archive file" {
+	rm "$ENGRAMMA_DIR/engramma.toml"
+	git -C "$ENGRAMMA_DIR" init -q
+	for action in "set theme light" "unset theme"; do
+		# shellcheck disable=SC2086
+		run "$SYNC" config $action --shared
+		[ "$status" -eq 1 ]
+		[ ! -e "$ENGRAMMA_DIR/engramma.toml" ]
+	done
+}
+
+@test "a number too large to be written is refused" {
+	run "$SYNC" config set logs_keep 99999999999999999999
+	[ "$status" -eq 2 ]
+	[[ "$output" == *"Invalid value for logs_keep"* ]]
+	[ ! -e "$CONFIG" ]
+}
+
+@test "shared settings on one line are read and changed" {
+	local shared="$ENGRAMMA_DIR/engramma.toml"
+	git -C "$ENGRAMMA_DIR" init -q
+	printf 'format = 1\nsettings = { theme = "basic", logs_keep = 7 }\n' >"$shared"
+	[ "$("$SYNC" config get theme)" = basic ]
+	"$SYNC" config set theme light --shared >/dev/null
+	[ "$("$SYNC" config get theme)" = light ]
+	"$SYNC" config unset theme --shared >/dev/null
+	[ "$("$SYNC" config get theme)" = auto ]
+	[ "$("$SYNC" config get logs_keep)" = 7 ]
 }

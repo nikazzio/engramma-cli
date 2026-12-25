@@ -308,6 +308,7 @@ fn codex_plugins(audit: &mut Audit, declared: &[(String, String)]) {
     let mut unavailable = BTreeSet::new();
     for (name, address) in declared {
         let market = marketplace(name);
+        let shown = crate::checkout::display_url(address);
         if !markets.contains(market) && touched.insert(market) {
             match audit.mode {
                 Mode::Check => {
@@ -327,7 +328,7 @@ fn codex_plugins(audit: &mut Audit, declared: &[(String, String)]) {
                 Mode::Dry => audit.notice(
                     None,
                     Status::Planned,
-                    format!("codex plugin marketplace add {address}"),
+                    format!("codex plugin marketplace add {shown}"),
                 ),
                 Mode::Apply => {
                     if address.is_empty()
@@ -336,7 +337,7 @@ fn codex_plugins(audit: &mut Audit, declared: &[(String, String)]) {
                             "180",
                             "codex",
                             &["plugin", "marketplace", "add", address],
-                            &format!("codex plugin marketplace add {address}"),
+                            &format!("codex plugin marketplace add {shown}"),
                         )
                     {
                         continue;
@@ -408,7 +409,8 @@ fn codex_part(
             return Ok(());
         }
     }
-    audit.notice(None, Status::Problem, missing);
+    // The texts of the archive are private: JSON and logs leave them out.
+    audit.private_problem(missing.clone(), missing);
     if !command.is_empty() {
         if note.is_empty() {
             audit.suggest_command(command);

@@ -162,7 +162,7 @@ pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
                 "repo": item.repo,
                 "status": item.status.as_str(),
                 "message": message,
-                "suggestion": item.suggestion.as_deref().map(crate::log::sanitize),
+                "suggestion": item.public_suggestion().map(crate::log::sanitize),
             }))
         })
         .collect::<Vec<_>>();

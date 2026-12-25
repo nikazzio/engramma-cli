@@ -300,7 +300,7 @@ findings() {
 	echo "New note" >>"$NOTES/docs/guide.md"
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	mkdir -p "$ENGRAMMA_DIR/workspaces/away"
-	echo "# Away" >"$ENGRAMMA_DIR/workspaces/away/README.md"
+	echo "# Away" >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
 
 	run findings
 	[[ "$output" == *"sync | eng sync demo | demo: 1 file to save and send"* ]]

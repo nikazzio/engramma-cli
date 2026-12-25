@@ -192,14 +192,19 @@ pub(crate) fn profile_transition(
     }
     let name = "agent selection".to_owned();
     let mut detacher = Detacher::new(archive, AuditScope::Computer, name, mode);
-    detacher.agent_settings(&change)?;
+    // An unreadable workspace stops the change before its first step.
+    let mut workspaces = Vec::new();
     if change.projects() {
         let paths = config::workspace_paths()?;
         for name in archive::workspaces(archive)? {
             let notes = archive.join("workspaces").join(&name);
             let work = Workspace::read(&notes, &name, config, &paths)?;
-            detacher.agent_workspace(&change, &notes, &work)?;
+            workspaces.push((notes, work));
         }
+    }
+    detacher.agent_settings(&change)?;
+    for (notes, work) in &workspaces {
+        detacher.agent_workspace(&change, notes, work)?;
     }
     if change.memory {
         detacher.previous_memories()?;

@@ -154,7 +154,7 @@ break_other_workspace() {
 	archive_table requires 'helper = "install-private-value"'
 	echo '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/helper-hook.sh"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	run "$SYNC" check shared --local
-	[[ "$output" == *"helper-hook.sh: file does not exist, it comes with helper · install helper: install-private-value"* ]]
+	[[ "$output" == *"helper-hook.sh: file does not exist, it comes with helper"*"install helper: install-private-value"* ]]
 	run bash -c '"$SYNC" check shared --local --json 2>/dev/null'
 	[[ "$output" == *"it comes with helper"* && "$output" != *private-value* ]]
 	refute grep -rq private-value "$XDG_STATE_HOME/engramma/logs"
@@ -203,4 +203,74 @@ break_other_workspace() {
 		[ "$output" = 'x\$\(touch\ pwned\)' ] || { echo "$arguments: $output"; return 1; }
 	done
 	[ -z "$(ls -A)" ]
+}
+
+@test "a broken file received from the remote does not lock the commands that can bring the correction" {
+	archive_remote
+	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/other"
+	printf 'format = 1\nlinks = [\n' >"$TEST_ROOT/other/engramma.toml"
+	git -C "$TEST_ROOT/other" commit -qam broken
+	git -C "$TEST_ROOT/other" push -q
+	run "$SYNC" receive
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"On the remote, engramma.toml, line 2"* ]]
+	run "$SYNC" list
+	[ "$status" -eq 0 ]
+	git -C "$TEST_ROOT/other" revert --no-edit HEAD >/dev/null
+	git -C "$TEST_ROOT/other" push -q
+	run "$SYNC" receive
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/other" rev-parse HEAD)" ]
+}
+
+@test "a workspace that lost its file is never taken for an empty one" {
+	"$SYNC" sync demo --yes >/dev/null
+	mv "$NOTES/workspace.toml" "$TEST_ROOT/workspace.toml"
+	for command in "list" "check --local" "detach demo --yes" "detach all --yes" "sync demo --yes"; do
+		# shellcheck disable=SC2086 # command and options
+		run "$SYNC" $command
+		[ "$status" -eq 1 ] || { echo "$command: $output"; return 1; }
+		[[ "$output" == *"workspaces/demo/workspace.toml: is missing"* ]] || { echo "$command: $output"; return 1; }
+	done
+	[ -L "$WORKSPACE/docs" ]
+}
+
+@test "the agents change only when every workspace can be read" {
+	mkdir -p "$ENGRAMMA_DIR/shared/claude"
+	echo rules >"$ENGRAMMA_DIR/shared/claude/CLAUDE.md"
+	printf '[[links]]\nfile = "claude/CLAUDE.md"\nto = "${CLAUDE_HOME}/CLAUDE.md"\n' >>"$ENGRAMMA_DIR/engramma.toml"
+	"$SYNC" sync demo shared --yes >/dev/null || "$SYNC" sync shared --yes >/dev/null
+	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
+	break_other_workspace
+	run "$SYNC" setup --agents none --yes
+	[ "$status" -eq 1 ]
+	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
+}
+
+@test "install texts of Codex and of the integrations stay on the screen" {
+	cat >>"$ENGRAMMA_DIR/engramma.toml" <<'TOML'
+[agents]
+default = ["claude", "codex"]
+[integrations]
+boost = { hooks = "boost-hook", install = "PRIVATE-hook" }
+[codex.skills]
+sample = { install = "PRIVATE-skill", note = "PRIVATE-note" }
+[codex.paths]
+"~/.codex/part" = { install = "PRIVATE-path" }
+TOML
+	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
+	echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"~/.claude/hooks/boost-hook.sh"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	run "$SYNC" check --local
+	[[ "$output" == *PRIVATE-hook* && "$output" == *PRIVATE-skill*PRIVATE-note* && "$output" == *PRIVATE-path* ]]
+	run bash -c '"$SYNC" check --local --json 2>/dev/null'
+	[[ "$output" == *"boost-hook"* && "$output" == *"sample"* && "$output" != *PRIVATE* ]]
+	refute grep -r PRIVATE "$XDG_STATE_HOME/engramma"
+}
+
+@test "a file without read permission is named" {
+	[ "$(id -u)" -ne 0 ] || skip "root reads every file"
+	chmod 000 "$NOTES/workspace.toml"
+	run "$SYNC" list
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"workspaces/demo/workspace.toml: Permission denied"* ]]
 }

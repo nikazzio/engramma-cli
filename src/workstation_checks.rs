@@ -281,17 +281,13 @@ fn clause_hooks(
         let mut requires = profile.manifest.requires.iter();
         let required =
             requires.find(|entry| Some(&entry.name) == owner && !entry.detail.is_empty());
-        match (known, required) {
-            (Some(integration), _) => {
-                audit.notice(None, Status::Problem, message);
-                audit.suggest(step(&integration.name, &integration.install));
-            }
-            // The text of a requirement is private: a suggestion would reach JSON and logs.
-            (None, Some(entry)) => audit.private_problem(
-                format!("{message} · {}", step(&entry.name, &entry.detail)),
-                message,
-            ),
-            (None, None) => audit.notice(None, Status::Problem, message),
+        let hint = known
+            .map(|integration| step(&integration.name, &integration.install))
+            .or_else(|| required.map(|entry| step(&entry.name, &entry.detail)));
+        // The texts of the archive are private: JSON and logs leave them out.
+        audit.private_problem(message.clone(), message);
+        if let Some(hint) = hint {
+            audit.suggest(hint);
         }
     }
     Ok(())

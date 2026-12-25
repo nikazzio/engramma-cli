@@ -24,23 +24,25 @@ pub(crate) fn check_receivable(dir: &Path) -> Result<()> {
 fn check_known_remote(dir: &Path) -> Result<()> {
     // Without Git nothing is known of the remote, and nothing can be sent to it.
     match newest_known(&Repository::new(dir)) {
-        Ok(Some(text)) => verify(&text),
+        // The next receive can bring the correction of an unreadable file.
+        Ok(Some(text)) => manifest::declared_format(&text).map_or(Ok(()), supported),
         _ => Ok(()),
     }
 }
 
 /// Checks the commits already fetched from the remote, before they are applied.
 pub(crate) fn incoming(git: &Repository<'_>) -> Result<()> {
-    newest_known(git)?.map_or(Ok(()), |text| verify(&text))
+    let Some(text) = newest_known(git)? else {
+        return Ok(());
+    };
+    let version = manifest::declared_format(&text)
+        .map_err(|error| Error::fail(format!("On the remote, {}", error.message)))?;
+    supported(version)
 }
 
 fn newest_known(git: &Repository<'_>) -> Result<Option<String>> {
     let file = git.probe(&["show", &format!("@{{upstream}}:{}", manifest::ARCHIVE)])?;
     Ok(file.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
-}
-
-fn verify(text: &str) -> Result<()> {
-    supported(manifest::declared_format(text)?)
 }
 
 pub(crate) fn supported(version: i64) -> Result<()> {
@@ -64,6 +66,10 @@ pub(crate) fn earlier(dir: &Path) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn verify(text: &str) -> Result<()> {
+        supported(manifest::declared_format(text)?)
+    }
 
     #[test]
     fn only_a_known_version_is_accepted() {

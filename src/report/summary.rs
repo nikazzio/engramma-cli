@@ -581,7 +581,7 @@ pub(crate) fn results(audits: &[Audit], style: &Style) -> Vec<serde_json::Value>
                     "repo": item.repo,
                     "status": item.status.as_str(),
                     "message": style.message(message),
-                    "suggestion": item.suggestion,
+                    "suggestion": item.public_suggestion(),
                     "solved_by": item.fix.map(crate::workspace_checks::Fix::command),
                 }))
             })

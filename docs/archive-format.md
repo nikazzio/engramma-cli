@@ -101,7 +101,7 @@ node = { note = "build", optional = true }
 | `[repos]` | Repositories: the folder and its Git address. With a table, `branch` is the main branch and `exclude` lists patterns for Git’s local excludes. |
 | `[requires]` | Commands that the workspace needs. The text says why. See [Tools](tools.md#programs-outside-mise). |
 
-Every key is optional, and a workspace without the file has no repositories. `eng new` creates the file and `eng add` adds a repository to it.
+Every key is optional, but the file must exist: a workspace without it needs attention like one with a wrong file. `eng new` creates it and `eng add` adds a repository to it.
 
 ## Workspaces
 

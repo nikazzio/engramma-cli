@@ -252,6 +252,7 @@ fn dashboard(
     archive: Option<&Path>,
     overview: Option<&Overview>,
     problems: Vec<Row<Target>>,
+    known: Vec<String>,
 ) -> (Vec<Row<Target>>, Vec<ScanJob>) {
     let mut jobs = Vec::new();
     // After the checkouts, so their state appears first.
@@ -307,6 +308,7 @@ fn dashboard(
             title: "Run history".into(),
             lines: vec![runs.history()],
         });
+        jobs.extend(known.into_iter().map(ScanJob::Known));
         jobs.extend(problems.iter().filter_map(|row| match &row.target {
             Target::Problem(message) => Some(ScanJob::Known(message.clone())),
             _ => None,
@@ -567,10 +569,16 @@ pub(super) fn home(
             .map(|dir| catalog(dir, &config))
             .transpose()?
             .unwrap_or_default();
+        let mut known = config.problems();
         let overview = archive.as_deref().and_then(|dir| {
-            let profile = crate::profile::ComputerProfile::load(dir, &config, &style).ok()?;
-            Overview::load(dir, profile.agents.claude_memory).ok()
+            crate::profile::ComputerProfile::load(dir, &config, &style)
+                .and_then(|profile| Overview::load(dir, profile.agents.claude_memory))
+                .inspect_err(|_| known.push("archive status unavailable".into()))
+                .ok()
         });
+        if overview.as_ref().is_some_and(Overview::diverged) {
+            known.push("archive needs your decision".into());
+        }
         problems.extend(unusable);
         let broken = !problems.is_empty();
         let (mut items, jobs) = dashboard(
@@ -579,6 +587,7 @@ pub(super) fn home(
             archive.as_deref(),
             overview.as_ref(),
             problems,
+            known,
         );
 
         if first

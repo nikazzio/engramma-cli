@@ -195,8 +195,9 @@ impl Setting {
     }
 }
 
+/// A number from 1 that TOML can hold.
 fn positive(v: &str) -> bool {
-    !v.is_empty() && !v.starts_with('0') && v.bytes().all(|c| c.is_ascii_digit())
+    !v.starts_with('0') && v.bytes().all(|c| c.is_ascii_digit()) && v.parse::<i64>().is_ok()
 }
 
 pub(crate) fn valid_agents(value: &str) -> bool {

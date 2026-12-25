@@ -67,9 +67,9 @@ Beta.10, in [#83](https://github.com/nikazzio/engramma-cli/pull/83) and [#87](ht
 - [ ] Review the daily workflows with users before merging. Verify dashboard navigation, startup inside a checkout, scoped actions and return from a preview at 55×12 with color disabled. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Verify Code Review Graph startup in Codex from a repository with an untrusted mise configuration. Repair shim-based registrations while preserving user settings and report startup failures in `eng check`. [#82](https://github.com/nikazzio/engramma-cli/issues/82)
 
-### After beta.10 — Remaining incremental refactoring
+#### Incremental refactoring
 
-Track the [code review](design/code-review-beta10.md) in [#85](https://github.com/nikazzio/engramma-cli/issues/85). Deliver each change separately with focused tests. Preserve CLI and JSON contracts, archive locks, selection checks and cancellation.
+Track the [code review](design/code-review-beta10.md) in [#85](https://github.com/nikazzio/engramma-cli/issues/85). The changes preserve CLI and JSON contracts, archive locks, selection checks and cancellation.
 
 - [x] Separate Sync execution from result presentation.
 - [x] Separate Check diagnostics and action eligibility from report rendering.
@@ -81,11 +81,12 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 - [x] Make `eng sync` without a name cover everything, the shared settings and every workspace on this computer, with one plan and one confirmation. The shared settings are saved and sent like a workspace. The target and the archive folder are called `shared`.
 - [x] Make every command do what its name says. Only `--yes` applies a plan without a question. `eng check` recommends the sync that solves a finding. `session_start` accepts `off`, `check` and `update`.
 - [x] Declare a format version in the archive. A release that does not know the version leaves the archive as it is and asks for `eng update`, also in the session-start hook.
-- [ ] Simplify the setup wizard in a separate pull request. Cover cancellation, partial failure and retry before moving code. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
-- [ ] Reorganize detach and uninstall in the same pull request, with the same tests first. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
-- [x] Define global and workspace TOML schemas, shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
-- [ ] Provide a one-time conversion with preview and backup. Preserve originals on failure and report invalid settings in `eng check`.
-- [ ] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
+- [x] Simplify the setup wizard, with cancellation, partial failure and retry covered by tests. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
+- [x] Reorganize detach and uninstall, with the same coverage. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
+- [x] Describe the archive in `engramma.toml` and each workspace in `workspace.toml`. Define shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
+- [x] Report invalid settings and unknown keys of both files in `eng check`, with their line.
+- [ ] Convert the existing archive once, with a preview and a backup.
+- [x] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [x] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [x] Add workspaces and repositories and update Engramma from the terminal app. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [x] Add a searchable command palette that preserves scope and confirmations. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
