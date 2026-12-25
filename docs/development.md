@@ -4,7 +4,14 @@ Engramma builds with Rust 1.100.1 and the 2024 edition. Linux releases contain a
 
 | Path | Contents |
 |---|---|
-| `src/` | Command entry point, archive and Git operations, agent configuration, and terminal output |
+| `src/main.rs` | CLI arguments and direct commands |
+| `src/app.rs` | Terminal menu and direct app sections |
+| `src/picker.rs`, `src/picker/` | Shared controls, header and list layout, scan progress and terminal session |
+| `src/archive_overview.rs`, `src/review.rs` | Archive state and the review with side-by-side differences |
+| `src/receive.rs`, `src/repair.rs` | Receive the archive and correct a checkout address, for the CLI and the app |
+| `src/workspace_picker.rs` | Workspace and repository selection for `--select` and Add note |
+| `src/project_sync.rs`, `src/project_sync/` | Shared sync operation, preview, scope validation and results |
+| `src/report.rs`, `src/report/` | Command output and diagnostics |
 | `completions/` | Bash and Zsh completions |
 | `tests/` | Bats and Python tests with isolated profiles and local Git remotes |
 | `examples/archive/` | Sample archive layout |
@@ -58,7 +65,7 @@ python3 scripts/devtools.py install vhs ttyd
 make demo-gif
 ```
 
-The recording uses the compiled Rust CLI in a temporary home. It shows a note preview, a rejected push, a retry and the final handoff. Check the GIF, MP4, poster and wizard picker in `docs/assets/`. Match the chapter links in `docs/README.md` to the recorded scenes.
+The recordings use the compiled Rust executable with sample data in a temporary home. They cover archive delivery and retry, the terminal app with a sync preview and an archive review, a direct CLI preview, and agent selection during setup. Review the GIFs, video and still frames in `docs/assets/`. Match the video chapter links to the recorded scenes.
 
 ## Performance
 

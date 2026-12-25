@@ -7,10 +7,11 @@ use crate::{
     workspace_environment::SshProbes,
 };
 use std::{
+    collections::BTreeMap,
     fs,
     io::{Read, Seek, SeekFrom},
     os::unix::process::{CommandExt, ExitStatusExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -57,13 +58,117 @@ pub(crate) fn prepare_repo(
             return Err(format!("cloned, but git checkout {branch} failed").into());
         }
     } else {
-        let mut git = Command::new("timeout");
-        git.args(["120", "git", "-C"])
-            .arg(path)
-            .args(["fetch", "--prune", "--quiet", "origin"]);
-        network(git, "git fetch", cancel)?;
+        fetch(path, cancel)?;
     }
     Ok(cloned)
+}
+
+fn fetch(path: &Path, cancel: &Cancellation) -> std::result::Result<(), RepoFailure> {
+    let mut git = Command::new("timeout");
+    git.args(["120", "git", "-C"])
+        .arg(path)
+        .args(["fetch", "--prune", "--quiet", "origin"]);
+    network(git, "git fetch", cancel)
+}
+
+/// Checkout to compare with its remote.
+pub(crate) struct Checkout<'a> {
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+    pub(crate) url: &'a str,
+}
+
+/// Fetches the remote references only. Branches and files stay as they are.
+/// Returns the checkouts that could not be compared, with the reason.
+pub(crate) fn refresh(
+    checkouts: &[Checkout<'_>],
+    probes: &SshProbes,
+    threads: usize,
+    cancel: &Cancellation,
+) -> BTreeMap<String, String> {
+    let mut failed = BTreeMap::new();
+    for group in checkouts.chunks(threads.max(1)) {
+        std::thread::scope(|scope| {
+            let jobs = group
+                .iter()
+                .map(|checkout| {
+                    scope.spawn(move || {
+                        if probes.accepted(checkout.url) {
+                            fetch(&checkout.path, cancel).map_err(|error| error.message)
+                        } else {
+                            Err("SSH access not available".into())
+                        }
+                    })
+                })
+                .collect::<Vec<_>>();
+            for (checkout, job) in group.iter().zip(jobs) {
+                let outcome = job
+                    .join()
+                    .unwrap_or_else(|_| Err("git fetch failed".into()));
+                if let Err(reason) = outcome {
+                    failed.insert(checkout.name.clone(), reason);
+                }
+            }
+        });
+        if cancel.stopped() {
+            break;
+        }
+    }
+    failed
+}
+
+/// Reports the commits that a sync would bring to this checkout, or why it
+/// would leave them. Uses the remote references already on this computer.
+pub(crate) fn incoming(
+    audit: &mut Audit,
+    repo: &ProjectRepository,
+    path: &Path,
+    refreshed: bool,
+) -> Result<()> {
+    let git = Repository::new(path);
+    let Some(branch) = current_branch(&git)? else {
+        return Ok(());
+    };
+    let Ok(default) = default_branch(&git, repo.branch.as_deref()) else {
+        return Ok(());
+    };
+    let local = format!("refs/heads/{default}");
+    let origin = format!("refs/remotes/origin/{default}");
+    for reference in [&local, &origin] {
+        if git
+            .probe(&["rev-parse", "--verify", "--quiet", reference])?
+            .is_none()
+        {
+            return Ok(());
+        }
+    }
+    let behind = git.commit_count(&format!("{local}..{origin}"))?;
+    if behind == 0 {
+        return Ok(());
+    }
+    let known = if refreshed { "" } else { " (last known state)" };
+    let commits = format!(
+        "{} to receive on {default}{known}",
+        crate::report::plural(behind, "commit")
+    );
+    let name = Some(repo.folder.as_str());
+    let waiting = if git.commit_count(&format!("{origin}..{local}"))? > 0 {
+        Some(format!("{default} also has commits of its own"))
+    } else if git
+        .probe(&["status", "--porcelain"])?
+        .is_none_or(|status| !status.is_empty())
+    {
+        Some("sync waits until the local files are committed".into())
+    } else if branch != default && !finished(&git, &branch, &default)? {
+        Some(format!("sync waits while branch {branch} is in progress"))
+    } else {
+        None
+    };
+    match waiting {
+        Some(reason) => audit.notice(name, "local", format!("{commits}: {reason}")),
+        None => audit.sync_updates(name, commits),
+    }
+    Ok(())
 }
 
 fn clone_repo(
@@ -390,10 +495,14 @@ fn preview_alignment(
             .probe(&["merge-base", "--is-ancestor", &local, origin])?
             .is_some()
         {
+            let count = git.commit_count(&format!("{local}..{origin}"))?;
             audit.notice(
                 repo,
                 "planned",
-                format!("would fast-forward {default} to the last known origin/{default}"),
+                format!(
+                    "would fast-forward {default} by {}",
+                    crate::report::plural(count, "commit")
+                ),
             );
         } else if git
             .probe(&["merge-base", "--is-ancestor", origin, &local])?
@@ -403,7 +512,7 @@ fn preview_alignment(
                 repo,
                 "local",
                 format!(
-                    "{default} diverged from the last known origin/{default}: cannot fast-forward"
+                    "{default} and origin/{default} both have new commits: cannot fast-forward"
                 ),
             );
         }

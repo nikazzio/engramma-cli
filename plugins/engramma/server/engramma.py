@@ -38,8 +38,8 @@ def tool(name, description, properties, required=(), *, writes=False, network=Fa
 TOOLS = {entry["name"]: entry for entry in (
     tool("list_workspaces", "List configured workspaces, project directories and repositories.", {}),
     tool("archive_status", "Count archive files to save and commits to push across all workspaces, from local state.", {}),
-    tool("check_workspace", "Inspect local workspace health and report problems with suggested fixes.",
-         {"workspace": WORKSPACE}, ["workspace"]),
+    tool("check_workspace", "Check workspace health and look for new commits on the archive and repository remotes. Fetches Git references only and reports suggested fixes.",
+         {"workspace": WORKSPACE}, ["workspace"], network=True),
     tool("preview_changes", "List pending workspace files and incoming/outgoing archive changes using cached Git references.",
          {"workspace": WORKSPACE}, ["workspace"]),
     tool("search_context", "Search instructions, notes and memory across workspaces in the local archive.",
@@ -167,12 +167,6 @@ def call(params):
     try:
         if ENG is None:
             raise FileNotFoundError("eng is missing from PATH. Install the CLI and restart the plugin.")
-        if not TOOLS[name]["annotations"]["readOnlyHint"]:
-            help_result = subprocess.run([ENG, "help", "save"], stdin=subprocess.DEVNULL,
-                                         capture_output=True, encoding="utf-8", errors="replace")
-            if help_result.returncode or "[--require-push]" not in help_result.stdout.split("\n", 1)[0]:
-                return {"isError": True, "content": [{"type": "text", "text":
-                    "Incompatible Engramma CLI. Update eng to a version with save --require-push and restart the plugin. No write attempted."}]}
         result = subprocess.run([ENG, "--plain", "--non-interactive", *argv],
                                 stdin=subprocess.DEVNULL, capture_output=True,
                                 encoding="utf-8", errors="replace")

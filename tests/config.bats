@@ -146,18 +146,18 @@ teardown() {
 
 @test "setup writes the commented settings file once, and never over an existing one" {
 	rm -rf "$(dirname "$CONFIG")"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"settings file with every key commented"* ]]
 	grep -q '^# threads = 3' "$CONFIG"
 	echo "threads = 2" >"$CONFIG"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" != *"settings file with every key commented"* ]]
 	[ "$(cat "$CONFIG")" = "threads = 2" ]
 }
 
 @test "workspaces_root chooses where workspace directories are created" {
 	printf 'workspaces_root = ~/dev\n' >"$CONFIG"
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	[ -d "$HOME/dev/demo/alpha/.git" ]
 	[ ! -e "$HOME/workspace/demo" ]
 	run "$SYNC" new other ../outside
@@ -218,7 +218,7 @@ teardown() {
 
 @test "density detailed shows every check as -v does, and width limits the lines" {
 	unset ENGRAMMA_VERBOSE
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	local compact verbose
 	compact="$("$SYNC" check 2>&1 | wc -l)"
 	verbose="$("$SYNC" check -v 2>&1 | wc -l)"
@@ -243,21 +243,21 @@ teardown() {
 }
 
 @test "plain sync with color never keeps redirected-style progress in a terminal" {
-	run_in_terminal 100 "" '"$SYNC" sync demo --color=never --plain'
+	run_in_terminal 100 "" '"$SYNC" sync --yes demo --color=never --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"all in place"* ]]
 	[[ "$output" != *$'\e'* ]]
 }
 
 @test "prune never lists the finished branches without asking, --prune still deletes them" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
 	echo "prune = never" >"$CONFIG"
-	run_in_terminal 100 'y\n' 'timeout 6 "$SYNC" sync demo --plain'
+	run_in_terminal 100 'y\n' 'timeout 6 "$SYNC" sync --yes demo --plain'
 	[[ "$output" != *"Delete these local branches"* ]]
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
-	run "$SYNC" sync demo --prune
+	run "$SYNC" sync --yes demo --prune
 	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 

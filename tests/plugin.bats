@@ -105,28 +105,3 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     process.stdin.close()
 PY
 }
-
-@test "MCP rejects writes with an incompatible CLI before dispatch" {
-	local before
-	before="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
-	rm "$HOME/.local/bin/eng"
-	cat >"$HOME/.local/bin/eng" <<'STUB'
-#!/bin/sh
-if [ "$1 $2" = "help save" ]; then
-	printf '%s\n' 'Usage: eng save <workspace | global> [<message>]'
-	exit 0
-fi
-echo dispatched >>"$HOME/called"
-exec "$SYNC" "$@"
-STUB
-	chmod +x "$HOME/.local/bin/eng"
-	echo pending >>"$NOTES/docs/guide.md"
-	run python3 "$SERVER" <<'REQUESTS'
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"save_workspace","arguments":{"workspace":"demo"}}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_note","arguments":{"workspace":"demo","text":"Never written"}}}
-REQUESTS
-	[ "$status" -eq 0 ]
-	python3 -c 'import json,sys; replies=[json.loads(line)["result"] for line in sys.stdin]; assert len(replies)==2 and all(r["isError"] and "Incompatible" in r["content"][0]["text"] for r in replies)' <<<"$output"
-	[ ! -e "$HOME/called" ]
-	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
-}

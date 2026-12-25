@@ -66,41 +66,61 @@ _eng() {
 			mapfile -t COMPREPLY < <(compgen -W 'all instructions notes memory' -- "$current")
 			return 0
 			;;
+		--run)
+			mapfile -t COMPREPLY < <(compgen -W "$("$command" log browse --ids 2>/dev/null | cut -f1)" -- "$current")
+			return 0
+			;;
 		--limit) return 0 ;;
 	esac
 	if [[ "$current" == -* ]]; then
 		words="--version --plain --color --non-interactive -h --help"
 		if ((COMP_CWORD == offset)); then
-			words+=" -v --verbose --refresh --browse --json"
+			words+=" -v --verbose --local --browse --json"
 			((offset == 1)) && words+=" --data-dir"
 		else
 			case "${COMP_WORDS[offset]}" in
-				save) words+=" --require-push" ;;
-				sync) words+=" -v --verbose -n --dry-run --browse --select --path --repo -j --jobs --prune" ;;
-				setup) words+=" -v --verbose -n --dry-run --wizard --agents --claude-memory --session-start --integrations" ;;
+				save)
+					words+=" -n --dry-run --json --no-push --require-push --push-only"
+					[[ "${COMP_WORDS[offset + 1]}" == --push-only ]] && words+=" --run"
+					;;
+				log)
+					if [[ "${COMP_WORDS[offset + 1]}" == browse ]]; then
+						words+=" --ids"
+					else
+						words+=" -v --verbose"
+					fi
+					;;
+				sync) words+=" -v --verbose -n --dry-run -y --yes --local --browse --json --select --path --repo -j --jobs --prune" ;;
+				setup) words+=" -v --verbose -y --yes -n --dry-run --agents --claude-memory --session-start --integrations" ;;
 				detach)
-					words+=" -v --verbose -n --dry-run"
+					words+=" -v --verbose -y --yes -n --dry-run"
 					[[ "${COMP_WORDS[offset + 1]}" == all ]] && words+=" --uninstall"
 					;;
 				init) words+=" -n --dry-run" ;;
-				check) words+=" -v --verbose --refresh --browse --select --repo --json" ;;
-				global) words+=" -v --verbose --refresh --browse --json" ;;
+				check) words+=" -v --verbose --local --browse --select --repo --json" ;;
+				global) words+=" -v --verbose --local --browse --json" ;;
 				list) words+=" --json" ;;
+				diff) words+=" --patch --json" ;;
+				receive | repair) words+=" -n --dry-run --json" ;;
+				tools | update) words+=" -n --dry-run" ;;
+				conflicts) words+=" --keep" ;;
 				search) words+=" --workspace --scope --limit --json" ;;
-				status) words+=" --browse --short -v --verbose" ;;
+				status) words+=" --json --browse --short -v --verbose" ;;
 				config) words+=" --all" ;;
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="check sync setup init detach list tools integrations agents save note changes search diff resolve update new add log config status help global $workspaces"
+		words="app check sync setup init detach list tools integrations agents save note changes search diff receive repair conflicts update new add log config status help global $workspaces"
+	elif [[ "${COMP_WORDS[offset]}" == app ]]; then
+		((COMP_CWORD == offset + 1)) && words="sync check log settings context search note help"
 	elif [[ "${COMP_WORDS[offset]}" == log ]]; then
-		((COMP_CWORD == offset + 1)) && words="browse"
+		((COMP_CWORD == offset + 1)) && words="browse $("$command" log browse --ids 2>/dev/null | cut -f1)"
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then
 		words="all global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == tools ]]; then
 		words="global $workspaces"
 		((COMP_CWORD == offset + 1)) && words="install $words"
-	elif [[ "${COMP_WORDS[offset]}" =~ ^(save|sync|check)$ ]]; then
+	elif [[ "${COMP_WORDS[offset]}" =~ ^(save|sync|check|diff|conflicts)$ ]]; then
 		words="global $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(init|setup)$ ]]; then
 		mapfile -t COMPREPLY < <(compgen -d -- "$current")

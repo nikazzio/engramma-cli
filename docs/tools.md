@@ -4,7 +4,8 @@ Engramma uses [mise](https://mise.jdx.dev) to install tool versions for the work
 
 | Scope | File | Applies in |
 |---|---|---|
-| Workstation | `global/mise/config.toml` | Everywhere on the workstation |
+| All your computers | `global/mise/config.toml` | Everywhere, on each computer that uses the archive |
+| One computer | `~/.config/mise/config.toml` | Everywhere on that computer. Engramma does not sync it |
 | Workspace | `workspaces/<ws>/mise.toml` | The workspace and its repositories |
 | Repository | Team `mise.toml` or `.tool-versions` | The repository, with precedence over the workspace |
 
@@ -14,6 +15,12 @@ Engramma uses [mise](https://mise.jdx.dev) to install tool versions for the work
 node = "22"
 php = "8.3"
 ```
+
+The archive file is linked as `~/.config/mise/conf.d/engramma.toml`. mise reads it together with your own `config.toml`, which stays on the computer. If both list the same tool, your own file wins, and a project wins over both.
+
+- **On this computer only.** Run `mise use -g <tool>`. mise writes to your own file.
+- **On all your computers.** Add the tool to `global/mise/config.toml`, then run `eng save global`. If the tool is already listed there, `mise use -g` updates that file.
+- **In one project.** Run `mise use <tool>` in its folder.
 
 A file that sets only tool versions under `[tools]` can be used without `mise trust`.
 

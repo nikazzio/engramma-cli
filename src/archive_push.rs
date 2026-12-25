@@ -8,7 +8,10 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     fs,
-    os::unix::{ffi::OsStringExt, fs::FileTypeExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::FileTypeExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
@@ -100,11 +103,167 @@ pub(crate) fn push(
     cancel: &crate::cancellation::Cancellation,
 ) -> Result<PushResult> {
     let git = Repository::new(dir);
+    run_push(
+        dir,
+        git.command(&["push", "--porcelain"]),
+        None,
+        log,
+        memory,
+        cancel,
+    )
+}
+
+struct PushTarget {
+    branch: Vec<u8>,
+    commit: Vec<u8>,
+    remote: Vec<u8>,
+    destination: Vec<u8>,
+}
+
+fn push_target(dir: &Path, recorded: bool) -> Result<PushTarget> {
+    let git = Repository::new(dir);
+    let Some(head) = git.probe(&["symbolic-ref", "-q", "HEAD"])? else {
+        return Err(crate::Error::fail(
+            "Check out an archive branch before retrying the push.",
+        ));
+    };
+    let head = head.strip_suffix(b"\n").unwrap_or(&head);
+    let mapping = git
+        .command(&[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(push:remotename)%00%(push:remoteref)%00%(upstream:remotename)%00%(upstream:remoteref)",
+        ])
+        .arg(OsStr::from_bytes(head))
+        .output()?;
+    let unresolved = || {
+        crate::Error::fail(
+            "Cannot determine a single archive push destination. Check the Git push configuration.",
+        )
+    };
+    let mapping = mapping.stdout.trim_ascii_end();
+    let fields = mapping.split(|&byte| byte == 0).collect::<Vec<_>>();
+    let [remote, push_ref, upstream_remote, upstream_ref] = fields.as_slice() else {
+        return Err(unresolved());
+    };
+    if upstream_remote.is_empty() {
+        return Err(crate::Error::fail(
+            "No upstream branch is configured for the archive.",
+        ));
+    }
+    if remote.is_empty() || *remote == b"." {
+        return Err(unresolved());
+    }
+    let destination = if !push_ref.is_empty() {
+        *push_ref
+    } else {
+        // Git's push atom reports the remote but leaves the ref empty for
+        // implicit refspecs. Resolve the common single-branch modes here.
+        let remote_name = std::str::from_utf8(remote).map_err(|_| unresolved())?;
+        if git
+            .probe(&["config", "--get-all", &format!("remote.{remote_name}.push")])?
+            .is_some()
+        {
+            return Err(unresolved());
+        }
+        let mode = git.probe(&["config", "--get", "push.default"])?;
+        match mode.as_deref().map(<[u8]>::trim_ascii_end) {
+            Some(b"current") => head,
+            Some(b"matching") if !recorded => head,
+            Some(b"upstream" | b"tracking") if remote == upstream_remote => upstream_ref,
+            None | Some(b"simple") if remote != upstream_remote || *upstream_ref == head => head,
+            _ => return Err(unresolved()),
+        }
+    };
+    if !destination.starts_with(b"refs/heads/") {
+        return Err(unresolved());
+    }
+    let commit = git.read(&["rev-parse", "--verify", "HEAD"])?;
+    Ok(PushTarget {
+        branch: head.to_vec(),
+        commit: commit.strip_suffix(b"\n").unwrap_or(&commit).to_vec(),
+        remote: remote.to_vec(),
+        destination: destination.to_vec(),
+    })
+}
+
+impl PushTarget {
+    fn stamp(&self, dir: &Path) -> Result<String> {
+        let urls = Repository::new(dir)
+            .command(&["remote", "get-url", "--push", "--all", "--"])
+            .arg(OsStr::from_bytes(&self.remote))
+            .output()?;
+        if !urls.status.success() || urls.stdout.is_empty() {
+            return Err(crate::Error::fail(
+                "Cannot determine the archive push destination.",
+            ));
+        }
+        let state = [
+            b"push-target-v2".as_slice(),
+            dir.as_os_str().as_bytes(),
+            &self.branch,
+            &self.commit,
+            &self.remote,
+            &self.destination,
+            &urls.stdout,
+        ]
+        .join(&b'\0');
+        Ok(crate::storage::hash(&state)?)
+    }
+}
+
+pub(crate) fn retry_stamp(dir: &Path) -> Result<String> {
+    push_target(dir, true)?.stamp(dir)
+}
+
+pub(crate) fn retry_push(
+    dir: &Path,
+    expected: Option<&str>,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<PushResult> {
+    let changed = || {
+        crate::Error::fail(
+            "The archive branch, commits or push destination changed. Open Review archive.",
+        )
+    };
+    let target = push_target(dir, expected.is_some())
+        .map_err(|error| if expected.is_some() { changed() } else { error })?;
+    if let Some(expected) = expected
+        && target.stamp(dir)? != expected
+    {
+        return Err(changed());
+    }
+    let mut refspec = target.commit.clone();
+    refspec.push(b':');
+    refspec.extend_from_slice(&target.destination);
+    let mut command = Repository::new(dir).command(&[
+        "push",
+        "--porcelain",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        "--",
+    ]);
+    command
+        .arg(OsStr::from_bytes(&target.remote))
+        .arg(OsStr::from_bytes(&refspec));
+    run_push(dir, command, Some(&target.commit), log, memory, cancel)
+}
+
+fn run_push(
+    dir: &Path,
+    mut command: Command,
+    expected_source: Option<&[u8]>,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    cancel: &crate::cancellation::Cancellation,
+) -> Result<PushResult> {
+    let git = Repository::new(dir);
     let head = git.probe(&["symbolic-ref", "-q", "HEAD"])?;
     let head = head
         .as_deref()
         .map(|head| head.strip_suffix(b"\n").unwrap_or(head));
-    let mut command = git.command(&["push", "--porcelain"]);
     command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env(
@@ -135,7 +294,7 @@ pub(crate) fn push(
         let Some(colon) = mapping.iter().position(|&byte| byte == b':') else {
             continue;
         };
-        if head != Some(&mapping[..colon]) || flag == b"!" {
+        if expected_source.or(head) != Some(&mapping[..colon]) || flag == b"!" {
             continue;
         }
         if flag == b"=" {

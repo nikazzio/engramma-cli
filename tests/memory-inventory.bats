@@ -24,7 +24,7 @@ teardown() {
 	mkdir -p "$root"
 	printf 'Fake private content\n' >"$root/test note.md"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"computer · 1 copied"* ]]
 	[[ "$output" == *"save · 1 saved"* && "$output" == *"push · 1 pushed"* ]]
@@ -55,7 +55,7 @@ teardown() {
 	[[ "$output" == *"blocked · scope demo/alpha · file extra.md"* ]]
 	[ ! -e "$NOTES/memory/alpha/extra.md" ]
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"1 conflict · 1 blocked"* ]]
 	[ ! -L "$root" ]
@@ -79,7 +79,7 @@ exec /usr/bin/cp "$@"
 EOF
 	chmod +x "$HOME/.local/bin/cp"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[ -f "$NOTES/memory/beta/a.md" ]
 	[ ! -e "$NOTES/memory/beta/b.md" ]
@@ -100,7 +100,7 @@ EOF
 	git -C "$other" commit -qm 'Replace memory'
 	git -C "$other" push -q
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"receive · 2 received"* ]]
 	run "$SYNC" log
@@ -130,7 +130,7 @@ EOF
 }
 
 @test "disabled memory and unknown scopes show the reasons for each exclusion" {
-	"$SYNC" setup --agents none >/dev/null
+	"$SYNC" setup --yes --agents none >/dev/null
 	mkdir -p "$NOTES/memory/outside-archive"
 	printf 'unlinked note\n' >"$NOTES/memory/outside-archive/old.md"
 
@@ -160,7 +160,7 @@ EOF
 	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
 	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
 
-	run "$SYNC" sync demo --verbose
+	run "$SYNC" sync --yes demo --verbose
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"computer · excluded · scope demo/old"* ]]
 	[[ "$output" == *"save · saved · scope demo/old · file note.md"*"excluded from local links"* ]]

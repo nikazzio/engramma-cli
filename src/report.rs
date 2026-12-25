@@ -8,9 +8,25 @@ use crate::{
 use std::path::Path;
 mod summary;
 pub(crate) use summary::{
-    browse_findings, json_problems, summary, summary_details, summary_outcome,
+    CheckAction, CheckTargets, browse_findings, check_findings, computer_report, json_problems,
+    results, summary, summary_details, summary_outcome,
 };
 use unicode_width::UnicodeWidthStr;
+
+pub(crate) fn host_name() -> String {
+    std::process::Command::new("hostname")
+        .arg("-s")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map_or_else(String::new, |output| {
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        })
+}
+
+pub(crate) fn plural(count: usize, noun: &str) -> String {
+    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
+}
 
 pub(crate) fn verbose(config: &Config, requested: bool) -> bool {
     requested
@@ -19,6 +35,9 @@ pub(crate) fn verbose(config: &Config, requested: bool) -> bool {
 }
 
 pub(crate) fn command_title(command: &str, detail: &str, style: &Style) {
+    if crate::picker::in_app() {
+        return;
+    }
     print!("{}  {}", style.brand(), style.title(command));
     if detail.is_empty() {
         println!();
@@ -40,14 +59,7 @@ pub(crate) fn header(
 ) {
     let verbose = verbose(config, requested);
     let logo = verbose || command.starts_with("setup");
-    let host = std::process::Command::new("hostname")
-        .arg("-s")
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map_or_else(String::new, |output| {
-            String::from_utf8_lossy(&output.stdout).trim().to_owned()
-        });
+    let host = host_name();
     let location = archive.map_or_else(|| "no archive".into(), config::short);
     let mode = if detail.is_empty() {
         String::new()
@@ -670,6 +682,7 @@ pub(crate) fn log_audit(audit: &Audit, log: &mut RunLog) {
             .map_or_else(String::new, |name| format!("{name}  "));
         let status = match item.status {
             "fine" | "current" => "OK",
+            "planned" if item.fix.is_some() => "SYNC",
             "planned" => "DRY",
             "error" => "FAIL",
             "problem" | "local" | "warning" => "WARN",

@@ -1,3 +1,4 @@
+mod codex_graph;
 use crate::{
     Result, archive_push, config, installation,
     portability::CodexLimit,
@@ -508,27 +509,27 @@ fn code_graph(
     label: &str,
     config_file: &Path,
 ) -> Result<()> {
-    let path = std::env::var_os("PATH");
-    let Some(executable) = crate::program::find("code-review-graph", path.as_deref())
-        .filter(|_| profile.integration_active("code-review-graph"))
-    else {
+    if !profile.integration_active("code-review-graph") {
         return Ok(());
-    };
-    let shim = config::home().join(".local/share/mise/shims/code-review-graph");
-    let executable = if crate::program::executable(&shim) {
-        shim
+    }
+    let path = std::env::var_os("PATH");
+    let found = crate::program::find("code-review-graph", path.as_deref());
+    let executable = if program == "codex" {
+        let Some(file) = codex_graph::registration(audit, config_file, found)? else {
+            return Ok(());
+        };
+        file
     } else {
-        executable
+        let Some(file) = found else { return Ok(()) };
+        let shim = config::home().join(".local/share/mise/shims/code-review-graph");
+        if crate::program::executable(&shim) {
+            shim
+        } else {
+            file
+        }
     };
-    let settings = storage::read_optional(config_file)?;
-    let configured = if program == "claude" {
-        settings.contains("\"code-review-graph\"")
-    } else {
-        settings
-            .lines()
-            .any(|line| line.starts_with("[mcp_servers.code-review-graph]"))
-    };
-    if configured {
+    if program == "claude" && storage::read_optional(config_file)?.contains("\"code-review-graph\"")
+    {
         audit.notice(
             None,
             "fine",

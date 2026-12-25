@@ -132,7 +132,11 @@ fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Pa
                 Mode::Dry => ("planned", format!("{pattern} → .git/info/exclude")),
                 Mode::Apply => ("done", format!("{pattern} → .git/info/exclude")),
             };
-            audit.notice(Some(repo), status, message);
+            if audit.mode == Mode::Check {
+                audit.sync_solves(Some(repo), message);
+            } else {
+                audit.notice(Some(repo), status, message);
+            }
             true
         }
         Err(_) => {
@@ -230,12 +234,11 @@ fn repo_note(
             } else {
                 "CLAUDE.local.md: copy of the note in place of the @import (eng sync replaces it)"
             };
-            audit.notice(Some(name), "problem", message);
+            audit.sync_solves(Some(name), message);
             excluded(audit, name, FILE, exclusions);
         }
-        Mode::Check => audit.notice(
+        Mode::Check => audit.sync_solves(
             Some(name),
-            "problem",
             "CLAUDE.local.md missing: Claude does not load the personal note",
         ),
         Mode::Dry => audit.notice(
@@ -341,9 +344,8 @@ fn include(
     if entries.is_empty() {
         if old.is_some() {
             match audit.mode {
-                Mode::Check => audit.notice(
+                Mode::Check => audit.sync_solves(
                     Some(name),
-                    "problem",
                     ".worktreeinclude lists files no longer linked (eng sync removes it)",
                 ),
                 Mode::Dry => audit.notice(
@@ -401,15 +403,13 @@ fn include(
             ".worktreeinclude → personal files for new worktrees",
         );
     } else if old.is_some() {
-        audit.notice(
+        audit.sync_solves(
             Some(name),
-            "problem",
             ".worktreeinclude is out of date (eng sync rewrites it)",
         );
     } else {
-        audit.notice(
+        audit.sync_solves(
             Some(name),
-            "problem",
             ".worktreeinclude missing: new worktrees miss the personal files (eng sync writes it)",
         );
     }
@@ -468,7 +468,13 @@ fn retire_missing_skills(
             )
         } else {
             match audit.mode {
-                Mode::Check => ("problem", "skill removed from archive, run eng sync"),
+                Mode::Check => {
+                    audit.sync_solves(
+                        Some(name),
+                        format!("{component}: skill removed from archive, run eng sync"),
+                    );
+                    continue;
+                }
                 Mode::Dry => ("planned", "would remove broken skill link"),
                 Mode::Apply if !audit.stopped() && stale() && fs::remove_file(&link).is_ok() => {
                     ("done", "removed broken skill link")
@@ -497,8 +503,10 @@ pub(crate) fn inspect(
             return Ok(());
         }
         let message = "not cloned · eng sync clones it";
-        audit.notice(Some(name), "problem", message);
-        audit.repos.push(Notice::new(Some(name), "error", message));
+        audit.sync_solves(Some(name), message);
+        let mut checkout = Notice::new(Some(name), "error", message);
+        checkout.missing_checkout = true;
+        audit.repos.push(checkout);
         return Ok(());
     }
     let git = Repository::new(repo);

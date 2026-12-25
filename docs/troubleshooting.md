@@ -18,13 +18,13 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 | `Local-only archive` | Set an upstream with `git -C <archive> push -u origin main` after adding a private remote. |
 | `a rebase is needed` | Local and remote archive commits have diverged. Review and reconcile them with Git before retrying. |
 | `Pending merge in the archive` | Resolve the pending Git merge or abort it before retrying. |
-| `push failed` | The commit stays local. Check the connection and SSH key, then rerun the same save or sync command. |
+| `push failed` | The commit stays local. Use **Send recorded commits** in the app or `eng save --push-only` to retry delivery. If it still fails, check access to the configured push destination. |
 
 ## Paths and links
 
 | Message | What to check |
 |---|---|
-| `different origin` | Compare the checkout’s fetch URL with its manifest entry. Sync leaves the selected projects in place. |
+| `different origin` | The checkout points to another address, so sync skips it and updates the others. Run `eng repair <ws> <repo>` when it is the same project. Move the folder elsewhere when it is another one, then sync to clone. Correct `repos.txt` when the registered address is wrong. |
 | `contested destination` | Read the reported owners and [correct the destination](archive-format.md#destination-checks). |
 | `local file differs from engramma's` | Compare the local and archive copies. Keep needed changes before replacing the local copy. |
 | `adoption interrupted` | Look at the saved original. Restore it to the path reported before retrying. |
@@ -38,7 +38,7 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 |---|---|
 | SSH authentication failed | Load the appropriate key with `ssh-add`, then retry. |
 | A repository is skipped | Check for uncommitted files, an active branch, or detached HEAD. |
-| A sync was interrupted | Read the changed and pending items in the summary. If archive delivery is unconfirmed, run `eng check --refresh` before retrying. |
+| A sync was interrupted | Read the changed and pending items in the summary. If archive delivery is unconfirmed, run `eng check` before retrying. |
 | The default branch is wrong | Add the correct branch as the third field in `repos.txt`. |
 | A hostname is missing | Add the suggested entry to the hosts file. On WSL, this can be the Windows hosts file. |
 | mise is missing or inactive | Install and activate [mise](tools.md#set-up-mise) in your shell. |

@@ -15,15 +15,25 @@ workspaces=()
 [[ -n $dir ]] && workspaces=($dir/workspaces/*(N/:t))
 option_list=('--version:program version' '--plain:static output' '--color:auto, always or never' '--non-interactive:skip the questions' '-h:help' '--help:help')
 if (( CURRENT == offset )); then
-	option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed' '--refresh:update the remote state' '--browse:inspect check results' '--json:result as JSON')
+	option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed' '--local:do not contact the remotes' '--browse:inspect check results' '--json:result as JSON')
 	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
 else
 	case $words[offset] in
 		config) option_list+=('--all:show effective workstation configuration') ;;
-		save) option_list+=('--require-push:require confirmation from the remote') ;;
+		save)
+			option_list+=('--require-push:require confirmation from the remote' '--push-only:push existing archive commits')
+			[[ $words[offset+1] == --push-only ]] && option_list+=('--run:retry the recorded push for a run')
+			;;
+		log)
+			if [[ $words[offset+1] == browse ]]; then
+				option_list+=('--ids:list run IDs')
+			else
+				option_list+=('-v:show run details' '--verbose:show run details')
+			fi
+			;;
 		status) option_list+=('--browse:inspect project details' '-v:compare projects with remote' '--verbose:compare projects with remote' '--short:one line for a status line') ;;
 		init) option_list+=('-n:show without running' '--dry-run:show without running') ;;
-		sync) option_list+=('--browse:inspect the local sync preview with --dry-run') ;&
+		sync) option_list+=('--browse:inspect the local sync preview with --dry-run' '--json:workspace sync result as JSON') ;&
 		setup|detach) option_list+=('-n:show without running' '--dry-run:show without running') ;&
 		check) option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed') ;;
 	esac
@@ -31,7 +41,7 @@ else
 		option_list+=('--select:choose a workspace or repository' '--repo:check a single repository')
 	fi
 	if [[ $words[offset] == (check|global) ]]; then
-		option_list+=('--refresh:update the remote state' '--browse:inspect check results' '--json:result as JSON')
+		option_list+=('--local:do not contact the remotes' '--browse:inspect check results' '--json:result as JSON')
 	elif [[ $words[offset] == list ]]; then
 		option_list+=('--json:result as JSON')
 	elif [[ $words[offset] == search ]]; then
@@ -41,7 +51,7 @@ else
 	elif [[ $words[offset] == detach && $words[offset+1] == all ]]; then
 		option_list+=('--uninstall:remove the installation files')
 	elif [[ $words[offset] == sync ]]; then
-		option_list+=('--select:choose a workspace or repository' '--repo:sync a single repo' '--path:directory of the repos' '-j:repos at once' '--jobs:repos at once' '--prune:delete stale branches')
+		option_list+=('-y:apply without asking' '--yes:apply without asking' '--local:with --dry-run, do not contact the remotes' '--select:choose a workspace or repository' '--repo:sync a single repo' '--path:directory of the repos' '-j:repos at once' '--jobs:repos at once' '--prune:delete stale branches')
 	fi
 fi
 
@@ -58,6 +68,7 @@ case $words[CURRENT-1] in
 	--path | --data-dir) _files -/; return ;;
 	--workspace) compadd $workspaces; return ;;
 	--scope) compadd all instructions notes memory; return ;;
+	--run) compadd -- ${(f)"$("${commands[$service]}" log browse --ids 2>/dev/null | cut -f1)"}; return ;;
 	--limit) _message 'maximum number of matches'; return ;;
 	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;
@@ -70,18 +81,21 @@ esac
 if [[ $PREFIX == -* ]]; then
 	_describe 'option' option_list
 elif (( CURRENT == offset )); then
-	local -a command_list=('check:check without changing anything' 'sync:download, fix and update the repos' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'tools:installed and missing tools' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'search:find instructions, notes and memory' 'resolve:compare conflicting files' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:latest log and run history' 'config:settings of this computer' 'status:the archive at a glance' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
+	local -a command_list=('check:compare with the archive and the remotes' 'sync:show the plan, then receive, update and send' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'tools:installed and missing tools' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'search:find instructions, notes and memory' 'receive:update the archive from its remote' 'repair:use the registered address of a repo' 'conflicts:choose between two versions of a file' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:latest log and run history' 'config:settings of this computer' 'status:the archive at a glance' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
+	command_list+=('app:open a screen in the terminal app')
 	_describe 'command' command_list
 	_describe 'workspace' workspaces
+elif [[ $words[offset] == app ]]; then
+	(( CURRENT == offset + 1 )) && compadd -- sync check log settings context search note help
 elif [[ $words[offset] == log ]]; then
-	(( CURRENT == offset + 1 )) && compadd browse
+	(( CURRENT == offset + 1 )) && compadd -- browse ${(f)"$("${commands[$service]}" log browse --ids 2>/dev/null | cut -f1)"}
 elif [[ $words[offset] == detach ]]; then
 	compadd all global $workspaces
 elif [[ $words[offset] == tools ]]; then
 	local -a targets=(global $workspaces)
 	(( CURRENT == offset + 1 )) && targets=(install $targets)
 	compadd $targets
-elif [[ $words[offset] == (save|sync|check) ]]; then
+elif [[ $words[offset] == (save|sync|check|diff|conflicts) ]]; then
 	compadd global $workspaces
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/

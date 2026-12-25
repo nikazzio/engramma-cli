@@ -300,6 +300,15 @@ impl MemoryReport {
                 lines.push(format!("   {action} · {}", totals.join(" · ")));
             }
         }
+        if crate::picker::in_app() {
+            if !lines.is_empty() {
+                log.line(" Claude memory · inventory");
+            }
+            for line in lines.iter().chain(&self.diagnostics) {
+                log.line(line);
+            }
+            return;
+        }
         let shown = !lines.is_empty();
         if shown {
             let mut out = std::io::stdout().lock();

@@ -16,15 +16,17 @@
 | Configuration | `eng config` values and origins, unknown keys and invalid values reported by `eng check` |
 | Documentation and packaging | Runnable demo script, strict documentation build, and first-use test from the extracted package |
 | Releases | release-please versions and changelog; the package is checked before the release and the site are published |
-| Machine-readable output | Versioned JSON for check, list and search, including partial results, local work, and checkout presence. |
+| Machine-readable output | Versioned JSON for check, status, list, search, diff, sync, receive, save and repair. The status in each document matches the exit code. |
+| Command rules | Every command is covered by a shared set of rules: a plan and a question before many changes, a preview for single changes, no writes from reading commands. |
+| App and CLI parity | Each app action and its command produce the same result on isolated archives. |
 
 ## Everyday use
 
-- `eng diff`, `eng resolve`, `eng note`, and `eng changes` support workspace review.
+- `eng diff`, `eng conflicts`, `eng note`, and `eng changes` support workspace review.
 - Archive commits scan for private keys and common provider credentials. `eng update` verifies release packages.
 - `eng search` finds context across workspaces. The MCP plugin can search and read that context.
-- `eng` opens the terminal command menu. Check and workspace sync show progress, scope and a navigable report. Use `--select` to choose a workspace or repository before running.
-- `eng log` opens the latest run. Use `eng log browse` to read earlier runs from the local rotation.
+- `eng` prints a quick local check, and `eng check` also contacts the remotes. `eng sync` shows its plan and asks before applying it. `eng app` opens the dashboard or the current repository’s workspace. `make app` opens the current source on sample data. See the [navigation design](design/terminal-app.md). App screens share a list, its details and a command bar. Use `--select` to choose a workspace or repository before running.
+- `eng log` prints the latest run. Use `eng log browse` to read earlier runs from the local rotation.
 - `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
 - The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.
 - Sync lists personal files in `.worktreeinclude`, so new worktrees created by Claude Code receive them.
@@ -41,25 +43,47 @@
 
 - [x] Verify repository skill discovery, shared worktree memory and `autoMemoryDirectory` at startup with isolated Claude Code 2.1.355. Include native skill links and a warning for custom memory locations. [#58](https://github.com/nikazzio/engramma-cli/issues/58)
 - [x] Confirm both workstations use Rust and sync in both directions. Retire the one-time Bash migration and restore options. Keep the Bash snapshot and beta.6 package available for recovery. [#29](https://github.com/nikazzio/engramma-cli/issues/29)
-- [ ] Confirm Ubuntu 22.04 installs the exact x86-64 package built on Ubuntu 24.04, completes setup and syncs a test workspace in CI. Keep full x86-64 acceptance on 24.04 and native ARM64 checks. [#71](https://github.com/nikazzio/engramma-cli/issues/71)
+- [x] Confirm Ubuntu 22.04 installs the exact x86-64 package built on Ubuntu 24.04, completes setup and syncs a test workspace in CI. Keep full x86-64 acceptance on 24.04 and native ARM64 checks. [#71](https://github.com/nikazzio/engramma-cli/issues/71)
 
 ### Beta.10 — Product scope and a consistent terminal experience
 
-Before adding settings or memory features, review the entire application with its daily users. Start from the jobs people want to complete. Decide what Engramma should own, what belongs to Git or an agent, and which actions should remain available only to scripts or advanced users. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+The [beta.10 candidate](https://github.com/nikazzio/engramma-cli/pull/83) puts daily tasks in the terminal app and keeps the direct CLI available for people, scripts and agents.
 
-1. **Inventory the current product.** Reconcile command dispatch, help, completions, home menu, plugin tools and documentation. Include subcommands, flags, aliases, hooks, prompts and recovery paths. For each capability record the user goal, entry points, prerequisites, scope, side effects, output modes and test coverage. Classify each surface as current, legacy, mixed, intentionally non-interactive or potentially obsolete. Record missing or unreachable actions.
-2. **Walk through real tasks with sample data.** Cover first install and setup, daily check and sync, single-repository preview, notes and search, conflict resolution, save and push, log history, agent configuration, update, detach and uninstall. Compare the menu and direct commands. Record extra steps, unclear terms, hidden choices, duplication, lost context and uncertainty about what changed. Include empty, offline, partial failure, cancellation and retry cases.
-3. **Decide the scope together.** Review the inventory and examples before changing behavior. For each feature choose keep, simplify, merge, move, deprecate or remove. Explain the evidence, user impact and replacement. Distinguish intentional shortcuts and scripting contracts from accidental duplication. Agree on core workflows, advanced features and explicit exclusions. Require a compatibility plan before retiring a public command.
-4. **Define and apply one interaction model.** Specify names, menu hierarchy, navigation, keyboard shortcuts, focus, back and cancel, filtering, workspace and repository selection, preview and confirmation, progress, summaries, errors and recovery. Standardize spacing, icons, color, help and terminology. Implement approved changes in small groups, reusing shared components. Keep the scope and consequences visible before writes.
-5. **Verify consistency.** Replay each workflow in wide, narrow and short terminals, with keyboard-only navigation, light and dark themes and color disabled. Check plain, redirected, non-interactive and JSON output separately. Preserve exit codes, stdout and stderr contracts, Ctrl+C behavior and terminal restoration. Add regression tests and update help, completions, screenshots and guides together.
+- [x] Preview and confirm a sync for one repository, one workspace or the workspaces already on the computer. Ask for confirmation again when the archive changes the selected repositories or their destinations.
+- [x] Review archive changes and retry delivery of an existing commit. Open a run by ID and read structured sync plans and results from the CLI.
+- [x] Add archive search and notes, offline help, effective settings, and previews for theme and icon preferences. [#60](https://github.com/nikazzio/engramma-cli/issues/60) · [#75](https://github.com/nikazzio/engramma-cli/issues/75)
+- [x] Verify the core workflows with isolated archives, local Git remotes, and a narrow terminal. Document the app, CLI and setup with recorded examples.
+- [x] Share typed local diagnostics across dashboard, workspaces and repositories. Open immediately, scan in the background and support manual local refresh. Keep remote freshness explicit and never fetch or write on startup. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
+- [x] Keep a collapsible workspace and repository tree visible beside contextual details and actions. Expand the current checkout on startup, preserve multiple open branches and make the workspace itself target all its repositories. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Reject changes to reviewed file contents before committing or pushing, even when Git status shows the same paths. Preserve newer edits and offer a fresh review. [#84](https://github.com/nikazzio/engramma-cli/issues/84)
+- [x] Align the direct Check and Sync menus with the dashboard. List targets directly and distinguish previews, executable actions and manual steps. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Show the archive location, its remote, and local, outgoing and incoming changes in one header and one review with side-by-side differences. Refresh the remote state on request and explain diverged histories. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
+- [x] Skip a checkout with an unexpected address without stopping the rest of a sync. Explain each finding and correct the address with `eng repair`. Receive the archive alone with `eng receive`. Cover every app action with an equivalent command and a parity test. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Compare the archive and every repository with their remotes in `eng check`, and keep `eng` and `--local` for a quick look. Show an up-to-date sync plan and ask before applying it, with `--yes` for agents and scripts. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Give every command the same rules: a plan and a question for `sync`, `setup` and `detach`, `--dry-run` for single changes and JSON for agents. Merge the wizard into `eng setup`, rename `eng resolve` to `eng conflicts`, and sync this computer and choose between file versions in the app. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Choose the value of a setting beside it, for every setting with a fixed list of values. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
+- [x] Refresh the terminal recordings after the interaction review. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [ ] Review the daily workflows with users before merging. Verify dashboard navigation, startup inside a checkout, scoped actions and return from a preview at 55×12 with color disabled. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Verify Code Review Graph startup in Codex from a repository with an untrusted mise configuration. Repair shim-based registrations while preserving user settings and report startup failures in `eng check`. [#82](https://github.com/nikazzio/engramma-cli/issues/82)
 
-**Exit criteria.** Publish a capability matrix, agreed product scope, interaction guide and prioritized list of changes with before-and-after examples. Every entry point has a disposition. Resolve critical usability and safety issues, verify the agreed core workflows and track remaining exceptions with reasons. Review these results before starting the TOML editor. Keep optional visual experiments such as [#76](https://github.com/nikazzio/engramma-cli/issues/76) separate from the audit.
+### After beta.10 — Remaining incremental refactoring
 
-### Beta.11 — TOML and settings
+Track the [code review](design/code-review-beta10.md) in [#85](https://github.com/nikazzio/engramma-cli/issues/85). Deliver each change separately with focused tests. Preserve CLI and JSON contracts, archive locks, selection checks and cancellation.
+
+- [ ] Separate Sync execution from result presentation.
+- [ ] Separate Check diagnostics and action eligibility from report rendering.
+- [ ] Identify report sections with types instead of their names, such as the archive and computer sections of a check.
+- [ ] Move the remaining pickers, such as search scope and note target, to the shared screen structure.
+
+### Beta.11 — TOML, settings and dashboard
 
 - [ ] Define global and workspace TOML schemas, shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
 - [ ] Provide a one-time conversion with preview and backup. Preserve originals on failure and report invalid settings in `eng check`.
-- [ ] Show each effective value and its source in `eng config`. Add an interactive editor for local settings and align help, theme and navigation with the terminal menu. [#75](https://github.com/nikazzio/engramma-cli/issues/75) · [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [ ] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
+- [ ] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
+- [ ] Add workspaces and repositories, install missing tools and update Engramma from the terminal app. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
+- [ ] Add a searchable command palette that preserves scope and confirmations. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
+- [ ] Prepare the context panel for an optional companion while keeping targets, warnings and controls visible. Leave Tamagotchi behavior and animation for later. [#76](https://github.com/nikazzio/engramma-cli/issues/76)
 
 ### Beta.12 — Cross-workspace context and memory
 
@@ -82,3 +106,4 @@ The command menu, interactive reports, scope selection and log history shipped i
 
 - **More agent memory.** Study Codex memory formats and Copilot account selection and recovery after a partial push.
 - **Layered archives.** A team archive for shared rules and skills, with a personal archive on top.
+- **Sync operations.** Explore updating the Git checkout on its own when local archive notes are still under review.

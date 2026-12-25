@@ -31,6 +31,34 @@ teardown() {
 	[ "$status" -eq 2 ]
 }
 
+@test "push-only sends the archive branch without saving a later note or pushing other branches" {
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin main
+	git -C "$ENGRAMMA_DIR" switch -qc another
+	git -C "$ENGRAMMA_DIR" push -qu origin another
+	git -C "$ENGRAMMA_DIR" commit --allow-empty -qm "Only on another"
+	git -C "$ENGRAMMA_DIR" switch -q main
+	git -C "$ENGRAMMA_DIR" config push.default matching
+	"$SYNC" note demo alpha "Already saved"
+	git -C "$ENGRAMMA_DIR" add -A
+	git -C "$ENGRAMMA_DIR" commit -qm "Save first note"
+	"$SYNC" note demo alpha "Keep pending"
+	local head other
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	other="$(git -C "$TEST_ROOT/archive.git" rev-parse another)"
+
+	run "$SYNC" save --push-only
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Archive push confirmed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse main)" = "$head" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse another)" = "$other" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+	[ -z "$(git -C "$ENGRAMMA_DIR" diff --cached --name-only)" ]
+	grep -q "Keep pending" "$NOTES/repo-notes/alpha.md"
+	! git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/repo-notes/alpha.md | grep -q "Keep pending"
+}
+
 @test "save scans only the selected commit and accepts an exact reviewed blob" {
 	local original
 	original="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
@@ -43,16 +71,16 @@ teardown() {
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" != "$original" ]
 }
 
-@test "resolve compares a detached document, preserves both originals after choosing the computer version" {
+@test "conflicts compares a detached document, preserves both originals after choosing the computer version" {
 	git clone --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	rm "$WORKSPACE/docs"
 	mkdir "$WORKSPACE/docs"
 	echo local >"$WORKSPACE/docs/guide.md"
 	exec {editor}>>"$NOTES/docs/guide.md"
-	run_in_terminal 90 'c\n' '"$SYNC" resolve demo'
+	run_in_terminal 90 'c\n' '"$SYNC" conflicts demo'
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = local ]
 	[ "$(cat "$NOTES/docs/guide.md")" = local ]
 	[[ "$output" == *'Original copies saved'* ]]
@@ -125,7 +153,7 @@ exec /usr/bin/git "$@"
 GIT
 	chmod +x "$TEST_ROOT/slow/git"
 	export PATH="$TEST_ROOT/slow:$PATH"
-	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/pushing" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" sync demo"; echo "exit $?"'
+	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/pushing" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" sync --yes demo"; echo "exit $?"'
 	[[ "$output" == *"exit 130"* ]]
 	[[ "$output" == *"Archive context committed on this computer"*"Archive push outcome unknown"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" -eq 1 ]

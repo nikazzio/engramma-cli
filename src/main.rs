@@ -3,14 +3,17 @@
 mod activity;
 mod agent_plugins;
 mod agents;
+mod app;
 mod archive;
 mod archive_config;
+mod archive_overview;
 mod archive_push;
 mod archive_sync;
 mod cancellation;
 mod check;
 mod checkout;
 mod config;
+mod conflicts;
 mod context_health;
 mod destination;
 mod detach;
@@ -18,7 +21,6 @@ mod git;
 mod global_conflict;
 mod global_settings;
 mod help;
-mod home;
 mod hooks;
 mod init;
 mod installation;
@@ -31,6 +33,7 @@ mod memory_inventory;
 mod memory_report;
 mod mise;
 mod note;
+mod output;
 mod picker;
 mod portability;
 mod profile;
@@ -39,13 +42,14 @@ mod project_destinations;
 mod project_progress;
 mod project_sync;
 mod prune;
+mod receive;
 mod release_package;
 mod removed_links;
+mod repair;
 mod repo_state;
 mod report;
 mod repository_context;
 mod repository_sync;
-mod resolve;
 mod review;
 mod save;
 mod search;
@@ -126,6 +130,8 @@ struct Options<'a> {
     color: Option<&'a str>,
     plain: bool,
     non_interactive: bool,
+    /// Asked by the user. JSON output also avoids questions but approves nothing.
+    unattended: bool,
     json: bool,
     help: bool,
     words: Vec<&'a str>,
@@ -155,7 +161,10 @@ impl<'a> Options<'a> {
                     break;
                 }
                 "--plain" => options.plain = true,
-                "--non-interactive" => options.non_interactive = true,
+                "--non-interactive" => {
+                    options.non_interactive = true;
+                    options.unattended = true;
+                }
                 "--json" => {
                     options.json = true;
                     options.plain = true;
@@ -195,6 +204,20 @@ impl<'a> Options<'a> {
     fn run(&self) -> Result<()> {
         let words = self.words.as_slice();
         match words {
+            ["app", args @ ..] => {
+                if self.help {
+                    return help::show("app");
+                }
+                if !terminal_prompt::interactive(self.non_interactive || self.plain)
+                    || config::variable("TERM").is_none_or(|term| term == "dumb")
+                {
+                    return Err(Error::usage(
+                        "app",
+                        format!("eng {} requires an interactive terminal", words.join(" ")),
+                    ));
+                }
+                return app::run(args, self.directory, self.color);
+            }
             ["--config-candidates", rest @ ..] => return config::completion_candidates(rest),
             ["--print-data-dir", rest @ ..] => {
                 let dir = archive::select(self.directory)?;
@@ -208,11 +231,14 @@ impl<'a> Options<'a> {
                 self.general_help();
                 return Ok(());
             }
+            ["help", "resolve"] => return help::show("conflicts"),
             ["help", name] => return help::show(name),
             ["help", ..] => return Err(Error::usage("", "Usage: eng help [command]")),
             _ => {}
         }
         let (command, args) = match words {
+            // Former name of the command.
+            ["resolve", rest @ ..] => ("conflicts", rest),
             [name, rest @ ..] if help::known(name) => (*name, rest),
             _ => ("", words),
         };
@@ -234,10 +260,23 @@ impl<'a> Options<'a> {
         if command.is_empty() && args.contains(&"--global") {
             return Err(Error::usage("", "Unknown option: --global"));
         }
-        if self.json && !matches!(command, "" | "check" | "list" | "search") {
+        if self.json
+            && !matches!(
+                command,
+                "" | "check"
+                    | "diff"
+                    | "list"
+                    | "receive"
+                    | "repair"
+                    | "save"
+                    | "search"
+                    | "status"
+                    | "sync"
+            )
+        {
             return Err(Error::usage(
                 command,
-                "--json only works with check, list and search",
+                "--json works with check, diff, list, receive, repair, save, search, status and sync",
             ));
         }
         if matches!(
@@ -258,6 +297,9 @@ impl<'a> Options<'a> {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
                     "--all" if command == "config" => {}
+                    "-p" | "--patch" if command == "diff" => {}
+                    "-n" | "--dry-run" if command == "tools" => {}
+                    "--ids" | "-v" | "--verbose" if command == "log" => {}
                     "--short" => {
                         return Err(Error::usage(command, "--short only works with status"));
                     }
@@ -275,21 +317,6 @@ impl<'a> Options<'a> {
         }
         let config = config::Config::load()?;
         let style = style::Style::new(&config, self.plain, self.color);
-        if words.is_empty()
-            && !self.plain
-            && terminal_prompt::interactive(self.non_interactive)
-            && config::variable("TERM").is_some_and(|term| term != "dumb")
-        {
-            return home::run(&style, |command| {
-                Options {
-                    directory: self.directory,
-                    color: self.color,
-                    words: command.to_vec(),
-                    ..Options::default()
-                }
-                .run()
-            });
-        }
         match command {
             "config" => config.command(args, &style, self.directory),
             "session-start" if args.is_empty() => {
@@ -301,23 +328,35 @@ impl<'a> Options<'a> {
             )),
             "check" | "" => check::run(
                 self.directory,
-                args,
+                &if command.is_empty() && !args.contains(&"--refresh") {
+                    [args, &["--local"]].concat()
+                } else {
+                    args.to_vec()
+                },
                 &config,
                 &style,
                 self.json,
                 self.non_interactive,
             ),
-            "sync" => {
-                project_sync::run(self.directory, args, &config, &style, self.non_interactive)
-            }
-            "resolve" => resolve::run(
+            "sync" => project_sync::run(
                 self.directory,
                 args,
                 &config,
                 &style,
-                !self.non_interactive && !self.plain,
+                self.non_interactive,
+                self.unattended,
+                self.json,
             ),
-            "detach" => detach::run(self.directory, args, &config, &style),
+            "repair" => repair::run(self.directory, args, &config, &style, self.json),
+            "receive" => receive::run(self.directory, args, &config, &style, self.json),
+            "conflicts" => conflicts::run(
+                self.directory,
+                args,
+                &config,
+                &style,
+                terminal_prompt::interactive(self.non_interactive || self.plain),
+            ),
+            "detach" => detach::run(self.directory, args, &config, &style, self.unattended),
             "update" => update::run(self.directory, args, &config, &style),
             "setup" => workstation::run(
                 self.directory,
@@ -326,9 +365,19 @@ impl<'a> Options<'a> {
                 &style,
                 self.plain,
                 self.non_interactive,
+                self.unattended,
             ),
-            "save" => save::run(self.directory, args, &config, &style, self.plain),
+            "save" => save::run(self.directory, args, &config, &style, self.plain, self.json),
             "status" => {
+                if self.json {
+                    if !args.is_empty() {
+                        return Err(Error::usage(
+                            command,
+                            "--json does not accept other status options",
+                        ));
+                    }
+                    return status::json(&archive::select(self.directory)?, &config, &style);
+                }
                 let interactive = terminal_prompt::interactive(self.non_interactive || self.plain)
                     && config::variable("TERM").is_some_and(|term| term != "dumb");
                 let mode = status::mode(args, interactive)?;
@@ -358,9 +407,19 @@ impl<'a> Options<'a> {
                 }
             }
             "log" => match args {
-                [] => log::show(self.non_interactive, &style),
-                ["browse"] => log::browse(self.non_interactive, &style),
-                _ => Err(Error::usage(command, "Usage: eng log [browse]")),
+                [] => log::show(&style),
+                ["browse"] => {
+                    log::browse(self.non_interactive, false, self.directory, &config, &style)
+                }
+                ["browse", "--ids"] => {
+                    log::browse(self.non_interactive, true, self.directory, &config, &style)
+                }
+                [id] => log::show_id(id, false),
+                [id, "-v" | "--verbose"] if *id != "browse" => log::show_id(id, true),
+                _ => Err(Error::usage(
+                    command,
+                    "Usage: eng log [browse [--ids] | <id> [--verbose]]",
+                )),
             },
             "agents" | "integrations" if args.is_empty() => {
                 let dir = archive::select(self.directory)?;
@@ -399,13 +458,21 @@ impl<'a> Options<'a> {
                     }
                 };
                 let dir = archive::select(self.directory)?;
-                let _guard = archive::lock(&dir)?;
-                profile::ComputerProfile::load(&dir, &config, &style)?;
-                review::validate_workspace(&dir, command, name)?;
-                note::append(&dir, name, repo, text, &style)
+                let shown = note::record(&dir, name, repo, text, &config, &style)?;
+                println!(
+                    " {} Note added to {shown}\n   send: eng save {name}",
+                    style.ok(style.ok_icon())
+                );
+                Ok(())
             }
             "diff" | "changes" => {
-                let [workspace] = args else {
+                let patch = args.iter().any(|arg| matches!(*arg, "-p" | "--patch"));
+                let names = args
+                    .iter()
+                    .copied()
+                    .filter(|arg| !arg.starts_with('-'))
+                    .collect::<Vec<_>>();
+                let [workspace] = names[..] else {
                     return Err(Error::usage(
                         command,
                         format!("Invalid number of arguments for eng {command}"),
@@ -418,9 +485,13 @@ impl<'a> Options<'a> {
                     None
                 };
                 let profile = profile::ComputerProfile::load(&dir, &config, &style)?;
-                review::validate_workspace(&dir, command, workspace)?;
-                if command == "diff" {
-                    review::diff(&dir, workspace, &profile.agents, &style)
+                if command != "diff" || workspace != "global" {
+                    review::validate_workspace(&dir, command, workspace)?;
+                }
+                if self.json {
+                    review::diff_json(&dir, workspace, &profile.agents, patch)
+                } else if command == "diff" {
+                    review::diff(&dir, workspace, &profile.agents, patch, &style)
                 } else {
                     review::changes(&dir, &profile.archive_key, workspace, &style)
                 }

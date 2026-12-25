@@ -1,4 +1,8 @@
-use crate::{Error, Result, archive};
+use crate::{
+    Error, Result, archive,
+    picker::{self, Finding, Pane, findings::Report},
+    style::Style,
+};
 use serde_json::json;
 use std::{
     fs,
@@ -8,6 +12,84 @@ use std::{
 
 const SYNTAX: &str = "Usage: eng search <query> [--workspace <ws>] [--scope all|instructions|notes|memory] [--limit <n>] [--json]";
 const SCOPES: [&str; 4] = ["all", "instructions", "notes", "memory"];
+
+pub(crate) fn app(explicit: Option<&str>, style: &Style) -> Result<()> {
+    let dir = archive::select(explicit)?;
+    let names = archive::workspaces(&dir)?;
+    let workspaces = std::iter::once("Entire archive".to_owned())
+        .chain(names.iter().map(|name| format!("Workspace · {name}")))
+        .collect::<Vec<_>>();
+    let mut location = picker::SelectionState::default();
+    while let Some(index) = picker::select_saved(
+        "Search › Choose where to look",
+        &workspaces,
+        &mut location,
+        style,
+    )? {
+        let workspace = index.checked_sub(1).map(|index| names[index].as_str());
+        let labels = ["All context", "Instructions", "Notes", "Memory"].map(str::to_owned);
+        let mut category = picker::SelectionState::default();
+        while let Some(index) = picker::select_overview(
+            "Search › Choose what to look for",
+            &workspaces[index],
+            "Choose a source for the search",
+            &labels,
+            &mut category,
+            style,
+        )? {
+            search_terms(&dir, workspace, index, &labels[index], style)?;
+        }
+    }
+    Ok(())
+}
+
+fn search_terms(
+    dir: &Path,
+    workspace: Option<&str>,
+    index: usize,
+    source: &str,
+    style: &Style,
+) -> Result<()> {
+    let scope = workspace.unwrap_or("Entire archive");
+    let prompt = format!("Search terms · {scope} · {source}");
+    while let Some(query) = picker::input("Search", &prompt, style)? {
+        let (matches, truncated) = search(dir, &query, workspace, SCOPES[index], 30)?;
+        let findings = matches
+            .into_iter()
+            .map(|item| {
+                let location = format!("{}:{}", item.path, item.line);
+                Finding {
+                    group: format!("{} · {}", item.workspace, item.scope),
+                    mark: (Style::command, style.suggestion().into()),
+                    label: format!("{} · {}", location, item.snippet),
+                    attention: false,
+                    panes: vec![Pane {
+                        title: location,
+                        lines: vec![(Style::text, item.snippet)],
+                    }],
+                    buttons: Vec::new(),
+                    choices: Vec::new(),
+                }
+            })
+            .collect::<Vec<Finding<()>>>();
+        let count = if truncated {
+            "First 30 matches · Narrow the search for more specific results".into()
+        } else if findings.is_empty() {
+            "No matches found".into()
+        } else {
+            format!("{} matches", findings.len())
+        };
+        let report = Report {
+            title: "Search results",
+            summary: (Style::text, format!("{count} · {query} · {scope}")),
+            findings,
+            decision: Vec::new(),
+            choosing: false,
+        };
+        picker::findings::open(&report, &mut 0, style)?;
+    }
+    Ok(())
+}
 
 pub(crate) fn run(explicit: Option<&str>, words: &[&str], as_json: bool) -> Result<()> {
     let bad = |message| Error::usage("search", message);

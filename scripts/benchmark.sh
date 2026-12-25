@@ -12,13 +12,13 @@ printf '%-6s %-6s %10s %10s\n' Repos Action Seconds 'Git calls'
 manifest="$HOME/engramma-data/workspaces/studio/repos.txt"
 for count in 2 20; do
 	for ((i=1; i<=count; i++)); do
-		printf 'project-%02d https://example.com/team/app.git\n' "$i"
+		printf 'project-%02d %s\n' "$i" "$DEMO_PROJECT_URL"
 	done >"$manifest"
 	git -C "$HOME/engramma-data" add -- workspaces/studio/repos.txt
 	git -C "$HOME/engramma-data" commit -qm 'Prepare benchmark'
 	touch "$DEMO/remote.git/hooks/rejected-once"
 	git -C "$HOME/engramma-data" push -q
-	eng sync studio --plain >"$DEMO/warmup"
+	eng sync --yes studio --plain >"$DEMO/warmup"
 	for action in check sync; do
 		trace="$DEMO/git-trace"
 		: >"$trace"

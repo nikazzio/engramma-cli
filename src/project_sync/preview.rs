@@ -1,29 +1,25 @@
+use crate::report::plural;
 use crate::{
     Result,
+    archive_overview::Overview,
     config::{self, ProjectRepository},
-    picker::{InspectEntry, InspectView, ScanBrowser, TextStyle},
+    picker::{Button, Finding, Line, Pane, ScanBrowser, TextStyle, findings::Report},
     style::Style,
     workspace_checks::{Audit, Notice},
 };
-use std::collections::BTreeMap;
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, path::Path};
 
 pub(super) fn title(dry: bool) -> &'static str {
     if dry { "Sync preview" } else { "Sync results" }
 }
 
-pub(super) fn scope(dry: bool, workspaces: usize, repositories: usize) -> String {
-    let workspace_label = if workspaces == 1 {
-        "workspace"
-    } else {
-        "workspaces"
-    };
-    let repository_label = if repositories == 1 { "repo" } else { "repos" };
-    let mode = if dry {
-        "Local preview"
-    } else {
-        "Workspace sync"
-    };
-    format!("{mode} · {workspaces} {workspace_label} · {repositories} {repository_label}")
+pub(super) fn scope(workspaces: usize, repositories: usize) -> String {
+    format!(
+        "{} · {}",
+        plural(workspaces, "workspace"),
+        plural(repositories, "repo")
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,7 +83,29 @@ impl Action {
             Self::Update => "Update checkout",
             Self::Changed => "Changed",
             Self::Unchanged => "Up to date",
-            Self::RemoteCheck => "Check remote",
+            Self::RemoteCheck => "No new commits",
+        }
+    }
+
+    fn icon(self, style: &Style) -> &'static str {
+        match self {
+            Self::Blocked => style.error_icon(),
+            Self::Skipped => style.warning_icon(),
+            Self::Clone | Self::Update | Self::Changed => style.done_icon(),
+            Self::Unchanged => style.ok_icon(),
+            Self::RemoteCheck => style.preview(),
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Blocked => "blocked",
+            Self::Skipped => "skip_checkout",
+            Self::Clone => "clone",
+            Self::Update => "update_checkout",
+            Self::Changed => "changed",
+            Self::Unchanged => "up_to_date",
+            Self::RemoteCheck => "check_remote",
         }
     }
 
@@ -102,14 +120,113 @@ impl Action {
     }
 }
 
+pub(super) fn repository_json(
+    repo: &ProjectRepository,
+    path: &Path,
+    clone: bool,
+    git_notices: &[Notice],
+) -> Value {
+    json!({
+        "name": repo.folder,
+        "directory": path,
+        "checkout_action": Action::from_git(clone, git_notices).key(),
+    })
+}
+
+pub(super) fn repository_result_json(
+    repo: &ProjectRepository,
+    path: &Path,
+    cloned: bool,
+    git_notices: &[Notice],
+) -> Value {
+    let action = Action::from_result(git_notices, std::iter::empty());
+    json!({
+        "name": repo.folder,
+        "directory": path,
+        "checkout_outcome": if cloned && action == Action::Changed { "cloned" } else { action.key() },
+    })
+}
+
+pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
+    let findings = audit
+        .items
+        .iter()
+        .filter_map(|item| {
+            let message = item.safe_message.as_deref().unwrap_or(&item.message);
+            if message.is_empty() {
+                return None;
+            }
+            let message = if item.status == "planned" && message.starts_with("git clone ") {
+                "Would clone from the repository's configured origin.".into()
+            } else {
+                crate::log::sanitize(message)
+            };
+            Some(json!({
+                "repo": item.repo,
+                "status": item.status,
+                "message": message,
+                "suggestion": item.suggestion.as_deref().map(crate::log::sanitize),
+            }))
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "name": audit.name,
+        "directory": audit.directory,
+        "repos": repos,
+        "findings": findings,
+    })
+}
+
+struct Repo {
+    action: Action,
+    place: String,
+    lines: Vec<Line>,
+}
+
+struct Workspace {
+    name: String,
+    lines: Vec<Line>,
+    attention: bool,
+    repos: Vec<Repo>,
+}
+
 pub(super) struct Preview {
     dry: bool,
     verbose: bool,
-    workspace_repos: Vec<(Action, InspectEntry)>,
-    entries: Vec<InspectEntry>,
+    repos: Vec<Repo>,
+    workspaces: Vec<Workspace>,
+    delivery: Option<(Vec<Line>, bool)>,
     totals: BTreeMap<Action, usize>,
-    workspaces: usize,
     deleted_branches: usize,
+}
+
+pub(super) struct Target<'a> {
+    pub(super) name: &'a str,
+    pub(super) files: Vec<(TextStyle, &'static str, String)>,
+    pub(super) overview: &'a Overview,
+    /// Other changes on this computer, such as links to removed files.
+    pub(super) notes: Vec<String>,
+    /// The user asked to leave the remotes alone.
+    pub(super) local: bool,
+    /// The archive remote was contacted for this plan.
+    pub(super) refreshed: bool,
+    /// Nothing in the selection can be synced.
+    pub(super) blocked: bool,
+    /// First checkout whose address can be corrected from here.
+    pub(super) repair: Option<&'a str>,
+    pub(super) changed: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Choice {
+    Retry,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Decision {
+    Cancel,
+    Apply,
+    Repair,
 }
 
 impl Preview {
@@ -117,10 +234,10 @@ impl Preview {
         Self {
             dry,
             verbose,
-            workspace_repos: Vec::new(),
-            entries: Vec::new(),
+            repos: Vec::new(),
+            workspaces: Vec::new(),
+            delivery: None,
             totals: BTreeMap::new(),
-            workspaces: 0,
             deleted_branches: 0,
         }
     }
@@ -151,41 +268,27 @@ impl Preview {
             (Style::file, format!("Path   {path}")),
             (tone, action.label().into()),
         ];
-        let mut attention = !matches!(action, Action::RemoteCheck | Action::Unchanged);
         if self.dry && clone {
             lines.push((
                 tone,
-                "Would clone from the repository's configured origin.".into(),
+                format!("clones from {}", crate::checkout::display_url(&repo.url)),
             ));
-        } else if self.dry {
-            if action == Action::RemoteCheck {
-                lines.push((
-                    Style::text,
-                    "No checkout change indicated by the local references.".into(),
-                ));
-            }
-            lines.push((
-                Style::dim,
-                "A real sync checks the remote for updates.".into(),
-            ));
+        } else if self.dry && action == Action::RemoteCheck {
+            lines.push((Style::text, "No new commits for this checkout.".into()));
         }
         for item in context() {
-            attention |= append_notice(&mut lines, item, self.verbose);
+            append_notice(&mut lines, item, self.verbose);
         }
         if !clone {
             for item in git_items {
-                attention |= append_notice(&mut lines, item, self.verbose);
+                append_notice(&mut lines, item, self.verbose);
             }
         }
-        let entry = InspectEntry {
-            label: format!("{} · {place}", action.label()),
-            title: repo.folder.clone(),
-            tone,
-            attention,
+        self.repos.push(Repo {
+            action,
+            place,
             lines,
-            children: Vec::new(),
-        };
-        self.workspace_repos.push((action, entry));
+        });
     }
 
     pub(super) fn workspace(
@@ -194,7 +297,6 @@ impl Preview {
         has_repositories: bool,
         deleted_branches: usize,
     ) {
-        self.workspaces += 1;
         self.deleted_branches += deleted_branches;
         let mut lines: Vec<(TextStyle, String)> = vec![(
             Style::file,
@@ -210,39 +312,19 @@ impl Preview {
         for item in notices {
             attention |= append_notice(&mut lines, item, self.verbose || item.status == "info");
         }
-        let mut repos = std::mem::take(&mut self.workspace_repos);
-        repos.sort_by_key(|(action, _)| *action);
-        let mut children = repos
-            .into_iter()
-            .map(|(_, entry)| entry)
-            .collect::<Vec<_>>();
-        let count = children.len();
-        if lines.len() > 1 && !children.is_empty() {
-            children.insert(
-                0,
-                InspectEntry {
-                    label: "Workspace details".into(),
-                    title: "Workspace details".into(),
-                    tone: if attention { Style::warn } else { Style::text },
-                    attention,
-                    lines: lines.clone(),
-                    children: Vec::new(),
-                },
-            );
-        }
+        let mut repos = std::mem::take(&mut self.repos);
+        repos.sort_by_key(|repo| repo.action);
         if !has_repositories && !attention {
             lines.push((
                 Style::dim,
                 "No repository actions for this workspace.".into(),
             ));
         }
-        self.entries.push(InspectEntry {
-            label: format!("Workspace · {} · {count} repos", audit.name),
-            title: audit.name.clone(),
-            tone: Style::title,
-            attention: attention || children.iter().any(|entry| entry.attention),
+        self.workspaces.push(Workspace {
+            name: audit.name.clone(),
             lines,
-            children,
+            attention,
+            repos,
         });
     }
 
@@ -272,24 +354,17 @@ impl Preview {
                 attention |= append_notice(&mut lines, item, self.verbose);
             }
         }
-        self.entries.push(InspectEntry {
-            label: "Archive delivery".into(),
-            title: "Archive delivery".into(),
-            tone: if attention { Style::warn } else { Style::title },
-            attention,
-            lines,
-            children: Vec::new(),
-        });
+        self.delivery = Some((lines, attention));
     }
 
     pub(super) fn overview(&self) -> String {
         let count = |action| self.totals.get(&action).copied().unwrap_or_default();
         if !self.dry {
             let mut overview = format!(
-                "{} blocked · {} skipped · {} changed repos · {} up to date",
+                "{} blocked · {} skipped · {} · {} up to date",
                 count(Action::Blocked),
                 count(Action::Skipped),
-                count(Action::Changed),
+                plural(count(Action::Changed), "changed repo"),
                 count(Action::Unchanged)
             );
             if self.deleted_branches > 0 {
@@ -306,7 +381,7 @@ impl Preview {
             return overview;
         }
         format!(
-            "{} blocked · {} skipped · {} clone · {} update · {} remote check",
+            "{} blocked · {} skipped · {} clone · {} update · {} unchanged",
             count(Action::Blocked),
             count(Action::Skipped),
             count(Action::Clone),
@@ -315,21 +390,376 @@ impl Preview {
         )
     }
 
-    pub(super) fn show(mut self, browser: ScanBrowser, style: &Style) -> Result<()> {
-        let overview = self.overview();
-        let scope = scope(self.dry, self.workspaces, self.totals.values().sum());
-        self.entries.sort_by_key(|entry| !entry.attention);
-        browser.inspect(
-            InspectView {
-                title: title(self.dry),
-                scope: &scope,
-                overview: &overview,
-                entries: &self.entries,
-            },
-            style,
-        )
+    pub(super) fn confirm(
+        &self,
+        browser: ScanBrowser,
+        scope: &str,
+        target: &Target<'_>,
+        style: &Style,
+    ) -> Result<Decision> {
+        let report = self.steps(scope, target, style);
+        // Start from the row that needs a decision.
+        let mut cursor = report
+            .findings
+            .iter()
+            .position(|finding| finding.attention && self.totals.contains_key(&Action::Blocked))
+            .unwrap_or_default();
+        Ok(browser
+            .findings(&report, &mut cursor, style)?
+            .unwrap_or(Decision::Cancel))
+    }
+
+    /// The plan in the shell: the same steps and words as the screen of the app.
+    pub(super) fn print(&self, scope: &str, target: &Target<'_>, style: &Style, width: usize) {
+        let report = self.steps(scope, target, style);
+        println!("\n {}", style.title("Sync plan"));
+        println!(" {}", (report.summary.0)(style, &report.summary.1));
+        let mut group = "";
+        for finding in &report.findings {
+            if finding.group != group {
+                group = &finding.group;
+                println!("\n {}", style.title(group));
+            }
+            let (tone, mark) = &finding.mark;
+            println!("   {} {}", tone(style, mark), style.text(&finding.label));
+            if !finding.attention && !self.verbose {
+                continue;
+            }
+            for (tone, text) in finding.panes.iter().flat_map(|pane| &pane.lines) {
+                let known = text.is_empty()
+                    || HEADINGS.contains(&text.as_str())
+                    || finding.label.ends_with(text.as_str())
+                    || (text.starts_with("Path   ") && !self.verbose);
+                if !known {
+                    for line in crate::report::wrap_words(text, width.saturating_sub(7)) {
+                        println!("       {}", tone(style, &line));
+                    }
+                }
+            }
+        }
+        println!();
+    }
+
+    /// The effects in the order they happen. The decision covers all of them.
+    fn steps(&self, scope: &str, target: &Target<'_>, style: &Style) -> Report<'static, Decision> {
+        let host = target.overview.host();
+        let (ahead, behind) = target
+            .overview
+            .branch
+            .as_ref()
+            .map_or((0, 0), |branch| (branch.ahead, branch.behind));
+        let remote = target.overview.branch.is_some();
+        let save = target.files.len();
+        let mut step = 0;
+        let mut group = |title: String| {
+            step += 1;
+            format!("{step}. {title}")
+        };
+        let row = |group: String, mark: Line, label: String, lines: Vec<Line>| Finding {
+            group,
+            mark,
+            label: label.clone(),
+            attention: false,
+            panes: vec![Pane {
+                title: label,
+                lines,
+            }],
+            buttons: Vec::new(),
+            choices: Vec::new(),
+        };
+        let mut findings = Vec::new();
+        if remote {
+            let (tone, label, detail): (TextStyle, String, String) = if !target.refreshed {
+                (
+                    Style::warn,
+                    format!(
+                        "{host} not contacted, state {}",
+                        target.overview.freshness()
+                    ),
+                    "The sync contacts it before changing anything.".into(),
+                )
+            } else if behind > 0 {
+                (
+                    Style::cyan,
+                    plural(behind, "commit"),
+                    "If they change the selected repositories, the plan is shown again.".into(),
+                )
+            } else {
+                (
+                    Style::dim,
+                    "Nothing new".into(),
+                    format!("Compared with {host} just now."),
+                )
+            };
+            let mut receive = row(
+                group(format!("Receive the archive from {host} · pull")),
+                (tone, style.behind().into()),
+                label,
+                vec![(Style::text, detail)],
+            );
+            receive.attention = !target.refreshed;
+            findings.push(receive);
+        }
+        let code = group("Update code and links on this computer".into());
+        for mut finding in self.rows(&Vec::new, style) {
+            finding.group.clone_from(&code);
+            findings.push(finding);
+        }
+        for note in &target.notes {
+            let mut item = row(
+                code.clone(),
+                (Style::cyan, style.preview().into()),
+                note.trim().to_owned(),
+                Vec::new(),
+            );
+            item.attention = true;
+            findings.push(item);
+        }
+        let archive = group(format!(
+            "Save the archive on this computer · {}",
+            if save == 0 {
+                "no files".into()
+            } else {
+                format!("commit {}", plural(save, "file"))
+            }
+        ));
+        for (tone, mark, path) in &target.files {
+            findings.push(row(
+                archive.clone(),
+                (*tone, (*mark).into()),
+                path.clone(),
+                vec![(
+                    Style::text,
+                    "Compare it in Archive before syncing to read the difference.".into(),
+                )],
+            ));
+        }
+        if save == 0 {
+            findings.push(row(
+                archive,
+                (Style::dim, style.ok_icon().into()),
+                "Nothing to save".into(),
+                Vec::new(),
+            ));
+        }
+        let commits = ahead + usize::from(save > 0);
+        let (send, mark, label, detail): (String, TextStyle, String, &str) = if !remote {
+            (
+                group("Nothing is sent".into()),
+                Style::warn,
+                "No remote configured".into(),
+                "The archive stays on this computer.",
+            )
+        } else if target.overview.diverged() {
+            (
+                group(format!("Send the archive to {host} · push")),
+                Style::warn,
+                "Paused: both sides have new commits".into(),
+                "Open Archive to read how to align them.",
+            )
+        } else if commits > 0 {
+            (
+                group(format!("Send the archive to {host} · push")),
+                Style::warn,
+                plural(commits, "commit"),
+                "A push delivers the entire archive branch, including commits from other workspaces.",
+            )
+        } else {
+            (
+                group(format!("Send the archive to {host} · push")),
+                Style::dim,
+                "Nothing to send".into(),
+                "",
+            )
+        };
+        findings.push(row(
+            send,
+            (mark, style.ahead().into()),
+            label,
+            vec![(Style::text, detail.into())],
+        ));
+
+        let skipped = self
+            .totals
+            .get(&Action::Blocked)
+            .copied()
+            .unwrap_or_default();
+        let summary: Line = if target.changed {
+            (
+                Style::warn as TextStyle,
+                format!(
+                    "{} Scope changed: the archive changed the selection. Review it again.",
+                    style.warning_icon()
+                ),
+            )
+        } else if target.blocked {
+            (
+                Style::error,
+                format!("{} Sync cannot start. {scope}", style.error_icon()),
+            )
+        } else if skipped > 0 {
+            (
+                Style::warn,
+                format!(
+                    "{} {} skipped, the rest goes on. {scope}",
+                    style.warning_icon(),
+                    plural(skipped, "repo")
+                ),
+            )
+        } else {
+            (
+                Style::text,
+                format!(
+                    "Nothing changes until you apply{}. {scope}",
+                    if target.local {
+                        ". Last known state of the remotes"
+                    } else {
+                        ""
+                    }
+                ),
+            )
+        };
+        let mut decision = vec![Button::new("Esc", "Cancel", Decision::Cancel)];
+        if !target.blocked {
+            decision.push(Button::new(
+                "",
+                format!("Apply sync to {}", target.name),
+                Decision::Apply,
+            ));
+        }
+        if let Some(name) = target.repair {
+            decision.push(
+                Button::new("o", format!("Fix address of {name}"), Decision::Repair)
+                    .suggested("this repo points to another address"),
+            );
+        }
+        Report {
+            title: title(true),
+            summary,
+            findings,
+            decision,
+            choosing: false,
+        }
+    }
+
+    /// One row per repository, then the files and links of its workspace.
+    fn rows<A>(&self, buttons: &dyn Fn() -> Vec<Button<A>>, style: &Style) -> Vec<Finding<A>> {
+        let mut findings = Vec::new();
+        for workspace in &self.workspaces {
+            let group = format!(
+                "{} · {}",
+                workspace.name,
+                plural(workspace.repos.len(), "repo")
+            );
+            for repo in &workspace.repos {
+                findings.push(Finding {
+                    group: group.clone(),
+                    mark: (repo.action.tone(), repo.action.icon(style).into()),
+                    label: format!("{} · {}", repo.place, repo.action.label()),
+                    attention: !matches!(repo.action, Action::RemoteCheck | Action::Unchanged),
+                    panes: vec![Pane {
+                        title: repo.place.clone(),
+                        lines: repo.lines.clone(),
+                    }],
+                    buttons: buttons(),
+                    choices: Vec::new(),
+                });
+            }
+            if workspace.lines.len() > 1 || workspace.repos.is_empty() {
+                findings.push(Finding {
+                    group,
+                    mark: status_mark(workspace.attention, style),
+                    label: format!("{} · files and links", workspace.name),
+                    attention: workspace.attention,
+                    panes: vec![Pane {
+                        title: workspace.name.clone(),
+                        lines: workspace.lines.clone(),
+                    }],
+                    buttons: buttons(),
+                    choices: Vec::new(),
+                });
+            }
+        }
+        findings
+    }
+
+    /// Results of a real sync, or the static preview opened from the CLI.
+    pub(super) fn report(
+        &self,
+        scope: &str,
+        retry: bool,
+        notice: Option<Line>,
+        style: &Style,
+    ) -> Report<'static, Choice> {
+        let buttons = || {
+            if retry {
+                vec![
+                    Button::new("p", "Send recorded commits", Choice::Retry)
+                        .suggested("the push failed"),
+                ]
+            } else {
+                Vec::new()
+            }
+        };
+        let mut findings = self.rows(&buttons, style);
+        if let Some((lines, attention)) = &self.delivery {
+            let delivery = Finding {
+                group: "Archive".into(),
+                mark: status_mark(*attention, style),
+                label: "Archive delivery".into(),
+                attention: *attention,
+                panes: vec![Pane {
+                    title: "Archive delivery".into(),
+                    lines: lines.clone(),
+                }],
+                buttons: buttons(),
+                choices: Vec::new(),
+            };
+            // A failed delivery comes first: it is the one thing left to do.
+            if *attention {
+                findings.insert(0, delivery);
+            } else {
+                findings.push(delivery);
+            }
+        }
+        let summary = notice.unwrap_or_else(|| {
+            let attention = self.totals.contains_key(&Action::Blocked)
+                || self.totals.contains_key(&Action::Skipped)
+                || self
+                    .delivery
+                    .as_ref()
+                    .is_some_and(|(_, attention)| *attention);
+            let (tone, icon) = status_mark(attention, style);
+            (tone, format!("{icon} {}   {scope}", self.overview()))
+        });
+        Report {
+            title: title(self.dry),
+            summary,
+            findings,
+            decision: Vec::new(),
+            choosing: false,
+        }
     }
 }
+
+fn status_mark(attention: bool, style: &Style) -> Line {
+    if attention {
+        (Style::warn, style.warning_icon().into())
+    } else {
+        (Style::ok, style.ok_icon().into())
+    }
+}
+
+const HEADINGS: [&str; 8] = [
+    "Planned",
+    "Changed",
+    "Up to date",
+    "To fix",
+    "Skipped",
+    "Warning",
+    "Next step",
+    "Passed",
+];
 
 fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose: bool) -> bool {
     let (heading, tone): (&str, TextStyle) = match notice.status {

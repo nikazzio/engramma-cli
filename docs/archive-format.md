@@ -40,7 +40,7 @@ Engramma resolves a workspace directory in this order. It uses `--path`, then th
 
 ### Destination checks
 
-After receiving the archive, sync validates the manifests and checks that each existing checkout, including a worktree, has the expected origin. Git URL rewrites and local paths that resolve to the same remote are accepted. Check and dry-run perform the comparison locally.
+After receiving the archive, sync validates the manifests and checks that each existing checkout, including a worktree, has the expected origin. Git URL rewrites and local paths that resolve to the same remote are accepted. Check and dry-run perform the comparison locally. A checkout with an unexpected origin is skipped, and the other repositories are updated.
 
 Workspaces can be nested or share a directory when their managed destinations are distinct. If two workspaces claim the same checkout, instructions, notes, or memory, Engramma reports the path and owners before changing the selected projects. This includes owners outside the selection.
 
@@ -64,12 +64,14 @@ To give one workspace exclusive ownership of a shared folder’s Claude memory, 
 ```text
 claude/CLAUDE.md      ${CLAUDE_HOME}/CLAUDE.md
 claude/settings.json  ${CLAUDE_HOME}/settings.json  merge
-mise/config.toml      ${XDG_CONFIG_HOME}/mise/config.toml
+mise/config.toml      ${XDG_CONFIG_HOME}/mise/conf.d/engramma.toml
 ```
 
 An entry can end with `@<integration>`, after `merge` if present: the file is linked only on computers where that integration is active. See [Integrations per computer](agents.md#integrations-per-computer).
 
 Supported placeholders are `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPILOT_HOME}`, and `${XDG_CONFIG_HOME}`. The `merge` mode keeps a local JSON copy and merges it in both directions. See [Merged settings](multi-computer.md#merged-settings).
+
+To move a linked file on every computer, change its destination in `links.txt` and commit. `eng sync global` creates the new link and removes the old one. It removes only a link that still points to that file of the archive.
 
 To stop sharing a linked file, delete it from `global/` and its entry from `links.txt`, then commit. On every computer that had it linked, the session start hook, `eng setup` and `eng sync` (also of a single workspace) replace the link with an independent copy of its last version, so the computer keeps working as before. After a plain `git pull`, `eng check` reports the link that points to nothing and `eng setup` keeps the copy.
 

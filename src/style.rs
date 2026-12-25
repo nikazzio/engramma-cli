@@ -169,6 +169,9 @@ impl Style {
         }
     }
 
+    pub(crate) fn warning_icon(&self) -> &'static str {
+        self.warning
+    }
     pub(crate) fn warning(&self) -> String {
         self.warn(self.warning)
     }
@@ -177,6 +180,13 @@ impl Style {
     }
     pub(crate) fn rule(&self, text: &str) -> String {
         self.paint(text, "90", "88;91;112", "105;113;127", false)
+    }
+    /// Closes the header of every screen.
+    pub(crate) fn brand_rule(&self, width: usize) -> String {
+        self.brand_text(&if self.ascii_icons() { "-" } else { "─" }.repeat(width))
+    }
+    pub(crate) fn horizontal_rule(&self, width: usize) -> String {
+        self.rule(&if self.ascii_icons() { "-" } else { "─" }.repeat(width))
     }
     pub(crate) fn changed(&self, text: &str) -> String {
         self.paint(text, "36", "148;226;213", "14;105;98", false)
@@ -209,6 +219,14 @@ impl Style {
             text.to_owned()
         }
     }
+    pub(crate) fn focus(&self, text: &str) -> String {
+        if self.enabled {
+            format!("\x1b[7m{}", self.title(text))
+        } else {
+            text.into()
+        }
+    }
+
     pub(crate) fn uses_color(&self) -> bool {
         self.enabled
     }

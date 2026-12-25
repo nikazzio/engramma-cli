@@ -23,10 +23,11 @@ pub(crate) fn report(
         config::short(computer)
     );
     if audit.mode != Mode::Apply || !interactive {
-        audit.notice(None, "problem", description);
-        audit.suggest(format!(
-            "eng setup in an interactive terminal: diff of {name} and choice of the copy to keep"
-        ));
+        audit.conflict(
+            None,
+            description,
+            vec![(source.to_owned(), computer.to_owned())],
+        );
         return Ok(());
     }
     if !crate::checkout::personal_destination(computer)? {

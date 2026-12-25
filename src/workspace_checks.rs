@@ -14,8 +14,31 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Who can solve a finding. Without a value it needs the user.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fix {
+    Sync,
+    Repair,
+    Conflicts,
+}
+
+impl Fix {
+    /// Command name, the same in the CLI, in JSON and in the app.
+    pub(crate) fn command(self) -> &'static str {
+        match self {
+            Self::Sync => "sync",
+            Self::Repair => "repair",
+            Self::Conflicts => "conflicts",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Notice {
+    pub(crate) fix: Option<Fix>,
+    /// Archive and computer versions of the same file.
+    pub(crate) conflicts: Vec<(PathBuf, PathBuf)>,
+    pub(crate) missing_checkout: bool,
     pub(crate) section: Option<&'static str>,
     pub(crate) area: Option<&'static str>,
     pub(crate) repo: Option<String>,
@@ -32,6 +55,9 @@ impl Notice {
         message: impl Into<String>,
     ) -> Self {
         Self {
+            missing_checkout: false,
+            fix: None,
+            conflicts: Vec::new(),
             section: None,
             area: None,
             repo: repo.map(str::to_owned),
@@ -62,7 +88,6 @@ pub(crate) enum Mode {
 
 pub(crate) struct Audit {
     pub(crate) mode: Mode,
-    pub(crate) review: Option<crate::style::Style>,
     pub(crate) name: String,
     pub(crate) directory: PathBuf,
     pub(crate) items: Vec<Notice>,
@@ -78,6 +103,58 @@ impl Audit {
         message: impl Into<String>,
     ) {
         self.items.push(Notice::new(repo, status, message));
+    }
+
+    pub(crate) fn blocked_checkout(&mut self, repo: &str, blocked: &crate::checkout::Blocked) {
+        let mut item = Notice::new(Some(repo), "problem", blocked.message());
+        item.fix = blocked.repairable().then_some(Fix::Repair);
+        item.suggestion = Some(blocked.suggestion(&self.name, repo));
+        self.items.push(item.clone());
+        if self.mode == Mode::Check {
+            item.status = "error";
+            self.repos.push(item);
+        }
+    }
+
+    /// Name to use after `eng sync` and `eng conflicts`.
+    fn target(&self) -> &str {
+        if matches!(self.name.as_str(), "configuration" | "program") {
+            "global"
+        } else {
+            &self.name
+        }
+    }
+
+    pub(crate) fn conflict(
+        &mut self,
+        repo: Option<&str>,
+        message: impl Into<String>,
+        files: Vec<(PathBuf, PathBuf)>,
+    ) {
+        let mut item = Notice::new(repo, "problem", message);
+        item.fix = Some(Fix::Conflicts);
+        item.suggestion = Some(format!("eng conflicts {}", self.target()));
+        item.conflicts = files;
+        self.items.push(item);
+    }
+
+    /// A problem that `eng sync` solves for this workspace.
+    pub(crate) fn sync_solves(&mut self, repo: Option<&str>, message: impl Into<String>) {
+        let mut item = Notice::new(repo, "problem", message);
+        item.fix = Some(Fix::Sync);
+        item.suggestion = Some(repo.map_or_else(
+            || format!("eng sync {}", self.target()),
+            |repo| format!("eng sync {} --repo {repo}", self.name),
+        ));
+        self.items.push(item);
+    }
+
+    /// New commits that `eng sync` receives. Nothing is wrong on this computer.
+    pub(crate) fn sync_updates(&mut self, repo: Option<&str>, message: impl Into<String>) {
+        self.sync_solves(repo, message);
+        if let Some(item) = self.items.last_mut() {
+            item.status = "planned";
+        }
     }
 
     pub(crate) fn mark_area(&mut self, start: usize, area: &'static str) {
@@ -125,39 +202,7 @@ impl Audit {
             return;
         }
         match links::inspect(archive, target, link) {
-            Ok(mut state) => {
-                if let Some(style) = self.review
-                    && target.starts_with(archive.join("workspaces").join(&self.name))
-                {
-                    match &mut state {
-                        links::State::Divergent
-                            if crate::resolve::conflict(target, link, &style) =>
-                        {
-                            self.notice(
-                                repo,
-                                "done",
-                                format!("Copies agree: {}", config::short(link)),
-                            );
-                            return;
-                        }
-                        links::State::Directory { different, .. } => {
-                            different.retain(|file| {
-                                let local = link.join(file);
-                                if crate::resolve::conflict(&target.join(file), &local, &style) {
-                                    self.notice(
-                                        repo,
-                                        "done",
-                                        format!("Copies agree: {}", config::short(&local)),
-                                    );
-                                    false
-                                } else {
-                                    true
-                                }
-                            });
-                        }
-                        _ => {}
-                    }
-                }
+            Ok(state) => {
                 let replaceable = match &state {
                     links::State::Missing | links::State::IdenticalFile => true,
                     links::State::Directory {
@@ -216,8 +261,22 @@ impl Audit {
                         }),
                         _ => None,
                     };
+                    let conflicts = match &state {
+                        links::State::Divergent => vec![(target.to_owned(), link.to_owned())],
+                        links::State::Directory { different, .. } => different
+                            .iter()
+                            .map(|file| (target.join(file), link.join(file)))
+                            .collect(),
+                        _ => Vec::new(),
+                    };
                     let (ok, message) = links::describe(state, label, link, adopt);
-                    self.notice(repo, if ok { "fine" } else { "problem" }, message);
+                    if !conflicts.is_empty() {
+                        self.conflict(repo, message, conflicts);
+                    } else if replaceable && !ok && self.mode == Mode::Check {
+                        self.sync_solves(repo, message);
+                    } else {
+                        self.notice(repo, if ok { "fine" } else { "problem" }, message);
+                    }
                     if let Some(suggestion) = suggestion {
                         self.suggest(suggestion);
                     }
@@ -316,7 +375,7 @@ pub(crate) fn report_lock(audit: &mut Audit, repo: Option<&str>, directory: &Pat
     }
     match (audit.mode, crate::save::stale_index_lock(directory)) {
         (_, None) => audit.notice(repo, "info", format!("git is working right now ({})", config::short(&file))),
-        (Mode::Check, Some(_)) => audit.notice(repo, "problem", "git lock left by an interrupted operation: commit and checkout fail (eng sync removes it)"),
+        (Mode::Check, Some(_)) => audit.sync_solves(repo, "git lock left by an interrupted operation: commit and checkout fail (eng sync removes it)"),
         (Mode::Dry, Some(_)) => audit.notice(repo, "planned", format!("git lock left by an interrupted operation: would remove {}", config::short(&file))),
         (Mode::Apply, Some(_)) => {
             if audit.stopped() {
@@ -338,7 +397,8 @@ pub(crate) struct Inspector<'a> {
     pub(crate) agents: &'a AgentProfile,
     pub(crate) probes: &'a SshProbes,
     pub(crate) mode: Mode,
-    pub(crate) review: Option<crate::style::Style>,
+    /// Checkouts that may be another project. Nothing is read from or written to them.
+    pub(crate) blocked: &'a crate::project_destinations::BlockedCheckouts,
 }
 
 impl Inspector<'_> {
@@ -359,7 +419,7 @@ impl Inspector<'_> {
             agents,
             probes,
             mode,
-            review,
+            blocked,
         } = *self;
         let notes = archive.join("workspaces").join(name);
         let mut workspace = Workspace::read(&notes, name, config, paths)?;
@@ -368,13 +428,28 @@ impl Inspector<'_> {
         }
         let mut audit = Audit {
             mode,
-            review,
             name: name.into(),
             directory: workspace.directory.clone(),
             items: Vec::new(),
             repos: Vec::new(),
             memory: Vec::new(),
         };
+        // Their archive files stay registered, so only the checkout is left out.
+        let registered = workspace
+            .repos
+            .iter()
+            .map(|repo| repo.folder.clone())
+            .collect::<Vec<_>>();
+        workspace.repos.retain(|repo| {
+            let Some(blocked) = blocked.get(&format!("{name}/{}", repo.folder)) else {
+                return true;
+            };
+            if mode == Mode::Check {
+                audit.blocked_checkout(&repo.folder, blocked);
+            }
+            false
+        });
+        let blocked_items = audit.items.len();
         let mut reported = 0;
         let mut stage = |task: &str, audit: &Audit| {
             for item in &audit.items[reported..] {
@@ -393,7 +468,7 @@ impl Inspector<'_> {
         environment(&mut audit, &notes)?;
         workspace_environment::node(&mut audit, &workspace.repos)?;
         probes.report(&mut audit, &workspace.repos);
-        section(&mut audit, 0, "environment");
+        section(&mut audit, blocked_items, "environment");
         stage("notes", &audit);
         if audit.stopped() {
             return Ok(audit);
@@ -403,7 +478,7 @@ impl Inspector<'_> {
             if !workspace.directory.is_dir() {
                 let path = config::short(&workspace.directory);
                 match mode {
-                    Mode::Check => audit.notice(None, "problem", format!("{path} does not exist")),
+                    Mode::Check => audit.sync_solves(None, format!("{path} does not exist")),
                     Mode::Dry => audit.notice(None, "planned", format!("mkdir {path}")),
                     Mode::Apply if audit.stopped() => return Ok(audit),
                     Mode::Apply => match fs::create_dir_all(&workspace.directory) {
@@ -478,7 +553,7 @@ impl Inspector<'_> {
                 );
             }
             let registered = std::iter::once("_workspace")
-                .chain(workspace.repos.iter().map(|repo| repo.folder.as_str()))
+                .chain(registered.iter().map(String::as_str))
                 .collect();
             crate::memory_inventory::unregistered(&mut audit, &memory, &registered);
         }

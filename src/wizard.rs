@@ -215,7 +215,7 @@ fn guide(
                     };
                     match answer.as_str() {
                         "" => break,
-                        "check" | "update" | "off" => {
+                        "check" | "update" | "off" | "manual" => {
                             choice.session = answer;
                             break;
                         }
@@ -273,57 +273,70 @@ fn guide(
                     }
                 }
             }
-            let directory = choice.directory.to_string_lossy();
-            let memory = if choice.memory { "on" } else { "off" };
-            println!(
-                "\n  6. Preview\n  Review the destination and the choices below before applying.\n\n   Archive: {}\n   Agents: {}\n   Claude memory: {memory}",
-                config::short(&choice.directory),
-                choice.agents
-            );
-            if claude {
-                println!("   Session start: {}", choice.session);
-            }
-            if !choice.integrations.is_empty() {
-                println!("   Integrations: {}", choice.integrations);
-            }
-            match &choice.source {
-                Source::New => {
-                    init::run(&[&directory, "--dry-run"], style)?;
-                    println!(
-                        "   Then I would link the eng command, check Git and mise, and prepare the chosen agents."
-                    );
+            'preview: loop {
+                // A new or cloned archive has no earlier version to compare.
+                let mut commit = None;
+                let directory = choice.directory.to_string_lossy();
+                let memory = if choice.memory { "on" } else { "off" };
+                println!(
+                    "\n  6. Preview\n  Review the destination and the choices below before applying.\n\n   Archive: {}\n   Agents: {}\n   Claude memory: {memory}",
+                    config::short(&choice.directory),
+                    choice.agents
+                );
+                if claude {
+                    println!("   Session start: {}", choice.session);
                 }
-                _ => {
-                    if matches!(choice.source, Source::Remote(_)) {
+                if !choice.integrations.is_empty() {
+                    println!("   Integrations: {}", choice.integrations);
+                }
+                match &choice.source {
+                    Source::New => {
+                        init::run(&[&directory, "--dry-run"], style)?;
                         println!(
-                            "   After the clone Engramma can check the archive and computer files."
+                            "   Then I would link the eng command, check Git and mise, and prepare the chosen agents."
                         );
                     }
-                    if let Err(error) = configure(&choice, config, style, true)
-                        && (dry || error.code > 1 || !error.message.is_empty())
-                    {
-                        return Err(error);
+                    _ => {
+                        if matches!(choice.source, Source::Local | Source::Reuse) {
+                            commit = Some(workstation::archive_commit(&choice.directory)?);
+                        }
+                        if matches!(choice.source, Source::Remote(_)) {
+                            println!(
+                                "   After the clone Engramma can check the archive and computer files."
+                            );
+                        }
+                        if let Err(error) = configure(&choice, None, config, style, true)
+                            && (dry || error.code > 1 || !error.message.is_empty())
+                        {
+                            return Err(error);
+                        }
                     }
                 }
-            }
-            if dry {
-                return Ok(true);
-            }
-            println!("\nThe archive and workstation setup shown above has not been applied.");
-            loop {
-                let Some(answer) = prompt.ask("Apply the setup? [y apply, e edit, N cancel]")?
-                else {
-                    return Ok(false);
-                };
-                match answer.to_ascii_lowercase().as_str() {
-                    "e" | "edit" => continue 'agents,
-                    "y" | "yes" => {
-                        apply(&choice, config, style, appearance)?;
-                        next_steps(prompt, &choice, config, style, plain)?;
-                        return Ok(true);
+                if dry {
+                    return Ok(true);
+                }
+                println!("\nThe archive and workstation setup shown above has not been applied.");
+                loop {
+                    let Some(answer) =
+                        prompt.ask("Apply the setup? [y apply, e edit, N cancel]")?
+                    else {
+                        return Ok(false);
+                    };
+                    match answer.to_ascii_lowercase().as_str() {
+                        "e" | "edit" => continue 'agents,
+                        "y" | "yes" => {
+                            if apply(&choice, commit.as_deref(), config, style, appearance)?
+                                == workstation::Outcome::Changed
+                            {
+                                println!("\n {}", workstation::NEW_PLAN);
+                                continue 'preview;
+                            }
+                            next_steps(prompt, &choice, config, style, plain)?;
+                            return Ok(true);
+                        }
+                        "" | "n" | "no" => return Ok(false),
+                        _ => println!("   Answer y, e or n."),
                     }
-                    "" | "n" | "no" => return Ok(false),
-                    _ => println!("   Answer y, e or n."),
                 }
             }
         }
@@ -524,11 +537,23 @@ fn choose_source(
             agents = "none".into();
         }
         let mut memory = false;
+        let mut integrations = String::new();
+        let mut configured = false;
         if matches!(source, Source::Reuse | Source::Local) {
             let key = storage::path_hash(&directory)?;
             let profile = config.agent_profile(&directory, &key, style)?;
             agents = profile.selected.unwrap_or("claude".into());
             memory = profile.claude_memory;
+            configured = config::root().join("agent-profiles").join(&key).exists();
+            if config::root()
+                .join("integration-profiles")
+                .join(&key)
+                .exists()
+            {
+                integrations = crate::integrations::Selection::load(&key, style)?
+                    .value()
+                    .into();
+            }
         }
         let session = config.get("session_start");
         return Ok(Some(Choice {
@@ -536,12 +561,12 @@ fn choose_source(
             directory,
             agents,
             memory,
-            session: if session == "manual" {
+            session: if session == "manual" && !configured {
                 "check".into()
             } else {
                 session
             },
-            integrations: String::new(),
+            integrations,
             ssh,
         }));
     }
@@ -642,19 +667,33 @@ fn remote_access(
     }
 }
 
-fn apply(choice: &Choice, config: &Config, style: &Style, appearance: Option<&str>) -> Result<()> {
+fn apply(
+    choice: &Choice,
+    approved: Option<&str>,
+    config: &Config,
+    style: &Style,
+    appearance: Option<&str>,
+) -> Result<workstation::Outcome> {
     let directory = choice.directory.to_string_lossy();
     if matches!(choice.source, Source::New) {
         init::run(&[&directory], &Style::new(config, false, None))?;
     }
-    configure(choice, config, style, false)?;
-    if let Some(appearance) = appearance {
+    let outcome = configure(choice, approved, config, style, false)?;
+    if let Some(appearance) = appearance
+        && outcome == workstation::Outcome::Finished
+    {
         config.command(&["set", "icons", appearance], style, None)?;
     }
-    Ok(())
+    Ok(outcome)
 }
 
-fn configure(choice: &Choice, config: &Config, style: &Style, preview: bool) -> Result<()> {
+fn configure(
+    choice: &Choice,
+    approved: Option<&str>,
+    config: &Config,
+    style: &Style,
+    preview: bool,
+) -> Result<workstation::Outcome> {
     let directory = choice.directory.to_string_lossy();
     let mut args = vec![
         "--agents",
@@ -684,6 +723,7 @@ fn configure(choice: &Choice, config: &Config, style: &Style, preview: bool) -> 
         return workstation::apply(
             explicit,
             &args,
+            approved,
             config,
             style,
             false,
@@ -694,6 +734,7 @@ fn configure(choice: &Choice, config: &Config, style: &Style, preview: bool) -> 
         workstation::apply(
             explicit,
             &args,
+            approved,
             config,
             style,
             true,
@@ -733,7 +774,15 @@ fn next_steps(
                 break;
             }
             if names.contains(&name) {
-                project_sync::run(archive.to_str(), &[&name], config, style, false)?;
+                project_sync::run(
+                    archive.to_str(),
+                    &[&name],
+                    config,
+                    style,
+                    false,
+                    false,
+                    false,
+                )?;
                 break;
             }
             println!("   Choose a workspace from the list.");

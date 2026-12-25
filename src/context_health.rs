@@ -431,7 +431,6 @@ mod tests {
     fn audit(workspace: &Path) -> Audit {
         Audit {
             mode: Mode::Check,
-            review: None,
             name: "app".into(),
             directory: workspace.into(),
             items: Vec::new(),

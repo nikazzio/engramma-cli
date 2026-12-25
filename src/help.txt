@@ -3,26 +3,39 @@ and links them to your projects, on every computer.
 
 Usage: eng [--data-dir <archive>] [command] [workspace | global] [options]
 
-Run eng in a terminal to open the command menu.
+Run eng for a quick local check. Run eng app to open the dashboard or current workspace.
+Use eng app sync|check|log|settings|context|search|note|help to open a screen directly.
 
 Daily commands
-  check [ws | global]      checks this computer and its workspaces for problems.
+  check [ws | global]      checks this computer, its workspaces and what is new on
+                           the remotes, without changing files. --local skips them.
                            Use --select to choose a workspace or repository.
-  sync [ws | global]       receive the archive, update repos and link workspace context.
+  sync [ws | global]       show the plan, ask, then receive the archive, update repos,
+                           link workspace context and send the archive.
+                           Use --yes to apply without asking. A workspace preview
+                           fetches references unless you add --local.
                            Use sync global to apply this computer's configuration.
   save <ws | global>       save and push archive changes without updating repos
+                           Use save --push-only to retry the current archive branch.
+                           Add --run <id> to retry the recorded commits from a failed run.
+                           Add --no-push to keep the commit on this computer.
+  receive                  update the archive from its remote without touching repos
+                           -n refreshes the remote state and lists what would arrive
   note <ws> [repo] <text>  append a personal note to the archive
 
 Inspect and review
   status                   summarize Git state and what still needs to be sent
                            -v for project details, --browse to inspect a project,
                            --short for a prompt or status line
-  diff <ws>                show which archive files would be saved, sent or received
-  resolve <ws>             review conflicting local and archive copies
-  changes <ws>             show files changed since the last review
+  diff <ws | global>       show which archive files would be saved, sent or received
+                           --patch also prints the differences
+  repair <ws> <repo>       use the registered address when a checkout has another origin
+  conflicts <ws | global>  list files with different versions in the archive and on this
+                           computer, compare them and choose one
+  changes <ws>             show files changed since the last run and mark them as seen
   list [ws]                list workspaces, directories and repositories
   search <query>           search instructions, notes and memory
-  log [browse]             open the latest log or browse run history
+  log [browse | id]        print the latest log, browse history or open a run by ID
 
 Workspaces and archive
   init [directory]         create and select a private archive
@@ -46,24 +59,28 @@ Options
   --data-dir <dir>     before the command: use another archive for this run only
   -h, --help           general help or help for a single command
   --version            program version, without reading the archive
-  --refresh            with check: update the remote state and verify SSH
+  --local              skip remote access for check or workspace sync --dry-run
+  -y, --yes            with sync, setup and detach: apply the plan without asking
   --browse             explicitly open check, status or workspace sync --dry-run details
   --select             with check or sync: choose a workspace or repository
-  --wizard             with setup: open the guided configuration in the terminal
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
   --claude-memory on|off  with setup: enable or disable memory sync
   --session-start <mode>  with setup: Claude Code hook, manual, off, check or update
   --integrations <list>   with setup: integrations of the archive active on this
                        computer (comma-separated), all or none
-  --plain              static output without colours
+  --plain              static output without colors
   --color <when>       auto, always or never (default: color in eng config)
   --require-push       with save: report success only after Git confirms the push
-  --json               with check, list and search: JSON output (format version 1)
+  --json               with check, status, list, search, diff, sync, receive, save
+                       and repair: JSON output (format version 1)
   --workspace <ws>     with search: limit results to one workspace
   --scope <scope>      with search: all, instructions, notes or memory
   --limit <n>          with search: maximum number of matches (default 30)
-  --non-interactive    avoid interactive questions
-  -n, --dry-run        show what it would do without doing it (init, sync, setup, detach)
+  --non-interactive    avoid interactive questions; sync, setup and detach
+                       apply their plan
+  -n, --dry-run        show what it would do without doing it
+                       (init, sync, setup, detach, repair, receive,
+                       save, update, tools install)
   --uninstall          with detach all: also remove the untouched installation files
                        that Engramma recorded on this computer
   -v, --verbose        also show the checks that passed

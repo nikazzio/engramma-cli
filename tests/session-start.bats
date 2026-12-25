@@ -117,7 +117,7 @@ push_from_other_computer() {
 }
 
 @test "setup rejects an unknown mode and a mode without Claude Code" {
-	run "$SYNC" setup --session-start always
+	run "$SYNC" setup --yes --session-start always
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"--session-start needs manual, off, check or update"* ]]
 	run "$SYNC" check --session-start check
@@ -133,7 +133,7 @@ push_from_other_computer() {
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"session_start = update, but the hook does not match: eng setup will add the session-start hook"* ]]
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$(session_hooks "$SETTINGS")" = "$HOOK" ]
 }
@@ -175,7 +175,7 @@ push_from_other_computer() {
 	[[ "$output" == *"global/claude/settings.json in the archive still has a session-start hook"* ]]
 	# Turning it off here leaves the archive copy as it is.
 	"$SYNC" config set session_start off >/dev/null
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$(session_hooks "$GLOBAL/claude/settings.json")" = "eng session-start" ]
 }
 
@@ -221,7 +221,7 @@ push_from_other_computer() {
 	[ "$(cat "$ENGRAMMA_DIR/$file")" = 'local preferences' ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"on the remote not applied"* ]]
 	[ "$(cat "$ENGRAMMA_DIR/$file")" = 'local preferences' ]
@@ -248,7 +248,7 @@ push_from_other_computer() {
 	run "$SYNC" detach all --uninstall --dry-run
 	[[ "$output" == *"would remove the session-start hook"* ]]
 	[ "$(session_hooks "$SETTINGS")" = "$HOOK" ]
-	run "$SYNC" detach all --uninstall
+	run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"removed the session-start hook"* ]]
 	[ -z "$(session_hooks "$SETTINGS")" ]

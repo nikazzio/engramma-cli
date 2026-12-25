@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := test
-.PHONY: rust-cli test-rust test test-bats test-python lint check-tools check dist dist-source demo-gif
+.PHONY: app rust-cli test-rust test test-bats test-python lint check-tools check dist dist-source demo-gif
 
 # Bats files to run and an optional regular expression on test names:
 #   make test-bats TESTS=tests/sync.bats FILTER='single repo'
@@ -19,6 +19,14 @@ else
 rust-cli:
 	@test -x "$(ENG_TEST_BINARY)"
 endif
+
+# Opens this checkout's terminal app on sample data in a temporary home.
+# SAMPLE=incoming starts with a commit to receive, SAMPLE=diverged with new
+# commits on both sides of the archive.
+SAMPLE ?=
+app:
+	cargo build --locked
+	@ENG_TEST_BINARY="$(CURDIR)/target/debug/eng" bash scripts/sample-app.sh $(SAMPLE)
 
 test-rust:
 	cargo test --locked
@@ -52,10 +60,12 @@ dist: dist-source
 dist-source:
 	python3 scripts/package.py
 
-# Records docs/assets/engramma-demo.gif and .png from scripts/demo.tape.
+# Records the terminal walkthroughs and their still frames.
 # Needs ffmpeg; vhs and ttyd come from: python3 scripts/devtools.py install vhs ttyd
 demo-gif: rust-cli
 	@mkdir -p dist
 	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/demo.tape
+	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/screenshots.tape
+	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/cli-preview.tape
 	PATH="$(CURDIR)/.tools/bin:$$PATH" vhs scripts/picker.tape
 	ffmpeg -v error -y -i docs/assets/engramma-demo.gif -movflags +faststart -pix_fmt yuv420p docs/assets/engramma-demo.mp4

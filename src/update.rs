@@ -88,6 +88,13 @@ pub(crate) fn run(
     config: &config::Config,
     style: &Style,
 ) -> Result<()> {
+    let is_dry = |word: &&str| matches!(*word, "-n" | "--dry-run");
+    let dry = words.iter().any(is_dry);
+    let words = words
+        .iter()
+        .copied()
+        .filter(|word| !is_dry(word))
+        .collect::<Vec<_>>();
     if let Some(flag) = words.iter().find(|word| word.starts_with('-')) {
         return Err(Error::usage("update", format!("Unknown option: {flag}")));
     }
@@ -97,7 +104,7 @@ pub(crate) fn run(
             "eng update does not accept arguments",
         ));
     }
-    run_update(explicit, config, style).map_err(|error| {
+    run_update(explicit, config, style, dry).map_err(|error| {
         Error::fail(format!(
             " {} Update stopped: {}",
             style.error(style.error_icon()),
@@ -106,7 +113,12 @@ pub(crate) fn run(
     })
 }
 
-fn run_update(explicit: Option<&str>, config: &config::Config, style: &Style) -> Result<()> {
+fn run_update(
+    explicit: Option<&str>,
+    config: &config::Config,
+    style: &Style,
+    dry: bool,
+) -> Result<()> {
     let binary = std::env::current_exe()?.canonicalize()?;
     let root = binary
         .ancestors()
@@ -126,7 +138,7 @@ fn run_update(explicit: Option<&str>, config: &config::Config, style: &Style) ->
     let _guard = storage::lock(File::open(parent)?, 0)
         .map_err(|_| Error::fail("Another update is running"))?;
     let clone = root.join(".git").symlink_metadata().is_ok();
-    if clone && crate::update_clone::resume(root, &binary, style)? {
+    if clone && !dry && crate::update_clone::resume(root, &binary, style)? {
         return Ok(());
     }
     let current = installed_version(root)?;
@@ -141,6 +153,14 @@ fn run_update(explicit: Option<&str>, config: &config::Config, style: &Style) ->
         println!(" {} Engramma is up to date", style.ok(style.ok_icon()));
         return Ok(());
     };
+    if dry {
+        crate::report::command_title("update", &current, style);
+        println!(
+            " would update {current} {} {next}\n Nothing changed.",
+            style.arrow()
+        );
+        return Ok(());
+    }
     let temporary = tempfile::Builder::new()
         .prefix(".engramma-download-")
         .tempdir_in(parent)?;

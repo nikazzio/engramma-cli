@@ -15,14 +15,24 @@ pub(crate) fn receive(
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
     cancel: &crate::cancellation::Cancellation,
+    structured: bool,
 ) -> Result<bool> {
     let git = Repository::new(archive);
+    let message = |line: &str| {
+        if crate::picker::in_app() {
+            // The app reports the outcome on its own screen.
+        } else if structured {
+            eprintln!("{line}");
+        } else {
+            println!("{line}");
+        }
+    };
     cancel.check()?;
     if crate::save::remove_stale_index_lock(archive) {
-        println!(
+        message(&format!(
             " git lock left by an interrupted operation: removed ({})",
             config::short(&archive.join(".git/index.lock"))
-        );
+        ));
     }
     if !git.has_upstream()? || config::variable("ENGRAMMA_UPDATED").is_some() {
         return Ok(false);
@@ -31,8 +41,8 @@ pub(crate) fn receive(
         detail("git fetch");
         git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)
     })? {
-        println!(
-            " git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)"
+        message(
+            " git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)",
         );
         log.line("   Git · archive fetch failed");
         return Ok(false);
@@ -45,17 +55,17 @@ pub(crate) fn receive(
     let previous = git.read(&["rev-parse", "HEAD"])?;
     let previous = String::from_utf8_lossy(&previous);
     cancel.check()?;
-    let status = git
-        .command(&[
-            "merge",
-            "--ff-only",
-            "--no-overwrite-ignore",
-            "--quiet",
-            "@{upstream}",
-        ])
-        .process_group(0)
-        .stderr(Stdio::null())
-        .status()?;
+    let mut merge = git.command(&[
+        "merge",
+        "--ff-only",
+        "--no-overwrite-ignore",
+        "--quiet",
+        "@{upstream}",
+    ]);
+    if structured {
+        merge.stdout(Stdio::null());
+    }
+    let status = merge.process_group(0).stderr(Stdio::null()).status()?;
     if status.success() {
         memory.between(
             log,
@@ -65,15 +75,15 @@ pub(crate) fn receive(
             "",
         );
         let upstream = git.read(&["rev-parse", "--abbrev-ref", "@{upstream}"])?;
-        println!(
+        message(&format!(
             " engramma: fast-forward of {pending} commit{} from {}",
             if pending == 1 { "" } else { "s" },
             String::from_utf8_lossy(&upstream).trim_end()
-        );
-        println!(
+        ));
+        message(&format!(
             " fast-forward of {pending} commit{} from upstream",
             if pending == 1 { "" } else { "s" }
-        );
+        ));
     } else {
         memory.between(
             log,
@@ -82,10 +92,10 @@ pub(crate) fn receive(
             &["HEAD...@{upstream}"],
             "remote update not applied",
         );
-        println!(
+        message(&format!(
             " engramma: {pending} commit{} on the remote not applied; git could not update the local copy",
             if pending == 1 { "" } else { "s" }
-        );
+        ));
     }
     Ok(true)
 }
@@ -102,6 +112,10 @@ pub(crate) struct SendProgress {
     pub(crate) staged: bool,
     pub(crate) push_started: bool,
     pub(crate) push_confirmed: bool,
+    pub(crate) push_verified: bool,
+    pub(crate) push_failed: bool,
+    pub(crate) retry_stamp: Option<String>,
+    pub(crate) structured: bool,
     pub(crate) defer_output: bool,
     pub(crate) messages: Vec<String>,
 }
@@ -155,10 +169,16 @@ pub(crate) fn send(
             .take(if selection.claude_memory { 4 } else { 3 })
             {
                 let spec = format!(":(top,literal){path}");
-                if !git
-                    .read(&["status", "--porcelain", "--", &spec])?
-                    .is_empty()
+                // Git warns when scanning for untracked files under an absent
+                // directory. Still check the index for tracked deletions.
+                let mut status = vec!["status", "--porcelain"];
+                if let Some(parent) = Path::new(&path).parent()
+                    && !archive.join(parent).try_exists()?
                 {
+                    status.push("--untracked-files=no");
+                }
+                status.extend(["--", &spec]);
+                if !git.read(&status)?.is_empty() {
                     paths.push(spec);
                 }
             }
@@ -190,12 +210,23 @@ pub(crate) fn send(
             let mut add = vec!["add", "-A", "--"];
             add.extend_from_slice(&paths);
             cancel.check()?;
-            git.run(&add).map_err(|_| {
+            let staged = if progress.structured {
+                git.read(&add).map(|_| ())
+            } else {
+                git.run(&add)
+            };
+            staged.map_err(|_| {
                 Error::fail("Cannot stage workspace context: check the archive status")
             })?;
             progress.staged = true;
             cancel.check()?;
-            hooks::commit(&git, "Update workspace context", &paths).map_err(|_| {
+            hooks::commit_with_output(
+                &git,
+                "Update workspace context",
+                &paths,
+                progress.structured,
+            )
+            .map_err(|_| {
                 Error::fail("Cannot commit workspace context: check the archive status")
             })?;
             progress.staged = false;
@@ -223,17 +254,25 @@ pub(crate) fn send(
     let ahead = git.commit_count("@{upstream}..HEAD")?;
     if ahead > 0 {
         cancel.check()?;
+        progress.retry_stamp = archive_push::retry_stamp(archive).ok();
         progress.push_started = true;
-        if !activity
-            .during("archive", |detail| {
-                detail("git push");
-                archive_push::push(archive, log, memory, cancel)
-            })?
-            .success
-        {
-            return Err(Error::fail(
-                "Commits saved on this computer, push failed: retry with eng sync",
-            ));
+        let push = activity.during("archive", |detail| {
+            detail("git push");
+            archive_push::push(archive, log, memory, cancel)
+        })?;
+        progress.push_verified = push.confirmed;
+        progress.push_failed = !push.success;
+        if !push.success {
+            progress.retry_stamp = progress.retry_stamp.take().filter(|stamp| {
+                archive_push::retry_stamp(archive)
+                    .as_ref()
+                    .is_ok_and(|current| current == stamp)
+            });
+            return Err(Error::fail(if progress.retry_stamp.is_some() {
+                "Archive push failed. Local commits were kept. Send them again with eng save --push-only."
+            } else {
+                "Archive push failed. Local commits were kept. Check the Git push destination before retrying."
+            }));
         }
         progress.push_confirmed = true;
         progress.message(

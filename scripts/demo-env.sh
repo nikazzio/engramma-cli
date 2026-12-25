@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Prepare a throwaway home with fake data for the Engramma demo: an archive with
 # one workspace, a project remote and an archive remote that rejects the first
-# push. Source it, then run `eng`. Nothing outside the temporary directory is
+# push. Source it, then run `eng app`. Nothing outside the temporary directory is
 # touched. Used by scripts/demo.sh and scripts/demo.tape.
 
 # CDPATH would make cd print the directory into the path.
@@ -42,14 +42,15 @@ eng() { "$DEMO_PROGRAM" "$@"; }
 
 git init -q -b main "$DEMO/seed"
 git -C "$DEMO/seed" commit -q --allow-empty -m "Demo project"
-git clone -q --bare "$DEMO/seed" "$DEMO/app.git"
+git clone -q --bare "$DEMO/seed" "$DEMO/catalog-api.git"
 # The workspace lists a readable address; Git maps it to the local remote.
-git config --file "$GIT_CONFIG_GLOBAL" url."$DEMO/app.git".insteadOf https://example.com/team/app.git
+DEMO_PROJECT_URL=https://example.com/team/catalog-api.git
+git config --file "$GIT_CONFIG_GLOBAL" url."$DEMO/catalog-api.git".insteadOf "$DEMO_PROJECT_URL"
 
 eng init "$HOME/engramma-data" >/dev/null
 eng setup "$HOME/engramma-data" --agents none --non-interactive --plain >/dev/null
 eng new studio >/dev/null
-eng add studio https://example.com/team/app.git >/dev/null
+eng add studio "$DEMO_PROJECT_URL" >/dev/null
 git -C "$HOME/engramma-data" add -A
 git -C "$HOME/engramma-data" commit -qm "Demo workspace"
 git clone -q --bare "$HOME/engramma-data" "$DEMO/remote.git"

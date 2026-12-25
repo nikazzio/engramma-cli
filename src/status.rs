@@ -1,3 +1,4 @@
+use crate::report::plural;
 use crate::{
     Error, Result, archive,
     config::{self, Config},
@@ -21,6 +22,26 @@ pub(crate) enum Mode {
     Summary,
     Verbose,
     Browse,
+}
+
+pub(crate) fn home_summary(dir: &Path) -> Result<String> {
+    let git = Repository::new(dir);
+    let changed = git.changed_files()?;
+    let files = format!("{} to save", plural(changed, "file"));
+    if !git.has_upstream()? {
+        return Ok(format!("{files} · No upstream configured"));
+    }
+    let ahead = git.commit_count("@{upstream}..HEAD")?;
+    let behind = git.commit_count("HEAD..@{upstream}")?;
+    let freshness = last_fetch(&git).ok().flatten().map_or_else(
+        || "Last known remote state".to_owned(),
+        |age| format!("Fetched {age}"),
+    );
+    Ok(format!(
+        "{files} · {} to send · {} to receive · {freshness}",
+        plural(ahead, "commit"),
+        plural(behind, "commit"),
+    ))
 }
 
 pub(crate) fn mode(args: &[&str], interactive: bool) -> Result<Mode> {
@@ -75,11 +96,7 @@ pub(crate) fn mode(args: &[&str], interactive: bool) -> Result<Mode> {
     })
 }
 
-fn plural(count: usize, noun: &str) -> String {
-    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
-}
-
-fn last_fetch(git: &Repository<'_>) -> Result<Option<String>> {
+pub(crate) fn last_fetch(git: &Repository<'_>) -> Result<Option<String>> {
     let Some(path) = git.probe(&[
         "rev-parse",
         "--path-format=absolute",
@@ -90,20 +107,23 @@ fn last_fetch(git: &Repository<'_>) -> Result<Option<String>> {
         return Ok(None);
     };
     let path = Path::new(OsStr::from_bytes(path.strip_suffix(b"\n").unwrap_or(&path)));
-    let Ok(modified) = fs::metadata(path).and_then(|metadata| metadata.modified()) else {
-        return Ok(None);
-    };
+    Ok(fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .map(age))
+}
+
+pub(crate) fn age(modified: SystemTime) -> String {
     let seconds = SystemTime::now()
         .duration_since(modified)
         .unwrap_or_default()
         .as_secs();
-    let age = match seconds {
+    match seconds {
         0..=59 => "just now".into(),
         60..=3599 => format!("{} ago", plural((seconds / 60) as usize, "minute")),
         3600..=86399 => format!("{} ago", plural((seconds / 3600) as usize, "hour")),
         _ => format!("{} ago", plural((seconds / 86400) as usize, "day")),
-    };
-    Ok(Some(age))
+    }
 }
 
 fn save_hint(dir: &Path, git: &Repository<'_>, style: &Style) -> Result<String> {
@@ -432,4 +452,51 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
         browse(&project_labels, &project_paths, style)?;
     }
     Ok(())
+}
+
+/// The archive and every checkout on this computer, from local references.
+pub(crate) fn json(dir: &Path, config: &Config, style: &Style) -> Result<()> {
+    let profile = ComputerProfile::load(dir, config, style)?;
+    let overview = crate::archive_overview::Overview::load(dir, profile.agents.claude_memory)?;
+    let paths = config::workspace_paths()?;
+    let mut repositories = Vec::new();
+    for name in archive::workspaces(dir)? {
+        let work =
+            config::Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)?;
+        for repo in work
+            .repos
+            .iter()
+            .filter(|repo| repo.checkout_present(&work.directory))
+        {
+            let counts = crate::checkout::counts(&work.directory.join(&repo.folder));
+            repositories.push(serde_json::json!({
+                "workspace": name,
+                "repo": repo.folder,
+                "branch": counts.as_ref().map(|counts| &counts.branch),
+                "changed": counts.as_ref().map(|counts| counts.changed),
+                "to_send": counts.as_ref().map(|counts| counts.ahead),
+                "to_receive": counts.as_ref().map(|counts| counts.behind),
+            }));
+        }
+    }
+    let to_save = overview
+        .local
+        .iter()
+        .map(|(area, files)| (area.clone(), files.len().into()))
+        .collect::<serde_json::Map<_, _>>();
+    let branch = overview.branch.as_ref();
+    crate::output::report(
+        "status",
+        serde_json::json!({
+            "archive": {
+                "directory": dir,
+                "to_save": to_save,
+                "to_send": branch.map(|branch| branch.ahead),
+                "to_receive": branch.map(|branch| branch.behind),
+                "refreshed": overview.fetched,
+            },
+            "repositories": repositories,
+        }),
+        Ok(()),
+    )
 }

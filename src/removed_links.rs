@@ -15,10 +15,10 @@ struct Removed {
     committed: bool,
 }
 
-fn list(dir: &Path) -> Result<Vec<Removed>> {
-    let git = Repository::new(dir);
+/// Every source and destination that links.txt has ever listed in a commit.
+fn history(git: &Repository<'_>) -> Result<BTreeSet<(String, String)>> {
     let Some(history) = git.probe(&["log", "--format=", "-p", "--", "global/links.txt"])? else {
-        return Ok(Vec::new());
+        return Ok(BTreeSet::new());
     };
     let history = String::from_utf8_lossy(&history);
     let mut entries = BTreeSet::new();
@@ -29,16 +29,67 @@ fn list(dir: &Path) -> Result<Vec<Removed>> {
         if change.starts_with(['+', '-']) || change.trim().is_empty() {
             continue;
         }
-        entries.insert(change.split('#').next().unwrap_or_default().trim_end());
+        entries.extend(entry(change));
     }
+    Ok(entries)
+}
+
+fn entry(line: &str) -> Option<(String, String)> {
+    let mut fields = line.split('#').next()?.split_whitespace();
+    Some((fields.next()?.into(), fields.next()?.into()))
+}
+
+/// A link left where links.txt placed it before its destination changed.
+pub(crate) struct Moved {
+    pub(crate) source: String,
+    pub(crate) link: PathBuf,
+    pub(crate) file: PathBuf,
+    /// The new destination is ready, so the old link can go.
+    pub(crate) replaced: bool,
+}
+
+pub(crate) fn moved(dir: &Path) -> Result<Vec<Moved>> {
     let homes = Homes::load();
-    let mut removed = Vec::new();
-    for entry in entries {
-        let mut fields = entry.split_whitespace();
-        let (Some(source), Some(target)) = (fields.next(), fields.next()) else {
+    let listed = crate::storage::read_optional(&dir.join("global/links.txt"))?
+        .lines()
+        .filter_map(entry)
+        .filter_map(|(source, target)| Some((source, homes.expand(&target)?)))
+        .collect::<Vec<_>>();
+    let mut moved = Vec::new();
+    for (source, target) in history(&Repository::new(dir))? {
+        let Some(link) = homes.expand(&target) else {
             continue;
         };
-        let Some(link) = homes.expand(target) else {
+        let file = dir.join("global").join(&source);
+        let mut destinations = listed
+            .iter()
+            .filter(|(name, _)| *name == source)
+            .map(|(_, path)| path)
+            .peekable();
+        if destinations.peek().is_none()
+            || listed.iter().any(|(_, path)| *path == link)
+            || !link.exists()
+            || !fs::read_link(&link).is_ok_and(|path| path == file)
+        {
+            continue;
+        }
+        let replaced = destinations.all(|path| path.exists());
+        moved.push(Moved {
+            source,
+            link,
+            file,
+            replaced,
+        });
+    }
+    Ok(moved)
+}
+
+fn list(dir: &Path) -> Result<Vec<Removed>> {
+    let git = Repository::new(dir);
+    let homes = Homes::load();
+    let mut removed = Vec::new();
+    for (source, target) in history(&git)? {
+        let Some(link) = homes.expand(&target) else {
             continue;
         };
         let relative = format!("global/{source}");
@@ -50,7 +101,7 @@ fn list(dir: &Path) -> Result<Vec<Removed>> {
             .probe(&["cat-file", "-e", &format!("HEAD:{relative}")])?
             .is_none();
         removed.push(Removed {
-            source: source.into(),
+            source,
             relative,
             link,
             expected,
@@ -82,6 +133,15 @@ pub(crate) fn check(dir: &Path, audit: &mut crate::workspace_checks::Audit) -> R
 }
 
 pub(crate) fn report(dir: &Path, write: bool, session: bool) -> Result<()> {
+    report_to(dir, write, session, |line| println!("{line}"))
+}
+
+pub(crate) fn report_to(
+    dir: &Path,
+    write: bool,
+    session: bool,
+    mut emit: impl FnMut(&str),
+) -> Result<()> {
     let git = Repository::new(dir);
     for Removed {
         source,
@@ -93,31 +153,33 @@ pub(crate) fn report(dir: &Path, write: bool, session: bool) -> Result<()> {
     {
         let path = config::short(&link);
         if !committed && !session {
-            println!("{source}: deleted in engramma but not committed, {path} points to nothing");
+            emit(&format!(
+                "{source}: deleted in engramma but not committed, {path} points to nothing"
+            ));
         } else if !committed {
-            println!(
+            emit(&format!(
                 "engramma: {source} is deleted in engramma but not committed; {path} points to nothing."
-            );
+            ));
         } else if !write {
-            println!(
+            emit(&format!(
                 "{source}: removed from engramma, {path} would become an independent copy of its last version"
-            );
+            ));
         } else if crate::cancellation::interrupted() {
             return Ok(());
         } else if restore(&git, &relative, &link, &expected).unwrap_or(false) {
             if session {
-                println!(
+                emit(&format!(
                     "engramma: {source} was removed from engramma; {path} is now an independent copy of its last version."
-                );
+                ));
             } else {
-                println!(
+                emit(&format!(
                     "{source}: removed from engramma, {path} is now an independent copy of its last version"
-                );
+                ));
             }
         } else {
-            println!(
+            emit(&format!(
                 "{source}: removed from engramma and its last version could not be restored in {path}. Retry with eng setup."
-            );
+            ));
         }
     }
     Ok(())

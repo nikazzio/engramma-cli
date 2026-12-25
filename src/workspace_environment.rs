@@ -1,5 +1,8 @@
 use crate::{
-    Result, archive_push, config, config::ProjectRepository, program, workspace_checks::Audit,
+    Result, archive_push, config,
+    config::ProjectRepository,
+    program,
+    workspace_checks::{Audit, Mode},
 };
 use regex::bytes::Regex;
 use std::{
@@ -114,7 +117,19 @@ impl SshProbes {
                 continue;
             };
             let host = address.split_once('@').map_or(address, |(_, host)| host);
-            if let Some(error) = outcome {
+            if let Some(error) = outcome
+                && audit.mode == Mode::Check
+                && !error.contains("ermission denied")
+            {
+                audit.private(
+                    None,
+                    "warning",
+                    format!("ssh {host} cannot be reached ({error}): its repos were not compared"),
+                    Some(format!(
+                        "ssh {host} cannot be reached: its repos were not compared"
+                    )),
+                );
+            } else if let Some(error) = outcome {
                 audit.private_problem(
                     format!("ssh {host} not authenticated ({error}): clone and fetch of its repos skipped"),
                     format!("ssh {host} not authenticated: clone and fetch of its repos skipped"),

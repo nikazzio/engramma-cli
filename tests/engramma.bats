@@ -29,27 +29,28 @@ push_from_other_computer() {
 @test "downloads the commits of the other computer before syncing" {
 	push_from_other_computer "from the other computer"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"engramma: fast-forward of 1 commit"*"from"* ]]
 	[[ "$output" == *"fast-forward of 1 commit"*"from upstream"* ]]
 	grep -q "from the other computer" "$NOTES/docs/guide.md"
 }
 
-@test "local check and dry run leave refs unchanged, refresh fetches without merging" {
+@test "local check and local plan leave refs unchanged, a complete check fetches without merging" {
 	push_from_other_computer "from the other computer"
 	local before upstream
 	before="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	upstream="$(git -C "$ENGRAMMA_DIR" rev-parse '@{upstream}')"
 
-	run "$SYNC" check
-	[[ "$output" == *"local check"* ]]
-	run "$SYNC" sync demo --dry-run
-	[[ "$output" == *"local preview"* ]]
+	for command in "" "check --local" "sync demo --dry-run --local"; do
+		# shellcheck disable=SC2086 # each command is a list of words
+		run "$SYNC" $command
+		[[ "$output" == *"local check"*"not contacted"* || "$output" == *"Sync plan"*"not contacted"* ]]
+	done
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse '@{upstream}')" = "$upstream" ]
 
-	run "$SYNC" check --refresh
-	[[ "$output" == *"1 commit"*"on the remote to download"* ]]
+	run "$SYNC" check
+	[[ "$output" == *"complete check"*"sync solves"*"1 commit to receive"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse '@{upstream}')" != "$upstream" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
 }
@@ -63,13 +64,13 @@ push_from_other_computer() {
 
 @test "reports changes of engramma not saved or not sent" {
 	echo "new note" >>"$NOTES/docs/guide.md"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"1 uncommitted file"* ]]
 	[[ "$output" == *"eng save demo"* ]]
 	[[ "$output" != *"push engramma:"* ]]
 
 	git -C "$ENGRAMMA_DIR" commit --quiet -am "note"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"1 commit"*"not pushed to the remote"* ]]
 	[[ "$output" == *"push engramma:"* ]]
 	[[ "$output" != *"eng save demo"* ]]
@@ -78,18 +79,18 @@ push_from_other_computer() {
 @test "does not stop when the remote of engramma cannot be reached" {
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/missing.git"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"git fetch failed"* ]]
 }
 
 @test "links the engramma command and removes it when detaching" {
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$(readlink "$HOME/.local/bin/engramma")" = "$(realpath "$SYNC")" ]
 
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$(readlink "$HOME/.local/bin/engramma")" ]
 
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ ! -e "$HOME/.local/bin/engramma" ]
 	[ ! -L "$HOME/.local/bin/engramma" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
@@ -117,7 +118,7 @@ push_from_other_computer() {
 	[ "$status" -eq 0 ]
 	[ "$output" = "engramma ●2" ]
 
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	mkdir -p "$WORKSPACE/alpha/new"
 	echo "a" >"$WORKSPACE/alpha/new/a.txt"
 	echo "b" >"$WORKSPACE/alpha/new/b.txt"
@@ -150,7 +151,7 @@ push_from_other_computer() {
 }
 
 @test "status always prints a summary of the archive, from local state only" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	run "$SYNC" status
 	[ "$status" -eq 0 ]
 	[[ "$output" == "engramma  Archive  o all saved and sent · 1 workspace · 2 repos on this computer"* ]]
@@ -174,7 +175,7 @@ push_from_other_computer() {
 	[[ "$output" == "engramma  Archive  o all saved and sent v1 to receive"*"last fetch just now"* ]]
 	[[ "$output" == *"receive: eng sync"* ]]
 
-	run "$SYNC" sync demo --short
+	run "$SYNC" sync --yes demo --short
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"--short only works with status"* ]]
 }
@@ -192,7 +193,7 @@ push_from_other_computer() {
 	[ "$status" -eq 2 ]
 	run "$SYNC" status demo
 	[ "$status" -eq 2 ]
-	run "$SYNC" status --json
+	run "$SYNC" status --json --verbose
 	[ "$status" -eq 2 ]
 
 	run bash -c '"$1" --data-dir "$2" status 2>/dev/null' _ "$SYNC" "$TEST_ROOT/missing"
@@ -203,8 +204,8 @@ push_from_other_computer() {
 }
 
 @test "status lists the work not saved or not sent in every workspace, without changing anything" {
-	"$SYNC" setup >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" setup --yes >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo "change" >"$WORKSPACE/alpha/new.txt"
 	git -C "$WORKSPACE/beta" switch --quiet -c local-only
 	git -C "$WORKSPACE/beta" commit --quiet --allow-empty -m "local work"
@@ -219,8 +220,8 @@ push_from_other_computer() {
 }
 
 @test "status says when everything is saved and sent" {
-	"$SYNC" setup >/dev/null
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" setup --yes >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 
 	run "$SYNC" check
 	[ "$status" -eq 0 ]
@@ -231,18 +232,18 @@ push_from_other_computer() {
 	local data="$HOME/.local/share"
 	local program="$TEST_PROGRAM_ROOT"
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$(readlink "$data/bash-completion/completions/eng")" = "$program/completions/eng.bash" ]
 	[ "$(readlink "$data/bash-completion/completions/engramma")" = "$program/completions/eng.bash" ]
 	[ "$(readlink "$data/zsh/site-functions/_eng")" = "$program/completions/_eng" ]
 
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ ! -L "$data/bash-completion/completions/eng" ]
 	[ ! -L "$data/zsh/site-functions/_eng" ]
 }
 
 @test "in zsh check says how to put the completion of eng in fpath" {
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	rm "$HOME/.zshenv"
 
 	# A commented line or a mention outside fpath does not count.
@@ -270,7 +271,7 @@ link_global_profile() {
 	git -C "$ENGRAMMA_DIR" add -A
 	git -C "$ENGRAMMA_DIR" commit --quiet -m "global profile"
 	git -C "$ENGRAMMA_DIR" push --quiet
-	"$SYNC" setup >/dev/null || true
+	"$SYNC" setup --yes >/dev/null || true
 	[ "$(readlink "$HOME/.profile-test")" = "$ENGRAMMA_DIR/global/shell/profile" ]
 }
 
@@ -314,7 +315,7 @@ remove_global_profile_on_other_computer() {
 	[[ "$output" == *"~/.profile-test would become an independent copy of its last version"* ]]
 	[ -L "$HOME/.profile-test" ]
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"shell/profile: removed from engramma, ~/.profile-test is now an independent copy of its last version"* ]]
 	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
 }
@@ -323,7 +324,7 @@ remove_global_profile_on_other_computer() {
 	link_global_profile
 	remove_global_profile_on_other_computer
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[[ "$output" == *"~/.profile-test is now an independent copy of its last version"* ]]
 	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
 }
@@ -337,7 +338,7 @@ remove_global_profile_on_other_computer() {
 	[[ "$output" == *"~/.profile-test would become an independent copy of its last version"* ]]
 	[ -L "$HOME/.profile-test" ]
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[[ "$output" == *"~/.profile-test is now an independent copy of its last version"* ]]
 	[ "$(cat "$HOME/.profile-test")" = "export FROM_ENGRAMMA=1" ]
 }
@@ -357,7 +358,7 @@ remove_global_profile_on_other_computer() {
 
 @test "the commands pointing to a copy of the program that no longer exists move to this one" {
 	local program="$TEST_PROGRAM_ROOT"
-	"$SYNC" setup >/dev/null
+	"$SYNC" setup --yes >/dev/null
 	ln -sfn "$TEST_ROOT/deleted-clone/bin/eng" "$HOME/.local/bin/eng"
 	ln -sfn "$TEST_ROOT/deleted-clone/completions/_eng" "$HOME/.local/share/zsh/site-functions/_eng"
 
@@ -365,7 +366,7 @@ remove_global_profile_on_other_computer() {
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"points to $TEST_ROOT/deleted-clone/bin/eng, which no longer exists"* ]]
 
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[[ "$output" == *"no longer exists, now points to $SYNC"* ]]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$SYNC" ]
 	[ "$(readlink "$HOME/.local/share/zsh/site-functions/_eng")" = "$program/completions/_eng" ]
@@ -374,7 +375,7 @@ remove_global_profile_on_other_computer() {
 	mkdir -p "$TEST_ROOT/other/bin"
 	touch "$TEST_ROOT/other/bin/eng"
 	ln -sfn "$TEST_ROOT/other/bin/eng" "$HOME/.local/bin/eng"
-	run "$SYNC" setup
+	run "$SYNC" setup --yes
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$TEST_ROOT/other/bin/eng" ]
 	[[ "$output" == *"point to another copy of the program"* ]]
 }
@@ -442,6 +443,8 @@ complete_eng_zsh() {
 	[[ "$(complete_eng detach "")" == *"all"*"global"* ]]
 	[ "$(complete_eng --data-dir "$ENGRAMMA_DIR" sync "")" = $'global\ndemo' ]
 	[[ "$(complete_eng "")" == *"check"* ]]
+	[ "$(complete_eng app lo)" = log ]
+	[ "$(complete_eng_zsh app lo | grep -x log)" = log ]
 	[ "$(complete_eng sync --pr)" = "--prune" ]
 	[ "$(complete_eng status --sh)" = "--short" ]
 	[ "$(complete_eng sync demo --re)" = "--repo" ]
@@ -481,10 +484,7 @@ complete_eng_zsh() {
 	[ "$(git -C "$ENGRAMMA_DIR" show --name-only --format= HEAD | wc -l)" -eq 3 ]
 }
 
-@test "save, new and add refuse options instead of storing them as data" {
-	run "$SYNC" save demo --dry-run
-	[ "$status" -eq 2 ]
-	[[ "$output" == *"--dry-run only works"* ]]
+@test "new and add refuse options instead of storing them as data" {
 	run "$SYNC" new trial -n
 	[ "$status" -eq 2 ]
 	[ ! -e "$ENGRAMMA_DIR/workspaces/trial" ]
@@ -521,22 +521,22 @@ complete_eng_zsh() {
 @test "native memory saved on one computer reaches the other through sync" {
 	local other="$TEST_ROOT/other" memory
 	git clone --quiet "$TEST_ROOT/remotes/engramma.git" "$other"
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
 	echo "memory from the first computer" >"$memory/MEMORY.md"
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$other" pull --quiet --ff-only
 	[ "$(cat "$other/workspaces/demo/memory/alpha/MEMORY.md")" = "memory from the first computer" ]
 	echo "memory from the second computer" >"$other/workspaces/demo/memory/alpha/MEMORY.md"
 	git -C "$other" commit --quiet -am "second computer"
 	git -C "$other" push --quiet
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[ "$(cat "$memory/MEMORY.md")" = "memory from the second computer" ]
 }
 
 @test "conflicting local memory survives an update from another computer" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	local memory other="$TEST_ROOT/other"
 	memory="$(memory_dir_for "$WORKSPACE/alpha")"
 	git clone --quiet "$TEST_ROOT/remotes/engramma.git" "$other"
@@ -544,7 +544,7 @@ complete_eng_zsh() {
 	echo "remote memory" >"$other/workspaces/demo/memory/alpha/MEMORY.md"
 	git -C "$other" commit --quiet -am "second computer"
 	git -C "$other" push --quiet
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[[ "$output" == *"not applied"* ]]
 	[ "$(cat "$memory/MEMORY.md")" = "local memory" ]
 	[ "$(git -C "$ENGRAMMA_DIR" show origin/main:workspaces/demo/memory/alpha/MEMORY.md)" = "remote memory" ]
@@ -573,7 +573,7 @@ complete_eng_zsh() {
 
 @test "new refuses the names of commands and of the global part" {
 	local name
-	for name in sync check global all help; do
+	for name in sync check global all help app; do
 		run "$SYNC" new "$name"
 		[ "$status" -eq 2 ]
 		[[ "$output" == *"reserved"* ]]
@@ -581,15 +581,20 @@ complete_eng_zsh() {
 	done
 }
 
-@test "help explains the terminal menu and direct commands in plain words" {
+@test "help explains the dashboard and direct commands in plain words" {
 	run "$SYNC" --help
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Run eng in a terminal to open the command menu."*"check"*"checks"* ]]
+	[[ "$output" == *"Run eng for a quick local check. Run eng app to open the dashboard or current workspace."*"check"*"checks"* ]]
 	[[ "$output" == *"Daily commands"*"Inspect and review"*"Workspaces and archive"*"Configuration and maintenance"* ]]
 	[[ "$output" == *"global"* ]]
 	[[ "$output" != *"drift"* && "$output" != *"projected"* ]]
+	run "$SYNC" app --help
+	[[ "$output" == *"Usage: eng app"*"Example: eng app sync"* ]]
 	run "$SYNC" check --help
 	[[ "$output" == *"--browse"* ]]
+	[[ "$output" == *"Fetching updates Git references"* ]]
+	run "$SYNC" help sync
+	[[ "$output" == *"--dry-run"*"--local"*"--yes or --non-interactive"* ]]
 	run "$SYNC" config --help
 	[[ "$output" == *"--all"* ]]
 
@@ -609,20 +614,34 @@ complete_eng_zsh() {
 	echo private >"$ENGRAMMA_DIR/workspaces/other/note.md"
 	echo local >"$NOTES/docs/new.md"
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/missing.git"
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -ne 0 ]
 	local saved
 	saved="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	[ "$(git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/docs/new.md)" = local ]
 	! git -C "$ENGRAMMA_DIR" cat-file -e HEAD:workspaces/other/note.md
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/engramma.git"
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[ "$(git -C "$TEST_ROOT/remotes/engramma.git" rev-parse main)" = "$saved" ]
 }
 
+@test "single repo sync accepts missing optional directories and records tracked deletions" {
+	run "$SYNC" sync --yes demo --repo alpha --plain
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"could not open directory"* ]]
+	[ -d "$WORKSPACE/alpha/.git" ]
+
+	mv "$NOTES/repo-notes" "$TEST_ROOT/removed-notes"
+	run "$SYNC" sync --yes demo --repo alpha --plain
+	[ "$status" -eq 0 ]
+	run git -C "$TEST_ROOT/remotes/engramma.git" ls-tree HEAD -- workspaces/demo/repo-notes/alpha.md
+	[ "$status" -eq 0 ]
+	[ -z "$output" ]
+}
+
 @test "single repo sync updates one checkout and commits only its archive files" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	local beta_before="$(git -C "$WORKSPACE/beta" show-ref)"
 	git -C "$WORKSPACE/beta" remote set-url origin "$(remote_path alpha)"
 	push_to_remote alpha develop "advance alpha"
@@ -635,7 +654,7 @@ complete_eng_zsh() {
 	printf 'Sibling memory\n' >"$NOTES/memory/beta/MEMORY.md"
 	printf 'Shared documentation\n' >>"$NOTES/docs/guide.md"
 
-	run "$SYNC" sync demo --repo alpha
+	run "$SYNC" sync --yes demo --repo alpha
 	[ "$status" -eq 0 ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$(git -C "$(remote_path alpha)" rev-parse refs/heads/develop)" ]
 	[ "$(git -C "$WORKSPACE/beta" show-ref)" = "$beta_before" ]
@@ -650,12 +669,12 @@ complete_eng_zsh() {
 }
 
 @test "the summary does not list archive work that the sync saved and pushed" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo "earlier note" >>"$NOTES/docs/guide.md"
 	git -C "$ENGRAMMA_DIR" commit --quiet -am "earlier note"
 	echo "new note" >>"$NOTES/docs/guide.md"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Context saved on this computer"* ]]
 	[[ "$output" == *"2 archive commits pushed"* ]]
@@ -667,12 +686,12 @@ complete_eng_zsh() {
 }
 
 @test "the summary keeps the archive commits a failed push left on this computer" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo "new note" >>"$NOTES/docs/guide.md"
 	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/remotes/engramma.git/hooks/pre-receive"
 	chmod +x "$TEST_ROOT/remotes/engramma.git/hooks/pre-receive"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"push failed"* ]]
 	[[ "$output" == *"archive"*"1 commit not pushed to the remote"* ]]
@@ -680,10 +699,10 @@ complete_eng_zsh() {
 }
 
 @test "archive save messages belong to the archive, not to the last workspace" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$ENGRAMMA_DIR" branch --unset-upstream
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	local summary="${output##*────}"
 	[[ "$summary" =~ archive[[:space:]]+Local-only\ archive ]]
@@ -691,7 +710,7 @@ complete_eng_zsh() {
 }
 
 @test "status separates local project edits from an archive without an upstream" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo edit >"$WORKSPACE/alpha/local-file"
 	git -C "$ENGRAMMA_DIR" branch --unset-upstream
 	run "$SYNC" status -v
@@ -701,7 +720,7 @@ complete_eng_zsh() {
 }
 
 @test "terminal handoff shows the archive and both local checkouts against cached references" {
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	echo edit >"$WORKSPACE/alpha/local-file"
 	run_in_terminal 100 '' 'NO_COLOR=1 "$SYNC" status'
 	[ "$status" -eq 0 ]
@@ -716,7 +735,7 @@ complete_eng_zsh() {
 	run "$SYNC" status --browse
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"needs an interactive terminal"* ]]
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	run_in_terminal 100 'alpha\nq\n' 'timeout 10 "$SYNC" status --browse'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Local branches and their upstreams"*"Commits absent from known remote branches"* ]]

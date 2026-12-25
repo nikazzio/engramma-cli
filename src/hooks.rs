@@ -12,6 +12,15 @@ const ORIGINAL: &str = "ENGRAMMA_ORIGINAL_HOOKS";
 const WRAPPER: &str = "ENGRAMMA_HOOK_WRAPPER";
 
 pub(crate) fn commit(git: &Repository<'_>, message: &str, paths: &[&str]) -> Result<()> {
+    commit_with_output(git, message, paths, false)
+}
+
+pub(crate) fn commit_with_output(
+    git: &Repository<'_>,
+    message: &str,
+    paths: &[&str],
+    structured: bool,
+) -> Result<()> {
     let original = git.read(&["rev-parse", "--path-format=absolute", "--git-path", "hooks"])?;
     let original = Path::new(OsStr::from_bytes(
         original.strip_suffix(b"\n").unwrap_or(&original),
@@ -36,8 +45,11 @@ pub(crate) fn commit(git: &Repository<'_>, message: &str, paths: &[&str]) -> Res
     symlink(&executable, wrapper.path().join("pre-commit"))?;
     let mut setting = std::ffi::OsString::from("core.hooksPath=");
     setting.push(wrapper.path());
-    let status = git
-        .command(&["-c"])
+    let mut command = git.command(&["-c"]);
+    if structured {
+        command.stdout(std::process::Stdio::null());
+    }
+    let status = command
         .arg(setting)
         .args(["commit", "-q", "-m", message, "--"])
         .args(paths)

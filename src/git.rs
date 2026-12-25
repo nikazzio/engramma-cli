@@ -21,6 +21,22 @@ impl<'a> Repository<'a> {
         command
     }
 
+    fn fetch_record(&self) -> Option<(PathBuf, Vec<u8>, std::time::SystemTime)> {
+        let output = self
+            .probe(&[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-path",
+                "FETCH_HEAD",
+            ])
+            .ok()??;
+        let path = PathBuf::from(OsStr::from_bytes(
+            output.strip_suffix(b"\n").unwrap_or(&output),
+        ));
+        let modified = path.metadata().ok()?.modified().ok()?;
+        Some((path.clone(), std::fs::read(path).ok()?, modified))
+    }
+
     pub(crate) fn fetch_archive(
         &self,
         seconds: u64,
@@ -42,9 +58,20 @@ impl<'a> Repository<'a> {
         if let Some(socket) = crate::archive_push::agent_socket() {
             command.env("SSH_AUTH_SOCK", socket);
         }
+        // Git empties FETCH_HEAD before contacting the remote. Its age tells
+        // how old the remote data is, so a failed fetch must leave it alone.
+        let record = self.fetch_record();
         let success = cancel
             .run(&mut command)
             .is_ok_and(|status| status.success());
+        if !success && let Some((path, content, modified)) = record {
+            let _ = std::fs::write(&path, content).and_then(|()| {
+                std::fs::File::options()
+                    .write(true)
+                    .open(&path)?
+                    .set_modified(modified)
+            });
+        }
         cancel.check()?;
         Ok(success)
     }
@@ -61,11 +88,17 @@ impl<'a> Repository<'a> {
     }
 
     pub(crate) fn read(&self, args: &[&str]) -> Result<Vec<u8>> {
-        let output = self.read_command(args).stderr(Stdio::inherit()).output()?;
+        let mut command = self.read_command(args);
+        if !crate::picker::in_app() {
+            command.stderr(Stdio::inherit());
+        }
+        let output = command.output()?;
         if output.status.success() {
             Ok(output.stdout)
         } else {
-            Err(Error::fail(""))
+            Err(Error::fail(crate::log::sanitize(
+                String::from_utf8_lossy(&output.stderr).trim(),
+            )))
         }
     }
 

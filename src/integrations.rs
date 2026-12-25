@@ -46,6 +46,10 @@ impl Selection {
         Ok(Self(value.to_owned()))
     }
 
+    pub(crate) fn value(&self) -> &str {
+        &self.0
+    }
+
     pub(crate) fn includes(&self, name: &str) -> bool {
         self.0 == "all" || (self.0 != "none" && self.0.split(',').any(|entry| entry == name))
     }

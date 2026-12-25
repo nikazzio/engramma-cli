@@ -1,16 +1,94 @@
+use crate::report::{CheckAction, CheckTargets, plural};
 use crate::{
     Error, Result, archive,
     config::{self, Config},
     git::Repository,
     log::RunLog,
     profile::ComputerProfile,
-    project_destinations,
+    project_destinations, repository_sync,
     style::Style,
     workspace_checks::{self, Audit},
     workspace_environment::SshProbes,
 };
 use serde_json::json;
 use std::path::Path;
+
+pub(crate) fn app_report(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    loop {
+        // Finish the check (including its log and terminal guard) before starting sync.
+        match run_once(explicit, words, config, style, false, false, false) {
+            Ok(Some((archive, action))) => match action {
+                CheckAction::Preview { workspace, repo } => crate::project_sync::app_preview(
+                    &archive,
+                    vec![&workspace],
+                    repo.as_deref(),
+                    config,
+                    style,
+                )
+                .map(|_| ())?,
+                CheckAction::Again => {}
+                CheckAction::Conflicts(target) => {
+                    crate::conflicts::app(&archive, &target, config, style)?
+                }
+                CheckAction::Computer => {
+                    crate::workstation::app(explicit, config, style)?;
+                }
+                CheckAction::Repair(workspace, repo) => {
+                    if let Some(line) =
+                        crate::repair::app(&archive, &workspace, &repo, config, style)?
+                    {
+                        crate::picker::plan::acknowledge("Repair origin", line, style)?;
+                    }
+                }
+                CheckAction::Review(workspace) => {
+                    crate::review::app(&archive, Some((&workspace, None)), config, style)?
+                }
+                CheckAction::Retry(run) => {
+                    if !crate::log::confirm_retry(run.id(), style)? {
+                        continue;
+                    }
+                    let screen = crate::picker::ScanBrowser::open(
+                        "Send commits",
+                        "Archive".into(),
+                        style,
+                        true,
+                    )?;
+                    let line = crate::log::retry_result(run.send(&archive, config, style), style)?;
+                    drop(screen);
+                    crate::picker::plan::acknowledge("Send commits", line, style)?
+                }
+            },
+            Ok(None) => return Ok(()),
+            Err(error) if error.code == 1 && error.message.is_empty() => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Repeats the check for the synced target and reports the outcome in one line.
+pub(crate) fn after_sync(
+    explicit: Option<&str>,
+    workspace: Option<&str>,
+    repo: Option<&str>,
+    config: &Config,
+    style: &Style,
+) -> Result<crate::picker::Line> {
+    let mut words = workspace.into_iter().collect::<Vec<_>>();
+    if let Some(repo) = repo {
+        words.extend(["--repo", repo]);
+    }
+    // The sync has just contacted the remotes.
+    words.extend(["--local", "--browse"]);
+    match run_once(explicit, &words, config, style, false, false, true) {
+        Err(error) if error.code != 1 || !error.message.is_empty() => Err(error),
+        _ => Ok(crate::log::LastRuns::read().after_sync(style)),
+    }
+}
 
 fn check_memory_directory(audit: &mut Audit) {
     let file = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
@@ -37,6 +115,28 @@ pub(crate) fn run(
     json_output: bool,
     non_interactive: bool,
 ) -> Result<()> {
+    run_once(
+        explicit,
+        args,
+        config,
+        style,
+        json_output,
+        non_interactive,
+        false,
+    )
+    .map(|_| ())
+}
+
+fn run_once(
+    explicit: Option<&str>,
+    args: &[&str],
+    config: &Config,
+    style: &Style,
+    json_output: bool,
+    non_interactive: bool,
+    // Records the outcome without opening the report.
+    unattended: bool,
+) -> Result<Option<(std::path::PathBuf, CheckAction)>> {
     let explicit_browse = args.contains(&"--browse");
     let select = args.contains(&"--select");
     let interactive = crate::terminal_prompt::interactive(non_interactive);
@@ -54,14 +154,17 @@ pub(crate) fn run(
             ));
         }
     }
-    let browse = interactive
-        && (explicit_browse
-            || (!style.plain
-                && config.get("progress") == "live"
-                && config::variable("TERM").is_some_and(|term| term != "dumb")));
-    let refresh = args.contains(&"--refresh");
+    let browse = explicit_browse || select;
+    // --refresh is the default. It stays valid for existing scripts.
+    let refresh = !args.contains(&"--local");
+    if !refresh && args.contains(&"--refresh") {
+        return Err(Error::usage(
+            "check",
+            "--local and --refresh cannot be combined",
+        ));
+    }
     let source = if refresh {
-        "Check with remote refresh"
+        "Complete check"
     } else {
         "Local check"
     };
@@ -74,7 +177,7 @@ pub(crate) fn run(
     let mut words = args.iter().copied();
     while let Some(arg) = words.next() {
         match arg {
-            "--refresh" | "--browse" | "--select" | "-v" | "--verbose" => {}
+            "--local" | "--refresh" | "--browse" | "--select" | "-v" | "--verbose" => {}
             "--repo" => {
                 if repo.is_some() {
                     return Err(Error::usage("check", "--repo may be specified once"));
@@ -136,7 +239,7 @@ pub(crate) fn run(
                 crate::report::header(
                     &mut log,
                     "check",
-                    "local check",
+                    "local check · remotes not contacted",
                     None,
                     None,
                     config,
@@ -160,8 +263,7 @@ pub(crate) fn run(
                     browser,
                     &audits,
                     "Archive unavailable",
-                    &[],
-                    &[],
+                    CheckTargets::default(),
                     verbose,
                     style,
                 )?;
@@ -207,7 +309,7 @@ pub(crate) fn run(
             "Choose what to check",
         )?
         else {
-            return Ok(());
+            return Ok(None);
         };
         Some(selected)
     } else {
@@ -230,6 +332,11 @@ pub(crate) fn run(
             ));
         }
     }
+    let _scope = crate::picker::scope(
+        "Check",
+        names.first().copied().filter(|n| *n != "global"),
+        repo,
+    );
     let mut log = RunLog::start(config);
     if let Some(repo) = repo {
         let scope = format!("{}/{}", names[0], repo);
@@ -248,9 +355,9 @@ pub(crate) fn run(
             &mut log,
             "check",
             if refresh {
-                "check with remote refresh"
+                "complete check"
             } else {
-                "local check"
+                "local check · remotes not contacted"
             },
             Some(dir),
             Some(&profile),
@@ -282,6 +389,7 @@ pub(crate) fn run(
     let _cursor = crate::project_progress::Progress::start(progress.enabled() && !browse);
     let show_details = !json_output && !browse && verbose;
     let mut groups = Vec::new();
+    let mut blocked = project_destinations::BlockedCheckouts::new();
     let paths = progress.during("destinations", |detail| -> Result<_> {
         detail("Looking up workspace directories");
         let paths = if names == ["global"] {
@@ -299,7 +407,7 @@ pub(crate) fn run(
         }
         if !names.is_empty() && names != ["global"] {
             detail("Checking for conflicting paths");
-            let problems = project_destinations::validate_selected(
+            let validation = project_destinations::validate_selected(
                 dir,
                 &names,
                 config,
@@ -307,8 +415,9 @@ pub(crate) fn run(
                 &profile.agents,
                 repo,
             )?;
-            if !problems.is_empty() {
-                groups.push(("destinations", problems));
+            blocked = validation.checkouts;
+            if !validation.problems.is_empty() {
+                groups.push(("destinations", validation.problems));
             }
         }
         Ok(paths)
@@ -321,11 +430,7 @@ pub(crate) fn run(
     }
     let destinations_ok = groups.iter().all(|(name, _)| *name != "destinations");
     let mut audits = Vec::new();
-    let guard = if refresh {
-        Some(archive::lock(dir)?)
-    } else {
-        None
-    };
+    let mut actions = Vec::new();
     cancel.check()?;
     if destinations_ok && (check_computer || refresh) {
         if show_details && check_computer {
@@ -342,7 +447,13 @@ pub(crate) fn run(
             },
             |detail| {
                 detail("Comparing the saved archive and Git references");
-                archive_state(dir, config, refresh.then_some(&cancel), check_computer)
+                archive_inspection(
+                    dir,
+                    config,
+                    refresh.then_some(&cancel),
+                    check_computer,
+                    crate::picker::in_app().then_some(&mut actions),
+                )
             },
         )?;
         if show_details && !check_computer {
@@ -393,6 +504,7 @@ pub(crate) fn run(
     }
     if destinations_ok && names != ["global"] {
         let mut repos = Vec::new();
+        let mut checkouts = Vec::new();
         if refresh {
             for name in &names {
                 repos.extend(
@@ -408,11 +520,40 @@ pub(crate) fn run(
             crate::report::section("WORKSPACE", style, width);
         }
         let probes = if refresh {
-            progress.during("Checking repository remote access", |_| {
-                SshProbes::run(repos.iter())
-            })
+            progress.during("Remote access", |_| SshProbes::run(repos.iter()))
         } else {
             SshProbes::default()
+        };
+        let mut works = Vec::new();
+        for &name in &names {
+            let mut work =
+                config::Workspace::read(&dir.join("workspaces").join(name), name, config, &paths)?;
+            work.repos.retain(|candidate| {
+                repo.is_none_or(|selected| candidate.folder == selected)
+                    && candidate.checkout_present(&work.directory)
+                    && !blocked.contains_key(&format!("{name}/{}", candidate.folder))
+            });
+            works.push(work);
+        }
+        for (work, name) in works.iter().zip(&names) {
+            checkouts.extend(work.repos.iter().map(|entry| repository_sync::Checkout {
+                name: format!("{name}/{}", entry.folder),
+                path: work.directory.join(&entry.folder),
+                url: &entry.url,
+            }));
+        }
+        let unreachable = if refresh {
+            progress.during("New commits in the repositories", |detail| {
+                detail("git fetch");
+                repository_sync::refresh(
+                    &checkouts,
+                    &probes,
+                    config.get("threads").parse().unwrap_or(3),
+                    &cancel,
+                )
+            })
+        } else {
+            std::collections::BTreeMap::new()
         };
         let inspector = workspace_checks::Inspector {
             archive: dir,
@@ -421,13 +562,29 @@ pub(crate) fn run(
             agents: &profile.agents,
             probes: &probes,
             mode: workspace_checks::Mode::Check,
-            review: None,
+            blocked: &blocked,
         };
-        for &name in &names {
+        for (&name, work) in names.iter().zip(&works) {
             cancel.check()?;
-            let audit = progress.workspace(name, |activity| {
+            let mut audit = progress.workspace(name, |activity| {
                 inspector.workspace_with_activity(name, repo, activity)
             })?;
+            for entry in &work.repos {
+                let failure = unreachable.get(&format!("{name}/{}", entry.folder));
+                if let Some(reason) = failure {
+                    audit.notice(
+                        Some(&entry.folder),
+                        "warning",
+                        format!("not compared with its remote: {reason}"),
+                    );
+                }
+                repository_sync::incoming(
+                    &mut audit,
+                    entry,
+                    &work.directory.join(&entry.folder),
+                    refresh && failure.is_none(),
+                )?;
+            }
             if show_details {
                 crate::report::check_workspace(&audit, style, width, true, true);
             }
@@ -435,7 +592,6 @@ pub(crate) fn run(
         }
     }
     cancel.check()?;
-    drop(guard);
     let elapsed = progress.elapsed();
     let problem_count = groups
         .iter()
@@ -473,7 +629,6 @@ pub(crate) fn run(
     for (section, problems) in &groups {
         let mut item = Audit {
             mode: workspace_checks::Mode::Check,
-            review: None,
             name: section.to_string(),
             directory: dir.to_owned(),
             items: Vec::new(),
@@ -524,15 +679,9 @@ pub(crate) fn run(
         let mut results = groups.iter().flat_map(|(section, problems)| problems.iter().map(move |message| {
             json!({"section": section, "detail": null, "repo": null, "status": "problem", "message": message, "suggestion": null})
         })).collect::<Vec<_>>();
+        results.extend(crate::report::results(&audits, style));
         let mut repos = Vec::new();
         for audit in &audits {
-            let detail = config::short(&audit.directory);
-            results.extend(audit.items.iter().filter(|notice| notice.safe_message.as_deref() != Some("")).map(|notice| {
-                json!({
-                    "section": audit.name, "detail": detail, "repo": notice.repo,
-                    "status": notice.status, "message": style.message(&notice.message), "suggestion": notice.suggestion
-                })
-            }));
             repos.extend(audit.repos.iter().map(|notice| json!({
                 "section": audit.name, "repo": notice.repo, "status": notice.status, "message": style.message(&notice.message)
             })));
@@ -556,21 +705,46 @@ pub(crate) fn run(
         audits.extend(group_audits);
         if let Some(browser) = browser {
             cancel.check()?;
-            let browse_result = crate::report::browse_findings(
-                browser,
-                &audits,
-                &format!("{source} · {scope}"),
-                &missing,
-                &names,
-                verbose,
-                style,
-            );
+            let targets = CheckTargets {
+                missing: &missing,
+                workspaces: &names,
+                repo,
+                actions,
+            };
+            let scope_label = format!("{source} · {scope}");
+            let browse_result = if unattended {
+                drop(browser);
+                Ok(None)
+            } else if crate::picker::in_app() {
+                {
+                    let entry = log.path().and_then(|path| crate::log::finding(path, style));
+                    crate::report::check_findings(
+                        browser,
+                        &audits,
+                        &scope_label,
+                        targets,
+                        entry,
+                        style,
+                    )
+                }
+            } else {
+                crate::report::browse_findings(
+                    browser,
+                    &audits,
+                    &scope_label,
+                    targets,
+                    verbose,
+                    style,
+                )
+            };
             let mut memory = crate::memory_report::MemoryReport::default();
             for observation in audits.iter().flat_map(|audit| &audit.memory) {
                 memory.observe(observation, &mut log);
             }
-            browse_result?;
-            println!(" Checked {scope}");
+            let action = browse_result?;
+            if !crate::picker::in_app() {
+                println!(" Checked {scope}");
+            }
             crate::report::summary_outcome(
                 &audits,
                 style,
@@ -581,7 +755,14 @@ pub(crate) fn run(
                 false,
                 width,
             );
-            return if failed { Err(Error::fail("")) } else { Ok(()) };
+            if let Some(target) = action {
+                return Ok(Some((dir.to_owned(), target)));
+            }
+            return if failed {
+                Err(Error::fail(""))
+            } else {
+                Ok(None)
+            };
         }
         if !verbose {
             println!(" Checked {scope}");
@@ -643,7 +824,11 @@ pub(crate) fn run(
         }
     }
     cancel.check()?;
-    if failed { Err(Error::fail("")) } else { Ok(()) }
+    if failed {
+        Err(Error::fail(""))
+    } else {
+        Ok(None)
+    }
 }
 
 pub(crate) fn archive_state(
@@ -652,10 +837,19 @@ pub(crate) fn archive_state(
     refresh: Option<&crate::cancellation::Cancellation>,
     include_computer: bool,
 ) -> Result<Audit> {
+    archive_inspection(dir, config, refresh, include_computer, None)
+}
+
+fn archive_inspection(
+    dir: &Path,
+    config: &Config,
+    refresh: Option<&crate::cancellation::Cancellation>,
+    include_computer: bool,
+    mut actions: Option<&mut Vec<CheckAction>>,
+) -> Result<Audit> {
     let git = Repository::new(dir);
     let mut audit = Audit {
         mode: workspace_checks::Mode::Check,
-        review: None,
         name: if include_computer {
             "engramma"
         } else {
@@ -676,13 +870,17 @@ pub(crate) fn archive_state(
         audit.items.push(workspace_checks::Notice::no_upstream());
     } else {
         let fetched = match refresh {
-            Some(cancel) => {
-                git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)?
-            }
+            // Another operation may hold the archive. Its state is then the last known one.
+            Some(cancel) => match archive::lock(dir) {
+                Ok(_lock) => {
+                    git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)?
+                }
+                Err(_) => false,
+            },
             None => false,
         };
         if refresh.is_some() && !fetched {
-            audit.notice(None, "warning", "git fetch failed: cannot check for engramma updates; using the local copy (check network and SSH key)");
+            audit.notice(None, "warning", "git fetch failed: the archive was not compared with its remote (check network and SSH key)");
         } else {
             let behind = git.commit_count("HEAD..@{upstream}")?;
             let ahead = git.commit_count("@{upstream}..HEAD")?;
@@ -695,7 +893,11 @@ pub(crate) fn archive_state(
             if behind > 0 && ahead > 0 {
                 audit.notice(None, "problem", format!("engramma: {} only on this computer and {behind} only {remote}; a rebase is needed{suffix}", plural(ahead, "commit")));
             } else if behind > 0 {
-                audit.notice(None, "warning", format!("engramma: {} {remote} to download (eng sync updates the local copy{suffix})", plural(behind, "commit")));
+                audit.sync_updates(
+                    None,
+                    format!("{} to receive{suffix}", plural(behind, "commit")),
+                );
+                audit.suggest("eng sync, or eng receive for the archive alone");
             } else {
                 audit.notice(
                     None,
@@ -729,6 +931,12 @@ pub(crate) fn archive_state(
                     ])?
                     .is_some_and(|changed| !changed.is_empty())
                 {
+                    if let Some(list) = actions.as_deref_mut()
+                        && archive::valid_workspace(&name)
+                        && name != "global"
+                    {
+                        list.push(CheckAction::Review(name.clone()));
+                    }
                     suggestions.push(format!("eng save {name}"));
                 }
             }
@@ -757,16 +965,16 @@ pub(crate) fn archive_state(
                     "local",
                     format!("{} not pushed to the remote", plural(ahead, "commit")),
                 );
-                audit.suggest(format!(
-                    "push engramma: git -C {} push",
-                    crate::style::shell_path(dir)
-                ));
+                if let Some(list) = actions
+                    && git.commit_count("HEAD..@{upstream}")? == 0
+                    && let Some(run) = crate::log::RecordedRetry::matching(dir)
+                {
+                    list.push(CheckAction::Retry(run));
+                } else {
+                    audit.suggest("push engramma: eng save --push-only");
+                }
             }
         }
     }
     Ok(audit)
-}
-
-fn plural(count: usize, noun: &str) -> String {
-    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }

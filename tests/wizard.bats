@@ -83,21 +83,21 @@ teardown() {
 }
 
 @test "the wizard clones a remote to a path with spaces and syncs the chosen workspace" {
-	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n$HOME/my data\nnone\ny\ndemo\n" '"$SYNC" setup --wizard --plain'
+	run_in_terminal 110 "3\nfile://$TEST_ROOT/archive.git\n$HOME/my data\nnone\ny\ndemo\ny\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"archive cloned"*"7. First workspace"* ]]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/my data" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 }
 
-@test "an archive created through init is guided once and the wizard can be reopened" {
+@test "an archive created through init is guided every time and keeps the previous choices" {
 	"$SYNC" init >/dev/null
 	run_in_terminal 110 '\nnone\ny\n\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Selected archive: ~/engramma-data"* ]]
-	run_in_terminal 110 '' '"$SYNC" setup --plain'
+	run_in_terminal 110 '\n\nq\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" != *"Engramma guided setup"* ]]
+	[[ "$output" == *"Engramma guided setup"*"Agents [none, b back, q cancel]"* ]]
 	run_in_terminal 110 'q\n' '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Engramma guided setup"*"Setup cancelled"* ]]
@@ -110,9 +110,9 @@ teardown() {
 	run "$SYNC" setup --wizard --non-interactive
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"needs an interactive terminal"* ]]
-	run_in_terminal 110 '' '"$SYNC" setup --agents none --plain'
-	[ "$status" -eq 1 ]
-	[[ "$output" != *"Engramma guided setup"* ]]
+	run_in_terminal 110 'n\n' '"$SYNC" setup --agents none --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" != *"Engramma guided setup"* && "$output" == *"Apply the setup? [y/N]"* ]]
 }
 
 @test "the wizard asks again for a path that is not absolute" {
@@ -264,4 +264,40 @@ teardown() {
 	[[ "$output" == *"SSH changes you approve now take effect immediately"*"Trust github.invalid"* ]]
 	[[ "$output" != *"othing has been changed yet"* ]]
 	ssh-keygen -F github.invalid -f "$HOME/.ssh/known_hosts" >/dev/null
+}
+
+# Another computer sends a commit that this one has not received.
+publish_commit() {
+	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
+	mkdir -p "$TEST_ROOT/publisher/global"
+	echo new >"$TEST_ROOT/publisher/global/published.md"
+	# shellcheck disable=SC2016 # expanded by Engramma
+	echo 'published.md ${HOME}/published.md' >>"$TEST_ROOT/publisher/global/links.txt"
+	git -C "$TEST_ROOT/publisher" add .
+	git -C "$TEST_ROOT/publisher" commit -qm "Publish a global file"
+	git -C "$TEST_ROOT/publisher" push -q
+}
+
+nothing_saved() {
+	[ -f "$SOURCE/global/published.md" ] && [ ! -e "$HOME/published.md" ] && [ ! -e "$ARCHIVE_CONFIG" ] &&
+		[ ! -e "$XDG_CONFIG_HOME/engramma/agent-profiles" ] && [ ! -L "$HOME/.local/bin/eng" ]
+}
+
+@test "setup asks again and saves no choice when receiving changes the approved plan" {
+	publish_commit
+	run_in_terminal 110 'y\nn\n' "timeout 15 \"\$SYNC\" setup '$SOURCE' --agents none --plain"
+	[[ "$output" == *"Apply the setup? [y/N]"*"The archive changed after the plan"*"published.md"*"Apply the setup? [y/N]"*"Nothing changed"* ]]
+	nothing_saved
+	run_in_terminal 110 'y\n' "timeout 15 \"\$SYNC\" setup '$SOURCE' --agents none --plain"
+	[ "$(cat "$ARCHIVE_CONFIG")" = "$SOURCE" ]
+	[ -L "$HOME/published.md" ]
+	[ -n "$(ls "$XDG_CONFIG_HOME/engramma/agent-profiles")" ]
+}
+
+@test "the guided setup shows a new plan when receiving changes the approved one" {
+	publish_commit
+	run_in_terminal 110 "2\n$SOURCE\nnone\ny\nn\n" 'timeout 15 "$SYNC" setup --wizard --plain'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"The archive changed after the plan"*"6. Preview"*"published.md"*"Setup cancelled"* ]]
+	nothing_saved
 }

@@ -39,7 +39,7 @@ EOF
 	mkdir -p "$WORKSPACE"
 	ln -s "$NOTES/docs" "$WORKSPACE/docs"
 	fail_publish "$WORKSPACE/docs"
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 1 ]
 	[ "$(readlink "$WORKSPACE/docs")" = "$NOTES/docs" ]
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = guide ]
@@ -49,7 +49,7 @@ EOF
 	git clone -q "$(remote_path alpha)" "$WORKSPACE/alpha"
 	echo "@$NOTES/repo-notes/alpha.md" >"$WORKSPACE/alpha/CLAUDE.local.md"
 	fail_publish "$WORKSPACE/alpha/CLAUDE.local.md"
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"note copy failed"* ]]
 	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
@@ -59,12 +59,12 @@ EOF
 	local repo="$WORKSPACE/alpha"
 	mkdir -p "$NOTES/repo-files/alpha"
 	echo demo >"$NOTES/repo-files/alpha/local.txt"
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 	git -C "$repo" add -f CLAUDE.local.md
 	git -C "$repo" commit -qm "track import"
 	git -C "$repo" rm -q --cached CLAUDE.local.md
 	git -C "$repo" add -f local.txt
-	run "$SYNC" detach demo
+	run "$SYNC" detach --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"cannot detach a team file"* ]]
 	[ "$(cat "$repo/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
@@ -83,7 +83,7 @@ EOF
 	git -C "$repo" add -f .agents .worktreeinclude AGENTS.md
 	git -C "$repo" commit -qm "track team files"
 	git -C "$repo" rm -qr .agents .worktreeinclude AGENTS.md
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[ ! -e "$repo/AGENTS.md" ]
 	[ ! -e "$repo/.worktreeinclude" ]
@@ -208,7 +208,7 @@ PYTHON
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
 	printf 'demo %s\n' "$WORKSPACE" >"$XDG_CONFIG_HOME/engramma/paths"
 	fail_publish "$XDG_CONFIG_HOME/engramma/paths"
-	run "$SYNC" sync demo --path "$HOME/new-demo"
+	run "$SYNC" sync --yes demo --path "$HOME/new-demo"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"cannot save"* ]]
 	[ "$(cat "$XDG_CONFIG_HOME/engramma/paths")" = "demo $WORKSPACE" ]
@@ -220,11 +220,11 @@ PYTHON
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
 	git -C "${NOTES%/workspaces/demo}" init -q
 	printf '%s\n' "${NOTES%/workspaces/demo}" >"$XDG_CONFIG_HOME/engramma/archive"
-	"$SYNC" setup
+	"$SYNC" setup --yes
 	mkdir -p "$WORKSPACE"
 	ln -s "$NOTES/docs" "$WORKSPACE/docs"
 	fail_publish "$WORKSPACE/docs"
-	run "$SYNC" detach all
+	run "$SYNC" detach --yes all
 	[ "$status" -eq 1 ]
 	[ -f "$XDG_CONFIG_HOME/engramma/archive" ]
 	[ -L "$HOME/.local/bin/eng" ]
@@ -239,7 +239,7 @@ PYTHON
 	cp "$exclude" "$TEST_ROOT/exclude-before"
 	fail_publish "$exclude"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"cannot update the Git exclusions"* ]]
 	cmp "$exclude" "$TEST_ROOT/exclude-before"
@@ -249,7 +249,7 @@ PYTHON
 
 	chmod u+w "$FAILED_DESTINATION"
 	export FAILED_DESTINATION=""
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[ -L "$WORKSPACE/alpha/personal.toml" ]
 	[ -f "$WORKSPACE/alpha/CLAUDE.local.md" ]
@@ -263,7 +263,7 @@ PYTHON
 	cp "$NOTES/repo-notes/alpha.md" "$note"
 	fail_publish "$note"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"note write failed"* ]]
 	[[ "$output" != *"CLAUDE.local.md updated"* ]]
@@ -271,7 +271,7 @@ PYTHON
 
 	chmod u+w "$FAILED_DESTINATION"
 	export FAILED_DESTINATION=""
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[ "$(cat "$note")" = "@$NOTES/repo-notes/alpha.md" ]
 }
@@ -284,14 +284,14 @@ PYTHON
 	mkdir -p "$WORKSPACE"
 	git clone -q -b develop "$(remote_path alpha)" "$WORKSPACE/alpha"
 
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"team file"*"personal note skipped"* ]]
 	cmp "$WORKSPACE/alpha/CLAUDE.local.md" "$NOTES/repo-notes/alpha.md"
 	[ -z "$(git -C "$WORKSPACE/alpha" status --porcelain)" ]
 
 	git -C "$WORKSPACE/alpha" rm -q CLAUDE.local.md
-	run "$SYNC" sync demo
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 1 ]
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
 	[ "$(git -C "$WORKSPACE/alpha" status --porcelain)" = "D  CLAUDE.local.md" ]

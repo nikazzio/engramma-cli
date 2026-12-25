@@ -13,6 +13,67 @@ pub(crate) enum Problem {
     DifferentOrigin(String),
 }
 
+/// A checkout that Engramma leaves alone because it may be another project.
+pub(crate) struct Blocked {
+    pub(crate) path: PathBuf,
+    pub(crate) expected: String,
+    pub(crate) problem: Problem,
+}
+
+impl Blocked {
+    /// The address can be corrected in place with `eng repair`.
+    pub(crate) fn repairable(&self) -> bool {
+        matches!(
+            self.problem,
+            Problem::MissingOrigin | Problem::DifferentOrigin(_)
+        )
+    }
+
+    pub(crate) fn message(&self) -> String {
+        let expected = display_url(&self.expected);
+        match &self.problem {
+            Problem::LinkedDestination => "clone destination linked elsewhere".into(),
+            Problem::InvalidCheckout => "the destination is not the root of a Git checkout".into(),
+            Problem::MissingOrigin => {
+                format!("origin missing, the archive registers {expected}")
+            }
+            Problem::DifferentOrigin(origin) => format!(
+                "different origin: this folder points to {}, the archive registers {expected}",
+                display_url(origin)
+            ),
+        }
+    }
+
+    pub(crate) fn suggestion(&self, workspace: &str, repo: &str) -> String {
+        if self.repairable() {
+            format!("eng repair {workspace} {repo}")
+        } else {
+            format!(
+                "move {} elsewhere, then eng sync {workspace} --repo {repo}",
+                crate::config::short(&self.path)
+            )
+        }
+    }
+}
+
+/// Removes the user and password an address may carry, and anything that could
+/// drive the terminal.
+pub(crate) fn display_url(url: &str) -> String {
+    let url = url
+        .chars()
+        .filter(|letter| !letter.is_control())
+        .collect::<String>();
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let end = rest.find('/').unwrap_or(rest.len());
+            let (host, path) = rest.split_at(end);
+            let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+            format!("{scheme}://{host}{path}")
+        }
+        None => url,
+    }
+}
+
 fn text(output: &[u8]) -> String {
     String::from_utf8_lossy(output)
         .trim_end_matches('\n')
@@ -114,4 +175,59 @@ pub(crate) fn validate(repo: &Path, expected: &str) -> Result<Option<Problem>> {
         return Ok(None);
     }
     Ok(Some(Problem::DifferentOrigin(origin)))
+}
+
+/// Local Git facts of a checkout, from the references already on this computer.
+pub(crate) struct Counts {
+    pub(crate) branch: String,
+    pub(crate) changed: usize,
+    pub(crate) ahead: usize,
+    pub(crate) behind: usize,
+}
+
+// Porcelain v2 with -z keeps unusual file names out of the branch headers.
+pub(crate) fn counts(path: &Path) -> Option<Counts> {
+    let output = Repository::new(path)
+        .command(&[
+            "-c",
+            "core.fsmonitor=false",
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--untracked-files=normal",
+        ])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let mut records = output
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|r| !r.is_empty());
+    let (mut changed, mut ahead, mut behind) = (0, 0, 0);
+    let mut branch = String::new();
+    while let Some(record) = records.next() {
+        if let Some(name) = record.strip_prefix(b"# branch.head ") {
+            branch = String::from_utf8_lossy(name).into_owned();
+        } else if let Some(counts) = record.strip_prefix(b"# branch.ab +") {
+            if let Some((here, there)) = String::from_utf8_lossy(counts).split_once(" -") {
+                ahead = here.parse().unwrap_or(0);
+                behind = there.parse().unwrap_or(0);
+            }
+        } else if !record.starts_with(b"# ") {
+            changed += 1;
+            if record.starts_with(b"2 ") {
+                records.next();
+            }
+        }
+    }
+    Some(Counts {
+        branch,
+        changed,
+        ahead,
+        behind,
+    })
 }

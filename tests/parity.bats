@@ -1,0 +1,192 @@
+#!/usr/bin/env bats
+# Every action of the terminal app has a command with the same effect.
+
+load helpers
+
+setup() {
+	setup_sandbox
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+}
+
+teardown() {
+	teardown_sandbox
+}
+
+app() {
+	run_in_terminal 140 "$1" 'stty rows 34; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+}
+
+wrong_origin() {
+	mkdir -p "$WORKSPACE"
+	git clone -q "$(remote_path alpha)" "$WORKSPACE/alpha"
+	git clone -q --bare "$(remote_path alpha)" "$TEST_ROOT/fork.git"
+	git -C "$WORKSPACE/alpha" remote set-url origin "$TEST_ROOT/fork.git"
+}
+
+incoming() {
+	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/other-computer"
+	echo "from the other computer" >>"$TEST_ROOT/other-computer/workspaces/demo/docs/guide.md"
+	git -C "$TEST_ROOT/other-computer" commit -qam incoming
+	git -C "$TEST_ROOT/other-computer" push -q
+}
+
+@test "repair uses the registered address from the CLI and from the app" {
+	wrong_origin
+	local head
+	head="$(git -C "$WORKSPACE/alpha" rev-parse HEAD)"
+	run "$SYNC" repair demo alpha --dry-run
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"This folder"*"fork.git"*"Registered"*"alpha.git"*"Preview only"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$TEST_ROOT/fork.git" ]
+	run "$SYNC" repair demo alpha
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$(remote_path alpha)" ]
+	run "$SYNC" repair demo alpha
+	[[ "$output" == *"already uses the registered address"* ]]
+
+	git -C "$WORKSPACE/alpha" remote set-url origin "$TEST_ROOT/fork.git"
+	app '\033[B\033[B\033[C\033[Bco\033[C\n\n\033[D\033\033'
+	[[ "$output" == *"different origin"*"How to solve it"*"uses the registered address"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$(remote_path alpha)" ]
+	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$head" ]
+}
+
+@test "repair refuses another project and an unreachable address" {
+	mkdir -p "$WORKSPACE"
+	git clone -q "$(remote_path beta)" "$WORKSPACE/alpha"
+	run "$SYNC" repair demo alpha
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"share no history"*"Nothing changed"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$(remote_path beta)" ]
+	mv "$(remote_path alpha)" "$TEST_ROOT/moved.git"
+	run "$SYNC" repair demo alpha
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cannot be reached"* ]]
+	run "$SYNC" repair demo missing
+	[ "$status" -eq 2 ]
+}
+
+@test "repair reports a separate push address and applies the manifest checks of sync" {
+	wrong_origin
+	git -C "$WORKSPACE/alpha" config remote.origin.pushurl "$TEST_ROOT/fork.git"
+	run "$SYNC" repair demo alpha
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Push address"*"fork.git"*"stays as it is"* ]]
+	[ "$(git -C "$WORKSPACE/alpha" remote get-url --push origin)" = "$TEST_ROOT/fork.git" ]
+
+	git init -q "$HOME/workspace/outside"
+	printf '../outside %s\n' "$(remote_path alpha)" >>"$NOTES/repos.txt"
+	run "$SYNC" repair demo ../outside
+	[ "$status" -ne 0 ]
+	[ -z "$(git -C "$HOME/workspace/outside" remote)" ]
+	printf 'alpha https://example.com/\033[31mred.git\n' >"$NOTES/repos.txt"
+	run "$SYNC" repair demo alpha
+	[ "$status" -ne 0 ]
+	[[ "$output" != *$'\033[31m'* ]]
+}
+
+@test "receive updates only the archive from the CLI and from the app" {
+	incoming
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	run "$SYNC" receive --dry-run
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"1 commit to receive"*"workspaces/demo/docs/guide.md"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+	run "$SYNC" receive
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Received 1 commit"* ]]
+	grep -q "from the other computer" "$NOTES/docs/guide.md"
+	[ ! -e "$WORKSPACE" ]
+
+	git -C "$ENGRAMMA_DIR" reset -q --hard "$head"
+	app 'ag\033[C\n\033[D\033\033'
+	[[ "$output" == *"Receive 1 commit"*"Received 1 commit"* ]]
+	grep -q "from the other computer" "$NOTES/docs/guide.md"
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "receive keeps local edits and explains a diverged archive" {
+	incoming
+	echo "local edit" >>"$NOTES/docs/guide.md"
+	run "$SYNC" receive
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"change files edited here"* ]]
+	grep -q "local edit" "$NOTES/docs/guide.md"
+	git -C "$ENGRAMMA_DIR" commit -qam local
+	run "$SYNC" receive
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Both sides have new commits"* ]]
+	grep -q "local edit" "$NOTES/docs/guide.md"
+}
+
+@test "save here only and send later give the same commits from the CLI and from the app" {
+	echo one >>"$NOTES/docs/guide.md"
+	run "$SYNC" save demo --no-push
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 1 ]
+	run "$SYNC" save --push-only
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 0 ]
+	run "$SYNC" save demo --no-push --require-push
+	[ "$status" -eq 2 ]
+
+	echo two >>"$NOTES/docs/guide.md"
+	app 'al\033[C\np\033[C\n\033[D\033\033'
+	[[ "$output" == *"Not sent to"*"Sent to remote."* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
+	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s)" = "$(git -C "$ENGRAMMA_DIR" log -1 --skip=1 --format=%s)" ]
+}
+
+@test "diff --patch prints the differences that the archive review shows" {
+	echo "New line" >>"$NOTES/docs/guide.md"
+	printf 'First\n\033[31mred\n' >"$NOTES/docs/new.md"
+	run "$SYNC" diff demo --patch
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"workspaces/demo/docs/guide.md"*"1   guide"*"2 + New line"*"workspaces/demo/docs/new.md"*"1 + First"* ]]
+	[[ "$output" != *$'\033[31mred'* ]]
+	app 'a\033[D\033\033'
+	[[ "$output" == *"2 + New line"* ]]
+	mkdir -p "$ENGRAMMA_DIR/global"
+	echo rule >"$ENGRAMMA_DIR/global/rules.md"
+	run "$SYNC" diff global --patch
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"global/rules.md"*"1 + rule"* ]]
+}
+
+@test "sync skips a wrong checkout and updates the others from the CLI and from the app" {
+	wrong_origin
+	run "$SYNC" sync demo --dry-run --json
+	[[ "$output" == *'"checkout_action": "blocked"'*'"checkout_action": "clone"'* ]]
+	run "$SYNC" sync --yes demo --plain
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"different origin"*"eng repair demo alpha"* ]]
+	[ -d "$WORKSPACE/beta/.git" ]
+	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
+
+	rm -rf "$WORKSPACE/beta"
+	app '\033[B\033[Bs\033[C\n\033[D\033\033'
+	[[ "$output" == *"1 repo skipped, the rest goes on"*"Sync results"* ]]
+	[ -d "$WORKSPACE/beta/.git" ]
+	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
+	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$TEST_ROOT/fork.git" ]
+}
+
+@test "check tells which findings a command solves, in JSON and in the app" {
+	run "$SYNC" check demo --json
+	[ "$status" -eq 1 ]
+	[[ "$output" == *'"solved_by": "sync"'* ]]
+	"$SYNC" sync --yes demo --plain >/dev/null
+	run "$SYNC" check demo --json
+	[[ "$output" != *'"solved_by": "sync"'* ]]
+	rm -rf "$WORKSPACE/alpha"
+	wrong_origin
+	run "$SYNC" check demo --json
+	[[ "$output" == *'"solved_by": "repair"'* ]]
+}

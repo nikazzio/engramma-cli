@@ -4,7 +4,7 @@ load helpers
 
 setup() {
 	setup_sandbox
-	"$SYNC" sync demo >/dev/null
+	"$SYNC" sync --yes demo >/dev/null
 }
 
 teardown() {
@@ -28,7 +28,7 @@ teardown() {
 @test "check opens the workspace and repository hierarchy and preserves its filter" {
 	echo draft >"$WORKSPACE/alpha/new.txt"
 	echo draft >"$WORKSPACE/beta/new.txt"
-	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo'
+	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo --browse'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Check diagnostics"*"Workspace · demo"*"Type to filter: beta"*"Checkout at check time"*"main · work only on this computer"*"Next step"*"demo/beta status --short"*"Type to filter: beta"* ]]
 	[[ "$output" == *"2 local"*"2 repos"* ]]
@@ -39,7 +39,7 @@ teardown() {
 	unlink "$WORKSPACE/docs"
 	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
 	[ "$status" -eq 1 ]
-	[[ "$output" == *$'\e[38;2;164;38;62m'*"Workspace · demo"* ]]
+	[[ "$output" == *$'\e[38;2;17;102;126m'*"Workspace · demo"* ]]
 	[[ "$output" == *$'\e[38;2;35;100;48m'*"beta · Clear"* ]]
 	[[ "$output" == *"Checkout at check time"*"No diagnostics for this selection."* ]]
 }
@@ -53,7 +53,7 @@ teardown() {
 
 	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"demo › beta"*$'\e[38;2;164;38;62m'"not cloned"* ]]
+	[[ "$output" == *"demo › beta"*$'\e[38;2;17;102;126m'"not cloned"* ]]
 }
 
 @test "check browse moves from scan to filtered results in one screen" {
@@ -61,7 +61,7 @@ teardown() {
 	run_in_terminal 100 '\t\033' 'timeout 6 "$SYNC" check demo --browse --plain'
 	[ "$status" -eq 0 ]
 	local opening=$'\e[?1049h' closing=$'\e[?1049l'
-	[[ "$output" == *"$opening"*"Scanning"*'----'*"Check diagnostics"*"1/1 visible"*"Attention only"*"$closing"*"Checked 1 workspace · 2 repositories"* ]]
+	[[ "$output" == *"$opening"*"Running"*'----'*"Check diagnostics"*"2/2 visible"*"Attention only"*"$closing"*"Checked 1 workspace · 2 repositories"* ]]
 	[[ "${output#*"$opening"}" != *"$opening"* ]]
 }
 
@@ -107,7 +107,7 @@ teardown() {
 	use_slow_fetch 5
 	export TEST_ROOT
 	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/slow/fetching" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" check demo --refresh --browse"; echo "exit $?"'
-	[[ "$output" == *$'\e[?1049h'*"Scanning"*$'\e[?25h\e[?1049l'*"exit 130"* ]]
+	[[ "$output" == *$'\e[?1049h'*"Running"*$'\e[?25h\e[?1049l'*"exit 130"* ]]
 	[[ "$output" != *"visible"* ]]
 }
 
@@ -135,22 +135,22 @@ teardown() {
 	refs="$(git -C "$WORKSPACE/alpha" show-ref)"
 	use_slow_fetch 0
 
-	run_in_terminal 110 '\t\t\033[C\033[C\033[D\033[B\033[C\033[D\033[B\033[C\033[D\033[B\033[C\033[D\033[D\033' 'ENGRAMMA_VERBOSE=0 timeout 8 "$SYNC" sync demo --dry-run --browse --plain'
+	run_in_terminal 110 '!!\033[B\033[B\033[B\033[B\033[D\033' 'ENGRAMMA_VERBOSE=0 timeout 8 "$SYNC" sync demo --dry-run --local --browse --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"$opening"*"Scanning"*"Sync preview"*"Attention only"* ]]
+	[[ "$output" == *"$opening"*"Running"*"Sync preview"*"Attention only"* ]]
 	[[ "${output#*"$opening"}" != *"$opening"* ]]
-	[[ "$output" == *"1 skipped · 1 clone · 1 update · 1 remote check"* ]]
-	[[ "$output" == *"Sync preview › demo › alpha"*"would fast-forward develop"* ]]
-	[[ "$output" == *"Sync preview › demo › beta"*"files with uncommitted changes: update skipped"*"Next step"* ]]
-	[[ "$output" == *"Sync preview › demo › gamma"*"Would clone from the repository's configured origin."* ]]
-	[[ "$output" == *"Sync preview › demo › delta"*"No checkout change indicated by the local references."*"$closing"*"Sync preview"*"dry run finished"* ]]
+	[[ "$output" == *"1 skipped · 1 clone · 1 update · 1 unchanged"* ]]
+	[[ "$output" == *"demo/alpha"*"would fast-forward develop"* ]]
+	[[ "$output" == *"demo/beta"*"files with uncommitted changes: update skipped"*"Next step"* ]]
+	[[ "$output" == *"demo/gamma"*"clones from "* ]]
+	[[ "$output" == *"demo/delta"*"No new commits"*"$closing"*"Sync preview"*"dry run finished"* ]]
 	[ ! -e "$TEST_ROOT/slow/fetching" ]
 	[ "$(git -C "$WORKSPACE/alpha" show-ref)" = "$refs" ]
 	[ "$(snapshot)" = "$before" ]
 }
 
 @test "sync browse requires a workspace dry run and an interactive terminal" {
-	run "$SYNC" sync demo --browse
+	run "$SYNC" sync --yes demo --browse
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"--browse requires --dry-run"* ]]
 
@@ -164,7 +164,7 @@ teardown() {
 }
 
 @test "verbose check details show checks that passed inside the interactive report" {
-	run_in_terminal 110 '\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo -v'
+	run_in_terminal 110 '\033[B\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo -v --browse'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Workspace diagnostics"*"Passed"*"localhost.demo.test in the hosts file"* ]]
 }
