@@ -628,6 +628,7 @@ fn run_once(
     let mut group_audits = Vec::new();
     for (section, problems) in &groups {
         let mut item = Audit {
+            scope: crate::workspace_checks::AuditScope::Other,
             mode: workspace_checks::Mode::Check,
             name: section.to_string(),
             directory: dir.to_owned(),
@@ -644,9 +645,9 @@ fn run_once(
         group_audits.push(item);
     }
     let repositories: usize = audits.iter().map(|audit| audit.repos.len()).sum();
-    let workspaces = names
+    let workspaces = audits
         .iter()
-        .filter(|name| audits.iter().any(|audit| audit.name == **name))
+        .filter(|audit| audit.scope == workspace_checks::AuditScope::Workspace)
         .count();
     let computer = if check_computer && destinations_ok {
         "this computer · "
@@ -707,7 +708,7 @@ fn run_once(
             cancel.check()?;
             let targets = CheckTargets {
                 missing: &missing,
-                workspaces: &names,
+                include_computer: check_computer,
                 repo,
                 actions,
             };
@@ -849,6 +850,7 @@ fn archive_inspection(
 ) -> Result<Audit> {
     let git = Repository::new(dir);
     let mut audit = Audit {
+        scope: crate::workspace_checks::AuditScope::Archive,
         mode: workspace_checks::Mode::Check,
         name: if include_computer {
             "engramma"

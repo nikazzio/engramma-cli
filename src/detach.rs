@@ -505,6 +505,7 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
     let mut tool = Detacher {
         archive: &archive,
         audit: Audit {
+            scope: crate::workspace_checks::AuditScope::Other,
             mode,
             name: format!("detach {name}"),
             directory: archive.clone(),
@@ -595,6 +596,7 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
                 let start = tool.audit.items.len();
                 tool.workspace(&name, &workspace)?;
                 let audit = Audit {
+                    scope: crate::workspace_checks::AuditScope::Workspace,
                     name,
                     directory: workspace.directory,
                     mode,
@@ -722,6 +724,7 @@ pub(crate) fn release_integration(
     let mut detacher = Detacher {
         archive,
         audit: Audit {
+            scope: crate::workspace_checks::AuditScope::Other,
             mode: audit.mode,
             name: String::new(),
             directory: archive.to_owned(),
@@ -780,6 +783,7 @@ pub(crate) fn profile_transition(
     let mut change = Detacher {
         archive,
         audit: Audit {
+            scope: crate::workspace_checks::AuditScope::Computer,
             mode,
             name: "agent selection".into(),
             directory: archive.to_owned(),

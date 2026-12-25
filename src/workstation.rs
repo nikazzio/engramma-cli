@@ -407,6 +407,7 @@ pub(crate) fn unavailable(
     let path = std::env::current_exe()?;
     let program = path.parent().unwrap_or(Path::new("/"));
     let mut audit = Audit {
+        scope: crate::workspace_checks::AuditScope::Computer,
         mode,
         name: "program".into(),
         directory: program.to_owned(),
@@ -559,6 +560,7 @@ pub(crate) fn confirm_global(
 /// Findings on the files linked from the shared configuration.
 pub(crate) fn linked_files(archive: &Path, profile: &ComputerProfile) -> Result<Audit> {
     let mut audit = Audit {
+        scope: crate::workspace_checks::AuditScope::Computer,
         mode: Mode::Check,
         name: "configuration".into(),
         directory: archive.to_owned(),
@@ -588,11 +590,8 @@ pub(crate) fn sync_global(
     };
     let mut audits = Vec::new();
     let outcome = {
-        let _silence = if crate::picker::in_app() {
-            crate::output::Silence::everything()?
-        } else {
-            crate::output::Silence::stdout()?
-        };
+        // The app and JSON render the collected audits themselves.
+        let _silence = crate::output::Silence::everything()?;
         execute(
             explicit,
             &args,
@@ -690,7 +689,15 @@ fn execute(
                 let mut audit = unavailable(&error.message, config, style, true, mode)?;
                 crate::report::audit(&audit, style, &mut log, args.verbose);
                 audit.notice(None, "problem", error.message);
-                crate::report::summary(&[audit], style, &mut log, args.dry, args.verbose, true);
+                crate::report::summary(
+                    std::slice::from_ref(&audit),
+                    style,
+                    &mut log,
+                    args.dry,
+                    args.verbose,
+                    true,
+                );
+                collected.push(audit);
                 return Err(Error::fail(""));
             }
         }
@@ -765,6 +772,7 @@ fn execute(
     let verbose = crate::report::verbose(config, args.verbose);
     let width = crate::report::width(config);
     let mut selection = Audit {
+        scope: crate::workspace_checks::AuditScope::Computer,
         name: "agent selection".into(),
         directory: archive.clone(),
         mode,
@@ -917,6 +925,7 @@ pub(crate) fn inspect(
     activity: &dyn Fn(&str),
 ) -> Result<Inspection> {
     let mut audit = Audit {
+        scope: crate::workspace_checks::AuditScope::Computer,
         mode,
         name: "configuration".into(),
         directory: archive.to_owned(),

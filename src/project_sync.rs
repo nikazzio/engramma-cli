@@ -508,6 +508,12 @@ pub(crate) fn run(
         let apply = !args.dry && (args.yes || unattended);
         let (audits, outcome) =
             crate::workstation::sync_global(explicit, !apply, args.verbose, None, config, style)?;
+        crate::report::json_problems(
+            &audits,
+            style,
+            crate::report::verbose(config, args.verbose),
+            crate::report::width(config),
+        );
         let waiting = !args.dry && !apply;
         return crate::output::report(
             "sync-global",
@@ -1644,7 +1650,9 @@ fn sync(
                 run.delivery.push_started,
                 run.delivery.push_confirmed,
                 &run.delivery.messages,
-                summaries.last().filter(|audit| audit.name == "archive"),
+                summaries
+                    .last()
+                    .filter(|audit| audit.scope == workspace_checks::AuditScope::Archive),
             );
         }
         if browser.is_none() {

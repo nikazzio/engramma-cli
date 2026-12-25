@@ -1,5 +1,6 @@
 use super::{Audit, Notice, RunLog, Style, config, wrap_words};
 use crate::picker::{InspectEntry, InspectView, ScanBrowser, TextStyle};
+use crate::workspace_checks::AuditScope;
 use std::{collections::BTreeMap, time::Duration};
 use unicode_width::UnicodeWidthStr;
 
@@ -238,7 +239,7 @@ pub(crate) enum CheckAction {
 #[derive(Default)]
 pub(crate) struct CheckTargets<'a> {
     pub missing: &'a [&'a str],
-    pub workspaces: &'a [&'a str],
+    pub include_computer: bool,
     /// Keeps the actions inside a check of one repository.
     pub repo: Option<&'a str>,
     pub actions: Vec<CheckAction>,
@@ -253,11 +254,7 @@ pub(crate) fn browse_findings(
     style: &Style,
 ) -> crate::Result<Option<CheckAction>> {
     let mut entries = Vec::new();
-    let CheckTargets {
-        missing,
-        workspaces,
-        ..
-    } = targets;
+    let CheckTargets { missing, .. } = targets;
     let mut counts = [0; DIAGNOSTICS.len()];
     let mut repositories = 0;
     for audit in audits {
@@ -293,7 +290,7 @@ pub(crate) fn browse_findings(
             }
             entry.children.sort_by_key(|child| !child.attention);
         }
-        let label = if workspaces.contains(&audit.name.as_str()) {
+        let label = if audit.scope == AuditScope::Workspace {
             "Workspace · "
         } else {
             ""
@@ -370,7 +367,7 @@ pub(crate) fn check_findings(
     };
     let CheckTargets {
         missing,
-        workspaces,
+        include_computer,
         repo: checked,
         mut actions,
     } = targets;
@@ -407,7 +404,7 @@ pub(crate) fn check_findings(
         };
         totals.push((tone, format!("{icon} {count} {short}")));
         for audit in audits {
-            let workspace = workspaces.contains(&audit.name.as_str()) && audit.name != "global";
+            let workspace = audit.scope == AuditScope::Workspace;
             let absent = |item: &Notice| {
                 item.repo.is_some()
                     && audit
@@ -429,17 +426,13 @@ pub(crate) fn check_findings(
                 );
                 let message = style.message(&item.message);
                 let mut buttons = Vec::new();
-                let computer = matches!(audit.name.as_str(), "configuration" | "program");
+                let computer = audit.scope == AuditScope::Computer;
                 if item.fix == Some(Fix::Conflicts) {
                     buttons.push(
                         Button::new("v", "Choose version", actions.len())
                             .suggested("the same file has two versions"),
                     );
-                    actions.push(CheckAction::Conflicts(if computer {
-                        "global".into()
-                    } else {
-                        audit.name.clone()
-                    }));
+                    actions.push(CheckAction::Conflicts(audit.target().to_owned()));
                 }
                 if computer {
                     let button = Button::new("s", "Sync this computer", actions.len());
@@ -474,7 +467,10 @@ pub(crate) fn check_findings(
                             repo: repo.map(str::to_owned),
                         });
                     }
-                } else if audit.name == "engramma" && status != "warning" {
+                } else if audit.scope == AuditScope::Archive
+                    && include_computer
+                    && status != "warning"
+                {
                     if let Some(retry) = retry {
                         buttons.push(Button::new("p", "Send recorded commits", retry));
                     }
@@ -761,21 +757,18 @@ pub(crate) fn results(audits: &[Audit], style: &Style) -> Vec<serde_json::Value>
         .iter()
         .flat_map(|audit| {
             let detail = config::short(&audit.directory);
-            audit
-                .items
-                .iter()
-                .filter(|item| item.safe_message.as_deref() != Some(""))
-                .map(move |item| {
-                    serde_json::json!({
-                        "section": audit.name,
-                        "detail": detail,
-                        "repo": item.repo,
-                        "status": item.status,
-                        "message": style.message(&item.message),
-                        "suggestion": item.suggestion,
-                        "solved_by": item.fix.map(crate::workspace_checks::Fix::command),
-                    })
-                })
+            audit.items.iter().filter_map(move |item| {
+                let message = item.check_message()?;
+                Some(serde_json::json!({
+                    "section": audit.name,
+                    "detail": detail,
+                    "repo": item.repo,
+                    "status": item.status,
+                    "message": style.message(message),
+                    "suggestion": item.suggestion,
+                    "solved_by": item.fix.map(crate::workspace_checks::Fix::command),
+                }))
+            })
         })
         .collect()
 }
@@ -799,7 +792,7 @@ pub(crate) fn json_problems(audits: &[Audit], style: &Style, verbose: bool, widt
     ] {
         let mut places = group_notices(audits, status);
         for (_, items) in &mut places {
-            items.retain(|item| item.status == "problem");
+            items.retain(|item| item.status == "problem" && item.check_message().is_some());
         }
         places.retain(|(_, items)| !items.is_empty());
         if !places.is_empty() {
@@ -817,6 +810,13 @@ fn write_group(
     json: bool,
 ) {
     use std::io::{self, IsTerminal};
+    let message = |item: &Notice| {
+        style.message(if json {
+            item.check_message().unwrap_or_default()
+        } else {
+            &item.message
+        })
+    };
     let problem = places
         .iter()
         .flat_map(|(_, items)| items)
@@ -863,7 +863,7 @@ fn write_group(
                 write(&format!(
                     "   {}{padding}  {}",
                     style.repo(&name),
-                    style.message(&item.message)
+                    message(item)
                 ));
                 if let Some(hint) = &item.suggestion {
                     write(&format!(
@@ -879,7 +879,7 @@ fn write_group(
             write(&format!("   {}", style.repo(&part)));
         }
         for item in items {
-            for line in wrap_words(&style.message(&item.message), width.saturating_sub(5)) {
+            for line in wrap_words(&message(item), width.saturating_sub(5)) {
                 write(&format!("     {}", style.text(&line)));
             }
             if let Some(suggestion) = &item.suggestion {

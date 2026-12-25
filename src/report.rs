@@ -553,7 +553,7 @@ pub(crate) fn log_notice(
     prefix: &str,
     width: usize,
 ) {
-    let safe = item.safe_message.as_deref().unwrap_or(&item.message);
+    let safe = item.public_message().unwrap_or_default();
     if safe.is_empty() {
         return;
     }
@@ -570,7 +570,7 @@ pub(crate) fn log_notice(
         .saturating_sub(prefix.width() + message.width() + 1)
         .max(2);
     log.line(&format!("{prefix}{message}{}{mark}", " ".repeat(padding)));
-    if item.safe_message.is_none()
+    if item.is_public()
         && let Some(hint) = &item.suggestion
     {
         log.line(&format!("       > {hint}"));
@@ -663,7 +663,7 @@ pub(crate) fn log_audit(audit: &Audit, log: &mut RunLog) {
     ));
     let mut section = None;
     for item in &audit.items {
-        let safe = item.safe_message.as_deref().unwrap_or(&item.message);
+        let safe = item.public_message().unwrap_or_default();
         if safe.is_empty() {
             continue;
         }
@@ -690,7 +690,7 @@ pub(crate) fn log_audit(audit: &Audit, log: &mut RunLog) {
             _ => "INFO",
         };
         log.line(&format!("     {repo}{safe}  [{status:^6}]"));
-        if item.safe_message.is_none()
+        if item.is_public()
             && let Some(hint) = &item.suggestion
         {
             log.line(&format!("       > {hint}"));

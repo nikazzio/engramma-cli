@@ -320,15 +320,10 @@ impl Context<'_> {
                         |absolute| absolute.exists(),
                     );
                     if !exists {
-                        audit.private(
-                            None,
-                            "warning",
+                        audit.broken_reference(
                             format!("{label}:{number}: broken reference '{reference}'"),
-                            Some("broken context reference".into()),
+                            format!("create '{reference}' or update the reference in {label}"),
                         );
-                        audit.suggest(format!(
-                            "create '{reference}' or update the reference in {label}"
-                        ));
                     }
                 }
             }
@@ -430,6 +425,7 @@ mod tests {
 
     fn audit(workspace: &Path) -> Audit {
         Audit {
+            scope: crate::workspace_checks::AuditScope::Workspace,
             mode: Mode::Check,
             name: "app".into(),
             directory: workspace.into(),

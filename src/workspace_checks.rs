@@ -44,8 +44,17 @@ pub(crate) struct Notice {
     pub(crate) repo: Option<String>,
     pub(crate) status: &'static str,
     pub(crate) message: String,
-    pub(crate) safe_message: Option<String>,
+    disclosure: Disclosure,
     pub(crate) suggestion: Option<String>,
+}
+
+#[derive(Clone)]
+enum Disclosure {
+    Full,
+    Redacted(String),
+    Hidden,
+    // Check JSON includes the broken reference so a caller can locate it.
+    ContextReference,
 }
 
 impl Notice {
@@ -63,9 +72,29 @@ impl Notice {
             repo: repo.map(str::to_owned),
             status,
             message: message.into(),
-            safe_message: None,
+            disclosure: Disclosure::Full,
             suggestion: None,
         }
+    }
+
+    pub(crate) fn public_message(&self) -> Option<&str> {
+        match &self.disclosure {
+            Disclosure::Full => Some(&self.message),
+            Disclosure::Redacted(text) => Some(text),
+            Disclosure::Hidden => None,
+            Disclosure::ContextReference => Some("broken context reference"),
+        }
+    }
+
+    pub(crate) fn check_message(&self) -> Option<&str> {
+        match self.disclosure {
+            Disclosure::ContextReference => Some(&self.message),
+            _ => self.public_message(),
+        }
+    }
+
+    pub(crate) fn is_public(&self) -> bool {
+        matches!(self.disclosure, Disclosure::Full)
     }
 
     const NO_UPSTREAM: &'static str =
@@ -86,7 +115,17 @@ pub(crate) enum Mode {
     Apply,
 }
 
+/// The display name can also be a valid workspace name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuditScope {
+    Workspace,
+    Computer,
+    Archive,
+    Other,
+}
+
 pub(crate) struct Audit {
+    pub(crate) scope: AuditScope,
     pub(crate) mode: Mode,
     pub(crate) name: String,
     pub(crate) directory: PathBuf,
@@ -117,8 +156,8 @@ impl Audit {
     }
 
     /// Name to use after `eng sync` and `eng conflicts`.
-    fn target(&self) -> &str {
-        if matches!(self.name.as_str(), "configuration" | "program") {
+    pub(crate) fn target(&self) -> &str {
+        if self.scope == AuditScope::Computer {
             "global"
         } else {
             &self.name
@@ -169,6 +208,13 @@ impl Audit {
         }
     }
 
+    pub(crate) fn broken_reference(&mut self, message: String, suggestion: String) {
+        let mut item = Notice::new(None, "warning", message);
+        item.disclosure = Disclosure::ContextReference;
+        item.suggestion = Some(suggestion);
+        self.items.push(item);
+    }
+
     pub(crate) fn private_problem(&mut self, message: String, safe_message: String) {
         self.private(None, "problem", message, Some(safe_message));
     }
@@ -181,7 +227,7 @@ impl Audit {
         safe: Option<String>,
     ) {
         let mut item = Notice::new(repo, status, message);
-        item.safe_message = Some(safe.unwrap_or_default());
+        item.disclosure = safe.map_or(Disclosure::Hidden, Disclosure::Redacted);
         self.items.push(item);
     }
 
@@ -427,6 +473,7 @@ impl Inspector<'_> {
             workspace.repos.retain(|entry| entry.folder == folder);
         }
         let mut audit = Audit {
+            scope: crate::workspace_checks::AuditScope::Workspace,
             mode,
             name: name.into(),
             directory: workspace.directory.clone(),
@@ -453,7 +500,7 @@ impl Inspector<'_> {
         let mut reported = 0;
         let mut stage = |task: &str, audit: &Audit| {
             for item in &audit.items[reported..] {
-                let detail = item.safe_message.as_deref().unwrap_or(&item.message);
+                let detail = item.public_message().unwrap_or_default();
                 activity(task, detail);
             }
             reported = audit.items.len();

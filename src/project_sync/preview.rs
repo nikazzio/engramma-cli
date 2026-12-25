@@ -152,10 +152,7 @@ pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
         .items
         .iter()
         .filter_map(|item| {
-            let message = item.safe_message.as_deref().unwrap_or(&item.message);
-            if message.is_empty() {
-                return None;
-            }
+            let message = item.public_message()?;
             let message = if item.status == "planned" && message.starts_with("git clone ") {
                 "Would clone from the repository's configured origin.".into()
             } else {
@@ -770,7 +767,7 @@ fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose:
         "local" | "skipped" => ("Skipped", Style::warn),
         "warning" | "incomplete" => ("Warning", Style::warn),
         "fine" if verbose => ("Passed", Style::ok),
-        "info" if verbose && notice.safe_message.is_none() => ("Info", Style::dim),
+        "info" if verbose && notice.is_public() => ("Info", Style::dim),
         _ => return false,
     };
     lines.extend([
