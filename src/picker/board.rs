@@ -1,6 +1,6 @@
 //! Dashboard: the tree on the left, facts on the right and the commands in the bar.
 use super::{
-    Button, Header, Key, Line, Terminal, button, draw, fit,
+    Button, Header, Key, Line, Terminal, button, fit,
     frame::{Areas, Body, Focus, bar, scroll, window},
     layout::{Pane, pane_rows, pane_widths, target_line},
     wait_for_key,
@@ -394,8 +394,6 @@ pub(crate) fn select<'a, T>(
         if show_legend {
             rows.push(style.dim(&fit(&legend(style), columns)));
         }
-        rows.truncate(height.saturating_sub(1).max(1));
-        rows.resize(height.saturating_sub(1), String::new());
 
         let footer = if quitting {
             "Quit Engramma?  Esc again to quit · Any other key stays".to_owned()
@@ -412,13 +410,16 @@ pub(crate) fn select<'a, T>(
             )
         };
         let footer = fit(&footer, columns);
-        rows.push(if quitting {
-            style.warn(&footer)
-        } else {
-            style.dim(&footer)
-        });
-        rows.truncate(height);
-        draw(&mut terminal.file, &mut previous, rows)?;
+        terminal.draw_frame(
+            &mut previous,
+            rows,
+            height,
+            if quitting {
+                style.warn(&footer)
+            } else {
+                style.dim(&footer)
+            },
+        )?;
         let key = if scanning {
             terminal.key()?
         } else {

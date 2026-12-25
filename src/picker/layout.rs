@@ -380,7 +380,6 @@ pub(super) struct MenuBody<'a> {
     pub checked: Option<&'a BTreeSet<usize>>,
     pub matching: &'a [usize],
     pub cursor: usize,
-    pub home: bool,
 }
 
 impl MenuBody<'_> {
@@ -485,8 +484,6 @@ impl MenuBody<'_> {
             "↑/↓ move · Enter open · Tab filter · Esc back · ? help"
         } else if self.can_filter_attention {
             "↑/↓ move · →/Enter open · Tab attention · ←/Esc back · ? help"
-        } else if self.home {
-            "↑/↓ move · →/Enter open · Esc quit · ? help"
         } else if self.scoped {
             "↑/↓ move · →/Enter select · ←/Esc back · ? help"
         } else if self.checked.is_some() {

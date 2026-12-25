@@ -208,9 +208,9 @@ impl ScanBrowser {
     pub(crate) fn inspect(mut self, view: InspectView<'_>, style: &Style) -> Result<()> {
         self.finish_scan();
         self.terminal.enable_raw_input()?;
-        match inspect_menu(&mut self.terminal, view, "", &[], style) {
+        match inspect_menu(&mut self.terminal, view, style) {
             Err(error) if error.code == 130 => Ok(()),
-            result => result.map(|_| ()),
+            result => result,
         }
     }
 }

@@ -127,51 +127,15 @@ pub(crate) struct InspectView<'a> {
     pub(crate) entries: &'a [InspectEntry],
 }
 
-pub(crate) struct InspectAction<'a> {
-    pub(crate) entry: &'a InspectEntry,
-    pub(crate) id: usize,
-    pub(crate) confirmation: Option<&'a str>,
-}
-
-fn inspect_menu(
-    terminal: &mut Terminal,
-    view: InspectView<'_>,
-    confirmation_title: &str,
-    actions: &[InspectAction<'_>],
-    style: &Style,
-) -> Result<Option<usize>> {
-    inspect_saved(
-        terminal,
-        view,
-        confirmation_title,
-        actions,
-        style,
-        &mut SelectionState::default(),
-    )
-}
-
-fn inspect_saved(
-    terminal: &mut Terminal,
-    view: InspectView<'_>,
-    confirmation_title: &str,
-    actions: &[InspectAction<'_>],
-    style: &Style,
-    state: &mut SelectionState,
-) -> Result<Option<usize>> {
+/// Read-only reports navigate nested entries. Write actions use the command bar.
+fn inspect_menu(terminal: &mut Terminal, view: InspectView<'_>, style: &Style) -> Result<()> {
     let labels = view
         .entries
         .iter()
         .map(|entry| entry.label.clone())
         .collect::<Vec<_>>();
-    Ok(menu_with_state(
-        terminal,
-        view.title,
-        &labels,
-        Menu::Inspect(view, confirmation_title, actions),
-        style,
-        state,
-    )?
-    .and_then(|items| items.first().copied()))
+    menu_in(terminal, view.title, &labels, Menu::Inspect(view), style)?;
+    Ok(())
 }
 
 pub(crate) fn read_report(
@@ -242,7 +206,7 @@ enum Menu<'a> {
     Scope,
     Overview(&'a str, &'a str),
     Multi(&'a [usize]),
-    Inspect(InspectView<'a>, &'a str, &'a [InspectAction<'a>]),
+    Inspect(InspectView<'a>),
 }
 
 fn detail(
@@ -360,77 +324,6 @@ fn menu_in(
     )
 }
 
-// Confirmation has no text filter. Typing cannot hide Cancel or select a write.
-fn confirm_action(
-    terminal: &mut Terminal,
-    title: &str,
-    view: InspectView<'_>,
-    action: &InspectAction<'_>,
-    style: &Style,
-) -> Result<bool> {
-    let Some(label) = action.confirmation else {
-        return Ok(true);
-    };
-    if !in_app() {
-        let choices = ["Cancel".to_owned(), label.to_owned()];
-        return Ok(menu_in(
-            terminal,
-            title,
-            &choices,
-            Menu::Overview(view.scope, view.overview),
-            style,
-        )? == Some(vec![1]));
-    }
-    let header = Header::new(title, view.scope, view.overview);
-    let mut previous = Vec::new();
-    let mut apply = false;
-    loop {
-        let size @ (height, width) = terminal.size();
-        let columns = width.saturating_sub(1);
-        let mut rows = header.rows(height, columns, style, "");
-        for (tone, text) in &action.entry.lines {
-            for line in report::wrap_words(text, columns) {
-                rows.push(tone(style, &fit(&line, columns)));
-            }
-        }
-        let enough = rows.len() + 3 <= height && columns >= 24;
-        if enough {
-            if rows.len() + 4 <= height {
-                rows.push(String::new());
-            }
-            for (chosen, text) in [(false, "Cancel"), (true, label)] {
-                let selected = apply == chosen;
-                let marker = if selected { ">" } else { " " };
-                let line = fit(&format!("{marker} {text}"), columns);
-                rows.push(if selected {
-                    style.focus(&line)
-                } else {
-                    style.text(&line)
-                });
-            }
-        } else {
-            apply = false;
-        }
-        rows.resize(height.saturating_sub(1), String::new());
-        rows.push(style.dim(&fit(
-            if enough {
-                "Up/Down select · Enter confirm · Esc cancel"
-            } else {
-                "Enlarge terminal · Esc cancel"
-            },
-            columns,
-        )));
-        draw(&mut terminal.file, &mut previous, rows)?;
-        match wait_for_key(terminal, size)? {
-            Key::Left | Key::Cancel => return Ok(false),
-            Key::Up | Key::Home => apply = false,
-            Key::Down | Key::End if enough => apply = true,
-            Key::Enter if enough => return Ok(apply),
-            _ => {}
-        }
-    }
-}
-
 fn menu_with_state(
     terminal: &mut Terminal,
     title: &str,
@@ -451,7 +344,7 @@ fn menu_with_state(
         .collect::<std::collections::BTreeSet<_>>();
     let mut previous: Vec<String> = Vec::new();
     let view = match mode {
-        Menu::Inspect(view, ..) => Some(view),
+        Menu::Inspect(view) => Some(view),
         _ => None,
     };
     let folded: Vec<_> = match view {
@@ -469,7 +362,7 @@ fn menu_with_state(
     let SelectionState { query, cursor } = state;
     let scoped = matches!(mode, Menu::Scope | Menu::Overview(..)) || (in_app() && !multiple);
     let (scope, overview) = match mode {
-        Menu::Inspect(view, ..) => (view.scope, view.overview),
+        Menu::Inspect(view) => (view.scope, view.overview),
         Menu::Overview(scope, overview) => (scope, overview),
         _ => ("", ""),
     };
@@ -504,7 +397,6 @@ fn menu_with_state(
             checked: multiple.then_some(&checked),
             matching: &matching,
             cursor: *cursor,
-            home: title == "Engramma",
         }
         .render(&mut rows, height, width, page, style);
         draw(&mut terminal.file, &mut previous, rows)?;
@@ -519,38 +411,19 @@ fn menu_with_state(
                 let index = matching[*cursor];
                 if let Some(view) = view {
                     let entry = &view.entries[index];
-                    if let Menu::Inspect(_, title, actions) = mode
-                        && let Some(action) = actions
-                            .iter()
-                            .find(|action| std::ptr::eq(action.entry, entry))
-                    {
-                        if !confirm_action(terminal, title, view, action, style)? {
-                            previous.clear();
-                            continue;
-                        }
-                        return Ok(Some(vec![action.id]));
-                    }
                     if entry.children.is_empty() {
                         detail(terminal, view, entry, style)?;
                     } else {
                         let title = format!("{} › {}", view.title, entry.title);
-                        let (confirmation_title, actions) = match mode {
-                            Menu::Inspect(_, title, actions) => (title, actions),
-                            _ => ("", &[][..]),
-                        };
-                        if let Some(action) = inspect_menu(
+                        inspect_menu(
                             terminal,
                             InspectView {
                                 title: &title,
                                 entries: &entry.children,
                                 ..view
                             },
-                            confirmation_title,
-                            actions,
                             style,
-                        )? {
-                            return Ok(Some(vec![action]));
-                        }
+                        )?;
                     }
                     previous.clear();
                 } else if scoped || matches!(mode, Menu::Select) {

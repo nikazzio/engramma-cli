@@ -1,7 +1,7 @@
 //! Report shared by Check, Sync, Logs, Settings and Help: grouped rows on the left,
 //! the full explanation on the right and the commands of the row in the bar.
 use super::{
-    Button, Header, Key, Line, Pane, Terminal, button, draw, fit,
+    Button, Header, Key, Line, Pane, Terminal, button, fit,
     frame::{Areas, Body, Focus, bar, scroll, window},
     layout::{list_row, pane_rows, pane_widths},
     wait_for_key,
@@ -226,8 +226,6 @@ pub(super) fn show<A: Copy>(
         }
         .render(&mut rows);
         rows.extend(commands);
-        rows.truncate(height.saturating_sub(1).max(1));
-        rows.resize(height.saturating_sub(1), String::new());
         let footer = if !enough {
             "Enlarge the terminal to continue · Esc Cancel".to_owned()
         } else if focus == Focus::Detail && !choices.is_empty() {
@@ -252,9 +250,12 @@ pub(super) fn show<A: Copy>(
         } else {
             areas.hint(focus).into()
         };
-        rows.push(style.dim(&fit(&footer, columns)));
-        rows.truncate(height);
-        draw(&mut terminal.file, &mut previous, rows)?;
+        terminal.draw_frame(
+            &mut previous,
+            rows,
+            height,
+            style.dim(&fit(&footer, columns)),
+        )?;
         let key = wait_for_key(terminal, size)?;
         if matches!(key, Key::Idle) {
             continue;
