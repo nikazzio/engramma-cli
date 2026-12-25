@@ -348,12 +348,14 @@ impl Drop for Scope {
 /// itself, so copying it gives the whole command back.
 pub(crate) fn copy(command: &str, style: &Style) -> Result<()> {
     let mut terminal = Terminal::open(true)?;
+    // The command comes from the archive: what is shown must be what is copied.
+    let command = command.replace(char::is_control, "?");
     write!(
         terminal.file,
         "{}\r\n {}\r\n\r\n{}\r\n\r\n {}\r\n",
         std::str::from_utf8(LEAVE).unwrap_or_default(),
         style.title("Copy the command"),
-        style.command(command),
+        style.command(&command),
         style.dim("Enter goes back"),
     )?;
     let outcome = loop {
