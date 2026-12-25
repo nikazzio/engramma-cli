@@ -212,6 +212,42 @@ teardown() {
 	[ "$(readlink "$ENGRAMMA_CLAUDE_HOME/settings.json")" = /tmp/elsewhere.json ]
 }
 
+@test "a changed destination moves the link and keeps files that are not its own" {
+	git init -q "$ENGRAMMA_DIR"
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	"$SYNC" setup --yes >/dev/null
+	local old="$CONFIG/mise/config.toml" new="$CONFIG/mise/conf.d/engramma.toml"
+	[ -L "$old" ]
+	sed -i 's#mise/config.toml$#mise/conf.d/engramma.toml#' "$GLOBAL/links.txt"
+	git -C "$ENGRAMMA_DIR" commit -qam "Move the mise link"
+
+	run "$SYNC" check global --local
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"old link ~/.config/mise/config.toml is still there"* ]]
+	run "$SYNC" sync global --dry-run
+	[[ "$output" == *"would remove the old link ~/.config/mise/config.toml"* ]]
+	[ -L "$old" ]
+
+	# The old link keeps working while the new destination is not available.
+	mkdir -p "${new%/*}"
+	ln -s "$TEST_ROOT/elsewhere" "$new"
+	run "$SYNC" sync global --yes
+	[ -L "$old" ]
+	rm "$new"
+
+	run "$SYNC" sync global --yes
+	[[ "$output" == *"old link ~/.config/mise/config.toml removed"* ]]
+	[ "$(readlink "$new")" = "$GLOBAL/mise/config.toml" ]
+	[ ! -e "$old" ] && [ ! -L "$old" ]
+
+	echo '# mine' >"$old"
+	run "$SYNC" sync global --yes
+	[ "$(cat "$old")" = '# mine' ]
+	run "$SYNC" check global --local
+	[[ "$output" != *"old link"* ]]
+}
+
 @test "uses a custom configuration folder" {
 	export XDG_CONFIG_HOME="$TEST_ROOT/config-elsewhere"
 
