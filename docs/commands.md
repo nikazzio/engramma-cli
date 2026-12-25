@@ -148,7 +148,7 @@ Settings of this computer live in `~/.config/engramma/config`. `eng config` show
 
 ## Reserved names
 
-Workspace names cannot match a command or the reserved targets `global` and `all`.
+Workspace names cannot match a command or the reserved targets `global`, `tools` and `all`.
 
 ## Exit codes
 
@@ -189,7 +189,7 @@ In interactive history, select a run to open **Summary**, **Details**, or **Warn
 
 For a failed archive push with a recorded destination, **Send recorded commits** in the sync result or **Logs** sends the recorded commits without repeating checkout or staging work. If the archive branch, commits, or push destination changed, press `a` in the app to review the current state. After an interrupted push, refresh references to check delivery before retrying.
 
-The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap. Recent logs are readable by their owner and omit URLs and raw Git or installer output. See [Configuration](configuration.md).
+The sync log records operation start, duration and outcome, plus the total run time. Parallel operation durations can overlap. Recent logs are readable by their owner and omit URLs and raw Git or installer output. When mise cannot install a program, they keep the last line of its error. See [Configuration](configuration.md).
 
 ### JSON output
 

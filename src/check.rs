@@ -376,10 +376,14 @@ fn run_once(
     };
     outcome.record(&mut log, json_output);
     let failed = outcome.failed();
-    let scope = outcome.scope(
-        check_computer && destinations_ok,
-        repo.map(|repo| (names[0], repo)),
-    );
+    let scope = if tools {
+        "the programs of this computer and its workspaces".into()
+    } else {
+        outcome.scope(
+            check_computer && destinations_ok,
+            repo.map(|repo| (names[0], repo)),
+        )
+    };
     let missing = if check_computer && names != ["global"] {
         available
             .iter()

@@ -424,5 +424,60 @@ interrupt_download() {
 	sed -i "s#^case .*#[ \"\$1\" = env ] \&\& echo \"export PATH='$TEST_ROOT/mise-bin:\$PATH'\"\n&#" "$ENGRAMMA_MISE"
 	unset ENGRAMMA_NO_MISE
 	run "$SYNC" check global --local
-	[[ "$output" != *"missing-here not installed"* ]]
+	[[ "$output" == *"missing-here"*"OK"* && "$output" != *"missing-here not installed"* ]]
+}
+
+@test "Ctrl+C during a download keeps the outcome of a failed push and its retry" {
+	export FAKE_SLOW=php
+	echo "new note" >>"$NOTES/docs/guide.md"
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+	interrupt_download INT sync demo --yes
+	[ "$status" -eq 130 ]
+	grep -q "Archive push failed. Send the saved commits" "$TEST_ROOT/errors"
+	if grep -q "outcome unknown" "$TEST_ROOT/errors"; then return 1; fi
+	rm "$TEST_ROOT/archive.git/hooks/pre-receive"
+	local retry
+	retry="$(basename "$XDG_STATE_HOME"/engramma/logs/*.retry .retry)"
+	run "$SYNC" save --push-only --run "$retry"
+	[ "$status" -eq 0 ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" ]
+}
+
+@test "Ctrl+C stops the agent plugins of a global sync" {
+	mkdir -p "$GLOBAL/claude"
+	echo claude >"$GLOBAL/requires.txt"
+	# shellcheck disable=SC2016 # links.txt expands it
+	echo 'claude/settings.json ${CLAUDE_HOME}/settings.json' >"$GLOBAL/links.txt"
+	echo '{"enabledPlugins": {"one@team": true, "two@team": true, "three@team": true}}' >"$GLOBAL/claude/settings.json"
+	cat >"$TEST_ROOT/bin/claude" <<'EOF'
+#!/bin/sh
+case "$*" in
+	*--json) echo '[]' ;;
+	"plugin install"*) echo "$*" >>"$TEST_ROOT/claude.log"; touch "$TEST_ROOT/downloading"; sleep 15 ;;
+esac
+EOF
+	chmod +x "$TEST_ROOT/bin/claude"
+	PATH="$TEST_ROOT/bin:$PATH" interrupt_download INT sync global --yes
+	[ "$status" -eq 130 ]
+	[ "$(wc -l <"$TEST_ROOT/claude.log")" -eq 1 ]
+	[[ "$output" == *"interrupted"* ]]
+	[ ! -e "$FAKE_MISE_LOG" ]
+}
+
+@test "Ctrl+C stops the check of SSH access before a sync" {
+	echo "gamma git@example.test:team/gamma.git" >>"$NOTES/repos.txt"
+	printf '#!/bin/sh\ntouch "$TEST_ROOT/downloading"\nexec sleep 14\n' >"$TEST_ROOT/bin/ssh"
+	chmod +x "$TEST_ROOT/bin/ssh"
+	PATH="$TEST_ROOT/bin:$PATH" interrupt_download INT sync demo --yes
+	[ "$status" -eq 130 ]
+}
+
+@test "the dashboard counts missing programs on their row and suggests saving first" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/broken"
+	echo "../x https://example.com/x.git" >"$ENGRAMMA_DIR/workspaces/broken/repos.txt"
+	echo "new note" >>"$NOTES/docs/guide.md"
+	run_in_terminal 140 '' 'stty rows 40; { sleep 2; printf "/This comp"; sleep 1; printf "\033"; sleep 0.3; printf "/demo"; sleep 1; printf "\033"; sleep 0.3; printf "\033"; } | timeout 20 script -qec "stty rows 40 cols 140; \"$SYNC\" --color never app" /dev/null'
+	[[ "$output" == *"This computer"*"1 program to install"*"Next step: Sync · 1 program to install"* ]]
+	[[ "$output" == *"Next step: Review archive · "*"to save"* ]]
 }

@@ -196,7 +196,7 @@ json() {
 	echo 'example-missing-tool # echo example-private-marker' >"$ENGRAMMA_DIR/global/requires.txt"
 	run_json check global --local --json
 	[[ "$output" == *"example-missing-tool not installed"* && "$output" != *example-private-marker* ]]
-	! grep -q example-private-marker "$TEST_ROOT/stderr"
+	if grep -q example-private-marker "$TEST_ROOT/stderr"; then return 1; fi
 	run_json sync global --dry-run --json
 	[[ "$output" == *"example-missing-tool not installed"* && "$output" != *example-private-marker* ]]
 	! grep -q example-private-marker "$TEST_ROOT/stderr"

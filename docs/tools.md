@@ -34,7 +34,7 @@ A file that sets only tool versions under `[tools]` can be used without `mise tr
 | Shared by your computers | `eng check global` | `eng sync global` |
 | All of them, alone | `eng check tools` | `eng sync tools` |
 
-The plan of a sync lists the programs to install and asks before downloading them. They come last, after the archive is saved and sent. A failed download leaves the other programs and the rest of the sync in place, and the next sync tries again. Ctrl+C stops the installation at once and keeps the programs already installed. In the app it shows the results so far. If receiving the archive changes the list, sync shows the new plan.
+The plan of a sync lists the programs to install and asks before downloading them. They come last, after the archive is saved and sent. A failed download leaves the other programs and the rest of the sync in place, and the next sync tries again. Ctrl+C stops the installation at once and keeps the programs already installed. It also stops the plugins that `eng sync global` installs for the agents. In the app it shows the results so far. If receiving the archive changes the list, sync shows the new plan.
 
 `eng sync tools` covers the shared list and those of the workspaces on this computer. It receives the archive first and leaves repositories and settings alone. In a terminal it asks only when there is something to install. A sync of one repository with `--repo` and the Claude Code session start never install programs. Setup from a cloned archive reports the missing programs and leaves them to a sync, because its plan cannot list them before the clone.
 

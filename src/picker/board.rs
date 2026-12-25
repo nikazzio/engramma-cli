@@ -215,7 +215,9 @@ pub(crate) fn select<'a, T>(
                     let index = update.index;
                     Diagnostic::apply(&mut diagnostics, update);
                     let row = &mut items[index];
-                    if let Some(suggestion) = diagnostics[index].suggestion(row.kind) {
+                    // What the archive says about a workspace comes before its programs.
+                    let open = row.kind == Kind::Repository || row.suggestion.is_none();
+                    if open && let Some(suggestion) = diagnostics[index].suggestion(row.kind) {
                         row.suggestion = Some(suggestion);
                         row.mark_suggestion();
                     }

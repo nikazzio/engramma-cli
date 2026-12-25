@@ -1,4 +1,4 @@
-use crate::{Error, Result, cancellation::Cancellation, config, program};
+use crate::{Error, Result, config, program};
 use serde_json::Value;
 use std::{
     env,
@@ -135,7 +135,6 @@ impl Mise {
         &self,
         dir: &Path,
         versions: &[String],
-        cancel: &Cancellation,
     ) -> std::result::Result<(), String> {
         let mut command = Command::new("setsid");
         command
@@ -146,13 +145,14 @@ impl Mise {
         if let Some(path) = &self.path {
             command.env("PATH", path);
         }
-        let (status, output) = cancel
-            .output(&mut command)
-            .map_err(|error| error.to_string())?;
-        if status.success() {
+        let output =
+            crate::cancellation::output(&mut command).map_err(|error| error.to_string())?;
+        if output.status.success() {
             Ok(())
         } else {
-            Err(crate::programs::reason(&output))
+            Err(crate::programs::reason(
+                &[output.stdout, output.stderr].concat(),
+            ))
         }
     }
 }

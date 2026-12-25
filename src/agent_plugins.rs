@@ -366,6 +366,7 @@ pub(crate) fn codex(
             };
             if audit.mode == Mode::Apply
                 && interactive
+                && !audit.stopped()
                 && !command.is_empty()
                 && matches!(
                     crate::terminal_prompt::read(&format!(
@@ -403,10 +404,9 @@ pub(crate) fn codex(
 }
 
 fn process_install(command: &str) -> Result<String> {
-    let output = std::process::Command::new("timeout")
-        .args(["600", "bash", "-c", command])
-        .stdin(std::process::Stdio::null())
-        .output()?;
+    let output = crate::cancellation::output(
+        std::process::Command::new("timeout").args(["600", "bash", "-c", command]),
+    )?;
     Ok(
         String::from_utf8_lossy(&[output.stdout, output.stderr].concat())
             .trim_end()

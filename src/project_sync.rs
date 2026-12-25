@@ -748,11 +748,7 @@ impl Session<'_> {
                     .iter()
                     .any(|notice| notice.status == Status::Problem)
             });
-        let retry_stamp = if run.delivery.push_failed && !run.delivery.push_verified {
-            run.delivery.retry_stamp.clone()
-        } else {
-            None
-        };
+        let retry_stamp = run.retry_stamp().map(str::to_owned);
         if !args.dry() {
             run.record_outcome(log, failed, retry_stamp.as_deref());
         }

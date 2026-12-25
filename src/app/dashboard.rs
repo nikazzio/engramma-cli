@@ -244,6 +244,7 @@ fn dashboard(
     catalog: &Catalog,
     archive: Option<&Path>,
     overview: Option<&Overview>,
+    problems: Vec<Row<Target>>,
 ) -> (Vec<Row<Target>>, Vec<ScanJob>) {
     let mut jobs = Vec::new();
     // After the checkouts, so their state appears first.
@@ -385,6 +386,7 @@ fn dashboard(
                 ));
             }
         }
+        rows.extend(problems);
         programs.push(ScanJob::Programs {
             index: rows.len(),
             parents: Vec::new(),
@@ -535,14 +537,17 @@ pub(super) fn home(
             let profile = crate::profile::ComputerProfile::load(dir, &config, &style).ok()?;
             Overview::load(dir, profile.agents.claude_memory).ok()
         });
-        let (mut items, jobs) = dashboard(&style, &catalog, archive.as_deref(), overview.as_ref());
-        let tools = items
-            .iter()
-            .position(|row| matches!(row.target, Target::Computer))
-            .unwrap_or(items.len());
+        let broken = !problems.is_empty();
+        let (mut items, jobs) = dashboard(
+            &style,
+            &catalog,
+            archive.as_deref(),
+            overview.as_ref(),
+            problems,
+        );
 
         if first
-            && problems.is_empty()
+            && !broken
             && let Some((i, j)) = current(&catalog)
         {
             let (name, work) = &catalog[i];
@@ -554,7 +559,6 @@ pub(super) fn home(
                 .position(|r| matches!(&r.target, Target::Repo(n,f) if n==name && f==folder))
                 .unwrap_or_default();
         }
-        items.splice(tools..tools, problems);
         first = false;
         let present = catalog.iter().filter(|(_, w)| w.directory.is_dir()).count();
         let repos = catalog.iter().map(|(_, w)| w.repos.len()).sum();

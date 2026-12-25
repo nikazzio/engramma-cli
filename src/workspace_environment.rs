@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs, io,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 #[derive(Default)]
@@ -49,14 +49,11 @@ impl SshProbes {
                                 "ConnectTimeout=10",
                                 "--",
                                 host,
-                            ])
-                            .stdin(Stdio::null())
-                            .stdout(Stdio::piped())
-                            .stderr(Stdio::piped());
+                            ]);
                             if let Some(socket) = socket {
                                 ssh.env("SSH_AUTH_SOCK", socket);
                             }
-                            match ssh.output() {
+                            match crate::cancellation::output(&mut ssh) {
                                 Ok(output)
                                     if output
                                         .status

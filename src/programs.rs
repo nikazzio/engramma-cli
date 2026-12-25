@@ -343,7 +343,7 @@ fn install(
 ) -> Vec<(Program, std::result::Result<(), String>)> {
     let attempt = |programs: &[Program]| {
         let requests = programs.iter().map(Program::request).collect::<Vec<_>>();
-        mise.install(&list.directory, &requests, cancel)
+        mise.install(&list.directory, &requests)
     };
     let mut errors = BTreeMap::new();
     let first = attempt(&programs);

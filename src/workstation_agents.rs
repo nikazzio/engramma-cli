@@ -11,7 +11,7 @@ use std::{
     collections::BTreeSet,
     fs,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 const SHARED_CONTEXT: &str = "Before working in a repository, follow the repository team instructions. Also read .engramma-workspace.md and .engramma-notes.md if they are present in its root. They contain the workspace rules and the personal notes, respectively.";
@@ -24,7 +24,6 @@ pub(crate) fn process(seconds: &str, program: &str, args: &[&str]) -> Option<Out
         .arg(seconds)
         .arg(program)
         .args(args)
-        .stdin(Stdio::null())
         .env("GIT_TERMINAL_PROMPT", "0")
         .env(
             "GIT_SSH_COMMAND",
@@ -33,7 +32,7 @@ pub(crate) fn process(seconds: &str, program: &str, args: &[&str]) -> Option<Out
     if let Some(socket) = archive_push::agent_socket() {
         command.env("SSH_AUTH_SOCK", socket);
     }
-    command.output().ok()
+    crate::cancellation::output(&mut command).ok()
 }
 
 pub(crate) fn action(
@@ -43,6 +42,10 @@ pub(crate) fn action(
     args: &[&str],
     description: &str,
 ) -> bool {
+    // Ctrl+C also leaves out the actions that have not started.
+    if audit.stopped() {
+        return false;
+    }
     let output = process(seconds, program, args);
     if let Some(output) = output {
         let detail = [&output.stdout, &output.stderr]
@@ -59,7 +62,12 @@ pub(crate) fn action(
             return true;
         }
     }
-    audit.notice(None, Status::Problem, format!("{description} failed"));
+    let outcome = if audit.stopped() {
+        "interrupted"
+    } else {
+        "failed"
+    };
+    audit.notice(None, Status::Problem, format!("{description} {outcome}"));
     false
 }
 

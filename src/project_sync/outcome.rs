@@ -47,6 +47,15 @@ impl SyncRun {
             })
         );
     }
+    /// Identifies the commits of a failed push, to send the same ones later.
+    pub(super) fn retry_stamp(&self) -> Option<&str> {
+        let delivery = &self.delivery;
+        delivery
+            .retry_stamp
+            .as_deref()
+            .filter(|_| delivery.push_failed && !delivery.push_verified)
+    }
+
     pub(super) fn record_outcome(&self, log: &mut RunLog, failed: bool, retry_stamp: Option<&str>) {
         log.line(&format!(
             "Run outcome · {}",
@@ -150,6 +159,8 @@ impl SyncRun {
         }
         let delivery = if self.delivery.push_confirmed {
             "Archive push confirmed."
+        } else if self.delivery.push_failed {
+            "Archive push failed. Send the saved commits with: eng save --push-only"
         } else if self.delivery.push_started {
             "Archive push outcome unknown. Check the remote before retrying."
         } else {
@@ -158,6 +169,9 @@ impl SyncRun {
         lines.push(format!(" {delivery}"));
         for line in &lines {
             log.line(line);
+        }
+        if let Some(stamp) = self.retry_stamp() {
+            log.record_retry(stamp);
         }
         lines
     }
