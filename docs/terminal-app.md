@@ -22,7 +22,7 @@ Every screen has the same parts: a list on the left, its details on the right an
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
 
-Each command shows its shortcut. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **All local workspaces** skips absent ones, and its check includes this computer.
+Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **All local workspaces** skips absent ones, and its check includes this computer.
 
 ## The same commands in the shell
 
@@ -45,7 +45,7 @@ The app and the CLI run the same operations on the same files.
 | Logs | `eng log browse` |
 | Settings | `eng config set <key> <value>` or `eng config unset <key>` |
 
-After a sync, the app also repeats the check for the same target. In the shell, run `eng check`.
+After a dashboard sync, the app checks the same target using the references just fetched. The shell equivalent for one workspace is `eng check <ws> --local`.
 
 ## Read the state at a glance
 
@@ -111,7 +111,10 @@ When both sides have new commits, sending is paused. The first row explains how 
 
 The direct commands are `eng save studio --require-push` and `eng save --push-only`.
 
-![The CLI previews an archive change, retries a rejected push, and checks delivery.](assets/engramma-demo.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-demo.png">
+  <img loading="lazy" src="assets/engramma-demo.gif" alt="The CLI previews an archive change, retries a rejected push, and checks delivery.">
+</picture>
 
 ## Sync a workspace or repository
 
@@ -119,13 +122,16 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 2. Read the numbered steps in the list: receive the archive, update the code, save the archive here, send it. Select a row for its details.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
-A repository that points to an unexpected address is skipped, and the others go on. **Fix address** corrects it from the same screen. When it is the only target, the sync starts after the correction.
+A repository that points to an unexpected address is skipped, and the others go on. **Fix address** starts the repair. Confirm with **Use registered address**. When it is the only target, the sync starts after the correction.
 
 If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. After you close the results, the app checks the same target again and shows both outcomes on the dashboard.
 
 The results list one row per repository and one for the archive delivery. The last row holds the log. After a rejected push, `p` sends the recorded commits again. If Sync offers local branch cleanup, Space selects branches and Enter opens a confirmation. Esc keeps the branches.
 
-![Select a repository, read the numbered effects of a sync, then compare archive files side by side.](assets/engramma-app.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-app.png">
+  <img loading="lazy" src="assets/engramma-app.gif" alt="Select a repository, read the numbered effects of a sync, then compare archive files side by side.">
+</picture>
 
 | What you want to do | Direct command |
 |---|---|
@@ -141,7 +147,7 @@ Each finding explains the problem and how to solve it:
 
 - **Sync solves this.** The **Sync** command handles it: new commits to receive, a missing clone, link, note or Git exclusion.
 - **It needs a decision.** For a checkout that points to another address, **Use registered address** corrects it after verifying that both addresses hold the same project.
-- **The same file has two versions.** **Choose version** shows the archive and the computer version side by side and keeps the one you pick. Both are saved first.
+- **The same file has two versions.** **Choose version** shows the archive and the computer version side by side and keeps the one you pick. Both are backed up first. If either file changes while you compare them, reopen the comparison before choosing.
 - **It needs a change from you.** The details show the command or the file to edit.
 - **Work that exists only here.** Uncommitted files and local branches stay as they are until you save or push them.
 
@@ -163,4 +169,4 @@ Open **Search & notes → Add note** and choose a workspace or one repository. E
 
 ## Help
 
-Open **Help** to filter offline topics by command or keyword. Press `/` within a topic to find text on that page. Press `?` in a work screen for its help topic or key shortcuts. From the CLI, use `eng help <command>` for syntax and examples. [Command reference](commands.md)
+Open **Help** and press `/` to filter the list by command name. Select a command to read its description, syntax and example. Esc clears the filter. Press `?` in a work screen for its help topic or key shortcuts. From the CLI, use `eng help <command>` for syntax and examples. [Command reference](commands.md)

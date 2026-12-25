@@ -99,8 +99,9 @@ pub(crate) fn show(name: &str) -> Result<()> {
         .iter()
         .find(|(s, _)| s.split(' ').next() == Some(name))
         .ok_or_else(|| Error::usage("", format!("Unknown command: {name}")))?;
+    println!("{}", description(name));
     println!(
-        "Usage: eng {syntax}\nExample: {example}\n\nCommon options: --plain, --non-interactive, --version. General help: eng --help"
+        "\nUsage: eng {syntax}\nExample: {example}\n\nCommon options: --plain, --color auto|always|never, --non-interactive, --version.\nGeneral help: eng --help"
     );
     if name == "sync" {
         println!(
@@ -189,13 +190,32 @@ fn topic(command: &str) -> InspectEntry {
         .iter()
         .find(|(syntax, _)| syntax.split(' ').next() == Some(command))
         .expect("known help command");
-    let description = match command {
-        "app" => "Open the terminal app. Use eng without arguments for a local check in the shell.",
+    InspectEntry {
+        label: format!("eng {command}"),
+        title: format!("eng {command}"),
+        tone: Style::text,
+        attention: false,
+        lines: vec![
+            (Style::text, description(command).into()),
+            (Style::text, String::new()),
+            (Style::text, format!("Usage: eng {syntax}")),
+            (Style::text, format!("Example: {example}")),
+            (Style::dim, format!("Online reference: {GUIDE}commands/")),
+        ],
+        children: Vec::new(),
+    }
+}
+
+fn description(command: &str) -> &'static str {
+    match command {
+        "app" => {
+            "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive or f to refresh it. Press Esc twice on the dashboard to quit."
+        }
         "sync" => {
-            "Contact the remotes, show the plan and ask before applying it: receive the archive, update the checkouts, link their context, save and send the archive. Use --yes to apply without asking. Without a terminal the plan is only shown."
+            "Review the plan before receiving the archive, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Workspace previews fetch Git references unless you add --local. Without a terminal, use --yes or --non-interactive to apply."
         }
         "check" => {
-            "Compare this computer, a workspace or a repository with the archive and the remotes. It fetches references only: branches and files stay as they are. Add --local to skip the remotes. Findings say whether sync solves them or you have to."
+            "Compare this computer, a workspace or a repository with the archive and the remotes. Fetching updates Git references and leaves working files alone. Use --local to skip the remotes or --browse to inspect findings in a terminal."
         }
         "log" => {
             "Read a past run. Use browse --ids to list run IDs, or open a run by ID and add --verbose for its details."
@@ -217,10 +237,10 @@ fn topic(command: &str) -> InspectEntry {
             "Register a Git repository inside an existing workspace. Sync downloads its checkout."
         }
         "setup" => {
-            "Connect or create an archive and choose agents, memory and integrations for this computer. In a terminal it asks one question at a time, starting from your current choices. With options it shows the plan and asks before applying it. Use --yes to apply without asking."
+            "Connect or create an archive and choose agents, memory and integrations for this computer. In a terminal it asks one question at a time, starting from your current choices. With options it shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
         }
         "detach" => {
-            "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes to apply without asking."
+            "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
         }
         "tools" => {
             "List the tools that the archive requires, installed or missing. Add install to get the missing ones through mise."
@@ -250,23 +270,9 @@ fn topic(command: &str) -> InspectEntry {
             "List the files that have one version in the archive and another on this computer. In a terminal, compare them and choose one. Both versions are saved first."
         }
         "status" => {
-            "Show the archive and checkout status according to the last known local and remote references."
+            "Show archive and checkout status using the last known Git references. Use --browse for project details or eng check to contact the remotes."
         }
         "session-start" => "Run the configured action for the Claude Code session-start hook.",
         _ => "",
-    };
-    InspectEntry {
-        label: format!("eng {command}"),
-        title: format!("eng {command}"),
-        tone: Style::text,
-        attention: false,
-        lines: vec![
-            (Style::text, description.into()),
-            (Style::text, String::new()),
-            (Style::text, format!("Usage: eng {syntax}")),
-            (Style::text, format!("Example: {example}")),
-            (Style::dim, format!("Online reference: {GUIDE}commands/")),
-        ],
-        children: Vec::new(),
     }
 }

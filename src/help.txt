@@ -12,7 +12,8 @@ Daily commands
                            Use --select to choose a workspace or repository.
   sync [ws | global]       show the plan, ask, then receive the archive, update repos,
                            link workspace context and send the archive.
-                           Use --yes to apply without asking.
+                           Use --yes to apply without asking. A workspace preview
+                           fetches references unless you add --local.
                            Use sync global to apply this computer's configuration.
   save <ws | global>       save and push archive changes without updating repos
                            Use save --push-only to retry the current archive branch.
@@ -58,7 +59,7 @@ Options
   --data-dir <dir>     before the command: use another archive for this run only
   -h, --help           general help or help for a single command
   --version            program version, without reading the archive
-  --local              with check or sync --dry-run: do not contact the remotes
+  --local              skip remote access for check or workspace sync --dry-run
   -y, --yes            with sync, setup and detach: apply the plan without asking
   --browse             explicitly open check, status or workspace sync --dry-run details
   --select             with check or sync: choose a workspace or repository
@@ -67,7 +68,7 @@ Options
   --session-start <mode>  with setup: Claude Code hook, manual, off, check or update
   --integrations <list>   with setup: integrations of the archive active on this
                        computer (comma-separated), all or none
-  --plain              static output without colours
+  --plain              static output without colors
   --color <when>       auto, always or never (default: color in eng config)
   --require-push       with save: report success only after Git confirms the push
   --json               with check, status, list, search, diff, sync, receive, save

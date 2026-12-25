@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
 
 <figure class="eng-window">
   <div class="eng-window__bar"><span></span><span></span><span></span><b>studio · switching computers</b></div>
-  <video id="terminal-demo" controls playsinline preload="none" poster="assets/engramma-demo.png" width="1080" height="400" aria-label="Preview a note, retry a rejected push, and compare the project with its remote">
+  <video id="terminal-demo" controls playsinline preload="none" poster="assets/engramma-demo.png" width="1080" height="460" aria-label="Preview a note, retry a rejected push, and inspect the last known remote state">
     <source src="assets/engramma-demo.mp4" type="video/mp4">
     <a href="assets/engramma-demo.mp4">Watch the terminal demo</a>
   </video>
@@ -45,7 +45,7 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
     <a href="assets/engramma-demo.mp4#t=0">Preview a note</a>
     <a href="assets/engramma-demo.mp4#t=4">Push rejected</a>
     <a href="assets/engramma-demo.mp4#t=8">Retry delivery</a>
-    <a href="assets/engramma-demo.mp4#t=12">Check before leaving</a>
+    <a href="assets/engramma-demo.mp4#t=12">Local status</a>
   </figcaption>
 </figure>
 
@@ -54,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
 <div markdown="1">
 <p class="eng-eyebrow">Preview</p>
 
-**See it before it happens.** `eng sync` shows its plan and asks before applying it. Run setup with `--dry-run` for a preview. Use `eng diff studio` to see which archive files would move.
+**Review a sync.** In [the terminal app](terminal-app.md), select a repository and press `s`. In the shell, run `eng sync studio --dry-run`. Add `--local` to preview offline.
 </div>
 
 <div markdown="1">
@@ -72,7 +72,7 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
 <div markdown="1">
 <p class="eng-eyebrow">Safe</p>
 
-**Before switching computers**, use `eng status --browse` to inspect local branches and commits. Retry pending archive pushes with `eng save studio`.
+**Before switching computers**, run `eng check` to compare with the remotes. Retry a failed archive push with `eng save --push-only` to leave newer edits untouched.
 </div>
 
 </div>

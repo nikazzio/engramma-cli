@@ -18,7 +18,17 @@ The installer verifies the release and starts the guided setup. Create a private
 
 ## Use Engramma
 
-Run `eng` for a quick local check, `eng check` to compare with the remotes, or `eng app` for the dashboard. Select a workspace or repository and press Tab for its commands, or use the shortcuts: `s` to sync, `c` to check, `a` to review the archive and `f` to refresh its remote state. In the app, saving commits on this computer and sending pushes to the archive remote. Inside a managed checkout the dashboard selects the repository. Press Esc twice to quit.
+Run `eng` for a quick local check or `eng check` to compare with the remotes. Open `eng app` to explore a workspace. Inside a registered checkout the dashboard selects that repository.
+
+| Key | On the dashboard |
+|---|---|
+| `s` | Preview a sync. Choose **Apply sync** to proceed. |
+| `c` | Check the selected target and see what sync can fix. |
+| `a` | Review archive changes, save a local commit or send saved commits. |
+| `f` | Refresh the archive’s remote state. |
+| `?` | Open offline help. |
+
+Press Tab to reach the command bar. Press Esc twice on the dashboard to quit.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">
@@ -34,10 +44,12 @@ eng sync studio                      # Show the plan, ask, then update and send
 eng log browse                       # Read earlier runs
 ```
 
+**Running a script?** Use `eng sync studio --dry-run --json` for a plan. Add `--local` for an offline preview. To apply, run `eng sync studio --yes --json`. The `--non-interactive` option also approves sync, setup and detach.
+
 | Task | Where to start |
 |---|---|
 | See what is on this computer and what is pending | `eng list` and `eng status` |
-| Find and send personal context | `eng search`, `eng note` and `eng save` |
+| Find, record and send notes | `eng search`, `eng note` and `eng save` |
 | Use Engramma with Claude Code, Codex or GitHub Copilot CLI | [Agent setup](docs/agents.md) and [optional MCP plugin](docs/agent-plugin.md) |
 | Configure the computer or diagnose a problem | [Configuration](docs/configuration.md) and [troubleshooting](docs/troubleshooting.md) |
 

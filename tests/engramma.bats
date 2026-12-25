@@ -592,6 +592,9 @@ complete_eng_zsh() {
 	[[ "$output" == *"Usage: eng app"*"Example: eng app sync"* ]]
 	run "$SYNC" check --help
 	[[ "$output" == *"--browse"* ]]
+	[[ "$output" == *"Fetching updates Git references"* ]]
+	run "$SYNC" help sync
+	[[ "$output" == *"--dry-run"*"--local"*"--yes or --non-interactive"* ]]
 	run "$SYNC" config --help
 	[[ "$output" == *"--all"* ]]
 

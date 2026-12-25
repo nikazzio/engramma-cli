@@ -22,7 +22,10 @@ First, `eng setup` shows three symbol samples. Pick the row your terminal displa
 
 At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The filter line shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
 
-![Filter agents by name during setup and use Space to select one.](assets/agent-picker.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/agent-picker.png">
+  <img loading="lazy" src="assets/agent-picker.gif" alt="Filter agents by name during setup and use Space to select one.">
+</picture>
 
 Setup first shows the Git identity the archive commits will use, or the two `git config --global` commands to set it.
 
@@ -59,7 +62,7 @@ eng sync studio --dry-run
 eng sync studio
 ```
 
-The first sync clones the repositories into the workspace directory and links their notes. Rules shared by the whole workspace go in `workspaces/studio/AGENTS.md` inside the archive.
+Review the plan and answer `y` to apply it. The first sync clones the repositories into the workspace directory and links their notes. Rules shared by the whole workspace go in `workspaces/studio/AGENTS.md` inside the archive.
 
 ## 4. Add a second computer
 
