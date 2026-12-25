@@ -99,6 +99,7 @@ fn row(label: &str, target: Target, kind: Kind, title: &str, lines: Vec<Line>) -
             title: title.into(),
             lines,
         }],
+        optional: Vec::new(),
         actions: Vec::new(),
         in_header: false,
         suggestion: None,
@@ -143,13 +144,34 @@ enum ScanJob {
         parents: Vec<usize>,
         list: List,
     },
+    /// Something already known that belongs to the sum of this computer.
+    Known(String),
 }
+
+/// Row that adds up every workspace and the shared settings.
+const EVERYTHING: usize = 1;
 
 fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
     let mut lines = vec![(Style::file as TextStyle, config::short(dir))];
     lines.extend(overview.summary(style));
     let mut item = row("Archive", Target::Archive, Kind::Archive, "Archive", lines);
     item.badges = overview.badges(style);
+    if overview.diverged() {
+        let both = overview.both_sides().len();
+        item.panes.push(Pane {
+            title: "Needs your decision".into(),
+            lines: vec![
+                (
+                    Style::warn,
+                    format!(
+                        "Both sides have new commits. {} changed on both.",
+                        plural(both, "file")
+                    ),
+                ),
+                (Style::text, "Sending is paused. Nothing is lost.".into()),
+            ],
+        });
+    }
     if overview.to_save() > 0 {
         let mut lines = overview
             .local
@@ -171,23 +193,7 @@ fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
             lines,
         });
     }
-    if overview.diverged() {
-        let both = overview.both_sides().len();
-        item.panes.push(Pane {
-            title: "Needs your decision".into(),
-            lines: vec![
-                (
-                    Style::warn,
-                    format!(
-                        "Both sides have new commits. {} changed on both.",
-                        plural(both, "file")
-                    ),
-                ),
-                (Style::text, "Sending is paused. Nothing is lost.".into()),
-            ],
-        });
-    }
-    item.panes.push(Pane {
+    item.optional.push(Pane {
         title: "Two separate steps".into(),
         lines: vec![
             (Style::text, "Save   commits files on this computer".into()),
@@ -217,6 +223,9 @@ fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
     }
     item.with_actions(actions, reason.map(|reason| (Action::Review, reason)))
 }
+
+/// Label and command of the runs that each row reports.
+const RUNS: [(&str, &str); 2] = [("Check", "check"), ("Sync", "sync")];
 
 fn notes_line(count: usize, style: &Style) -> Line {
     if count == 0 {
@@ -281,21 +290,36 @@ fn dashboard(
             },
             |overview| archive_row(dir, overview, style),
         ));
-        let present = catalog.iter().filter(|(_, w)| w.directory.is_dir()).count();
+        let runs = crate::log::LastRuns::read();
+        let present = catalog
+            .iter()
+            .filter(|(_, work)| work.directory.is_dir())
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>();
         let mut local = row(
             "Everything on this computer",
             Target::Local,
             Kind::Local,
             "Everything on this computer",
-            vec![
-                (
-                    Style::text,
-                    format!("{present} of {} workspaces on this computer", catalog.len()),
-                ),
-                (Style::dim, "Includes the shared settings.".into()),
-                (Style::dim, "Leaves out absent workspaces.".into()),
-            ],
+            vec![(
+                Style::dim,
+                "The shared settings and the workspaces present.".into(),
+            )],
         );
+        local.panes.push(Pane {
+            title: "Last runs".into(),
+            lines: RUNS
+                .map(|(label, command)| fact(label, runs.latest_line(command, &present, style)))
+                .into(),
+        });
+        local.optional.push(Pane {
+            title: "Run history".into(),
+            lines: vec![runs.history()],
+        });
+        jobs.extend(problems.iter().filter_map(|row| match &row.target {
+            Target::Problem(message) => Some(ScanJob::Known(message.clone())),
+            _ => None,
+        }));
         local = local.with_actions(
             vec![
                 Button::new("s", "Sync all", Action::Sync),
@@ -310,7 +334,6 @@ fn dashboard(
             }),
         );
         rows.push(local);
-        let runs = crate::log::LastRuns::read();
         for (name, work) in catalog {
             let parent = rows.len();
             let files = overview.map_or(&[][..], |overview| overview.area_files(name));
@@ -345,7 +368,7 @@ fn dashboard(
                 ),
                 notes_line(files.len(), style),
             ];
-            for (label, command) in [("Check", "check"), ("Sync", "sync")] {
+            for (label, command) in RUNS {
                 lines.push(fact(label, runs.line(command, name, None, style)));
             }
             let mut item = row(
@@ -379,12 +402,12 @@ fn dashboard(
             if present {
                 programs.push(ScanJob::Programs {
                     index: parent,
-                    parents: vec![1],
+                    parents: vec![EVERYTHING],
                     list: List::workspace(dir, name, &work.directory),
                 });
             }
             for (repo, state) in work.repos.iter().zip(states) {
-                if state == CheckoutState::Cloned {
+                if state != CheckoutState::Missing {
                     jobs.push(ScanJob::Checkout {
                         index: rows.len(),
                         parent,
@@ -404,24 +427,25 @@ fn dashboard(
         rows.extend(problems);
         programs.push(ScanJob::Programs {
             index: rows.len(),
-            parents: Vec::new(),
+            parents: vec![EVERYTHING],
             list: List::shared(dir),
         });
         jobs.append(&mut programs);
-        rows.push(
-            tool(
-                "Shared settings",
-                Target::Shared,
-                "Commands, agents, tools and the files linked from the shared configuration.",
-            )
-            .with_actions(
-                vec![
-                    Button::new("s", "Sync", Action::Sync),
-                    Button::new("c", "Check", Action::Check),
-                ],
-                None,
-            ),
+        let mut shared = tool(
+            "Shared settings",
+            Target::Shared,
+            "Commands, agents, tools and the files linked from the shared configuration.",
         );
+        shared.panes[0].lines.extend(
+            RUNS.map(|(label, command)| fact(label, runs.line(command, "shared", None, style))),
+        );
+        rows.push(shared.with_actions(
+            vec![
+                Button::new("s", "Sync", Action::Sync),
+                Button::new("c", "Check", Action::Check),
+            ],
+            None,
+        ));
     } else if !problems.is_empty() {
         rows.extend(problems);
     } else {
@@ -456,20 +480,12 @@ fn repository(
         Style::file as TextStyle,
         config::short(&work.directory.join(&repo.folder)),
     )];
-    match state {
-        // The background scan adds the local Git line.
-        CheckoutState::Cloned => {}
-        CheckoutState::Missing => lines.push(fact(
+    // For any other state the background scan adds this line, the badge and the advice.
+    if state == CheckoutState::Missing {
+        lines.push(fact(
             "Code",
             (Style::dim, format!("{} not cloned", style.absent())),
-        )),
-        CheckoutState::Attention => lines.push(fact(
-            "Code",
-            (
-                Style::warn,
-                format!("{} this path is not the checkout", style.warning_icon()),
-            ),
-        )),
+        ));
     }
     if let Some(branch) = &repo.branch {
         lines.push(fact(
@@ -497,7 +513,7 @@ fn repository(
     if !context.is_empty() {
         lines.push(fact("Context", (Style::text, context.join(" · "))));
     }
-    for (label, command) in [("Check", "check"), ("Sync", "sync")] {
+    for (label, command) in RUNS {
         lines.push(fact(
             label,
             runs.line(command, name, Some(&repo.folder), style),
@@ -512,22 +528,15 @@ fn repository(
     );
     let advice = match state {
         CheckoutState::Missing => Some((Action::Sync, "not cloned yet".into())),
-        CheckoutState::Attention => Some((Action::Check, "needs attention".into())),
-        CheckoutState::Cloned => (pending > 0).then(|| {
+        _ => (pending > 0).then(|| {
             (
                 Action::Review,
                 format!("{} to save", plural(pending, "file")),
             )
         }),
     };
-    match state {
-        CheckoutState::Cloned => {}
-        CheckoutState::Missing => {
-            item.badges = vec![(Style::dim, format!("{} Not cloned", style.absent()))];
-        }
-        CheckoutState::Attention => {
-            item.badges = vec![(Style::warn, format!("{} Check", style.warning_icon()))];
-        }
+    if state == CheckoutState::Missing {
+        item.badges = vec![(Style::dim, format!("{} Not cloned", style.absent()))];
     }
     item.with_actions(target_actions(), advice)
 }
@@ -701,6 +710,17 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
         let mut mise = None;
         for job in jobs {
             let (index, parent, path, url) = match job {
+                ScanJob::Known(message) => {
+                    let update = board::Update {
+                        index: EVERYTHING,
+                        lines: Vec::new(),
+                        ..unavailable(&message, &style)
+                    };
+                    if tx.send(update).is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 ScanJob::Checkout {
                     index,
                     parent,
@@ -741,8 +761,7 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                 _ => unavailable("not the expected checkout", &style),
             };
             update.index = index;
-            // Row 1 adds up every workspace.
-            update.parents = vec![parent, 1];
+            update.parents = vec![parent, EVERYTHING];
             if tx.send(update).is_err() {
                 break;
             }
@@ -756,7 +775,7 @@ fn missing_programs(
     missing: Option<Result<Vec<crate::programs::Program>>>,
     style: &Style,
 ) -> Option<board::Update> {
-    let (text, advice) = match missing? {
+    let (text, advice): (String, _) = match missing? {
         Ok(missing) if missing.is_empty() => return None,
         Ok(missing) => {
             let text = format!("{} to install", plural(missing.len(), "program"));
@@ -777,7 +796,7 @@ fn missing_programs(
         changed: 0,
         ahead: 0,
         behind: 0,
-        attention: true,
+        attention: Some(text),
         advice: Some(advice),
     })
 }
@@ -794,7 +813,7 @@ fn unavailable(message: &str, style: &Style) -> board::Update {
         changed: 0,
         ahead: 0,
         behind: 0,
-        attention: true,
+        attention: Some(message.into()),
     }
 }
 
@@ -824,6 +843,6 @@ fn checkout_summary(path: &Path, style: &Style) -> board::Update {
         changed,
         ahead,
         behind,
-        attention: false,
+        attention: None,
     }
 }

@@ -37,6 +37,7 @@ Run `eng` for a quick local check or `eng check` to compare with the remotes. Op
 | `c` | Check the selected target and see what sync can fix. |
 | `a` | Review archive changes, save a local commit or send saved commits. |
 | `f` | Refresh the archive’s remote state. |
+| `:` | List all commands and type to find one. |
 | `?` | Open offline help. |
 
 Press Tab to reach the command bar. Press Esc twice on the dashboard to quit.

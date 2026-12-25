@@ -61,6 +61,18 @@ enum Icons {
 }
 
 impl Style {
+    /// ASCII icons and no color, whatever the terminal of the tests.
+    #[cfg(test)]
+    pub(crate) fn test() -> Self {
+        Self {
+            enabled: false,
+            plain: true,
+            palette: Palette::Basic,
+            warning: "!",
+            icons: Icons::Ascii,
+        }
+    }
+
     pub(crate) fn new(config: &Config, plain: bool, flag: Option<&str>) -> Self {
         let tty = io::stdout().is_terminal();
         let term = variable("TERM").unwrap_or_else(|| "dumb".into());

@@ -1,12 +1,12 @@
 //! Dashboard: the tree on the left, facts on the right and the commands in the bar.
 use super::{
-    Button, Header, Key, Line, Terminal, button, fit,
+    Button, Header, Key, Line, SelectionState, Terminal, button, choose, fit,
     frame::{Areas, Body, Focus, bar, scroll, window},
     layout::{Pane, pane_rows, pane_widths, target_line},
     wait_for_key,
 };
 use crate::{Result, archive_overview::counters, report, style::Style};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::SystemTime};
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,7 +22,10 @@ pub(crate) struct Row<T> {
     pub label: String,
     pub location: Option<(String, Option<String>)>,
     pub badges: Vec<Line>,
+    /// Target and warnings first, then the state.
     pub panes: Vec<Pane>,
+    /// Sections after the others, each shown only when it fits without scrolling.
+    pub optional: Vec<Pane>,
     /// The tall header already shows the first panel.
     pub in_header: bool,
     pub actions: Vec<Button<Action>>,
@@ -32,6 +35,16 @@ pub(crate) struct Row<T> {
 }
 
 impl<T> Row<T> {
+    /// Target of the row in a sentence, empty for the whole computer.
+    fn place(&self) -> String {
+        match (&self.location, self.kind) {
+            (Some((name, Some(repo))), _) => format!("{name}/{repo}"),
+            (Some((name, None)), _) => name.clone(),
+            (None, Kind::Local) => String::new(),
+            (None, _) => self.label.to_lowercase(),
+        }
+    }
+
     pub fn mark_suggestion(&mut self) {
         for button in &mut self.actions {
             button.reason = self
@@ -83,7 +96,8 @@ pub(crate) struct Update {
     pub changed: usize,
     pub ahead: usize,
     pub behind: usize,
-    pub attention: bool,
+    /// Why the row needs attention.
+    pub attention: Option<String>,
     /// Suggested command for the row, when nothing else is suggested.
     pub advice: Option<(Action, String)>,
 }
@@ -95,19 +109,24 @@ struct Diagnostic {
     changed: usize,
     ahead: usize,
     behind: usize,
-    warnings: usize,
+    /// What needs attention in the row and in the rows it adds up.
+    warnings: Vec<String>,
     advice: Option<(Action, String)>,
 }
 
 impl Diagnostic {
-    fn apply(rows: &mut [Self], update: Update) {
+    fn apply(rows: &mut [Self], update: Update, place: &str) {
+        let warning = update.attention.map(|reason| match place {
+            "" => reason,
+            _ => format!("{place} · {reason}"),
+        });
         for index in update.parents.into_iter().chain([update.index]) {
             let row = &mut rows[index];
             row.scanned = true;
             row.changed += update.changed;
             row.ahead += update.ahead;
             row.behind += update.behind;
-            row.warnings += usize::from(update.attention);
+            row.warnings.extend(warning.clone());
         }
         let row = &mut rows[update.index];
         row.lines = update.lines;
@@ -116,14 +135,14 @@ impl Diagnostic {
 
     fn badges(&self, kind: Kind, style: &Style) -> Vec<Line> {
         let mut badges = counters(self.changed, self.ahead, self.behind, style);
-        if self.warnings > 0 {
+        if !self.warnings.is_empty() {
             let icon = style.warning_icon();
             badges.push((
                 Style::warn,
                 if kind == Kind::Repository {
                     format!("{icon} Check")
                 } else {
-                    format!("{icon}{}", self.warnings)
+                    format!("{icon}{}", self.warnings.len())
                 },
             ));
         }
@@ -136,7 +155,7 @@ impl Diagnostic {
     fn suggestion(&self, kind: Kind) -> Option<(Action, String)> {
         if kind != Kind::Repository {
             self.advice.clone()
-        } else if self.warnings > 0 {
+        } else if !self.warnings.is_empty() {
             Some((Action::Check, "needs attention".into()))
         } else {
             (self.behind > 0).then(|| {
@@ -160,6 +179,61 @@ pub(crate) enum Action {
     NewWorkspace,
     AddRepository,
     Help,
+}
+
+/// The commands of the selected row, then those of the whole app, each with the row
+/// that runs it. They come from the same buttons and rows as the screen.
+fn all_commands<T>(rows: &[Row<T>], selected: Option<usize>) -> Vec<(String, Action, usize)> {
+    let whole =
+        (0..rows.len()).filter(|&index| Some(index) != selected && rows[index].location.is_none());
+    let mut commands = Vec::new();
+    for index in selected.into_iter().chain(whole) {
+        let row = &rows[index];
+        if row.actions.is_empty() {
+            commands.push((row.label.clone(), Action::Open, index));
+        }
+        let place = row.place();
+        commands.extend(row.actions.iter().map(|button| {
+            let label = &button.label;
+            let label = match button.action {
+                _ if place.is_empty() => label.clone(),
+                Action::Sync | Action::Check => format!("{label} {place}"),
+                _ => format!("{label} · {place}"),
+            };
+            (label, button.action, index)
+        }));
+    }
+    commands.push((
+        "Scan local checkouts again".into(),
+        Action::Rescan,
+        selected.unwrap_or_default(),
+    ));
+    commands
+}
+
+/// What the local scan found, with its age. An unfinished scan is not a clean one.
+fn attention(warnings: &[String], scanned: Option<SystemTime>, style: &Style) -> Pane {
+    let title = match scanned {
+        Some(time) => format!("Needs attention · scanned {}", crate::status::age(time)),
+        None => "Needs attention · scan running".into(),
+    };
+    let lines = match (warnings, scanned) {
+        ([], None) => vec![(Style::dim as super::TextStyle, "not known yet".into())],
+        ([], Some(_)) => vec![(
+            Style::ok as super::TextStyle,
+            format!("{} nothing found on this computer", style.ok_icon()),
+        )],
+        _ => warnings
+            .iter()
+            .map(|warning| {
+                (
+                    Style::warn as super::TextStyle,
+                    format!("{} {warning}", style.warning_icon()),
+                )
+            })
+            .collect(),
+    };
+    Pane { title, lines }
 }
 
 fn legend(style: &Style) -> String {
@@ -218,6 +292,7 @@ pub(crate) fn select<'a, T>(
     let title = header.title.clone();
     let mut diagnostics: Vec<_> = items.iter().map(|_| Diagnostic::default()).collect();
     let mut scanning = true;
+    let mut scanned = None;
     let mut quitting = false;
     let mut focus = Focus::List;
     let mut offset = 0usize;
@@ -228,7 +303,7 @@ pub(crate) fn select<'a, T>(
             match scan.try_recv() {
                 Ok(update) => {
                     let index = update.index;
-                    Diagnostic::apply(&mut diagnostics, update);
+                    Diagnostic::apply(&mut diagnostics, update, &items[index].place());
                     let row = &mut items[index];
                     // What the archive says about a workspace comes before its programs.
                     let open = row.kind == Kind::Repository || row.suggestion.is_none();
@@ -238,7 +313,10 @@ pub(crate) fn select<'a, T>(
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => scanning = false,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    scanning = false;
+                    scanned = Some(SystemTime::now());
+                }
             }
         }
         let widths = pane_widths(columns);
@@ -384,6 +462,11 @@ pub(crate) fn select<'a, T>(
             if row.in_header && header.tall(height, columns) {
                 panes.remove(0);
             }
+            if row.kind == Kind::Local {
+                panes.insert(1, attention(&diagnostics[index].warnings, scanned, style));
+            }
+            let required = panes.len();
+            panes.extend(row.optional.iter().cloned());
             if let Some(first) = panes.first_mut() {
                 if !diagnostics[index].lines.is_empty() {
                     first
@@ -393,6 +476,10 @@ pub(crate) fn select<'a, T>(
                 title = Some(std::mem::take(&mut first.title));
             }
             body = pane_rows(&panes, right, style);
+            while panes.len() > required && body.len() >= page {
+                panes.pop();
+                body = pane_rows(&panes, right, style);
+            }
         }
         let areas = Areas {
             detail: selected.is_some() && (!split || body.len() >= page),
@@ -424,10 +511,10 @@ pub(crate) fn select<'a, T>(
         } else if state.filter.is_some() {
             format!("{} · Esc Clear filter", areas.hint(focus))
         } else if areas.actions == 0 {
-            "Enter Open · / Find · ? Help · Esc Quit".into()
+            "Enter Open · / Find · ? Help · Esc Quit · : All commands".into()
         } else {
             format!(
-                "↑↓ Move · {} · Esc Quit · ←→ Tree · / Find · f Refresh · r Rescan · ? Help · n New workspace",
+                "↑↓ Move · {} · Esc Quit · : All commands · ←→ Tree · / Find · f Refresh · r Rescan · ? Help · n New workspace",
                 areas.hint(focus)
             )
         };
@@ -456,6 +543,28 @@ pub(crate) fn select<'a, T>(
                 return Ok(None);
             }
             quitting = false;
+            continue;
+        }
+        let typing = focus == Focus::List && state.filter.is_some();
+        if matches!(key, Key::Text(':')) && !typing {
+            let commands = all_commands(items, selected.map(|(index, _)| index));
+            let labels = commands
+                .iter()
+                .map(|(label, ..)| label.clone())
+                .collect::<Vec<_>>();
+            let chosen = choose::show(
+                &mut terminal,
+                ("All commands", ""),
+                &labels,
+                None,
+                &mut SelectionState::typing(),
+                style,
+            )?;
+            if let Some(chosen) = chosen {
+                let (_, action, index) = commands[chosen];
+                break (action, index);
+            }
+            previous.clear();
             continue;
         }
         if let (Focus::Actions(action), Key::Enter, Some((index, row))) = (focus, &key, selected) {
@@ -594,4 +703,115 @@ pub(crate) fn count_line(changed: usize, ahead: usize, behind: usize, style: &St
         line.push_str(&format!(" · {} {behind} to receive", style.behind()));
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(kind: Kind, label: &str, actions: Vec<Button<Action>>) -> Row<()> {
+        Row {
+            label: label.into(),
+            location: None,
+            badges: Vec::new(),
+            panes: Vec::new(),
+            optional: Vec::new(),
+            in_header: false,
+            actions,
+            suggestion: None,
+            target: (),
+            kind,
+        }
+    }
+
+    fn rows() -> Vec<Row<()>> {
+        let button = |key, label, action| Button::new(key, label, action);
+        let mut repo = row(
+            Kind::Repository,
+            "alpha",
+            vec![
+                button("s", "Sync", Action::Sync),
+                button("a", "Review archive", Action::Review),
+            ],
+        );
+        repo.location = Some(("demo".into(), Some("alpha".into())));
+        vec![
+            row(
+                Kind::Archive,
+                "Archive",
+                vec![button("f", "Refresh state", Action::Refresh)],
+            ),
+            row(
+                Kind::Local,
+                "Everything on this computer",
+                vec![button("s", "Sync all", Action::Sync)],
+            ),
+            repo,
+            row(
+                Kind::Tool,
+                "Shared settings",
+                vec![button("c", "Check", Action::Check)],
+            ),
+            row(Kind::Tool, "Logs", Vec::new()),
+        ]
+    }
+
+    #[test]
+    fn the_command_list_starts_from_the_selected_row_and_names_every_target() {
+        let labels = |selected| {
+            all_commands(&rows(), selected)
+                .into_iter()
+                .map(|(label, _, index)| (label, index))
+                .collect::<Vec<_>>()
+        };
+        let whole = [
+            ("Refresh state · archive", 0),
+            ("Sync all", 1),
+            ("Check shared settings", 3),
+            ("Logs", 4),
+        ]
+        .map(|(label, index)| (label.to_owned(), index));
+        let scan = |index| ("Scan local checkouts again".to_owned(), index);
+        let mut expected = vec![
+            ("Sync demo/alpha".to_owned(), 2),
+            ("Review archive · demo/alpha".to_owned(), 2),
+        ];
+        expected.extend(whole.clone());
+        expected.push(scan(2));
+        assert_eq!(labels(Some(2)), expected);
+        // Without a selected row, or on a row of the whole app, nothing is repeated.
+        let mut expected = whole.to_vec();
+        expected.push(scan(0));
+        assert_eq!(labels(None), expected);
+        assert_eq!(labels(Some(0)), expected);
+    }
+
+    #[test]
+    fn warnings_add_up_with_their_place_and_an_unfinished_scan_is_not_clean() {
+        let style = Style::test();
+        let mut diagnostics = [Diagnostic::default(), Diagnostic::default()];
+        let update = |index, parents| Update {
+            index,
+            parents,
+            lines: Vec::new(),
+            changed: 0,
+            ahead: 0,
+            behind: 0,
+            attention: Some("not the expected checkout".into()),
+            advice: None,
+        };
+        Diagnostic::apply(&mut diagnostics, update(1, vec![0]), "demo/alpha");
+        Diagnostic::apply(&mut diagnostics, update(0, Vec::new()), "");
+        assert_eq!(
+            diagnostics[0].warnings,
+            [
+                "demo/alpha · not the expected checkout",
+                "not the expected checkout"
+            ]
+        );
+        assert_eq!(diagnostics[1].warnings.len(), 1);
+        let text = |scanned| attention(&[], scanned, &style).lines.remove(0).1;
+        assert_eq!(text(None), "not known yet");
+        assert!(text(Some(SystemTime::now())).contains("nothing found"));
+    }
 }
