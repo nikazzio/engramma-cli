@@ -1,7 +1,7 @@
 use crate::{
     Error, Result, archive,
     config::{self, Config, Workspace},
-    picker::{ScopeMenu, SelectionState},
+    picker::{Chooser, SelectionState},
     style::Style,
 };
 use std::{fs, path::Path};
@@ -81,7 +81,7 @@ fn choose(
         return Err(Error::fail(format!("Unknown workspace: '{name}'")));
     }
     let paths = config::workspace_paths()?;
-    let mut menu = ScopeMenu::open()?;
+    let mut menu = Chooser::open()?;
     loop {
         let name = match workspace {
             Some(name) => name,
@@ -106,8 +106,7 @@ fn choose(
                         }
                     })
                     .collect::<Vec<_>>();
-                let Some(index) =
-                    menu.select_with_state(title, &labels, &mut position.workspace, style)?
+                let Some(index) = menu.one(title, "", &labels, &mut position.workspace, style)?
                 else {
                     return Ok(None);
                 };
@@ -121,16 +120,14 @@ fn choose(
         } else {
             "Not on this computer"
         };
-        let labels = std::iter::once(format!("Entire workspace · {name} · {scope}"))
+        let labels = std::iter::once(format!("Entire workspace · {name}"))
             .chain(work.repos.iter().map(|repo| {
                 let status = repo_status(&work, repo).label();
                 format!("Repository · {} · {status}", repo.folder)
             }))
             .collect::<Vec<_>>();
         let heading = format!("{title} › {name}");
-        if let Some(index) =
-            menu.select_with_state(&heading, &labels, &mut position.target, style)?
-        {
+        if let Some(index) = menu.one(&heading, scope, &labels, &mut position.target, style)? {
             let repo = index
                 .checked_sub(1)
                 .map(|index| work.repos[index].folder.clone());

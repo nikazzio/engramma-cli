@@ -39,7 +39,7 @@ Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to o
 | `eng config edit`, `eng config path` | Open the settings file in the editor and check it, or print where it is. |
 | `eng status` | Summarize archive changes, workspace and repo counts, and the last fetch. Suggest commands when action is needed. |
 | `eng status -v`, `eng status --verbose` | Compare the archive and each local project with the last known remote state. List uncommitted changes, stashes and unsent branches. Reads local state only. |
-| `eng status --browse` | Open project details in a terminal. Type to filter projects, use arrows and Enter to inspect branches, local changes and the latest 20 commits absent from known remote branches. Home/End jump to the first/last match, Page Up/Down move a page, Ctrl-U clears the filter and Esc closes the picker. |
+| `eng status --browse` | Open project details in a terminal. Press `/` to filter projects, use arrows and Enter to inspect branches, local changes and the latest 20 commits absent from known remote branches. Home/End jump to the first/last match, Page Up/Down move a page and Esc clears the filter or closes the list. |
 | `eng status --short` | Print one line for a status line or prompt: archive files to save and commits to push, nothing when everything is sent. See [Status line](multi-computer.md#status-line). |
 
 Check reports uncommitted files, stashes, and work that appears local according to the available Git references.
@@ -165,7 +165,7 @@ Workspace names cannot match a command or the reserved targets `global` and `all
 
 Run `eng check studio` for the outcome and the workspaces and repositories inspected. The summary groups repeated diagnostics and shows the next step beside the message. Use `eng check studio -v` for successful checks, individual locations and their next steps.
 
-Run `eng check studio --browse` in an interactive terminal to scan and review diagnostics in one screen. Progress and results use the same space below the scope and counts. Use Up and Down to move, then Right or Enter to open a workspace or repository. Type to filter by name, problem or status. Tab focuses on items that need attention. Details show the path, checkout state and next step when available. Add `-v` to see checks that passed. Left or Esc returns to the previous level, and Esc at the top closes the report. The compact result stays in the terminal history. Use `--plain`, `--non-interactive` or redirected output for a text report, and `--json` for structured output. `--browse` explicitly enables the terminal report.
+Run `eng check studio --browse` in an interactive terminal to scan and review diagnostics in one screen. Progress and results use the same space below the scope and counts. The list has one row for each workspace and repository, with the ones that need attention first. Use Up and Down to move and `/` to filter by name or status. Press `!` to see only what needs attention. The details show the path, checkout state and next step when available. Press Tab to scroll them. Add `-v` to see checks that passed. Left or Esc closes the report. The compact result stays in the terminal history. Use `--plain`, `--non-interactive` or redirected output for a text report, and `--json` for structured output. `--browse` explicitly enables the terminal report.
 
 ### Follow a sync
 

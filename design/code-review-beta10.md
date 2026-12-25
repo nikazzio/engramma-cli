@@ -10,12 +10,12 @@ Scope — local Rust tree, with a closer reading of dashboard navigation, Check,
 ## Changes since `3afa283`
 
 - **Check.** Argument parsing, inspection, action selection and reporting live in `src/check/`. The coordinator retains the interactive loop. `AuditScope` distinguishes a workspace named `archive` from the archive itself. Diagnostic disclosure rules keep private installation instructions out of JSON runs, including their standard error.
-- **Sync.** The coordinator keeps the archive lock, validates the selection again after receiving changes and releases the lock before presenting results. Preflight, workspace inspection, checkout work, delivery and output have separate modules. Preview and application share the same session settings.
+- **Sync.** The coordinator keeps the archive lock, validates the selection again after receiving changes and releases the lock before presenting results. Preflight, workspace batches, checkout work, delivery, and the plan or results after the lock is released have separate modules. Preview and application share the same session settings.
 - **Terminal.** Shared frame drawing lives in `src/picker/frame.rs`. Archive review rendering lives in `src/review/screen.rs`. The inspection menu had no callers supplying actions, so its unused confirmation path was removed. Plan approval and finding actions retain their own confirmations.
+- **Findings.** `Status` types the severity of every finding. JSON and logs keep the same spelling. The shell and app reports of a check share one screen.
+- **Choices.** `src/picker/choose.rs` handles every list to pick from, with the rows, filter and keys of the other screens. Notes and branch cleanup confirm through the shared plan screen.
 - **CLI.** Dispatch and offline help match the same command enum. The inventory also reserves command names and the historical `resolve` alias when creating a workspace.
 
 ## Remaining work
 
-1. Extract the remaining preview and completion branches in `Session::sync` one at a time. Exercise cancellation, rejected pushes and changed destinations after each extraction. Keep the lock lifetime visible in the coordinator.
-2. Replace internal string comparisons for finding severity with a typed value. Preserve the existing JSON spelling and exit codes with fixture tests.
-3. Move the remaining `menu_with_state` callers to shared list controls after covering multi-selection, scrolling, cancellation and terminal restoration. Keep the setup wizard and detach workflow in separate changes.
+Simplify the setup wizard and reorganize detach and uninstall in a separate pull request. Both write or remove local files, so cover cancellation, partial failure and retry before moving code.

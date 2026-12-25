@@ -47,6 +47,15 @@ pub(crate) fn open<A: Copy>(
     show(&mut Terminal::open(true)?, report, cursor, style)
 }
 
+/// Opens the topic of a screen above it, in the same terminal.
+pub(super) fn help(terminal: &mut Terminal, title: &str, style: &Style) -> Result<()> {
+    if title != "Help" {
+        let (report, mut cursor) = crate::help::topic_report(title, style);
+        show(terminal, &report, &mut cursor, style)?;
+    }
+    Ok(())
+}
+
 pub(super) fn show<A: Copy>(
     terminal: &mut Terminal,
     report: &Report<'_, A>,
@@ -233,7 +242,10 @@ pub(super) fn show<A: Copy>(
         } else if hint {
             "Enter runs a command from the bar. Press Tab to reach it.".into()
         } else if filter.is_some() && focus == Focus::List {
-            format!("{} · Esc Clear filter", areas.hint(focus))
+            match areas.hint(focus) {
+                "" => "Esc Clear filter".into(),
+                hint => format!("{hint} · Esc Clear filter"),
+            }
         } else if focus == Focus::List {
             let attention = if can_filter {
                 " · ! Attention only"
@@ -325,7 +337,7 @@ pub(super) fn show<A: Copy>(
         match key {
             Key::Left | Key::Cancel => return Ok(None),
             Key::Enter => hint = !buttons.is_empty(),
-            Key::Help => crate::help::open(report.title, style)?,
+            Key::Help => help(terminal, report.title, style)?,
             Key::Up => cursor = cursor.saturating_sub(1),
             Key::Down => cursor += 1,
             Key::PageUp => cursor = cursor.saturating_sub(page),

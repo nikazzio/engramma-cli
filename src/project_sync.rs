@@ -330,7 +330,7 @@ fn preview_and_apply(
                 if let Some((workspace, repo)) = name.split_once('/')
                     && let Some(line) = crate::repair::app(archive, workspace, repo, config, style)?
                 {
-                    crate::picker::plan::acknowledge("Repair origin", line, style)?;
+                    crate::picker::plan::acknowledge("Repair origin", vec![line], style)?;
                 }
                 continue;
             }

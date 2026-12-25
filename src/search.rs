@@ -20,8 +20,9 @@ pub(crate) fn app(explicit: Option<&str>, style: &Style) -> Result<()> {
         .chain(names.iter().map(|name| format!("Workspace · {name}")))
         .collect::<Vec<_>>();
     let mut location = picker::SelectionState::default();
-    while let Some(index) = picker::select_saved(
+    while let Some(index) = picker::choose(
         "Search › Choose where to look",
+        "",
         &workspaces,
         &mut location,
         style,
@@ -29,10 +30,9 @@ pub(crate) fn app(explicit: Option<&str>, style: &Style) -> Result<()> {
         let workspace = index.checked_sub(1).map(|index| names[index].as_str());
         let labels = ["All context", "Instructions", "Notes", "Memory"].map(str::to_owned);
         let mut category = picker::SelectionState::default();
-        while let Some(index) = picker::select_overview(
+        while let Some(index) = picker::choose(
             "Search › Choose what to look for",
             &workspaces[index],
-            "Choose a source for the search",
             &labels,
             &mut category,
             style,

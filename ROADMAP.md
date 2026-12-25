@@ -70,10 +70,10 @@ The [beta.10 candidate](https://github.com/nikazzio/engramma-cli/pull/83) puts d
 
 Track the [code review](design/code-review-beta10.md) in [#85](https://github.com/nikazzio/engramma-cli/issues/85). Deliver each change separately with focused tests. Preserve CLI and JSON contracts, archive locks, selection checks and cancellation.
 
-- [ ] Separate Sync execution from result presentation.
-- [ ] Separate Check diagnostics and action eligibility from report rendering.
-- [ ] Identify report sections with types instead of their names, such as the archive and computer sections of a check.
-- [ ] Move the remaining pickers, such as search scope and note target, to the shared screen structure.
+- [x] Separate Sync execution from result presentation.
+- [x] Separate Check diagnostics and action eligibility from report rendering.
+- [x] Identify report sections with types instead of their names, such as the archive and computer sections of a check.
+- [x] Move the remaining pickers, such as search scope and note target, to the shared screen structure.
 
 ### Beta.11 — TOML, settings and dashboard
 

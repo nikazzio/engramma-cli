@@ -166,8 +166,13 @@ pub(crate) fn apply(
                 .iter()
                 .map(|branch| branch.shown.clone())
                 .collect::<Vec<_>>();
-            let chosen =
-                crate::picker::multi(&format!("Local branches › {repo}"), &labels, &[], style)?;
+            let chosen = crate::picker::choose_many(
+                &format!("Local branches › {repo}"),
+                "Finished branches, their commits are on the remote",
+                &labels,
+                &[],
+                style,
+            )?;
             if let Some(indices) = chosen
                 && !indices.is_empty()
             {
@@ -175,19 +180,24 @@ pub(crate) fn apply(
                     .iter()
                     .map(|index| branches[*index])
                     .collect::<Vec<_>>();
-                let choices = [
-                    "Keep local branches".into(),
-                    "Delete selected local branches".into(),
-                ];
-                if crate::picker::select_overview(
+                let effects = [crate::picker::Pane {
+                    title: format!("Delete from {repo} on this computer"),
+                    lines: targets
+                        .iter()
+                        .map(|branch| {
+                            (
+                                crate::style::Style::text as crate::picker::TextStyle,
+                                branch.shown.clone(),
+                            )
+                        })
+                        .collect(),
+                }];
+                if crate::picker::plan::confirm(
                     "Confirm branch cleanup",
-                    repo,
-                    &names(&targets),
-                    &choices,
-                    &mut crate::picker::SelectionState::default(),
+                    &effects,
+                    "Delete local branches",
                     style,
-                )? == Some(1)
-                {
+                )? {
                     selected.extend(targets);
                 }
             }

@@ -1,10 +1,5 @@
 mod dashboard;
-use crate::{
-    Error, Result,
-    config::Config,
-    picker::{self, InspectEntry, InspectView},
-    style::Style,
-};
+use crate::{Error, Result, config::Config, picker, style::Style};
 
 // The menu and direct shortcuts share the same actions and navigation.
 const TOOLS: &[(&str, &str)] = &[
@@ -54,7 +49,7 @@ fn open(
         "context" => {
             let choices = ["Search".into(), "Add note".into()];
             let mut state = picker::SelectionState::default();
-            while let Some(index) = picker::select_saved(label, &choices, &mut state, &style)? {
+            while let Some(index) = picker::choose(label, "", &choices, &mut state, &style)? {
                 if index == 0 {
                     crate::search::app(explicit, &style)?;
                 } else {
@@ -71,22 +66,6 @@ fn open(
 }
 
 fn report(title: &str, text: &str, tone: picker::TextStyle, style: &Style) -> Result<()> {
-    let entry = InspectEntry {
-        title: title.into(),
-        label: title.into(),
-        tone,
-        attention: false,
-        lines: text.lines().map(|line| (tone, line.to_owned())).collect(),
-        children: Vec::new(),
-    };
-    picker::read_report(
-        InspectView {
-            title: "Engramma",
-            scope: "",
-            overview: "",
-            entries: &[],
-        },
-        &entry,
-        style,
-    )
+    let lines = text.lines().map(|line| (tone, line.to_owned())).collect();
+    picker::plan::acknowledge(title, lines, style)
 }

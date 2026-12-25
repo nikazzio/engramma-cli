@@ -47,7 +47,7 @@ pub(crate) fn app_report(
                     if let Some(line) =
                         crate::repair::app(&archive, &workspace, &repo, config, style)?
                     {
-                        crate::picker::plan::acknowledge("Repair origin", line, style)?;
+                        crate::picker::plan::acknowledge("Repair origin", vec![line], style)?;
                     }
                 }
                 CheckAction::Review(workspace) => {
@@ -65,7 +65,7 @@ pub(crate) fn app_report(
                     )?;
                     let line = crate::log::retry_result(run.send(&archive, config, style), style)?;
                     drop(screen);
-                    crate::picker::plan::acknowledge("Send commits", line, style)?
+                    crate::picker::plan::acknowledge("Send commits", vec![line], style)?
                 }
             },
             Ok(None) => return Ok(()),
@@ -408,10 +408,11 @@ fn run_once(
                     browser,
                     audits,
                     &scope_label,
-                    targets,
+                    targets.missing,
                     verbose,
                     style,
                 )
+                .map(|()| None)
             };
             outcome.memory(&mut log, false);
             let action = browse_result?;
@@ -652,7 +653,7 @@ fn unavailable(
             browser,
             &audits,
             "Archive unavailable",
-            CheckTargets::default(),
+            &[],
             verbose,
             style,
         )?;

@@ -20,7 +20,7 @@ bash install.sh
 
 First, `eng setup` shows three symbol samples. Pick the row your terminal displays clearly. Applying setup remembers the choice on this computer. Run `eng setup` again to change any choice. Plain mode and an explicit `ENGRAMMA_ICONS` skip the sample.
 
-At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The filter line shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
+At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Move with the arrow keys and press Space to toggle agent or integration selections. Press `/` to filter by name. Enter accepts and Esc returns to the prompt. The line under the title counts the selections, including those hidden by the filter. Press `?` for help. Plain mode uses text prompts.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/agent-picker.png">

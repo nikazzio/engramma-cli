@@ -25,19 +25,21 @@ teardown() {
 	[[ "$output" == *$'\e[38;2;52;65;158m'"Project details"* ]]
 }
 
-@test "check opens the workspace and repository hierarchy and preserves its filter" {
+@test "check browse lists every repository and filters them with slash" {
 	echo draft >"$WORKSPACE/alpha/new.txt"
 	echo draft >"$WORKSPACE/beta/new.txt"
-	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo --browse'
+	run_in_terminal 110 '/beta\033\033' 'timeout 6 "$SYNC" check demo --browse'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Check diagnostics"*"Workspace · demo"*"Type to filter: beta"*"Checkout at check time"*"main · work only on this computer"*"Next step"*"demo/beta status --short"*"Type to filter: beta"* ]]
-	[[ "$output" == *"2 local"*"2 repos"* ]]
+	[[ "$output" == *"Check diagnostics"*"Workspace · demo"* ]]
+	[[ "$output" == *"/ beta · 1 matches"* && "$output" == *"demo/beta status --short"* ]]
+	[[ "$output" == *"Checkout at check time"*"work only"*"Next step"* ]]
+	[[ "$output" == *"2 local"*"2 repositories"* ]]
 	[[ "$output" == *$'\e[?25h\e[?1049l'*"Checked 1 workspace · 2 repositories"* ]]
 }
 
 @test "check browse colors problems and keeps a clean repository inspectable" {
 	unlink "$WORKSPACE/docs"
-	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
+	run_in_terminal 110 '/beta\033\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
 	[ "$status" -eq 1 ]
 	[[ "$output" == *$'\e[38;2;17;102;126m'*"Workspace · demo"* ]]
 	[[ "$output" == *$'\e[38;2;35;100;48m'*"beta · Clear"* ]]
@@ -47,21 +49,21 @@ teardown() {
 @test "check browse highlights the problem and local work text in the detail" {
 	echo draft >"$WORKSPACE/alpha/new.txt"
 	mv "$WORKSPACE/beta" "$TEST_ROOT/beta-checkout"
-	run_in_terminal 110 '\033[Calpha\033[C\033[D\033[D\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
+	run_in_terminal 110 '/alpha\033\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"demo › alpha"*$'\e[38;2;121;81;4m'"1 uncommitted file"* ]]
 
-	run_in_terminal 110 '\033[Cbeta\033[C\033[D\033[D\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
+	run_in_terminal 110 '/beta\033\033' 'ENGRAMMA_THEME=light timeout 6 "$SYNC" check demo --browse --color=always'
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"demo › beta"*$'\e[38;2;17;102;126m'"not cloned"* ]]
 }
 
 @test "check browse moves from scan to filtered results in one screen" {
 	echo draft >"$WORKSPACE/alpha/new.txt"
-	run_in_terminal 100 '\t\033' 'timeout 6 "$SYNC" check demo --browse --plain'
+	run_in_terminal 100 '!\033' 'timeout 6 "$SYNC" check demo --browse --plain'
 	[ "$status" -eq 0 ]
 	local opening=$'\e[?1049h' closing=$'\e[?1049l'
-	[[ "$output" == *"$opening"*"Running"*'----'*"Check diagnostics"*"2/2 visible"*"Attention only"*"$closing"*"Checked 1 workspace · 2 repositories"* ]]
+	[[ "$output" == *"$opening"*"Running"*'----'*"Check diagnostics"*"Attention only"*"$closing"*"Checked 1 workspace · 2 repositories"* ]]
 	[[ "${output#*"$opening"}" != *"$opening"* ]]
 }
 
@@ -108,7 +110,7 @@ teardown() {
 	export TEST_ROOT
 	run_in_terminal 100 "" '(for i in $(seq 100); do if [ -e "$TEST_ROOT/slow/fetching" ]; then kill -INT "$(cat "$TEST_ROOT/eng.pid")"; break; fi; sleep 0.1; done) & sh -c "echo \$\$ >\"$TEST_ROOT/eng.pid\"; exec env --default-signal=INT \"$SYNC\" check demo --refresh --browse"; echo "exit $?"'
 	[[ "$output" == *$'\e[?1049h'*"Running"*$'\e[?25h\e[?1049l'*"exit 130"* ]]
-	[[ "$output" != *"visible"* ]]
+	[[ "$output" != *"to fix"* ]]
 }
 
 @test "check browse rejects redirected output and JSON" {
@@ -164,7 +166,23 @@ teardown() {
 }
 
 @test "verbose check details show checks that passed inside the interactive report" {
-	run_in_terminal 110 '\033[B\033[C\033[C\033[D\033[D\033' 'timeout 6 "$SYNC" check demo -v --browse'
+	run_in_terminal 110 '/workspace\t\033[6~\033[6~\033[D\033\033' 'timeout 6 "$SYNC" check demo -v --browse'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Workspace diagnostics"*"Passed"*"localhost.demo.test in the hosts file"* ]]
+	[[ "$output" == *"Workspace · demo"*"Passed"*"localhost.demo.test in the hosts file"* ]]
+}
+
+@test "help opens above a shell report without leaving its screen" {
+	run_in_terminal 110 '?\033\033' 'timeout 6 "$SYNC" check demo --browse --color never'
+	[ "$status" -eq 0 ]
+	local opening=$'\e[?1049h' closing=$'\e[?1049l'
+	[[ "$output" == *"$opening"*"Check diagnostics"*"Offline command reference"*"Check diagnostics"*"$closing"* ]]
+	[[ "${output#*"$opening"}" != *"$opening"* && "${output%"$closing"*}" != *"$closing"* ]]
+}
+
+@test "the target list scrolls, filters and restores the terminal when canceled" {
+	for name in repo-{01..12}; do echo "$name https://example.com/team/$name.git" >>"$NOTES/repos.txt"; done
+	run_in_terminal 55 '\n\033[F/repo-07\033\033\033' 'stty rows 11; timeout 6 "$SYNC" --color never check --select'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"1 of 15"*"15 of 15"*"/ repo-07 · 1 matches"*"> "*"Repository · repo-07"*"Choose what to check"*$'\e[?25h\e[?1049l'* ]]
+	[[ "$output" != *"Check diagnostics"* ]]
 }

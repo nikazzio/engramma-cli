@@ -69,7 +69,7 @@ teardown() {
 	"$SYNC" sync --yes demo >/dev/null
 	run_in_terminal 110 '\033[C\033[B\033[C\033' 'timeout 6 "$SYNC" check --select'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Choose what to check"*"Entire workspace · demo"*"Repository · alpha"*"Check diagnostics"*"1 repo"* ]]
+	[[ "$output" == *"Choose what to check"*"Entire workspace · demo"*"Repository · alpha"*"Check diagnostics"*"Complete check · demo/alpha"* ]]
 }
 
 @test "app check reaches a scoped report in a short narrow colorless terminal" {
@@ -125,7 +125,7 @@ teardown() {
 }
 
 @test "app adds a literal note in the selected repo with local confirmation" {
-	run_in_terminal 110 '\033[C\033[B\033[CRelease check?\n\033[B\n\033[D\033[D\033' 'timeout 6 "$SYNC" app note'
+	run_in_terminal 110 '\033[C\033[B\033[CRelease check?\n\033[C\n\033\033[D\033[D\033' 'timeout 6 "$SYNC" app note'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Confirm note"*"Save note locally"*"Note saved"*"eng save demo"* ]]
 	run "$SYNC" search "Release check?" --workspace demo --scope notes
@@ -136,7 +136,7 @@ teardown() {
 @test "a canceled note confirmation restores the draft and Escape returns to its target" {
 	run_in_terminal 55 '\n\033[B\nNot saved\n\033[D\033[D\033[D\033' 'stty rows 12; timeout 6 "$SYNC" --color never app note'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Confirm note"*"Add note"*"> Not saved"*"> Repository · alpha"* ]]
+	[[ "$output" == *"Confirm note"*"Add note"*"> Not saved"*"Repository · alpha"* ]]
 	! grep -q 'Not saved' "$ENGRAMMA_DIR/workspaces/demo/repo-notes/alpha.md"
 }
 
@@ -152,7 +152,7 @@ teardown() {
 	git -C "$WORKSPACE/alpha" branch issue/finished
 	run_in_terminal 110 '\033[B\033[B\033[C\033[Bs\033[C\n \n\033[D\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$(terminal_text)" == *"Local branches › alpha"*"issue/finished"*"Confirm branch cleanup"*"Keep local branches"*"Sync results"* ]]
+	[[ "$(terminal_text)" == *"Local branches › alpha"*"issue/finished"*"Confirm branch cleanup"*"issue/finished"*"Delete local branches"*"Sync results"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 

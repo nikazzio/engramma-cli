@@ -1,6 +1,6 @@
 use super::{Audit, Notice, RunLog, Style, config, wrap_words};
 use crate::check::actions::{CheckAction, CheckCommands, CheckTargets};
-use crate::picker::{InspectEntry, InspectView, ScanBrowser, TextStyle};
+use crate::picker::{Finding as Row, Pane, ScanBrowser, TextStyle, findings::Report};
 use crate::workspace_checks::{AuditScope, Status};
 use std::{collections::BTreeMap, time::Duration};
 use unicode_width::UnicodeWidthStr;
@@ -138,7 +138,7 @@ fn browse_entry(
     checkout: Option<&Notice>,
     verbose: bool,
     style: &Style,
-) -> InspectEntry {
+) -> Row<()> {
     let (mut counts, mut lines, mut tone) =
         ([0; DIAGNOSTICS.len()], Vec::new(), Style::ok as TextStyle);
     if let Some(checkout) = checkout {
@@ -183,16 +183,33 @@ fn browse_entry(
     }
     let repository = repo.map_or_else(|| audit.name.clone(), str::to_owned);
     let status = browse_counts(counts);
-    InspectEntry {
-        title: repo.map_or_else(
-            || audit.name.clone(),
-            |repo| format!("{} › {repo}", audit.name),
+    let kind = if repo.is_none() && audit.scope == AuditScope::Workspace {
+        "Workspace · "
+    } else {
+        ""
+    };
+    Row {
+        group: audit.name.clone(),
+        mark: (
+            tone,
+            if attention {
+                style.warning_icon()
+            } else {
+                style.ok_icon()
+            }
+            .into(),
         ),
-        label: format!("{repository} · {status}"),
-        tone,
+        label: format!("{kind}{repository} · {status}"),
         attention,
-        lines,
-        children: Vec::new(),
+        panes: vec![Pane {
+            title: repo.map_or_else(
+                || audit.name.clone(),
+                |repo| format!("{} › {repo}", audit.name),
+            ),
+            lines,
+        }],
+        buttons: Vec::new(),
+        choices: Vec::new(),
     }
 }
 
@@ -219,24 +236,21 @@ fn browse_attention(items: &[Notice]) -> [usize; DIAGNOSTICS.len()] {
     DIAGNOSTICS.map(|(status, _, _)| items.iter().filter(|item| bucket(item) == status).count())
 }
 
+/// Read-only report for the shell: one row for each workspace and repository.
 pub(crate) fn browse_findings(
     browser: ScanBrowser,
     audits: &[Audit],
     scope: &str,
-    targets: CheckTargets<'_>,
+    missing: &[&str],
     verbose: bool,
     style: &Style,
-) -> crate::Result<Option<CheckAction>> {
-    let mut entries = Vec::new();
-    let CheckTargets { missing, .. } = targets;
+) -> crate::Result<()> {
+    let mut groups = Vec::new();
     let mut counts = [0; DIAGNOSTICS.len()];
-    let mut repositories = 0;
     for audit in audits {
-        let own_counts = browse_attention(&audit.items);
-        for (total, count) in counts.iter_mut().zip(own_counts) {
+        for (total, count) in counts.iter_mut().zip(browse_attention(&audit.items)) {
             *total += count;
         }
-        let mut entry = browse_entry(audit, None, None, verbose, style);
         let mut names = audit
             .repos
             .iter()
@@ -245,81 +259,54 @@ pub(crate) fn browse_findings(
             .collect::<Vec<_>>();
         names.sort_unstable();
         names.dedup();
-        repositories += names.len();
-        if !names.is_empty() {
-            if entry.attention || verbose {
-                let mut workspace = browse_entry(audit, None, None, verbose, style);
-                workspace.label = "Workspace diagnostics".into();
-                workspace.title = workspace.label.clone();
-                entry.children.push(workspace);
-            }
-            for name in names {
-                let checkout = audit
-                    .repos
-                    .iter()
-                    .find(|item| item.repo.as_deref() == Some(name));
-                let mut repository = browse_entry(audit, Some(name), checkout, verbose, style);
-                repository.title = name.to_owned();
-                entry.children.push(repository);
-            }
-            entry.children.sort_by_key(|child| !child.attention);
-        }
-        let label = if audit.scope == AuditScope::Workspace {
-            "Workspace · "
-        } else {
-            ""
-        };
-        entry.label = format!("{label}{} · {}", audit.name, browse_counts(own_counts));
-        entry.attention = own_counts.iter().any(|&count| count > 0);
-        if let Some((index, _)) = own_counts.iter().enumerate().find(|(_, count)| **count > 0) {
-            entry.tone = DIAGNOSTICS[index].2;
-        }
-        entries.push(entry);
+        let mut rows = vec![browse_entry(audit, None, None, verbose, style)];
+        rows.extend(names.into_iter().map(|name| {
+            let checkout = audit
+                .repos
+                .iter()
+                .find(|item| item.repo.as_deref() == Some(name));
+            browse_entry(audit, Some(name), checkout, verbose, style)
+        }));
+        rows.sort_by_key(|row| !row.attention);
+        groups.push(rows);
     }
-    for name in missing {
-        entries.push(InspectEntry {
-            label: format!("Workspace · {name} · not yet on this computer"),
+    groups.sort_by_key(|rows| !rows.iter().any(|row| row.attention));
+    let mut findings = groups.into_iter().flatten().collect::<Vec<_>>();
+    findings.extend(missing.iter().map(|name| Row {
+        group: "Not on this computer".into(),
+        mark: (Style::dim, style.absent().into()),
+        label: format!("Workspace · {name}"),
+        attention: false,
+        panes: vec![Pane {
             title: (*name).into(),
-            tone: Style::dim,
-            attention: false,
             lines: vec![
                 (
                     Style::text,
                     "This workspace has no local directory yet.".into(),
                 ),
+                (Style::text, String::new()),
                 (Style::title, "Next step".into()),
                 (Style::command, format!("eng sync {name}")),
             ],
-            children: Vec::new(),
-        });
-    }
-    entries.sort_by_key(|entry| !entry.attention);
-    if entries.is_empty() {
-        entries.push(InspectEntry {
-            label: "No diagnostics".into(),
-            title: "Check complete".into(),
-            tone: Style::ok,
-            attention: false,
-            lines: vec![(Style::ok, "No diagnostics for this selection.".into())],
-            children: Vec::new(),
-        });
-    }
+        }],
+        buttons: Vec::new(),
+        choices: Vec::new(),
+    }));
     let [problems, sync, local, warnings] = counts;
-    let overview = format!(
-        "{problems} to fix · {sync} to sync · {local} local · {} · {}",
-        super::plural(warnings, "warning"),
-        super::plural(repositories, "repo")
-    );
-    browser.inspect(
-        InspectView {
-            title: "Check diagnostics",
-            scope,
-            overview: &overview,
-            entries: &entries,
-        },
-        style,
-    )?;
-    Ok(None)
+    let report = Report {
+        title: "Check diagnostics",
+        summary: (
+            Style::text,
+            format!(
+                "{problems} to fix · {sync} to sync · {local} local · {} · {scope}",
+                super::plural(warnings, "warning")
+            ),
+        ),
+        findings,
+        decision: Vec::new(),
+        choosing: false,
+    };
+    browser.findings(&report, &mut 0, style).map(|_| ())
 }
 
 fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {

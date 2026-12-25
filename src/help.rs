@@ -1,7 +1,7 @@
 use crate::cli::commands::{COMMANDS, Command, lookup};
 use crate::{
     Error, Result,
-    picker::{self, Finding, InspectEntry, Pane, findings::Report},
+    picker::{self, Finding, Pane, findings::Report},
     style::Style,
 };
 
@@ -41,10 +41,7 @@ fn report(style: &Style) -> Report<'static, ()> {
                     mark: (Style::command, style.suggestion().into()),
                     label: topic.title.clone(),
                     attention: false,
-                    panes: vec![Pane {
-                        title: topic.title,
-                        lines: topic.lines,
-                    }],
+                    panes: vec![topic],
                     buttons: Vec::new(),
                     choices: Vec::new(),
                 }
@@ -59,24 +56,25 @@ pub(crate) fn app(style: &Style) -> Result<()> {
     picker::findings::open(&report(style), &mut 0, style).map(|_| ())
 }
 
-/// Opens the topic that explains the current screen.
-pub(crate) fn open(title: &str, style: &Style) -> Result<()> {
-    if title == "Help" {
-        return Ok(());
-    }
-    let topic = for_screen(title).map_or_else(|| "eng app".into(), |topic| topic.title);
+/// The command reference and the row that explains a screen.
+pub(crate) fn topic_report(title: &str, style: &Style) -> (Report<'static, ()>, usize) {
+    let topic = format!("eng {}", command_for(title));
     let report = report(style);
-    let mut cursor = report
+    let cursor = report
         .findings
         .iter()
         .position(|finding| finding.label == topic)
         .unwrap_or_default();
-    picker::findings::open(&report, &mut cursor, style).map(|_| ())
+    (report, cursor)
 }
 
-pub(crate) fn for_screen(title: &str) -> Option<InspectEntry> {
-    let heading = title.split(" › ").next()?.to_ascii_lowercase();
-    let command = if heading.contains("sync") {
+fn command_for(title: &str) -> &'static str {
+    let heading = title
+        .split(" › ")
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if heading.contains("sync") {
         "sync"
     } else if heading.contains("check") {
         "check"
@@ -84,25 +82,25 @@ pub(crate) fn for_screen(title: &str) -> Option<InspectEntry> {
         "log"
     } else if heading.starts_with("settings") {
         "config"
+    } else if heading.starts_with("setup") {
+        "setup"
     } else if heading.starts_with("archive") {
         "save"
     } else if heading.starts_with("search") {
         "search"
     } else if heading.starts_with("add note") {
         "note"
+    } else if heading.starts_with("project") {
+        "status"
     } else {
-        return None;
-    };
-    lookup(command).map(|(syntax, example, id)| topic(syntax, example, id))
+        "app"
+    }
 }
 
-fn topic(syntax: &str, example: &str, command: Command) -> InspectEntry {
+fn topic(syntax: &str, example: &str, command: Command) -> Pane {
     let name = syntax.split(' ').next().expect("command name");
-    InspectEntry {
-        label: format!("eng {name}"),
+    Pane {
         title: format!("eng {name}"),
-        tone: Style::text,
-        attention: false,
         lines: vec![
             (Style::text, description(command).into()),
             (Style::text, String::new()),
@@ -110,7 +108,6 @@ fn topic(syntax: &str, example: &str, command: Command) -> InspectEntry {
             (Style::text, format!("Example: {example}")),
             (Style::dim, format!("Online reference: {GUIDE}commands/")),
         ],
-        children: Vec::new(),
     }
 }
 

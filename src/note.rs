@@ -1,7 +1,7 @@
 use crate::{
     Error, Result, archive,
     config::{Config, short},
-    picker::{self, InspectEntry, InspectView},
+    picker,
     storage::{self, Snapshot},
     style::Style,
 };
@@ -121,38 +121,28 @@ fn compose(
             return Ok(());
         };
         draft = text;
-        if picker::select_overview(
-            "Confirm note",
-            &target,
-            &draft,
-            &["Cancel".into(), "Save note locally".into()],
-            &mut picker::SelectionState::default(),
-            style,
-        )? == Some(1)
-        {
+        let effects = [picker::Pane {
+            title: target.clone(),
+            lines: vec![
+                (Style::text, draft.clone()),
+                (Style::text, String::new()),
+                (Style::dim, "Saved in the local archive, not sent.".into()),
+            ],
+        }];
+        if picker::plan::confirm("Confirm note", &effects, "Save note locally", style)? {
             break;
         }
     }
     let shown = record(dir, workspace, repo, &draft, config, style)?;
-    picker::read_report(
-        InspectView {
-            title: "Add note",
-            scope: &shown,
-            overview: "Saved in the local archive",
-            entries: &[],
-        },
-        &InspectEntry {
-            title: "Note saved".into(),
-            label: "Note saved".into(),
-            tone: Style::ok,
-            attention: false,
-            lines: vec![(
+    picker::plan::acknowledge(
+        "Note saved",
+        vec![
+            (Style::ok, format!("Saved in {shown}")),
+            (
                 Style::text,
                 format!("To send it later: eng save {workspace}"),
-            )],
-            children: Vec::new(),
-        },
+            ),
+        ],
         style,
-    )?;
-    Ok(())
+    )
 }
