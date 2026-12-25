@@ -185,3 +185,40 @@ for item in json.load(sys.stdin)["results"]:
         print(item.get("solved_by"), item["suggestion"])
 ' "$1"
 }
+
+# Runs a command in a terminal and types each input as soon as its condition holds.
+# The input \003 is Ctrl+C. What the terminal shows is also in $TEST_ROOT/frame.
+type_in_terminal() {
+	command -v script >/dev/null || skip "script not installed"
+	export TEST_ROOT
+	rm -f "$TEST_ROOT/frame" "$TEST_ROOT/ended"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 100; i++)); do eval "$1" && return; sleep 0.1; done; }
+		command="$1"
+		shift
+		{ while (($#)); do wait_for "$1"; printf "$2"; shift 2; done; wait_for "[ -e \"$TEST_ROOT/ended\" ]"; } |
+			{ script -qefc "stty cols 110; exec env --default-signal=INT $command" "$TEST_ROOT/frame"; code=$?; touch "$TEST_ROOT/ended"; exit "$code"; }' _ "$@"
+}
+
+# Condition of type_in_terminal: the terminal has shown the text, one or more times.
+shown() {
+	# shellcheck disable=SC2016 # expanded by type_in_terminal
+	printf '[ "$(grep -oF -- "%s" "$TEST_ROOT/frame" 2>/dev/null | wc -l)" -ge %s ]' "$1" "${2:-1}"
+}
+
+# A program first on PATH that fails when its arguments contain the text.
+fail_program() {
+	local real
+	real="$(command -v "$1")"
+	mkdir -p "$TEST_ROOT/failing"
+	printf '#!/bin/bash\n[[ "$*" != *"%s"* ]] || exit 1\nexec %s "$@"\n' "$2" "$real" >"$TEST_ROOT/failing/$1"
+	chmod +x "$TEST_ROOT/failing/$1"
+	export PATH="$TEST_ROOT/failing:$PATH"
+}
+
+# The programs of fail_program work again.
+repair_programs() {
+	rm -rf "$TEST_ROOT/failing"
+	hash -r
+}
