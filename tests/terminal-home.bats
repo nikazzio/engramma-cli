@@ -408,3 +408,14 @@ run_sync_keys() {
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 2 ]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
 }
+
+@test "short settings screens keep the selected value visible and block invisible changes" {
+	run_in_terminal 64 '\t\033[F\033[D\033' 'stty rows 9; timeout 6 "$SYNC" --color never app settings'
+	[ "$status" -eq 0 ]
+	[[ "$(terminal_text)" == *"> "*"basic"* ]]
+	run_in_terminal 64 '\t\033[F\n\033[D\033' 'stty rows 5; timeout 6 "$SYNC" --color never app settings'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Enlarge the terminal"* ]]
+	run "$SYNC" config get theme
+	[ "$output" = auto ]
+}

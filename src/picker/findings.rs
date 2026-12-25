@@ -208,6 +208,13 @@ pub(super) fn show<A: Copy>(
         {
             focus = Focus::List;
         }
+        // Keep the value that Enter will apply visible even in a short terminal.
+        let choosing = focus == Focus::Detail && !choices.is_empty();
+        let enough = enough && (!choosing || (page >= 2 && columns >= 24));
+        if choosing {
+            let room = page.saturating_sub(usize::from(title.is_some())).max(1);
+            offset = offset.min(picked).max((picked + 1).saturating_sub(room));
+        }
         let detail = window(title, &body, &mut offset, page, right, focus, style);
         Body {
             list,
@@ -236,8 +243,11 @@ pub(super) fn show<A: Copy>(
                 ""
             };
             format!(
-                "↑↓ Move · {} · ← Back · / Find{attention}",
-                areas.hint(focus)
+                "↑↓ Move{} · ← Back · / Find{attention}",
+                match areas.hint(focus) {
+                    "" => String::new(),
+                    hint => format!(" · {hint}"),
+                }
             )
         } else {
             areas.hint(focus).into()
@@ -288,7 +298,7 @@ pub(super) fn show<A: Copy>(
         if focus == Focus::Detail && !choices.is_empty() {
             let last = choices.len() - 1;
             let next = match key {
-                Key::Enter => return Ok(Some(choices[picked].action)),
+                Key::Enter if enough => return Ok(Some(choices[picked].action)),
                 Key::Up => picked.saturating_sub(1),
                 Key::Down => (picked + 1).min(last),
                 Key::Home => 0,
@@ -301,7 +311,6 @@ pub(super) fn show<A: Copy>(
                 }
             };
             option = Some(next);
-            offset = 0;
             continue;
         }
         if areas.travel(&mut focus, &key) {
