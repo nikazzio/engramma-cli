@@ -859,10 +859,11 @@ json_value() {
 	run "$SYNC" setup --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"theme: conflict, changed on both sides"* ]]
-	[ "$(solution "theme: conflict")" = "None eng sync shared in an interactive terminal: choose a version for each conflict in claude/settings.json" ]
-	# Two versions of one key are not two versions of a file.
+	[ "$(solution "theme: conflict")" = "conflicts eng conflicts shared" ]
 	run "$SYNC" conflicts shared
-	[[ "$output" == *"No conflicts in shared"* ]]
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"1 setting in shared"*".claude/settings.json:theme"*"--keep archive|computer"* ]]
+	[[ "$output" != *light* && "$output" != *blue* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
 	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"blue"' ]
 }
@@ -914,6 +915,80 @@ json_value() {
 	[[ "$output" == *"keep [c] this computer · [e] engramma · [s] skip?"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"blue"' ]
 	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"blue"' ]
+	[ "$(json_value "$(find "$XDG_STATE_HOME/engramma/backup" -name computer -type f)" '["theme"]')" = '"light"' ]
+}
+
+# Two keys changed on both sides, one only in the archive.
+conflicting_settings() {
+	use_merged_settings
+	echo '{"theme": "dark", "env": {"TOKEN": "old"}}' >"$SHARED/claude/settings.json"
+	"$SYNC" setup --yes >/dev/null
+	echo '{"theme": "light", "env": {"TOKEN": "secret-here"}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
+	echo '{"theme": "blue", "env": {"TOKEN": "secret-there"}, "model": "opus"}' >"$SHARED/claude/settings.json"
+}
+
+@test "conflicts keeps one side for every conflicting key of a merged file" {
+	conflicting_settings
+	run "$SYNC" conflicts shared --keep computer "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Kept the version from this computer"*"Both originals are in"* ]]
+	for file in "$SHARED/claude/settings.json" "$ENGRAMMA_CLAUDE_HOME/settings.json"; do
+		[ "$(json_value "$file" '["theme"]')" = '"light"' ]
+		[ "$(json_value "$file" '["env"]["TOKEN"]')" = '"secret-here"' ]
+		[ "$(json_value "$file" '["model"]')" = '"opus"' ]
+	done
+	local saved
+	saved="$(find "$XDG_STATE_HOME/engramma/backup" -name archive -type f)"
+	[ "$(json_value "$saved" '["theme"]')" = '"blue"' ]
+	[ "$(stat -c %a "$saved")" = 600 ]
+	[ -z "$(solution "settings.json")" ]
+	run "$SYNC" conflicts shared
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"No conflicts in shared"* ]]
+}
+
+@test "conflicts keeps one key of a merged file and leaves the others" {
+	conflicting_settings
+	run "$SYNC" conflicts shared --keep archive "$ENGRAMMA_CLAUDE_HOME/settings.json:env.TOKEN"
+	[ "$status" -eq 0 ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["env"]["TOKEN"]')" = '"secret-there"' ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"light"' ]
+	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"blue"' ]
+	run "$SYNC" conflicts shared
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"1 setting in shared"*"settings.json:theme"* && "$output" != *TOKEN* ]]
+	run "$SYNC" conflicts shared --keep archive "$ENGRAMMA_CLAUDE_HOME/settings.json:missing"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"has no conflict in shared"* ]]
+}
+
+@test "in a terminal conflicts shows both values of a key and asks which one to keep" {
+	conflicting_settings
+	run_in_terminal 120 'a\n\n' '"$SYNC" --color never conflicts shared'
+	[[ "$output" == *"settings.json:theme"*'- "blue"'*'+ "light"'*"Keep [a]rchive, [c]omputer or [Enter] skip?"*"Original copies saved"*"env.TOKEN"* ]]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"blue"' ]
+	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["env"]["TOKEN"]')" = '"secret-here"' ]
+}
+
+@test "values of conflicting settings stay out of JSON and logs" {
+	conflicting_settings
+	run "$SYNC" check shared --json
+	[[ "$output" == *"env.TOKEN: conflict"* && "$output" != *secret-* ]]
+	run "$SYNC" sync shared --yes
+	[ "$status" -eq 1 ]
+	"$SYNC" conflicts shared --keep archive "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	refute grep -rq secret- "$XDG_STATE_HOME/engramma/logs"
+}
+
+@test "conflicts leaves settings inside a Git directory alone" {
+	git init -q "$HOME/project"
+	echo 'claude/settings.json ${HOME}/project/.git/settings.json merge' >"$SHARED/links.txt"
+	echo '{"theme": "blue"}' >"$SHARED/claude/settings.json"
+	echo '{"theme": "light"}' >"$HOME/project/.git/settings.json"
+	run "$SYNC" conflicts shared --keep archive "$HOME/project/.git/settings.json"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"cannot replace a team file"* ]]
+	[ "$(cat "$HOME/project/.git/settings.json")" = '{"theme": "light"}' ]
 }
 
 @test "a merge write failure reaches setup and the session hook and can be retried" {

@@ -169,7 +169,7 @@ fn description(command: Command) -> &'static str {
             "Show the files that changed since the last time you ran this command, then mark them as seen."
         }
         Command::Conflicts => {
-            "List the files that have one version in the archive and another on this computer. In a terminal, compare them and choose one. Both versions are saved first."
+            "List the files, and the settings of merged files, that have one version in the archive and another on this computer. In a terminal, compare them and choose one. With --keep, a merged file means all its conflicting settings and <file>:<key> means one. Both versions are saved first."
         }
         Command::Status => {
             "Show archive and checkout status using the last known Git references. Use --browse for project details or eng check to contact the remotes."
