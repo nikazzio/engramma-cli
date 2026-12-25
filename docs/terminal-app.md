@@ -18,6 +18,8 @@ Every screen has the same parts: a list on the left, its details on the right an
 | `s` `c` `a` | Sync, check or review the archive for the selected row |
 | `f` | Refresh the archive state from its remote |
 | `r` | Scan local checkouts again |
+| `n` | Add a workspace |
+| `+` | Add a repository to the selected workspace |
 | `/` | Find a row, including repositories in closed workspaces |
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
@@ -43,6 +45,9 @@ The app and the CLI run the same operations on the same files.
 | Send saved commits | `eng save --push-only` |
 | Refresh state | `eng receive --dry-run` |
 | Receive | `eng receive` |
+| New workspace | `eng new <ws> [directory]` |
+| Add repository | `eng add <ws> <url> [branch]` |
+| Update Engramma | `eng update` |
 | Logs | `eng log browse` |
 | Settings | `eng config set <key> <value>` or `eng config unset <key>` |
 
@@ -77,6 +82,7 @@ The archive is a Git repository on this computer with a copy on its remote, such
 | Action | Contacts the remote | Changes files or commits |
 |---|---|---|
 | Open the app, `r` | No | No |
+| `n` New workspace, `+` Add repository | No | Changes files in the archive folder, without a commit |
 | `c` Check | Archive and selected repositories | No. It updates Git references |
 | `f` Refresh state | Archive only | No |
 | `s` before you apply | Archive and selected repositories | No. It updates Git references |
@@ -91,6 +97,20 @@ If a refresh fails, the previous state and its age stay on screen.
 ## Try the app on sample data
 
 From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
+
+## Add workspaces and repositories
+
+Press `n`, or choose **New workspace** on **Everything on this computer**. Enter the name, then the directory of the code relative to the workspaces root. The directory is optional: the screen shows the one that Enter keeps. When a name is invalid or already in use, the screen gives the reason and you can correct it there.
+
+Select a workspace and press `+`. Enter the Git address, then the main branch. The branch is optional: without it, sync uses `develop` if it exists, otherwise `main`.
+
+Both end on a confirmation that lists the effects, with the focus on **Cancel**. Esc goes back one question and keeps what you typed. The dashboard then selects the new row and names the next step: add a repository, then **Sync** to clone it. The new files wait in **Review archive** until you save them.
+
+## Update Engramma
+
+Open **Update Engramma** or run `eng app update`. The app contacts the release server only from this screen. When a later version is available, the screen shows it beside the installed one. Choose **Install** to download the release, verify its checksum and install it. The previous version is kept beside the new one.
+
+After an update, read the release notes and close the app from the same screen. Open it again to use the new version. If a download or a checksum fails, or you press Ctrl+C, the screen gives the reason and the installed version stays. When the update of an installation clone stops halfway, open the screen again and choose **Finish update**.
 
 ## Review the archive
 

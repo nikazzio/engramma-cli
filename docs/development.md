@@ -8,7 +8,8 @@ Engramma builds with Rust 1.100.1 and the 2024 edition. Linux releases contain a
 | `src/cli.rs`, `src/cli/` | Global options, command inventory and dispatch |
 | `src/help.rs`, `src/help.txt` | Offline command descriptions and general help |
 | `src/check.rs`, `src/check/` | Check arguments, inspection, suggested actions and output |
-| `src/app.rs` | Terminal menu and direct app sections |
+| `src/app.rs`, `src/app/` | Dashboard, direct app sections, new workspaces and repositories, program update |
+| `src/workspace_edit.rs`, `src/update.rs` | Operations of `eng new`, `eng add` and `eng update`, for the CLI and the app |
 | `src/picker.rs`, `src/picker/` | Shared controls, header and list layout, scan progress and terminal session |
 | `src/archive_overview.rs`, `src/review.rs`, `src/review/screen.rs` | Archive state and the review with side-by-side differences |
 | `src/programs.rs`, `src/mise.rs` | Programs listed in the archive, for check, sync and the app |
