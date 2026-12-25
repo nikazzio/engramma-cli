@@ -569,14 +569,7 @@ fn archive_inspection(
                 }
             }
             if git
-                .probe(&[
-                    "status",
-                    "--porcelain",
-                    "--",
-                    "shared",
-                    "skills",
-                    "skills-ignore.txt",
-                ])?
+                .probe(&[&["status", "--porcelain", "--"], &archive::SHARED_PATHS[..]].concat())?
                 .is_some_and(|changed| !changed.is_empty())
             {
                 suggestions.push("eng save shared".to_owned());

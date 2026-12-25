@@ -76,7 +76,7 @@ interrupt_download() {
 		shift
 		exec env --default-signal=INT,TERM "$SYNC" "$@" 2>"$TEST_ROOT/errors"' _ "$signal" "$@"
 	[ "$SECONDS" -lt 10 ]
-	! pgrep -f "$ENGRAMMA_MISE install" >/dev/null
+	refute pgrep -f "$ENGRAMMA_MISE install" >/dev/null
 }
 
 @test "links the mise.toml of a workspace into its folder" {

@@ -72,7 +72,7 @@ struct Work {
 #[derive(Default, PartialEq, Eq)]
 struct Plan {
     jobs: Vec<Work>,
-    /// Revision of the shared settings, when they are part of the sync.
+    /// Files of the shared settings, saved or not, when they are part of the sync.
     shared: Option<Vec<u8>>,
 }
 
@@ -610,7 +610,10 @@ impl Session<'_> {
         let mut programs = self.programs(&mut jobs);
         let plan = Plan {
             jobs,
-            shared: args.shared.then(|| shared::revision(archive)).transpose()?,
+            shared: args
+                .shared
+                .then(|| crate::review::shared_contents(archive))
+                .transpose()?,
         };
         if args.approved.is_some_and(|approved| *approved != plan) {
             log.line("Engramma · sync");

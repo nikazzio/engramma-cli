@@ -603,7 +603,7 @@ EOF2
 	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
 	grep -q '^boost report' "$HOME/.codex/AGENTS.md"
 	grep -q 'do not add `| boost`' "$HOME/.codex/AGENTS.md"
-	! grep -q 'Always pipe' "$HOME/.codex/AGENTS.md"
+	refute grep -q 'Always pipe' "$HOME/.codex/AGENTS.md"
 
 	echo '# Updated rules' >"$SHARED/claude/CLAUDE.md"
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
@@ -624,7 +624,7 @@ EOF2
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
-	! grep -q 'boost' "$HOME/.codex/AGENTS.md"
+	refute grep -q 'boost' "$HOME/.codex/AGENTS.md"
 }
 
 @test "regenerates Codex instructions written by the Italian versions of the program" {
@@ -642,7 +642,7 @@ EOF2
 	[[ "$output" != *"written by hand"* ]]
 	grep -q '^# General rules' "$HOME/.codex/AGENTS.md"
 	[ "$(stat -c %a "$HOME/.codex/AGENTS.md")" = 640 ]
-	! grep -q 'Old rules' "$HOME/.codex/AGENTS.md"
+	refute grep -q 'Old rules' "$HOME/.codex/AGENTS.md"
 }
 
 # A fake codex that records its calls. Marketplace "team" holds plugin@team,
@@ -676,13 +676,13 @@ EOF2
 	[[ "$output" != *"not installed in Codex"* ]]
 	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[[ "$output" != *"codex plugin add"* ]]
-	! grep -qx 'plugin list --json' "$TEST_ROOT/codex-calls"
-	! grep -q '^plugin add' "$TEST_ROOT/codex-calls"
+	refute grep -qx 'plugin list --json' "$TEST_ROOT/codex-calls"
+	refute grep -q '^plugin add' "$TEST_ROOT/codex-calls"
 
 	echo 'plugin other@team git@example.com:team/plugins.git' >>"$SHARED/codex/plugins.txt"
 	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	grep -qx 'plugin add other@team' "$TEST_ROOT/codex-calls"
-	! grep -qx 'plugin add plugin@team' "$TEST_ROOT/codex-calls"
+	refute grep -qx 'plugin add plugin@team' "$TEST_ROOT/codex-calls"
 }
 
 @test "an unreadable Codex plugin state is reported as unknown and installs nothing" {
@@ -692,7 +692,7 @@ EOF2
 	TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[[ "$output" == *"Codex plugins not checked"* ]]
 	[[ "$output" != *"not installed in Codex"* ]]
-	! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
+	refute grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
 }
 
 @test "a marketplace followed by a failed or incomplete plugin list installs nothing" {
@@ -701,7 +701,7 @@ EOF2
 		touch "$TEST_ROOT/$failure"
 		TEST_ROOT="$TEST_ROOT" PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 		[[ "$output" == *"Codex plugins not checked"* ]]
-		! grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
+		refute grep -q '^plugin add\|^plugin marketplace add' "$TEST_ROOT/codex-calls"
 		rm "$TEST_ROOT/$failure"
 	done
 }
@@ -785,7 +785,7 @@ EOF2
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --dry-run
 	[[ "$output" == *"MCP code-review-graph: would register it in Claude Code"* ]]
-	! grep -qs 'mcp add' "$TEST_ROOT/claude.log"
+	refute grep -qs 'mcp add' "$TEST_ROOT/claude.log"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
 	[[ "$output" == *"MCP code-review-graph registered in Claude Code"* ]]
@@ -1074,7 +1074,7 @@ EOF2
 	run "$SYNC" setup --yes --integrations other
 	[ "$status" -eq 0 ]
 	[ ! -e "$XDG_CONFIG_HOME/tool/config.toml" ]
-	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	refute grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	grep -q 'notify.sh' "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	grep -q tool-agent-state "$SHARED/claude/settings.json"
 	[[ "$output" != *"tool-agent-state"* ]]
@@ -1085,7 +1085,7 @@ EOF2
 	[ "$status" -eq 0 ]
 	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"light"' ]
 	grep -q tool-agent-state "$SHARED/claude/settings.json"
-	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	refute grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
 
 	run "$SYNC" check
 	[[ "$output" != *"tool-agent-state"* ]]
@@ -1099,7 +1099,7 @@ EOF2
 	[ "$status" -eq 0 ]
 	[ ! -L "$XDG_CONFIG_HOME/tool/config.toml" ]
 	[ "$(cat "$XDG_CONFIG_HOME/tool/config.toml")" = 'key = 1' ]
-	! grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	refute grep -q tool-agent-state "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	grep -q tool-agent-state "$SHARED/claude/settings.json"
 }
 
@@ -1169,7 +1169,7 @@ EOF2
 EOF2
 	run "$SYNC" setup --yes --integrations none
 	[ "$status" -eq 0 ]
-	! grep -q boost-hook-claude "$ENGRAMMA_CLAUDE_HOME/settings.json"
+	refute grep -q boost-hook-claude "$ENGRAMMA_CLAUDE_HOME/settings.json"
 	grep -q boost-hook-claude "$SHARED/claude/settings.json"
 	[[ "$output" != *"boost-hook-claude"* ]]
 }
@@ -1181,7 +1181,7 @@ EOF2
 	run "$SYNC" setup --yes
 	[[ "$output" == *"archive folder added to Claude Code permissions.additionalDirectories"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$(realpath "$ENGRAMMA_DIR")\"]" ]
-	! grep -q additionalDirectories "$SHARED/claude/settings.json"
+	refute grep -q additionalDirectories "$SHARED/claude/settings.json"
 
 	run "$SYNC" check
 	[ "$status" -eq 0 ]

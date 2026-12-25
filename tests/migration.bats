@@ -146,7 +146,7 @@ STOP
 	[[ "$output" == *"theme: conflict"* ]]
 	# The conflict stays as it was, and only the hook this computer did not ask for goes.
 	grep -q '"light"' "$settings"
-	! grep -q session-start "$settings"
+	refute grep -q session-start "$settings"
 	cp "$settings" "$config/claude/settings.json"
 	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]

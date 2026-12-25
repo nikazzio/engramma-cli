@@ -39,6 +39,11 @@ setup_file() {
 	make_remote beta main-only
 }
 
+# Fails when the command succeeds. A plain `!` fails a test only on its last line.
+refute() {
+	if "$@"; then return 1; fi
+}
+
 setup_sandbox() {
 	TEST_ROOT="$(mktemp -d)"
 	cp -a "$TEST_TEMPLATE/." "$TEST_ROOT/"

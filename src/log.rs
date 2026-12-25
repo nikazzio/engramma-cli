@@ -181,15 +181,7 @@ pub(crate) fn sanitize(line: &str) -> String {
 }
 
 const COMMANDS: &[&str] = &[
-    "sync shared",
-    "check",
-    "sync",
-    "setup",
-    "save",
-    "detach",
-    "resolve",
-    "receive",
-    "repair",
+    "check", "sync", "setup", "save", "detach", "resolve", "receive", "repair",
 ];
 const SCOPE_PREFIX: &str = "Workspace scope · ";
 

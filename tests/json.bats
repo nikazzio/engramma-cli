@@ -199,7 +199,7 @@ json() {
 	if grep -q example-private-marker "$TEST_ROOT/stderr"; then return 1; fi
 	run_json sync shared --dry-run --json
 	[[ "$output" == *"example-missing-tool not installed"* && "$output" != *example-private-marker* ]]
-	! grep -q example-private-marker "$TEST_ROOT/stderr"
+	refute grep -q example-private-marker "$TEST_ROOT/stderr"
 }
 
 @test "workspace names matching computer sections keep their own sync suggestions" {

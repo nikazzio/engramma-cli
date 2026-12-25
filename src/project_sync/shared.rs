@@ -2,21 +2,11 @@
 use super::{Session, SyncRun, completion::View};
 use crate::{
     Result,
-    git::Repository,
     log::RunLog,
     profile::ComputerProfile,
     project_destinations, session,
     workspace_checks::{Audit, AuditScope, Mode},
 };
-
-/// Content of the shared settings in the last commit. A plan covers only this one.
-pub(super) fn revision(archive: &std::path::Path) -> Result<Vec<u8>> {
-    let mut command = vec!["ls-tree", "HEAD", "--"];
-    command.extend(crate::archive::SHARED_PATHS);
-    Ok(Repository::new(archive)
-        .probe(&command)?
-        .unwrap_or_default())
-}
 
 impl Session<'_> {
     /// Compares the shared settings with this computer and, in a real sync, applies them.
@@ -61,7 +51,9 @@ impl Session<'_> {
             }
         };
         if !cancel.stopped() && project_destinations::agent(&profile.agents, "claude") {
-            session_start(&mut inspection.audit, archive, &config.get("session_start"))?;
+            let start = inspection.audit.items.len();
+            session::inspect(&mut inspection.audit, archive, &config.get("session_start"))?;
+            inspection.audit.mark_area(start, "claude code");
         }
         run.settings_adopted = inspection.adopted;
         if let Some(preview) = &mut view.preview {
@@ -88,14 +80,4 @@ impl Session<'_> {
         run.shared = crate::report::results(std::slice::from_ref(&audit), style);
         Ok(audit)
     }
-}
-
-fn session_start(audit: &mut Audit, archive: &std::path::Path, setting: &str) -> Result<()> {
-    let start = audit.items.len();
-    session::inspect(audit, archive, setting)?;
-    audit.mark_area(start, "claude code");
-    for item in &mut audit.items[start..] {
-        item.section = Some("session start");
-    }
-    Ok(())
 }

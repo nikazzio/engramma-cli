@@ -496,7 +496,7 @@ complete_eng_zsh() {
 	[ ! -e "$ENGRAMMA_DIR/workspaces/trial" ]
 	run "$SYNC" add demo git@example.com:team/x.git -n
 	[ "$status" -eq 2 ]
-	! grep -q -- "-n" "$NOTES/repos.txt"
+	refute grep -q -- "-n" "$NOTES/repos.txt"
 }
 
 @test "save shared works without a skills folder" {
@@ -625,7 +625,7 @@ complete_eng_zsh() {
 	local saved
 	saved="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	[ "$(git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/docs/new.md)" = local ]
-	! git -C "$ENGRAMMA_DIR" cat-file -e HEAD:workspaces/other/note.md
+	refute git -C "$ENGRAMMA_DIR" cat-file -e HEAD:workspaces/other/note.md
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/remotes/engramma.git"
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
@@ -668,8 +668,8 @@ complete_eng_zsh() {
 	local archive="$TEST_ROOT/remotes/engramma.git"
 	[ "$(git -C "$archive" show HEAD:workspaces/demo/repo-notes/alpha.md)" = 'Selected note' ]
 	[ "$(git -C "$archive" show HEAD:workspaces/demo/memory/alpha/MEMORY.md)" = 'Selected memory' ]
-	! git -C "$archive" cat-file -e HEAD:workspaces/demo/repo-notes/beta.md
-	! git -C "$archive" cat-file -e HEAD:workspaces/demo/memory/beta/MEMORY.md
+	refute git -C "$archive" cat-file -e HEAD:workspaces/demo/repo-notes/beta.md
+	refute git -C "$archive" cat-file -e HEAD:workspaces/demo/memory/beta/MEMORY.md
 	[ "$(git -C "$archive" show HEAD:workspaces/demo/docs/guide.md)" = guide ]
 	[ "$(git -C "$ENGRAMMA_DIR" diff --cached --name-only)" = workspaces/demo/repo-notes/beta.md ]
 }
@@ -682,7 +682,7 @@ complete_eng_zsh() {
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Context saved on this computer"* ]]
+	[[ "$output" == *"Saved on this computer: "* ]]
 	[[ "$output" == *"2 archive commits pushed"* ]]
 	[[ "$output" != *"not pushed to the remote"* ]]
 	[[ "$output" != *"push engramma:"* ]]

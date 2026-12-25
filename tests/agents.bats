@@ -133,7 +133,7 @@ teardown() {
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"leaving the team's file untouched"* ]]
 	grep -qx '# Team rules' "$WORKSPACE/alpha/.engramma-workspace.md"
-	! grep -qF '/.engramma-workspace.md' "$WORKSPACE/alpha/.git/info/exclude"
+	refute grep -qF '/.engramma-workspace.md' "$WORKSPACE/alpha/.git/info/exclude"
 }
 
 @test "turning Claude memory off freezes linked copies in both active and old paths" {
@@ -153,7 +153,7 @@ teardown() {
 	printf 'new local memory\n' >>"$memory/MEMORY.md"
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
-	! grep -q 'new local memory' "$NOTES/memory/alpha/MEMORY.md"
+	refute grep -q 'new local memory' "$NOTES/memory/alpha/MEMORY.md"
 }
 
 @test "an existing failure during detach leaves memory enabled and untouched" {

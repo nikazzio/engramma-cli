@@ -258,7 +258,7 @@ teardown() {
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 	run "$SYNC" sync --yes demo --prune
-	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
+	refute git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
 @test "fetch_timeout limits the wait for the archive remote" {

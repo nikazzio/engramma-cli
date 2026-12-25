@@ -219,6 +219,11 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
                 "{source} is not an Engramma archive: workspaces/ is missing at the root"
             )));
         }
+        archive::current_layout(&checkout).map_err(|_| {
+            Error::fail(format!(
+                "{source} keeps the shared settings in global/, this release in shared/. Rename the folder on the computer that uses it, then run setup again"
+            ))
+        })?;
         if !free(&archive) || fs::rename(&checkout, &archive).is_err() {
             return Err(Error::fail(format!(
                 "cannot create {}",
@@ -875,9 +880,14 @@ fn execute(
         }
         session::inspect(&mut inspection.audit, &archive, &setting)?;
         inspection.audit.mark_area(start, "claude code");
-        for item in &mut inspection.audit.items[start..] {
-            item.section = Some("session start");
-        }
+    }
+    if inspection.adopted && !args.dry {
+        inspection.audit.notice(
+            None,
+            Status::Local,
+            "settings of this computer added to the archive, not sent yet",
+        );
+        inspection.audit.suggest("eng sync shared");
     }
     // Downloads can take long and need nothing else from the archive.
     drop(guard);

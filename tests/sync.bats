@@ -275,7 +275,7 @@ teardown() {
 	echo "SECRET=1" >"$WORKSPACE/beta/.env"
 
 	[ -z "$(git -C "$WORKSPACE/beta" status --porcelain)" ]
-	! grep -qxF .env "$WORKSPACE/alpha/.git/info/exclude"
+	refute grep -qxF .env "$WORKSPACE/alpha/.git/info/exclude"
 }
 
 @test "links personal files before checking for uncommitted changes" {
@@ -951,7 +951,7 @@ stable_output() {
 	run "$SYNC" sync --yes demo --prune
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"alpha: local branch issue/finished deleted"* ]]
-	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
+	refute git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
 @test "each finished branch says whether it was merged or removed from the remote" {

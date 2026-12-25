@@ -137,7 +137,7 @@ teardown() {
 	run_in_terminal 55 '\n\033[B\nNot saved\n\033[D\033[D\033[D\033' 'stty rows 12; timeout 6 "$SYNC" --color never app note'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Confirm note"*"Add note"*"> Not saved"*"Repository · alpha"* ]]
-	! grep -q 'Not saved' "$ENGRAMMA_DIR/workspaces/demo/repo-notes/alpha.md"
+	refute grep -q 'Not saved' "$ENGRAMMA_DIR/workspaces/demo/repo-notes/alpha.md"
 }
 
 @test "leaving the values of a setting without Enter changes nothing" {

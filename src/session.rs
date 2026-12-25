@@ -221,6 +221,15 @@ pub(crate) fn configured() -> bool {
 
 /// Compares the hook with the setting, and applies the setting in `Mode::Apply`.
 pub(crate) fn inspect(audit: &mut Audit, archive: &Path, setting: &str) -> Result<()> {
+    let start = audit.items.len();
+    compare(audit, archive, setting)?;
+    for item in &mut audit.items[start..] {
+        item.section = Some("session start");
+    }
+    Ok(())
+}
+
+fn compare(audit: &mut Audit, archive: &Path, setting: &str) -> Result<()> {
     let file = settings_file();
     let path = short(&file);
     let wanted = needs_hook(setting);

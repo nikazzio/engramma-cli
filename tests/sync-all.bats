@@ -173,7 +173,7 @@ json() {
 # Findings of a check with their solution, one per line.
 findings() {
 	bash -c '"$SYNC" check "$@" --local --json 2>/dev/null' _ "$@" |
-		"$PYTHON" -c 'import json,sys; [print(r["solved_by"], "|", r["suggestion"], "|", r["message"]) for r in json.load(sys.stdin)["results"] if r["status"] in ("problem", "planned")]'
+		"$PYTHON" -c 'import json,sys; print("read"); [print(r["solved_by"], "|", r["suggestion"], "|", r["message"]) for r in json.load(sys.stdin)["results"] if r["status"] in ("problem", "planned")]'
 }
 
 @test "everything that check gives to sync is solved by the sync it names" {
@@ -193,7 +193,7 @@ findings() {
 	# The complete sync solves all of them.
 	run "$SYNC" sync --yes
 	[ "$status" -eq 0 ]
-	[ -z "$(findings)" ]
+	[ "$(findings)" = read ]
 
 	# Each part solves its own.
 	"$SYNC" config set session_start off >/dev/null
@@ -202,5 +202,84 @@ findings() {
 	run findings
 	[[ "$output" == *"eng sync demo"* && "$output" != *"eng sync shared"* ]]
 	"$SYNC" sync demo --yes >/dev/null
-	[ -z "$(findings)" ]
+	[ "$(findings)" = read ]
+}
+
+@test "an empty shared folder does not stop a sync" {
+	rm -r "$ENGRAMMA_DIR/skills"
+	git -C "$ENGRAMMA_DIR" commit -qam "No skills"
+	mkdir "$ENGRAMMA_DIR/skills"
+	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
+}
+
+@test "shared files changed while the question is open need a new approval" {
+	export SHARED
+	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+		{ for ((i = 0; i < 100; i++)); do
+			if grep -q "y/N" "$TEST_ROOT/frame" 2>/dev/null; then
+				echo extra >"$SHARED/extra"
+				echo "extra \${HOME}/extra" >>"$SHARED/links.txt"
+				break
+			fi
+			sleep 0.1
+		done; printf "y\n"; sleep 4; printf "n\n"; } | timeout 30 script -qefc "\"$SYNC\" sync shared" "$TEST_ROOT/frame"'
+	[[ "$output" == *"[y/N]"*"The archive changed after the plan"*"extra"*"[y/N]"*"Nothing changed"* ]]
+	[ ! -e "$HOME/extra" ]
+}
+
+@test "a refused shared setting does not hold the notes of a workspace" {
+	"$SYNC" sync --yes >/dev/null
+	echo "{\"theme\": \"dark\", \"token\": \"ghp_$(printf 'a1B2%.0s' {1..9})\"}" >"$HOME/.claude/settings.json"
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Cannot commit shared settings"* ]]
+	sent workspaces/demo/docs/guide.md | grep -q "New note"
+}
+
+@test "a renamed shared folder keeps what happened to its links before" {
+	mkdir -p "$SHARED/mise"
+	echo '[tools]' >"$SHARED/mise/config.toml"
+	echo 'echo old' >"$SHARED/old.sh"
+	# shellcheck disable=SC2016 # links.txt expands it
+	printf '%s\n' 'mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml' 'old.sh ${HOME}/old.sh' >>"$SHARED/links.txt"
+	"$SYNC" sync --yes >/dev/null
+	# The history and the links of an earlier release name the folder global.
+	git -C "$ENGRAMMA_DIR" mv shared global
+	git -C "$ENGRAMMA_DIR" commit -qm "Earlier layout"
+	git -C "$ENGRAMMA_DIR" push -q
+	ln -sfn "$ENGRAMMA_DIR/global/mise/config.toml" "$XDG_CONFIG_HOME/mise/config.toml"
+	ln -sfn "$ENGRAMMA_DIR/global/old.sh" "$HOME/old.sh"
+	ln -sfn "$ENGRAMMA_DIR/global/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+	# Another computer moves one link, removes one file and renames the folder.
+	publish 'git rm -q global/old.sh; sed -i "/old.sh/d; s#/mise/config.toml#/mise/conf.d/engramma.toml#" global/links.txt; git commit -qam "Change links"; git mv global shared'
+
+	"$SYNC" receive
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[ "$(readlink "$XDG_CONFIG_HOME/mise/conf.d/engramma.toml")" = "$SHARED/mise/config.toml" ]
+	[ ! -L "$XDG_CONFIG_HOME/mise/config.toml" ]
+	[ ! -L "$HOME/old.sh" ]
+	[ "$(cat "$HOME/old.sh")" = "echo old" ]
+	[ "$(findings)" = read ]
+}
+
+@test "setup refuses to clone an archive in the earlier layout and says when settings wait to be sent" {
+	git -C "$ENGRAMMA_DIR" mv shared global
+	git -C "$ENGRAMMA_DIR" commit -qm "Earlier layout"
+	git -C "$ENGRAMMA_DIR" push -q
+	run env -u ENGRAMMA_DIR "$SYNC" setup --yes "file://$TEST_ROOT/archive.git" "$HOME/clone"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Rename the folder on the computer that uses it"* ]]
+	[ ! -e "$HOME/clone" ]
+
+	git -C "$ENGRAMMA_DIR" mv global shared
+	git -C "$ENGRAMMA_DIR" commit -qm "Current layout"
+	"$SYNC" setup --yes >/dev/null
+	echo '{"theme": "light"}' >"$HOME/.claude/settings.json"
+	run "$SYNC" setup --yes
+	[[ "$output" == *"added to the archive, not sent yet"*"eng sync shared"* ]]
 }

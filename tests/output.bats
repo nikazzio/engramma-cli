@@ -61,7 +61,7 @@ for row in rows:
 	[[ "$output" == *"exit 130"* ]]
 	[[ "${output##*repo · }" == *$'\e[?25h'* ]]
 	sleep 0.3
-	! pgrep -f "$TEST_ROOT/slow/git" >/dev/null
+	refute pgrep -f "$TEST_ROOT/slow/git" >/dev/null
 }
 
 @test "a question about merged branches stops the zone and is shown with its block" {
@@ -83,7 +83,7 @@ for row in rows:
 	[[ "$output" == *"Delete these local branches, their commits are on the remote: alpha: issue/one · beta: issue/two?"* ]]
 	[[ "$output" == *"alpha: delete the local branches issue/one? [y/N]"*"beta: delete the local branches issue/two? [y/N]"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
-	! git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/issue/two
+	refute git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/issue/two
 }
 
 @test "every run leaves a full log without colors, with the lines hidden without -v" {
@@ -93,7 +93,7 @@ for row in rows:
 	log="$(log_files | tail -n 1)"
 	grep -q 'localhost.demo.test in the hosts file' "$log"
 	grep -q 'all in place' "$log"
-	! grep -q $'\e' "$log"
+	refute grep -q $'\e' "$log"
 
 	run "$SYNC" sync --yes demo
 	[[ "$output" != *"localhost.demo.test in the hosts file"* ]]
@@ -113,7 +113,7 @@ for row in rows:
 	[[ "$output" == *"fatal"*"missing.git"* ]]
 	grep -q "missing.git" "$(log_files | tail -n 1)"
 	grep -q "git clone failed (exit 128)" "$(log_files | tail -n 1)"
-	! grep -q "fatal" "$(log_files | tail -n 1)"
+	refute grep -q "fatal" "$(log_files | tail -n 1)"
 }
 
 @test "outcome labels end in one column on the right, long lines keep it after the text" {

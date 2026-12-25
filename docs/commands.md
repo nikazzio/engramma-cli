@@ -14,7 +14,7 @@ Run `eng app` to open the dashboard. Inside a managed checkout it selects the cu
 
 Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
 
-`eng` runs a quick check with local data only. `eng check` also contacts the remotes. Direct check, sync and log commands print in the shell. Use `--plain` for static output without color. **`--non-interactive` approves sync, setup and detach.** Use `--dry-run` for previews. To check a workspace named `app`, use `eng check app`.
+`eng` runs a quick check with local data only. `eng check` also contacts the remotes. Direct check, sync and log commands print in the shell. Use `--plain` for static output without color. **Only `--yes` approves sync, setup and detach without a question.** Use `--dry-run` for previews. To check a workspace named `app`, use `eng check app`.
 
 ## Inspect
 

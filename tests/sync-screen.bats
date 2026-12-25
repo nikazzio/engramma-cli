@@ -229,7 +229,7 @@ prepare_rejected_push() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"0 changed repos"*"1 local branch deleted"* ]]
 	[[ "$output" == *"issue/finished"*"deleted"* ]]
-	! git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
+	refute git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 
 @test "Ctrl+C in the completed sync report closes it without changing the saved outcome" {
