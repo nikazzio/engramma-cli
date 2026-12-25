@@ -1,17 +1,13 @@
 use crate::{
     Result, config,
     global_settings::Homes,
-    installation,
+    installation, manifest,
     profile::ComputerProfile,
-    project_destinations, storage,
+    project_destinations,
     style::shell_path,
     workspace_checks::{Audit, Mode, Status},
 };
-use std::{
-    collections::BTreeSet,
-    fs,
-    path::{Component, Path},
-};
+use std::{collections::BTreeSet, fs, path::Path};
 
 fn recorded_link(
     audit: &mut Audit,
@@ -196,41 +192,21 @@ pub(super) fn global_links(
     let shared_dir = archive.join("shared");
     let homes = Homes::load();
     let mut skipped = BTreeSet::new();
-    for line in storage::read_optional(&shared_dir.join("links.txt"))?.lines() {
-        let mut fields = line
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .split_whitespace();
-        let (Some(source), Some(target)) = (fields.next(), fields.next()) else {
-            continue;
-        };
-        let Some(target) = homes.expand(target).filter(|path| path.is_absolute()) else {
+    for link in &profile.manifest.links {
+        let source = link.file.as_str();
+        let Some(target) = homes.expand(&link.to).filter(|path| path.is_absolute()) else {
             audit.notice(None, Status::Problem, format!("{source}: placeholder not allowed in the destination (use the documented paths)"));
             continue;
         };
-        let tokens = fields.collect::<Vec<_>>();
-        let inactive_integration = tokens
-            .iter()
-            .filter_map(|word| word.strip_prefix('@'))
-            .find(|name| !profile.integration_active(name));
+        let inactive_integration = link
+            .integration
+            .as_deref()
+            .filter(|name| !profile.integration_active(name));
         let disabled = inactive_integration.is_some()
             || (profile.agents.selected.is_some()
                 && homes
                     .agent(source, &target)
                     .is_some_and(|agent| !project_destinations::agent(&profile.agents, agent)));
-        let source_path = Path::new(source);
-        if !source_path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
-        {
-            audit.notice(
-                None,
-                Status::Problem,
-                format!("{source}: invalid shared source"),
-            );
-            continue;
-        }
         let file = shared_dir.join(source);
         if disabled {
             skipped.insert(file.clone());
@@ -248,9 +224,12 @@ pub(super) fn global_links(
             audit.notice(
                 None,
                 Status::Problem,
-                format!("{source}: listed in shared/links.txt but missing from shared/"),
+                format!(
+                    "{source}: listed in {} but missing from shared/",
+                    manifest::ARCHIVE
+                ),
             );
-        } else if tokens.first() != Some(&"merge") {
+        } else if !link.merge {
             if target.is_file() && !target.is_symlink() && !crate::links::same_bytes(&target, &file)
             {
                 crate::global_conflict::report(audit, &target, &file, source, interactive)?;

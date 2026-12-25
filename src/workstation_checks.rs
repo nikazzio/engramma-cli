@@ -5,7 +5,7 @@ use crate::{
     mise::Mise,
     profile::ComputerProfile,
     project_destinations, session, storage,
-    workspace_checks::{Audit, Mode, Status, manifest},
+    workspace_checks::{Audit, Mode, Status},
 };
 use serde_json::{Value, json};
 use std::{
@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) fn shell(audit: &mut Audit, mise: Option<&Mise>, requires: &str) -> Result<()> {
+pub(crate) fn shell(audit: &mut Audit, mise: Option<&Mise>, zoxide: bool) -> Result<()> {
     let shell = config::variable("SHELL").unwrap_or_else(|| "bash".into());
     let rc = match Path::new(&shell).file_name().and_then(|name| name.to_str()) {
         Some("bash") => config::home().join(".bashrc"),
@@ -32,8 +32,7 @@ pub(crate) fn shell(audit: &mut Audit, mise: Option<&Mise>, requires: &str) -> R
         (
             "zoxide",
             "init",
-            manifest(requires).any(|line| line.split_whitespace().next() == Some("zoxide"))
-                && mise.is_some_and(|mise| mise.has_program("zoxide")),
+            zoxide && mise.is_some_and(|mise| mise.has_program("zoxide")),
             "the z command to change directory is not available",
         ),
     ];
@@ -136,17 +135,14 @@ pub(crate) fn claude_settings(
         return Ok(());
     }
     let file = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
-    let list = storage::read_optional(&archive.join("shared/links.txt"))?;
-    let source = manifest(&list).find_map(|line| {
-        let mut fields = line.split_whitespace();
-        let (source, target) = (fields.next()?, fields.next()?);
-        (target == "${CLAUDE_HOME}/settings.json")
-            .then_some((source, fields.next() == Some("merge")))
-    });
-    let shared = source.map(|(source, _)| archive.join("shared").join(source));
-    clause_hooks(audit, archive, profile, &[Some(file.clone()), shared])?;
-    if !merge_ok || !file.is_file() || file.is_symlink() || !source.is_some_and(|(_, merge)| merge)
-    {
+    let link = profile
+        .manifest
+        .links
+        .iter()
+        .find(|link| link.to == "${CLAUDE_HOME}/settings.json");
+    let shared = link.map(|link| archive.join("shared").join(&link.file));
+    clause_hooks(audit, profile, &[Some(file.clone()), shared])?;
+    if !merge_ok || !file.is_file() || file.is_symlink() || !link.is_some_and(|link| link.merge) {
         return Ok(());
     }
     let update = |file: &Path| -> Result<bool> {
@@ -207,31 +203,16 @@ pub(crate) fn claude_settings(
 
 fn clause_hooks(
     audit: &mut Audit,
-    archive: &Path,
     profile: &ComputerProfile,
     files: &[Option<PathBuf>],
 ) -> Result<()> {
-    let required = storage::read_optional(&archive.join("shared/requires.txt"))?;
-    let integrations = storage::read_optional(&archive.join("shared/integrations.txt"))?;
-    let owners = manifest(&required)
-        .filter_map(|line| line.split_whitespace().next())
-        .collect::<Vec<_>>();
-    let hooks = manifest(&integrations)
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            let name = fields.next()?;
-            let key = fields
-                .find_map(|field| field.strip_prefix("hooks="))
-                .unwrap_or(name);
-            Some((name, key))
-        })
-        .collect::<Vec<_>>();
     let home = config::home();
     let pattern = regex::Regex::new(&format!(
         r#"(?:\$HOME|~|{})/[^"' :\\]+"#,
         regex::escape(&home.to_string_lossy())
     ))
     .map_err(|error| Error::fail(error.to_string()))?;
+    let integrations = &profile.manifest.integrations;
     let mut paths = BTreeSet::new();
     for file in files.iter().flatten() {
         let Ok(raw) = fs::read(file) else {
@@ -246,10 +227,10 @@ fn clause_hooks(
             if command.contains("engramma session-start") || command.contains("eng session-start") {
                 continue;
             }
-            if hooks
-                .iter()
-                .any(|(name, key)| !profile.integration_active(name) && command.contains(key))
-            {
+            if integrations.iter().any(|integration| {
+                !profile.integration_active(&integration.name)
+                    && command.contains(&integration.hooks)
+            }) {
                 continue;
             }
             for found in pattern.find_iter(command) {
@@ -267,17 +248,18 @@ fn clause_hooks(
     for path in paths {
         let text = path.to_string_lossy();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let owner = hooks
+        let integration = integrations
             .iter()
-            .find_map(|(name, key)| text.contains(key).then_some(*name))
-            .or_else(|| {
-                owners.iter().copied().find(|owner| {
-                    text.contains(&format!("/{owner}/"))
-                        || name
-                            .strip_prefix(owner)
-                            .is_some_and(|suffix| suffix.starts_with(['-', '_', '.']))
-                })
-            });
+            .find(|integration| text.contains(&integration.hooks));
+        let requirement = profile.manifest.requires.iter().find(|entry| {
+            text.contains(&format!("/{}/", entry.name))
+                || name
+                    .strip_prefix(&entry.name)
+                    .is_some_and(|suffix| suffix.starts_with(['-', '_', '.']))
+        });
+        let owner = integration
+            .map(|integration| &integration.name)
+            .or(requirement.map(|entry| &entry.name));
         let reason = match owner {
             Some(owner) if crate::agents::installed(owner) => format!("{owner} installs it"),
             Some(owner) => format!("it comes with {owner}"),
@@ -291,22 +273,23 @@ fn clause_hooks(
                 config::short(&path)
             ),
         );
-        if let Some(owner) = owner
-            && let Some(hint) = integrations
-                .lines()
-                .chain(required.lines())
-                .find_map(|line| {
-                    let (entry, hint) = line.split_once('#')?;
-                    (entry.split_whitespace().next() == Some(owner) && !hint.trim().is_empty())
-                        .then(|| hint.trim())
-                })
+        let Some(owner) = owner else {
+            continue;
+        };
+        let action = if crate::agents::installed(owner) {
+            "reinstall the hooks of"
+        } else {
+            "install"
+        };
+        let step = |hint: &str| (!hint.is_empty()).then(|| format!("{action} {owner}: {hint}"));
+        let mut requires = profile.manifest.requires.iter();
+        let required = requires.find(|entry| entry.name == *owner);
+        if let Some(step) = integration.and_then(|integration| step(&integration.install)) {
+            audit.suggest(step);
+        } else if let Some(step) = required.and_then(|entry| step(&entry.detail))
+            && let Some(item) = audit.items.last_mut()
         {
-            let action = if crate::agents::installed(owner) {
-                "reinstall the hooks of"
-            } else {
-                "install"
-            };
-            audit.suggest(format!("{action} {owner}: {hint}"));
+            item.by_hand = Some(step);
         }
     }
     Ok(())

@@ -9,6 +9,7 @@ use crate::{
     global_settings,
     json_merge::{Kind, Mode as MergeMode},
     log::RunLog,
+    manifest,
     memory_report::MemoryReport,
     mise::Mise,
     profile::ComputerProfile,
@@ -222,12 +223,13 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
                 "{source} is not an Engramma archive: workspaces/ is missing at the root"
             )));
         }
+        if !checkout.join(manifest::ARCHIVE).exists() {
+            return Err(Error::fail(format!(
+                "{source} has an earlier archive format, without {}. Convert it on the computer that uses it, then run setup again",
+                manifest::ARCHIVE
+            )));
+        }
         crate::archive_format::check(&checkout)?;
-        archive::current_layout(&checkout).map_err(|_| {
-            Error::fail(format!(
-                "{source} keeps the shared settings in global/, this release in shared/. Rename the folder on the computer that uses it, then run setup again"
-            ))
-        })?;
         if !free(&archive) || fs::rename(&checkout, &archive).is_err() {
             return Err(Error::fail(format!(
                 "cannot create {}",
@@ -303,10 +305,11 @@ fn save_preferences(
         ));
     }
     if let Some(request) = args.integrations {
-        let entries = storage::read_optional(&archive.join("shared/integrations.txt"))?;
-        let known = entries
-            .lines()
-            .filter_map(|line| line.split('#').next()?.split_whitespace().next())
+        let known = profile
+            .manifest
+            .integrations
+            .iter()
+            .map(|integration| integration.name.as_str())
             .collect::<BTreeSet<_>>();
         let mut seen = BTreeSet::new();
         if !matches!(request, "all" | "none")
@@ -320,7 +323,7 @@ fn save_preferences(
                 .unwrap_or(request);
             return Err(Error::fail(format!(
                 "{unknown}: not in {}",
-                config::short(&archive.join("shared/integrations.txt"))
+                config::short(&archive.join(manifest::ARCHIVE))
             )));
         }
     }
@@ -569,8 +572,7 @@ fn confirm(
 
 fn programs_missing(explicit: Option<&str>, config: &Config) -> Result<bool> {
     let archive = archive::select(explicit)?;
-    let lists = crate::programs::everything(&archive, config)?;
-    let inventory = Inventory::new(&archive, lists, Mode::Dry, false);
+    let inventory = Inventory::everything(&archive, config, Mode::Dry)?;
     Ok(!inventory.missing().is_empty())
 }
 
@@ -1014,8 +1016,7 @@ fn tools(
         args.verbose,
     );
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
-    let lists = crate::programs::everything(archive, config)?;
-    let mut programs = Inventory::new(archive, lists, mode, false);
+    let mut programs = Inventory::everything(archive, config, mode)?;
     if stale {
         programs.audit.notice(
             None,
@@ -1114,11 +1115,9 @@ pub(crate) fn inspect(
     activity("mise and shared program requirements");
     let tools_start = audit.items.len();
     let mise = crate::workstation_tools::mise(&mut audit);
-    let shared_dir = archive.join("shared");
-    let entries = storage::read_optional(&shared_dir.join("requires.txt"))?;
     crate::workstation_tools::report(
         &mut audit,
-        &entries,
+        &profile.manifest.requires,
         mise.as_ref(),
         profile.agents.selected.is_some(),
     )?;
@@ -1130,7 +1129,8 @@ pub(crate) fn inspect(
         );
     }
     activity("Shell configuration and shared links");
-    workstation_checks::shell(&mut audit, mise.as_ref(), &entries)?;
+    let zoxide = profile.manifest.requires("zoxide");
+    workstation_checks::shell(&mut audit, mise.as_ref(), zoxide)?;
     audit.mark_area(tools_start, "tools");
     global_links(&mut audit, archive, profile, interactive)?;
     let merge_mode = if mode == Mode::Apply {

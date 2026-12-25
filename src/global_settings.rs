@@ -1,14 +1,10 @@
 use crate::{
     Error, Result, config, destination, installation,
-    integrations::Selection,
     json_merge::{self, Choice, Choices, Event, Kind, Mode, Options, Side, Versions},
     profile::ComputerProfile,
-    storage::{self, Snapshot},
+    storage::Snapshot,
 };
-use std::{
-    collections::BTreeSet,
-    path::{Path, PathBuf},
-};
+use std::path::{Component, Path, PathBuf};
 
 pub(crate) struct Outcome {
     pub(crate) source: String,
@@ -78,54 +74,7 @@ impl Homes {
     }
 }
 
-struct Integrations<'a> {
-    active: BTreeSet<&'a str>,
-    excluded_hooks: Vec<String>,
-}
-
-fn integration_choices<'a>(list: &'a str, selection: &Selection) -> Integrations<'a> {
-    let rows = list
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split('#').next()?.split_whitespace();
-            let name = fields.next()?;
-            Some((name, fields.collect::<Vec<_>>()))
-        })
-        .collect::<Vec<_>>();
-    let active = rows
-        .iter()
-        .filter_map(|(name, _)| selection.includes(name).then_some(*name))
-        .collect();
-    let excluded_hooks = rows
-        .iter()
-        .filter_map(|(name, _)| {
-            if selection.includes(name) {
-                return None;
-            }
-            let values = rows
-                .iter()
-                .filter(|(candidate, _)| candidate == name)
-                .flat_map(|(_, fields)| {
-                    fields
-                        .iter()
-                        .filter_map(|value| value.strip_prefix("hooks="))
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            Some(if values.is_empty() {
-                (*name).to_owned()
-            } else {
-                values
-            })
-        })
-        .collect();
-    Integrations {
-        active,
-        excluded_hooks,
-    }
-}
-
-/// A file of links.txt that merges by key instead of being a link.
+/// A linked file of the archive that merges by key instead of being a link.
 #[derive(Clone)]
 pub(crate) struct MergedFile {
     pub(crate) archive: PathBuf,
@@ -306,32 +255,22 @@ pub(crate) fn merged_files(
 ) -> Result<Vec<(String, Result<MergedFile>)>> {
     let homes = Homes::load();
     let shared_dir = archive.join("shared");
-    let link_list = shared_dir.join("links.txt");
-    if !link_list.is_file() {
-        return Ok(Vec::new());
-    }
-    let entries = storage::read_optional(&link_list)?;
-    let integrations = storage::read_optional(&shared_dir.join("integrations.txt"))?;
-    let integrations = integration_choices(&integrations, &profile.integrations);
+    let excluded_hooks = profile
+        .manifest
+        .integrations
+        .iter()
+        .filter(|integration| !profile.integrations.includes(&integration.name))
+        .map(|integration| integration.hooks.clone())
+        .collect::<Vec<_>>();
     let legacy_root = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/global");
     let mut files = Vec::new();
-    for line in entries.lines() {
-        let mut fields = line
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .split_whitespace();
-        let (Some(source), Some(target), Some("merge")) =
-            (fields.next(), fields.next(), fields.next())
-        else {
+    let active = |name: &str| profile.integration_active(name);
+    for link in profile.manifest.links.iter().filter(|link| link.merge) {
+        let source = link.file.as_str();
+        let Some(computer) = homes.expand(&link.to) else {
             continue;
         };
-        let Some(computer) = homes.expand(target) else {
-            continue;
-        };
-        let integration =
-            fields.find_map(|word| word.strip_prefix('@').filter(|name| !name.is_empty()));
-        if integration.is_some_and(|name| !integrations.active.contains(name)) {
+        if !link.integration.as_deref().is_none_or(active) {
             continue;
         }
         if let Some(selected) = &profile.agents.selected
@@ -340,23 +279,16 @@ pub(crate) fn merged_files(
         {
             continue;
         }
-        let normalized = Path::new(source)
+        // Without the parts that name the same folder, such as "./".
+        let relative = Path::new(source)
             .components()
-            .filter_map(|part| match part {
-                std::path::Component::Normal(entry) => Some(Ok(entry)),
-                std::path::Component::CurDir => None,
-                _ => Some(Err(())),
-            })
-            .collect::<std::result::Result<PathBuf, ()>>();
+            .filter(|part| *part != Component::CurDir)
+            .collect::<PathBuf>();
         let safe_destination = computer
             .parent()
             .map(destination::resolve)
             .transpose()?
             .is_some_and(|parent| !parent.starts_with(archive));
-        let Ok(relative) = normalized else {
-            files.push((source.into(), Err(Error::fail("invalid settings source"))));
-            continue;
-        };
         let archive_file = shared_dir.join(&relative);
         if destination::resolve(&archive_file)? != archive_file
             || !computer.is_absolute()
@@ -372,7 +304,7 @@ pub(crate) fn merged_files(
             continue;
         }
         let excluded = if computer == homes.claude.join("settings.json") {
-            integrations.excluded_hooks.clone()
+            excluded_hooks.clone()
         } else {
             Vec::new()
         };

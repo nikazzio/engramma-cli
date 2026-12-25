@@ -1,4 +1,4 @@
-use crate::{config::Workspace, git::Repository, log::RunLog, style::shell_quote};
+use crate::{git::Repository, log::RunLog, style::shell_quote};
 use std::{io::Write, path::Path};
 
 const MEMORY: &str = ":(glob)workspaces/*/memory/**";
@@ -342,24 +342,17 @@ impl MemoryReport {
 }
 
 fn scope_note(dir: &Path, workspace: &str, scope: &str) -> &'static str {
-    let workspace = dir.join("workspaces").join(workspace);
+    let Ok(workspace) = crate::manifest::Workspace::load(&dir.join("workspaces").join(workspace))
+    else {
+        return "";
+    };
     if scope == "_workspace" {
-        let choice =
-            std::fs::read_to_string(workspace.join("workspace-memory.txt")).unwrap_or_default();
-        let entries = choice
-            .lines()
-            .map(|line| line.split('#').next().unwrap_or_default().trim())
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>();
-        return if entries == ["off"] {
-            "directory memory excluded from local links"
-        } else {
+        if workspace.claude_memory {
             ""
-        };
-    }
-    if Workspace::repositories(&workspace)
-        .is_ok_and(|repos| repos.iter().any(|repo| repo.folder == scope))
-    {
+        } else {
+            "directory memory excluded from local links"
+        }
+    } else if workspace.repos.iter().any(|repo| repo.folder == scope) {
         ""
     } else {
         "undeclared scope: excluded from local links"

@@ -1,5 +1,6 @@
 //! The two files that describe an archive: `engramma.toml` in its root and
 //! `workspace.toml` in each workspace. Only this module knows their keys.
+mod edit;
 mod reader;
 #[cfg(test)]
 mod tests;
@@ -8,6 +9,7 @@ use crate::{
     Error, Result, archive_format, config::valid_agents,
     project_destinations::suggested_repo_folder, workspace_edit::RESERVED_REPO_FOLDERS,
 };
+pub(crate) use edit::{add_repository, new_workspace};
 use reader::{Node, Source, Table};
 use std::{
     collections::BTreeSet,
@@ -193,12 +195,19 @@ impl Archive {
     }
 }
 
+/// Path of the file in the archive.
+fn workspace_file(workspace: &str) -> String {
+    format!("workspaces/{workspace}/{WORKSPACE}")
+}
+
 impl Workspace {
     /// A workspace without the file has no repositories.
     pub(crate) fn load(dir: &Path) -> Result<Self> {
-        let workspace = dir.file_name().unwrap_or_default().to_string_lossy();
-        let name = format!("workspaces/{workspace}/{WORKSPACE}");
-        Self::parse(&read(&dir.join(WORKSPACE), &name)?.unwrap_or_default(), &name)
+        let name = workspace_file(&dir.file_name().unwrap_or_default().to_string_lossy());
+        Self::parse(
+            &read(&dir.join(WORKSPACE), &name)?.unwrap_or_default(),
+            &name,
+        )
     }
 
     pub(crate) fn parse(text: &str, name: &str) -> Result<Self> {
@@ -210,8 +219,8 @@ impl Workspace {
             location: root
                 .get("location")
                 .map(|node| {
-                    let value = node.word()?;
-                    node.check(location(value))?;
+                    let value = node.text()?;
+                    node.check(check_location(value))?;
                     Ok::<_, Error>(value.to_owned())
                 })
                 .transpose()?,
@@ -305,7 +314,9 @@ fn inside(path: &str) -> Check {
     }
 }
 
-fn location(path: &str) -> Check {
+/// A folder under the workspaces root.
+pub(crate) fn check_location(path: &str) -> Check {
+    reader::word(path)?;
     if path.starts_with('/') || path.split('/').any(|part| matches!(part, "." | "..")) {
         return Err("needs a path under the workspaces root, without . or ..");
     }
@@ -339,7 +350,10 @@ fn requirements(root: &Table<'_>, detail: &str) -> Result<Vec<Requirement>> {
             } else {
                 let table = node.table()?;
                 table.knows(&[detail, "optional"]);
-                (optional_text(&table, detail)?, table.flag("optional", false)?)
+                (
+                    optional_text(&table, detail)?,
+                    table.flag("optional", false)?,
+                )
             };
             Ok(Requirement {
                 name: name.into(),
@@ -413,9 +427,14 @@ fn repository(folder: &str, node: &Node<'_>) -> Result<Repository> {
         }
     }
     if RESERVED_REPO_FOLDERS.contains(&folder) {
+        let name = suggested_repo_folder(&repository.url);
+        let example = if name.is_empty() || RESERVED_REPO_FOLDERS.contains(&name.as_str()) {
+            String::new()
+        } else {
+            format!(", for example to {name}")
+        };
         return Err(node.error(&format!(
-            "directory reserved for the workspace notes, repo untouched. Rename the repo directory, for example {}",
-            suggested_repo_folder(&repository.url)
+            "directory reserved for the workspace notes, repo untouched. Rename the repo directory{example}"
         )));
     }
     Ok(repository)
@@ -427,7 +446,9 @@ pub(crate) fn listed_links(text: &str) -> Vec<(String, String)> {
     let Ok(document) = text.parse::<toml_edit::DocumentMut>() else {
         return Vec::new();
     };
-    let links = document.get("links").and_then(|links| links.as_array_of_tables());
+    let links = document
+        .get("links")
+        .and_then(|links| links.as_array_of_tables());
     links
         .into_iter()
         .flatten()

@@ -2,8 +2,7 @@ use crate::{
     Result,
     config::{AgentProfile, Config},
     integrations::Selection,
-    manifest,
-    storage,
+    manifest, storage,
     style::Style,
 };
 use std::path::Path;

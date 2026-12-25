@@ -1,9 +1,11 @@
 use crate::{
     Result,
     config::{self, AgentProfile, Config, Workspace, WorkspacePaths},
-    link_install, links, portability, program,
+    link_install, links,
+    manifest::{self, Requirement},
+    portability, program,
     project_destinations::{agent, enabled_file},
-    repository_context, storage,
+    repository_context,
     workspace_edit::RESERVED_REPO_FOLDERS,
     workspace_environment::{self, SshProbes},
 };
@@ -85,7 +87,7 @@ pub(crate) struct Notice {
     pub(crate) suggestion: Option<String>,
     /// The suggestion is one command that the user can copy and run as it is.
     pub(crate) runnable: bool,
-    /// Command from requires.txt. It can hold private details, so JSON and logs leave it out.
+    /// Command from `[requires]`. It can hold private details, so JSON and logs leave it out.
     pub(crate) by_hand: Option<String>,
     /// Workspace, or `shared`, that lists the program or holds the archive files.
     pub(crate) owner: Option<String>,
@@ -352,14 +354,14 @@ impl Audit {
                         links::State::Checkout(Some(origin)) => link.parent().map(|parent| {
                             let name = crate::project_destinations::suggested_repo_folder(origin);
                             format!(
-                                "mv {} {}, then in {} add {name} {origin}",
+                                "mv {} {}, then in {} add under [repos]: {name} = \"{origin}\"",
                                 crate::style::shell_path(link),
                                 crate::style::shell_path(&parent.join(&name)),
                                 config::short(
                                     &archive
                                         .join("workspaces")
                                         .join(&self.name)
-                                        .join("repos.txt")
+                                        .join(manifest::WORKSPACE)
                                 ),
                             )
                         }),
@@ -419,26 +421,19 @@ pub(crate) fn files(directory: &Path) -> Vec<PathBuf> {
     paths
 }
 
-pub(crate) fn manifest(text: &str) -> impl Iterator<Item = &str> {
-    text.lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim())
-        .filter(|line| !line.is_empty())
-}
-
-fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
+fn environment(audit: &mut Audit, manifest: &manifest::Workspace) {
     let path = env::var_os("PATH");
-    let requires = storage::read_optional(&notes.join("requires.txt"))?;
-    let mut declared = BTreeSet::new();
-    for line in std::iter::once("git").chain(requires.lines()) {
-        let (entry, purpose) = line.split_once('#').unwrap_or((line, ""));
-        let purpose = purpose.trim();
-        let mut words = entry.split_whitespace();
-        let Some(command) = words.next().filter(|command| declared.insert(*command)) else {
-            continue;
-        };
+    let git = Requirement {
+        name: "git".into(),
+        optional: false,
+        detail: String::new(),
+    };
+    let declared = manifest.requires.iter();
+    for entry in std::iter::once(&git).chain(declared.filter(|entry| entry.name != "git")) {
+        let (command, purpose) = (entry.name.as_str(), &entry.detail);
         if program::find(command, path.as_deref()).is_some() {
             audit.notice(None, Status::Fine, command);
-        } else if words.next() == Some("optional") {
+        } else if entry.optional {
             audit.notice(None, Status::Fine, format!("{command} missing, optional"));
         } else {
             let missing = format!("{command} not installed");
@@ -461,8 +456,7 @@ fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
             })
         });
     let contents = fs::read_to_string(&hosts).unwrap_or_default();
-    let requirements = storage::read_optional(&notes.join("hosts.txt"))?;
-    for hostname in manifest(&requirements) {
+    for hostname in &manifest.hosts {
         let present = contents
             .lines()
             .filter(|line| !line.starts_with('#'))
@@ -477,7 +471,6 @@ fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
             audit.notice(None, Status::Problem, format!("{hostname} is not in the hosts file ({}): add 127.0.0.1 {hostname} as administrator", config::short(&hosts)));
         }
     }
-    Ok(())
 }
 
 pub(crate) fn report_lock(audit: &mut Audit, repo: Option<&str>, directory: &Path) {
@@ -537,7 +530,11 @@ impl Inspector<'_> {
             blocked,
         } = *self;
         let notes = archive.join("workspaces").join(name);
-        let mut workspace = Workspace::read(&notes, name, config, paths)?;
+        let manifest = manifest::Workspace::load(&notes)?;
+        let mut workspace = Workspace {
+            directory: Workspace::place(&manifest, name, config, paths),
+            repos: manifest.repos.clone(),
+        };
         if let Some(folder) = selected_repo {
             workspace.repos.retain(|entry| entry.folder == folder);
         }
@@ -581,7 +578,12 @@ impl Inspector<'_> {
             }
         };
         stage("environment", &audit);
-        environment(&mut audit, &notes)?;
+        if mode == Mode::Check {
+            for key in &manifest.unknown {
+                audit.notice(None, Status::Warning, key);
+            }
+        }
+        environment(&mut audit, &manifest);
         workspace_environment::node(&mut audit, &workspace.repos)?;
         probes.report(&mut audit, &workspace.repos);
         section(&mut audit, blocked_items, "environment");
@@ -656,9 +658,8 @@ impl Inspector<'_> {
         }
         let memory_start = audit.items.len();
         let memory = notes.join("memory");
-        let choice = storage::read_optional(&notes.join("workspace-memory.txt"))?;
         if selected_repo.is_none() {
-            if manifest(&choice).next() != Some("off") {
+            if manifest.claude_memory {
                 crate::memory_inventory::scope(
                     &mut audit,
                     archive,

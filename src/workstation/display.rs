@@ -69,7 +69,7 @@ impl Inspection {
         );
         let tools = by_area(Some("tools"));
         let configuration = by_area(None);
-        display("tools", "mise · shared/requires.txt", &tools);
+        display("tools", "mise · [requires] in engramma.toml", &tools);
         display("configuration", "shared/ · skills/", &configuration);
         crate::report::section("AGENTS", style, width);
         let mut found = false;

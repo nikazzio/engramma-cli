@@ -164,6 +164,8 @@ pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
         }
     }
     if setting != "check" {
+        // The commits just received can change what the archive declares.
+        let profile = ComputerProfile::load(dir, config, style)?;
         merge_report(dir, &profile).map_err(|error| Error::fail(error.message))?;
         removed_links::report(dir, true, true)?;
     }

@@ -252,10 +252,15 @@ fn workspaces(
                 archive::unknown_workspace(archive, &name, true)?,
             ));
         }
-        let workspace = Workspace::read(&notes, &name, config, paths)?;
-        for repo in &workspace.repos {
-            targets::check_folder(&repo.folder)?;
-        }
+        let workspace = match Workspace::read(&notes, &name, config, paths) {
+            Ok(workspace) => workspace,
+            // The other workspaces can still be detached.
+            Err(error) if target == "all" => {
+                tool.notice(Status::Problem, error.message);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         if destination::resolve(&workspace.directory)?.starts_with(archive) {
             return Err(Error::fail("workspace destination is inside the archive"));
         }

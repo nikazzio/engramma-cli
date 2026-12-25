@@ -2,6 +2,7 @@ use crate::{
     Error, Result, archive,
     config::{Config, short, workspace_paths},
     destination,
+    manifest::{self, Repository},
     storage::Snapshot,
     style::Style,
 };
@@ -11,10 +12,6 @@ use std::{
 };
 
 pub(crate) const RESERVED_REPO_FOLDERS: &[&str] = &[".claude", "docs", "AGENTS.md", "mise.toml"];
-
-fn forbidden_separator(value: &str) -> bool {
-    value.contains('#') || value.contains(char::is_whitespace)
-}
 
 /// A workspace that passed every check of `eng new`. Nothing is written yet.
 pub(crate) struct NewWorkspace {
@@ -53,16 +50,14 @@ impl NewWorkspace {
         if !location.is_empty() {
             let root = destination::resolve(&configured_root)?;
             let target = destination::resolve(&root.join(location))?;
-            if Path::new(location).is_absolute()
-                || forbidden_separator(location)
-                || location.split('/').any(|part| part == "..")
+            if manifest::check_location(location).is_err()
                 || target == root
                 || !target.starts_with(&root)
             {
                 return Err(Error::usage(
                     "new",
                     format!(
-                        "The directory must be relative to {}, without spaces, # or ..",
+                        "The directory must be relative to {}, without spaces, . or ..",
                         short(&configured_root)
                     ),
                 ));
@@ -92,18 +87,15 @@ impl NewWorkspace {
             .prefix(".new-")
             .tempdir_in(&self.workspaces)
             .map_err(|_| Error::fail(format!("cannot prepare {name}")))?;
-        if !location.is_empty() {
-            fs::write(staging.path().join("location.txt"), format!("{location}\n"))
-                .map_err(|_| Error::fail("writing the directory failed"))?;
-        }
+        let location = (!location.is_empty()).then_some(location.as_str());
         fs::write(
-            staging.path().join("repos.txt"),
-            "# <directory> <git url> [main branch]\n",
+            staging.path().join(manifest::WORKSPACE),
+            manifest::new_workspace(location),
         )
-        .map_err(|_| Error::fail("writing the repo list failed"))?;
+        .map_err(|_| Error::fail(format!("writing {} failed", manifest::WORKSPACE)))?;
         let description = format!(
             "# {name}\n\n<what the workspace contains, in one line>\n\n## Repo\n\n| Repo | What | Main branch |\n|---|---|---|\n\nDirectory: `{}` under the workspaces root (`eng config`).\n",
-            if location.is_empty() { name } else { location },
+            location.unwrap_or(name),
         );
         fs::write(staging.path().join("README.md"), description)
             .map_err(|_| Error::fail("writing the workspace description failed"))?;
@@ -125,9 +117,9 @@ impl NewWorkspace {
 /// A repository that passed every check of `eng add`. Nothing is written yet.
 pub(crate) struct NewRepository {
     pub(crate) folder: String,
-    /// The repository list of the workspace.
+    /// The file that lists the repositories of the workspace.
     pub(crate) file: PathBuf,
-    entry: String,
+    updated: String,
     original: Snapshot,
 }
 
@@ -168,11 +160,12 @@ impl NewRepository {
             .unwrap_or_default();
         if matches!(folder, "" | "." | ".." | ".git" | "_workspace")
             || folder.starts_with('-')
-            || forbidden_separator(url)
+            || url.starts_with('-')
+            || url.contains(char::is_whitespace)
         {
             return Err(Error::usage("add", "Invalid URL or repo directory name"));
         }
-        if branch.starts_with('-') || forbidden_separator(branch) {
+        if branch.starts_with('-') || branch.contains(char::is_whitespace) {
             return Err(Error::usage("add", "Invalid branch name"));
         }
         if RESERVED_REPO_FOLDERS.contains(&folder) {
@@ -189,51 +182,40 @@ impl NewRepository {
                 "the workspace directory must be inside the archive",
             ));
         }
-        let file = dir.join("repos.txt");
-        match file.symlink_metadata() {
-            Ok(metadata) if !metadata.is_file() => {
-                return Err(Error::fail("the repo list must be a regular file"));
-            }
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
-            _ => {}
-        }
-        let original =
-            Snapshot::read(&file).map_err(|_| Error::fail("copying the repo list failed"))?;
-        let listed = original.bytes().unwrap_or_default();
-        if listed.split(|&byte| byte == b'\n').any(|line| {
-            line.split(|byte| matches!(byte, b' ' | b'\t'))
-                .find(|word| !word.is_empty())
-                == Some(folder.as_bytes())
-        }) {
+        let file = dir.join(manifest::WORKSPACE);
+        if manifest::Workspace::load(&dir)?
+            .repos
+            .iter()
+            .any(|repo| repo.folder == folder)
+        {
             return Err(Error::fail(format!(
                 "{folder} is already in {}",
                 short(&file)
             )));
         }
-        let mut entry = format!("{folder} {url}");
-        if !branch.is_empty() {
-            entry.push(' ');
-            entry.push_str(branch);
-        }
-        Ok(Self {
+        let original = Snapshot::read(&file)
+            .map_err(|_| Error::fail(format!("reading {} failed", short(&file))))?;
+        let repository = Repository {
             folder: folder.into(),
+            url: url.into(),
+            branch: (!branch.is_empty()).then(|| branch.into()),
+            exclude: Vec::new(),
+        };
+        let updated =
+            manifest::add_repository(original.text()?.unwrap_or_default(), name, &repository)?;
+        Ok(Self {
+            folder: repository.folder,
             file,
-            entry,
+            updated,
             original,
         })
     }
 
-    /// Returns the folder and the list that names it. The caller holds the archive lock.
+    /// Returns the folder and the file that lists it. The caller holds the archive lock.
     pub(crate) fn add(self) -> Result<(String, PathBuf)> {
-        let mut contents = self.original.bytes().unwrap_or_default().to_vec();
-        if !contents.is_empty() && !contents.ends_with(b"\n") {
-            contents.push(b'\n');
-        }
-        contents.extend_from_slice(self.entry.as_bytes());
-        contents.push(b'\n');
         self.original
-            .publish(&contents)
-            .map_err(|_| Error::fail("writing the repo list failed"))?;
+            .publish(self.updated.as_bytes())
+            .map_err(|_| Error::fail(format!("writing {} failed", short(&self.file))))?;
         Ok((self.folder, self.file))
     }
 }

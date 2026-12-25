@@ -1,1 +1,0 @@
-# <directory> <Git URL of the fictitious project> [branch]

@@ -1,5 +1,6 @@
 use crate::{
     Result, config,
+    manifest::{self, Requirement},
     mise::Mise,
     program,
     programs::MISE_INSTALL,
@@ -27,27 +28,20 @@ pub(crate) fn mise(audit: &mut Audit) -> Option<Mise> {
     mise
 }
 
-/// Reports the commands of requires.txt. The user installs the missing ones.
+/// Reports the programs under `[requires]`. The user installs the missing ones.
 pub(crate) fn report(
     audit: &mut Audit,
-    requirements: &str,
+    requirements: &[Requirement],
     mise: Option<&Mise>,
     explicit: bool,
 ) -> Result<()> {
     let path = env::var_os("PATH");
-    let mut seen = BTreeSet::new();
     let mut missing: Vec<(&str, Vec<&str>)> = Vec::new();
-    for line in requirements.lines() {
-        let (entry, hint) = line.split_once('#').unwrap_or((line, ""));
-        let hint = hint.trim();
-        let mut fields = entry.split_whitespace();
-        let Some(name) = fields.next().filter(|name| seen.insert(*name)) else {
-            continue;
-        };
+    for entry in requirements {
+        let (name, hint) = (entry.name.as_str(), entry.detail.as_str());
         if explicit && matches!(name, "claude" | "codex" | "copilot") {
             continue;
         }
-        let optional = fields.next() == Some("optional");
         let present = || {
             mise.map_or_else(
                 || program::find(name, path.as_deref()).is_some(),
@@ -62,7 +56,7 @@ pub(crate) fn report(
         if present() {
             audit.notice(None, Status::Fine, name);
             duplicates(audit, name, hint, mise)?;
-        } else if optional {
+        } else if entry.optional {
             audit.private(
                 None,
                 Status::Fine,
@@ -91,8 +85,9 @@ pub(crate) fn report(
         for (index, (hint, names)) in missing.into_iter().enumerate() {
             let remedy = if hint.is_empty() {
                 format!(
-                    "install {} (shared/requires.txt does not say how)",
-                    names.join(", ")
+                    "install {} ({} does not say how)",
+                    names.join(", "),
+                    manifest::ARCHIVE
                 )
             } else {
                 format!("{hint} (install {})", names.join(", "))

@@ -1,16 +1,12 @@
-use super::{
-    has_problems,
-    links::Detacher,
-    targets::{check_folder, skill_folders},
-};
+use super::{has_problems, links::Detacher, targets::skill_folders};
 use crate::{
     Error, Result, agents, archive,
     config::{self, AgentProfile, Config, Workspace},
     link_install,
     log::RunLog,
-    project_destinations, storage,
+    project_destinations,
     style::Style,
-    workspace_checks::{Audit, AuditScope, Mode, Notice, manifest},
+    workspace_checks::{Audit, AuditScope, Mode, Notice},
 };
 use std::{collections::BTreeSet, fs, path::Path};
 
@@ -58,10 +54,7 @@ struct Transition {
 
 impl Transition {
     fn new(archive: &Path, previous: &AgentProfile, requested: &str, memory: bool) -> Result<Self> {
-        let list = storage::read_optional(&archive.join("shared/requires.txt"))?;
-        let implicit_codex = previous.selected.is_none()
-            && agents::installed("codex")
-            && manifest(&list).any(|line| line.split_whitespace().next() == Some("codex"));
+        let implicit_codex = agents::implicit_codex(archive, previous)?;
         let before = |agent| {
             project_destinations::agent(previous, agent) || (agent == "codex" && implicit_codex)
         };
@@ -131,7 +124,6 @@ impl Detacher<'_> {
             )?;
         }
         for repo in &work.repos {
-            check_folder(&repo.folder)?;
             let path = root.join(&repo.folder);
             if path.join(".git").exists() {
                 self.agent_repository(change, notes, &path, &repo.folder)?;

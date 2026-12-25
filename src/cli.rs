@@ -80,6 +80,9 @@ impl<'a> Options<'a> {
         let words = self.words.as_slice();
         match words {
             ["--config-candidates", rest @ ..] => return config::completion_candidates(rest),
+            ["--manifest-candidates", rest @ ..] => {
+                return archive::completion_candidates(self.directory, rest);
+            }
             ["--print-data-dir", rest @ ..] => {
                 let dir = archive::select(self.directory)?;
                 if !rest.is_empty() {

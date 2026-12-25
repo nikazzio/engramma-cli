@@ -8,10 +8,9 @@ use crate::{
     Result, agents,
     config::{self, Config},
     git::Repository,
-    storage,
+    manifest,
     style::Style,
     wizard_ssh,
-    workspace_checks::manifest,
 };
 use prompt::{Step, compact, multi};
 use std::{
@@ -269,9 +268,10 @@ impl Guide<'_> {
         if matches!(choice.source, Source::New | Source::Remote(_)) {
             return Ok(Step::Next(()));
         }
-        let list = storage::read_optional(&choice.directory.join("shared/integrations.txt"))?;
-        let names = manifest(&list)
-            .filter_map(|line| line.split_whitespace().next())
+        let integrations = manifest::Archive::load(&choice.directory)?.integrations;
+        let names = integrations
+            .iter()
+            .map(|integration| integration.name.as_str())
             .collect::<Vec<_>>();
         if names.is_empty() {
             return Ok(Step::Next(()));

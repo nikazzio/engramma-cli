@@ -1,12 +1,11 @@
 use super::links::Detacher;
 use crate::{
-    Error, Result, config,
+    Result, config,
     config::Workspace,
     global_settings::Homes,
-    link_install,
+    link_install, manifest,
     project_destinations::memory_link,
-    storage,
-    workspace_checks::{Mode, Notice, Status, files, manifest},
+    workspace_checks::{Mode, Notice, Status, files},
     workspace_edit::RESERVED_REPO_FOLDERS,
 };
 use std::{
@@ -23,14 +22,6 @@ pub(super) fn skill_folders() -> [(&'static str, PathBuf); 3] {
         ("codex", config::home().join(".agents/skills")),
         ("copilot", copilot.join("skills")),
     ]
-}
-
-/// A folder of `repos.txt` has to be a direct child of the workspace.
-pub(super) fn check_folder(folder: &str) -> Result<()> {
-    if folder.contains('/') || matches!(folder, ".." | "." | ".git") {
-        return Err(Error::fail(format!("invalid repo directory: {folder}")));
-    }
-    Ok(())
 }
 
 impl Detacher<'_> {
@@ -123,20 +114,17 @@ impl Detacher<'_> {
         self.shared_links(|_, _, _| true)
     }
 
-    /// Detaches the chosen rows of `shared/links.txt`.
+    /// Detaches the chosen links of `engramma.toml`.
     pub(super) fn shared_links(
         &mut self,
         chosen: impl Fn(&Homes, &str, &Path) -> bool,
     ) -> Result<()> {
         let homes = Homes::load();
-        let rows = storage::read_optional(&self.archive.join("shared/links.txt"))?;
-        for row in manifest(&rows) {
-            let mut fields = row.split_whitespace();
-            if let (Some(source), Some(target)) = (fields.next(), fields.next())
-                && let Some(local) = homes.expand(target)
-                && chosen(&homes, source, &local)
+        for link in manifest::Archive::load(self.archive)?.links {
+            if let Some(local) = homes.expand(&link.to)
+                && chosen(&homes, &link.file, &local)
             {
-                self.link(&local, source, None, None)?;
+                self.link(&local, &link.file, None, None)?;
             }
         }
         Ok(())

@@ -278,6 +278,8 @@ fn run_once(
     let _cursor = crate::project_progress::Progress::start(progress.enabled() && !browse);
     let show_details = !json_output && !browse && verbose;
     let mut problems = Vec::new();
+    // A complete check reports them and goes on with the others.
+    let mut unreadable = Vec::new();
     let mut blocked = project_destinations::BlockedCheckouts::new();
     let paths = progress.during("destinations", |detail| -> Result<_> {
         detail("Looking up workspace directories");
@@ -289,8 +291,10 @@ fn run_once(
         if names.is_empty() && !tools {
             for name in &available {
                 let manifest = dir.join("workspaces").join(name);
-                if config::Workspace::directory(&manifest, name, config, &paths)?.is_dir() {
-                    names.push(name);
+                match config::Workspace::directory(&manifest, name, config, &paths) {
+                    Ok(directory) if directory.is_dir() => names.push(name),
+                    Ok(_) => {}
+                    Err(error) => unreadable.push((name.as_str(), error.message)),
                 }
             }
         }
@@ -354,7 +358,8 @@ fn run_once(
     }
     cancel.check()?;
     let elapsed = progress.elapsed();
-    if !destinations_ok {
+    problems.extend(unreadable.iter().map(|(_, message)| message.clone()));
+    if !problems.is_empty() {
         let mut item = Audit {
             scope: workspace_checks::AuditScope::Destinations,
             mode: workspace_checks::Mode::Check,
@@ -392,8 +397,10 @@ fn run_once(
     let missing = if check_computer && names != ["shared"] {
         available
             .iter()
-            .filter(|name| !names.contains(&name.as_str()))
             .map(String::as_str)
+            .filter(|name| {
+                !names.contains(name) && !unreadable.iter().any(|(broken, _)| broken == name)
+            })
             .collect::<Vec<_>>()
     } else {
         Vec::new()

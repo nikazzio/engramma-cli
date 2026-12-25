@@ -1,9 +1,6 @@
 use super::{Config, root};
-use crate::{
-    Result,
-    manifest::{self, Repository},
-    storage,
-};
+pub(crate) use crate::manifest::Repository;
+use crate::{Result, manifest, storage};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -59,13 +56,22 @@ impl Workspace {
         paths: &WorkspacePaths,
     ) -> Result<Self> {
         let manifest = manifest::Workspace::load(dir)?;
-        let directory = paths.get(name).cloned().unwrap_or_else(|| {
+        Ok(Self {
+            directory: Self::place(&manifest, name, config, paths),
+            repos: manifest.repos,
+        })
+    }
+
+    /// The path saved on this computer, or the one of the archive.
+    pub(crate) fn place(
+        manifest: &manifest::Workspace,
+        name: &str,
+        config: &Config,
+        paths: &WorkspacePaths,
+    ) -> PathBuf {
+        paths.get(name).cloned().unwrap_or_else(|| {
             let location = manifest.location.as_deref().unwrap_or(name);
             config.workspaces_root().join(location)
-        });
-        Ok(Self {
-            directory,
-            repos: manifest.repos,
         })
     }
 

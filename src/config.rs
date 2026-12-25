@@ -311,8 +311,8 @@ impl Config {
                 selected.display()
             ))
         };
-        let text =
-            fs::read_to_string(&selected).map_err(|_| invalid("cannot read the agent selection"))?;
+        let text = fs::read_to_string(&selected)
+            .map_err(|_| invalid("cannot read the agent selection"))?;
         let mut lines = text.lines();
         let line = lines
             .next()
@@ -340,7 +340,7 @@ impl Config {
         // Without an archive this computer has only its own values.
         let shared = crate::archive::locate(explicit)
             .ok()
-            .and_then(|dir| storage::read_optional(&dir.join(crate::archive_format::FILE)).ok())
+            .and_then(|dir| storage::read_optional(&dir.join(crate::manifest::ARCHIVE)).ok())
             .map(|text| file::shared(&text))
             .unwrap_or_default();
         Ok(Self { computer, shared })
@@ -384,7 +384,7 @@ impl Config {
                 .filter(|_| s.shareable())
                 .unwrap_or_else(|| s.default.into())
         });
-        let shared = format!("{} of the archive", crate::archive_format::FILE);
+        let shared = format!("{} of the archive", crate::manifest::ARCHIVE);
         errors.extend(self.shared.problems(&shared, |s| s.default.into()));
         for s in SETTINGS {
             let key = s.key;
@@ -453,7 +453,7 @@ impl Config {
         s.verify(value)?;
         let archive = crate::archive::select(explicit)?;
         let _lock = crate::archive::lock(&archive)?;
-        let path = archive.join(crate::archive_format::FILE);
+        let path = archive.join(crate::manifest::ARCHIVE);
         let original = storage::Snapshot::read(&path)?;
         let shown = short(&path);
         let updated = file::share(original.text()?.unwrap_or_default(), s, value)

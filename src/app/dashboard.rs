@@ -40,16 +40,7 @@ fn catalog(dir: &Path, config: &Config) -> Result<(Catalog, Vec<Row<Target>>)> {
             if !archive::valid_workspace(&name) || name == "shared" {
                 return Err(Error::fail("Invalid workspace name"));
             }
-            let work = Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)?;
-            if work.repos.iter().any(|repo| {
-                repo.folder.contains('/')
-                    || repo.folder.starts_with('-')
-                    || repo.folder.is_empty()
-                    || matches!(repo.folder.as_str(), "." | ".." | ".git" | "_workspace")
-            }) {
-                return Err(Error::fail("Invalid repository folder in repos.txt"));
-            }
-            Ok(work)
+            Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)
         };
         match read() {
             Ok(work) => valid.push((name, work)),

@@ -1,0 +1,6 @@
+# Folder of the code, under the workspaces root. By default the workspace name.
+# location = "clients/studio"
+
+# Repositories to clone: folder = "Git address"
+# With more details: folder = { url = "Git address", branch = "main", exclude = ["*.log"] }
+[repos]

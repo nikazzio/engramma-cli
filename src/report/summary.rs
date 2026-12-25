@@ -334,7 +334,7 @@ fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {
                         ),
                         (
                             Style::text,
-                            "Wrong address in the archive: correct repos.txt of this workspace.".into(),
+                            "Wrong address in the archive: correct workspace.toml of this workspace.".into(),
                         ),
                     ],
                     (Some(Fix::Conflicts), _) => vec![

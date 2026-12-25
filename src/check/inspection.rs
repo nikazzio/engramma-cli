@@ -9,7 +9,7 @@ use crate::{
     cancellation::Cancellation,
     config::{self, Config, WorkspacePaths},
     profile::ComputerProfile,
-    programs::{self, Inventory, List},
+    programs::{Inventory, List},
     project_destinations::BlockedCheckouts,
     repository_sync,
     style::Style,
@@ -113,6 +113,9 @@ impl Inspection<'_> {
                         inspection.audit.mark_area(start, "claude code");
                     }
                     crate::removed_links::check(dir, &mut inspection.audit)?;
+                    for key in &profile.manifest.unknown {
+                        inspection.audit.notice(None, Status::Warning, key);
+                    }
                     Ok(inspection)
                 })?;
             if show_details {
@@ -134,10 +137,11 @@ impl Inspection<'_> {
         names: &[&str],
         audits: &mut Vec<Audit>,
     ) -> Result<()> {
-        let mut lists = Vec::new();
-        if tools {
-            lists = programs::everything(self.dir, self.config)?;
-        } else {
+        let inventory = self.progress.during("Programs", |_| -> Result<_> {
+            if tools {
+                return Inventory::everything(self.dir, self.config, workspace_checks::Mode::Check);
+            }
+            let mut lists = Vec::new();
             if computer {
                 lists.push(List::shared(self.dir));
             }
@@ -147,10 +151,13 @@ impl Inspection<'_> {
                     config::Workspace::directory(&notes, name, self.config, self.paths)?;
                 lists.push(List::workspace(self.dir, name, &directory));
             }
-        }
-        let inventory = self.progress.during("Programs", |_| {
-            Inventory::new(self.dir, lists, workspace_checks::Mode::Check, computer)
-        });
+            Ok(Inventory::new(
+                self.dir,
+                lists,
+                workspace_checks::Mode::Check,
+                computer,
+            ))
+        })?;
         if self.show_details {
             inventory.print(self.style, self.width, self.verbose);
         }

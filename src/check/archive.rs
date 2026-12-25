@@ -163,8 +163,8 @@ pub(crate) fn inspect(
         };
         let present = !everything
             || area == "shared"
-            || Workspace::directory(&dir.join("workspaces").join(area), area, config, &paths)?
-                .is_dir();
+            || Workspace::directory(&dir.join("workspaces").join(area), area, config, &paths)
+                .is_ok_and(|directory| directory.is_dir());
         if present {
             let command = match part {
                 Part::Named(_, Some(_)) => part.sync(),
