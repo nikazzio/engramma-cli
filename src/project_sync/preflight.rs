@@ -45,17 +45,9 @@ impl Session<'_> {
         let global_received = if let Some(previous) = previous
             && let Ok(previous) = std::str::from_utf8(previous)
         {
-            git.probe(&[
-                "diff",
-                "--quiet",
-                previous.trim_end(),
-                "HEAD",
-                "--",
-                "shared",
-                "skills",
-                "skills-ignore.txt",
-            ])?
-            .is_none()
+            let mut command = vec!["diff", "--quiet", previous.trim_end(), "HEAD", "--"];
+            command.extend(crate::archive::SHARED_PATHS);
+            git.probe(&command)?.is_none()
         } else {
             false
         };

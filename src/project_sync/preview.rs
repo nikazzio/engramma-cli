@@ -193,6 +193,8 @@ pub(super) struct Preview {
     repos: Vec<Repo>,
     workspaces: Vec<Workspace>,
     delivery: Option<(Vec<Line>, bool)>,
+    /// Findings of the shared settings, when they are part of the sync.
+    shared: Option<Vec<Notice>>,
     programs: Vec<Notice>,
     totals: BTreeMap<Action, usize>,
     deleted_branches: usize,
@@ -235,6 +237,7 @@ impl Preview {
             repos: Vec::new(),
             workspaces: Vec::new(),
             delivery: None,
+            shared: None,
             programs: Vec::new(),
             totals: BTreeMap::new(),
             deleted_branches: 0,
@@ -332,37 +335,58 @@ impl Preview {
     }
 
     pub(super) fn programs(&mut self, audit: &Audit) {
-        self.programs = audit
-            .items
-            .iter()
-            .filter(|item| self.verbose || item.status != Status::Fine)
-            .cloned()
-            .collect();
+        self.programs = self.relevant(audit);
     }
 
-    fn program_rows<A>(&self, group: &str, style: &Style) -> impl Iterator<Item = Finding<A>> {
-        self.programs.iter().map(move |item| {
-            let mut lines = Vec::new();
-            append_notice(&mut lines, item, true);
-            let place = item.program_of.as_deref().unwrap_or("mise");
-            let (tone, attention): (TextStyle, bool) = match item.status {
-                Status::Problem => (Style::error, true),
-                Status::Planned => (Style::cyan, true),
-                _ => (Style::ok, false),
+    pub(super) fn shared(&mut self, audit: &Audit) {
+        self.shared = Some(self.relevant(audit));
+    }
+
+    /// What a person has to read: changes and problems, not what is in place.
+    fn relevant(&self, audit: &Audit) -> Vec<Notice> {
+        audit
+            .items
+            .iter()
+            .filter(|item| {
+                self.verbose
+                    || !matches!(item.status, Status::Fine | Status::Info | Status::Current)
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn shared_rows<A>(&self, group: &str, style: &Style) -> Vec<Finding<A>> {
+        let Some(shared) = &self.shared else {
+            return Vec::new();
+        };
+        let mut rows = notice_rows(shared, group, "settings", style).collect::<Vec<_>>();
+        if rows.is_empty() {
+            let text = if self.dry {
+                "Nothing to change"
+            } else {
+                "Shared settings up to date"
             };
-            Finding {
+            rows.push(Finding {
                 group: group.to_owned(),
-                mark: (tone, program_icon(item.status, style).into()),
-                label: format!("{place} · {}", item.message),
-                attention,
+                mark: (Style::dim, style.ok_icon().into()),
+                label: text.into(),
+                attention: false,
                 panes: vec![Pane {
-                    title: place.to_owned(),
-                    lines,
+                    title: "Shared settings".into(),
+                    lines: vec![(
+                        Style::text,
+                        "Files, agents, plugins and commands match.".into(),
+                    )],
                 }],
                 buttons: Vec::new(),
                 choices: Vec::new(),
-            }
-        })
+            });
+        }
+        rows
+    }
+
+    fn program_rows<A>(&self, group: &str, style: &Style) -> impl Iterator<Item = Finding<A>> {
+        notice_rows(&self.programs, group, "mise", style)
     }
 
     pub(super) fn archive(
@@ -395,6 +419,27 @@ impl Preview {
     }
 
     pub(super) fn overview(&self) -> String {
+        let shared = self.shared.as_ref().map(|items| {
+            let count = |status| items.iter().filter(|item| item.status == status).count();
+            let (changed, word) = if self.dry {
+                (count(Status::Planned), "to change")
+            } else {
+                (count(Status::Done), "changed")
+            };
+            let problems = match count(Status::Problem) {
+                0 => String::new(),
+                problems => format!(" · {problems} to fix"),
+            };
+            format!("shared settings: {changed} {word}{problems}")
+        });
+        match shared {
+            Some(shared) if self.workspaces.is_empty() => shared,
+            Some(shared) => format!("{shared} · {}", self.repositories()),
+            None => self.repositories(),
+        }
+    }
+
+    fn repositories(&self) -> String {
         let count = |action| self.totals.get(&action).copied().unwrap_or_default();
         if !self.dry {
             let mut overview = format!(
@@ -537,7 +582,17 @@ impl Preview {
             receive.attention = !target.refreshed;
             findings.push(receive);
         }
-        let code = group("Update code and links on this computer".into());
+        if self.shared.is_some() {
+            findings.extend(self.shared_rows(
+                &group("Apply the shared settings to this computer".into()),
+                style,
+            ));
+        }
+        let code = if self.workspaces.is_empty() && target.notes.is_empty() {
+            String::new()
+        } else {
+            group("Update code and links on this computer".into())
+        };
         for mut finding in self.rows(&Vec::new, style) {
             finding.group.clone_from(&code);
             findings.push(finding);
@@ -628,7 +683,7 @@ impl Preview {
             (
                 Style::warn as TextStyle,
                 format!(
-                    "{} Scope changed: the archive changed the selection. Review it again.",
+                    "{} The archive changed. This is the new plan.",
                     style.warning_icon()
                 ),
             )
@@ -741,7 +796,8 @@ impl Preview {
                 Vec::new()
             }
         };
-        let mut findings = self.rows(&buttons, style);
+        let mut findings = self.shared_rows("Shared settings", style);
+        findings.extend(self.rows(&buttons, style));
         if let Some((lines, attention)) = &self.delivery {
             let delivery = Finding {
                 group: "Archive".into(),
@@ -767,6 +823,7 @@ impl Preview {
             let attention = self
                 .programs
                 .iter()
+                .chain(self.shared.iter().flatten())
                 .any(|item| item.status == Status::Problem)
                 || self.totals.contains_key(&Action::Blocked)
                 || self.totals.contains_key(&Action::Skipped)
@@ -787,6 +844,39 @@ impl Preview {
     }
 }
 
+fn notice_rows<A>(
+    items: &[Notice],
+    group: &str,
+    place: &'static str,
+    style: &Style,
+) -> impl Iterator<Item = Finding<A>> {
+    items.iter().map(move |item| {
+        let mut item = item.clone();
+        item.message = style.message(&item.message);
+        let mut lines = Vec::new();
+        append_notice(&mut lines, &item, true);
+        let place = item.program_of.as_deref().or(item.area).unwrap_or(place);
+        let (tone, attention): (TextStyle, bool) = match item.status {
+            Status::Problem => (Style::error, true),
+            Status::Warning | Status::Local | Status::Skipped => (Style::warn, true),
+            Status::Planned => (Style::cyan, true),
+            _ => (Style::ok, false),
+        };
+        Finding {
+            group: group.to_owned(),
+            mark: (tone, notice_icon(item.status, style).into()),
+            label: format!("{place} · {}", item.message),
+            attention,
+            panes: vec![Pane {
+                title: place.to_owned(),
+                lines,
+            }],
+            buttons: Vec::new(),
+            choices: Vec::new(),
+        }
+    })
+}
+
 fn status_mark(attention: bool, style: &Style) -> Line {
     if attention {
         (Style::warn, style.warning_icon().into())
@@ -795,10 +885,11 @@ fn status_mark(attention: bool, style: &Style) -> Line {
     }
 }
 
-fn program_icon(status: Status, style: &Style) -> &'static str {
+fn notice_icon(status: Status, style: &Style) -> &'static str {
     match status {
         Status::Problem => style.error_icon(),
-        Status::Planned => style.done_icon(),
+        Status::Warning | Status::Local | Status::Skipped => style.warning_icon(),
+        Status::Planned | Status::Done => style.done_icon(),
         _ => style.ok_icon(),
     }
 }

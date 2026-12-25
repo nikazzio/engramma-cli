@@ -102,6 +102,7 @@ pub(crate) fn receive(
 
 pub(crate) struct Selection<'a> {
     pub(crate) archive: &'a Path,
+    pub(crate) shared: bool,
     pub(crate) workspaces: &'a [&'a str],
     pub(crate) repo: Option<&'a str>,
     pub(crate) claude_memory: bool,
@@ -145,7 +146,11 @@ pub(crate) fn send(
     if git.root()?.as_deref() != Some(archive) {
         return Ok(());
     }
-    let mut paths = Vec::new();
+    let mut paths = if selection.shared {
+        crate::archive::shared_paths(archive)?
+    } else {
+        Vec::new()
+    };
     let selected = selection.repo;
     for name in selection.workspaces {
         if !selection.claude_memory && memory.excluded_worktree(log, archive, name, selected) {
@@ -222,7 +227,11 @@ pub(crate) fn send(
             cancel.check()?;
             hooks::commit_with_output(
                 &git,
-                "Update workspace context",
+                match (selection.shared, selection.workspaces) {
+                    (true, []) => "Update shared settings",
+                    (true, _) => "Update shared settings and workspace context",
+                    (false, _) => "Update workspace context",
+                },
                 &paths,
                 progress.structured,
             )

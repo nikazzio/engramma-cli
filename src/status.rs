@@ -141,7 +141,7 @@ fn save_hint(dir: &Path, git: &Repository<'_>, style: &Style) -> Result<String> 
             .and_then(|file| file.split_once('/'))
         {
             name
-        } else if file.starts_with("shared/") || file.starts_with("skills/") {
+        } else if crate::archive::shared_path(file) {
             "shared"
         } else {
             other = true;

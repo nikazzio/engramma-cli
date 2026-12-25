@@ -151,14 +151,14 @@ teardown() {
 	[ "$(snapshot)" = "$before" ]
 }
 
-@test "sync browse requires a workspace dry run and an interactive terminal" {
+@test "sync browse requires a dry run and an interactive terminal" {
 	run "$SYNC" sync --yes demo --browse
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"--browse requires --dry-run"* ]]
 
-	run "$SYNC" sync shared --dry-run --browse
+	run "$SYNC" sync tools --dry-run --browse
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"--browse works only with workspace sync"* ]]
+	[[ "$output" == *"--browse does not work with tools"* ]]
 
 	run "$SYNC" sync demo --dry-run --browse
 	[ "$status" -eq 2 ]

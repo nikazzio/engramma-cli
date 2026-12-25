@@ -373,12 +373,12 @@ interrupt_download() {
 @test "the command to copy stays on one line in a narrow terminal" {
 	local command="curl -fsSL https://example.com/a/rather/long/address/of/an/installer.sh | sudo bash -s -- --prefix /usr/local"
 	echo "missing-here # $command" >"$SHARED/requires.txt"
-	run_in_terminal 55 '/This comp\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
+	run_in_terminal 55 '/Shared set\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Copy the command"*"$command"* ]]
 
 	printf 'missing-here # install\033[8m-hidden\n' >"$SHARED/requires.txt"
-	run_in_terminal 55 '/This comp\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
+	run_in_terminal 55 '/Shared set\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
 	[[ "$output" == *"Copy the command"*"install?[8m-hidden"* ]]
 }
 
@@ -396,7 +396,7 @@ interrupt_download() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 program to install"* && "$output" == *"Install programs with mise"* && "$output" == *"installed php 8.3"* ]]
 	[ "$(cat "$FAKE_MISE_LOG")" = "php@8.3" ]
-	run_in_terminal 140 '/This comp\tcy\033\033\033\033\033' 'stty rows 40; timeout 20 "$SYNC" --color never app'
+	run_in_terminal 140 '/Shared set\tcy\033\033\033\033\033' 'stty rows 40; timeout 20 "$SYNC" --color never app'
 	[[ "$output" == *"Install it yourself"*"sudo apt install missing-here"* && "$output" == *"Show command to copy"*"Copy the command"* ]]
 }
 
@@ -477,7 +477,7 @@ EOF
 	mkdir -p "$ENGRAMMA_DIR/workspaces/broken"
 	echo "../x https://example.com/x.git" >"$ENGRAMMA_DIR/workspaces/broken/repos.txt"
 	echo "new note" >>"$NOTES/docs/guide.md"
-	run_in_terminal 140 '' 'stty rows 40; { sleep 2; printf "/This comp"; sleep 1; printf "\033"; sleep 0.3; printf "/demo"; sleep 1; printf "\033"; sleep 0.3; printf "\033"; } | timeout 20 script -qec "stty rows 40 cols 140; \"$SYNC\" --color never app" /dev/null'
-	[[ "$output" == *"This computer"*"1 program to install"*"Next step: Sync · 1 program to install"* ]]
+	run_in_terminal 140 '' 'stty rows 40; { sleep 2; printf "/Shared set"; sleep 1; printf "\033"; sleep 0.3; printf "/demo"; sleep 1; printf "\033"; sleep 0.3; printf "\033"; } | timeout 20 script -qec "stty rows 40 cols 140; \"$SYNC\" --color never app" /dev/null'
+	[[ "$output" == *"Shared settings"*"1 program to install"*"Next step: Sync · 1 program to install"* ]]
 	[[ "$output" == *"Next step: Review archive · "*"to save"* ]]
 }

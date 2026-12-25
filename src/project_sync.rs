@@ -5,6 +5,7 @@ mod delivery;
 mod outcome;
 mod preflight;
 mod preview;
+mod shared;
 mod workspace;
 
 use arguments::{Arguments, Output, Phase};
@@ -67,11 +68,19 @@ struct Work {
     programs: Vec<Program>,
 }
 
+/// Everything the user approved. A sync applies nothing else.
+#[derive(Default, PartialEq, Eq)]
+struct Plan {
+    jobs: Vec<Work>,
+    /// Revision of the shared settings, when they are part of the sync.
+    shared: Option<Vec<u8>>,
+}
+
 #[derive(Default)]
 enum SelectionOutcome {
     #[default]
     Closed,
-    Confirmed(Vec<Work>),
+    Confirmed(Plan),
     /// Correct the address of this `workspace/repo` before syncing.
     Repair(String),
     Changed,
@@ -89,6 +98,9 @@ struct SyncRun {
     selection: SelectionOutcome,
     delivery: archive_sync::SendProgress,
     json_workspaces: Vec<serde_json::Value>,
+    shared: Vec<serde_json::Value>,
+    /// The archive takes settings changed on this computer.
+    settings_adopted: bool,
     references_refreshed: bool,
     archive_updated: bool,
     archive_committed: bool,
@@ -118,6 +130,9 @@ fn select(
         }
     }
     let mut jobs = Vec::new();
+    if args.only_shared {
+        return Ok(jobs);
+    }
     for name in available {
         if !args.names.is_empty() && !args.names.contains(&name.as_str()) {
             continue;
@@ -162,69 +177,17 @@ pub(crate) fn run(
     if json_output {
         args.output = Output::Json;
     }
-    // Global sync parses its own options and does not know this one.
-    let words = words
-        .iter()
-        .copied()
-        .filter(|word| !matches!(*word, "-y" | "--yes"))
-        .collect::<Vec<_>>();
-    let words = words.as_slice();
-    let run = |words: &[&str], args: Arguments<'_>| {
-        run_selected(explicit, None, words, args, config, style, non_interactive)
-    };
-    if args.json()
-        && let Some(operation) = computer_operation(&args.names)
-    {
-        let apply = !args.dry() && (args.yes || unattended);
-        let (audits, outcome) = crate::workstation::sync_silently(
-            explicit,
-            operation,
-            !apply,
-            args.verbose,
-            None,
-            config,
-            style,
-        )?;
-        crate::report::json_problems(
-            &audits,
-            style,
-            crate::report::verbose(config, args.verbose),
-            crate::report::width(config),
-        );
-        let waiting = !args.dry() && !apply;
-        let interrupted = outcome.as_ref().is_err_and(Error::interrupted);
-        return crate::output::report(
-            &format!("sync-{}", args.names[0]),
-            serde_json::json!({
-                "applied": apply,
-                "interrupted": interrupted,
-                "next_step": waiting
-                    .then_some("Nothing changed. Repeat with --yes to apply this plan."),
-                "results": crate::report::results(&audits, style),
-            }),
-            if waiting {
-                Err(Error::fail(""))
-            } else {
-                outcome.map(|_| ())
-            },
-        );
+    if args.names == ["tools"] {
+        return tools(explicit, args, config, style, non_interactive, unattended);
     }
+    let run =
+        |args: Arguments<'_>| run_selected(explicit, None, args, config, style, non_interactive);
     if args.json() && !args.dry() && !args.yes && !unattended {
         // JSON cannot ask, so it answers with the plan.
         args.phase = Phase::Plan;
     }
     if args.dry() || args.yes || (unattended && !args.select) {
-        return run(words, args).map(|_| ());
-    }
-    if let Some(operation) = computer_operation(&args.names) {
-        return crate::workstation::confirm_sync(
-            explicit,
-            operation,
-            &global_words(words),
-            config,
-            style,
-            crate::terminal_prompt::interactive(non_interactive),
-        );
+        return run(args).map(|_| ());
     }
     if args.select {
         return select_and_sync(explicit, args, config, style, non_interactive);
@@ -236,44 +199,76 @@ pub(crate) fn run(
             phase: Phase::Plan,
             ..args.clone()
         };
-        let SelectionOutcome::Confirmed(work) = run(words, plan)? else {
+        let SelectionOutcome::Confirmed(plan) = run(plan)? else {
             return Ok(());
         };
         let scope = match (args.names.as_slice(), args.repo) {
             ([name], Some(repo)) => format!("{name}/{repo}"),
-            ([], _) => "all workspaces on this computer".into(),
+            ([], _) if args.only_shared => completion::SHARED.into(),
+            ([], _) => completion::EVERYTHING.into(),
             (names, _) => names.join(", "),
         };
         if !crate::terminal_prompt::approved(&format!("Apply sync to {scope}?"))? {
             return Ok(());
         }
         let apply = Arguments {
-            confirmed_work: Some(&work),
+            approved: Some(&plan),
             ..args.clone()
         };
-        if !matches!(run(words, apply)?, SelectionOutcome::Changed) {
+        if !matches!(run(apply)?, SelectionOutcome::Changed) {
             return Ok(());
         }
-        println!("\n The archive changed the selection. This is the new plan.");
+        println!("\n The archive changed after the plan. This is the new plan.");
     }
 }
 
-/// Targets that belong to this computer instead of a workspace.
-fn computer_operation(names: &[&str]) -> Option<crate::workstation::Operation> {
-    match names {
-        ["shared"] => Some(crate::workstation::Operation::SyncGlobal),
-        ["tools"] => Some(crate::workstation::Operation::SyncTools),
-        _ => None,
+/// Installs programs alone, without touching settings and repositories.
+fn tools(
+    explicit: Option<&str>,
+    args: Arguments<'_>,
+    config: &Config,
+    style: &Style,
+    non_interactive: bool,
+    unattended: bool,
+) -> Result<()> {
+    let approved = args.yes || unattended;
+    if !args.json() {
+        return crate::workstation::sync_tools(
+            explicit,
+            args.dry(),
+            approved,
+            args.verbose,
+            config,
+            style,
+            crate::terminal_prompt::interactive(non_interactive),
+        );
     }
-}
-
-/// Options of a shared sync, without its target.
-fn global_words<'a>(words: &[&'a str]) -> Vec<&'a str> {
-    words
-        .iter()
-        .copied()
-        .filter(|&word| !matches!(word, "shared" | "tools"))
-        .collect()
+    let apply = !args.dry() && approved;
+    let (audits, outcome) =
+        crate::workstation::sync_tools_silently(explicit, !apply, args.verbose, config, style)?;
+    crate::report::json_problems(
+        &audits,
+        style,
+        crate::report::verbose(config, args.verbose),
+        crate::report::width(config),
+    );
+    let waiting = !args.dry() && !apply;
+    let interrupted = outcome.as_ref().is_err_and(Error::interrupted);
+    crate::output::report(
+        "sync-tools",
+        serde_json::json!({
+            "applied": apply,
+            "interrupted": interrupted,
+            "next_step": waiting
+                .then_some("Nothing changed. Repeat with --yes to apply this plan."),
+            "results": crate::report::results(&audits, style),
+        }),
+        if waiting {
+            Err(Error::fail(""))
+        } else {
+            outcome.map(|_| ())
+        },
+    )
 }
 
 fn select_and_sync(
@@ -305,7 +300,8 @@ fn select_and_sync(
         repo: repo.as_deref(),
         select: false,
         ..args
-    };
+    }
+    .target();
     preview_and_apply(&archive, base, config, style).map(|_| ())
 }
 
@@ -321,7 +317,8 @@ pub(crate) fn app_preview(
         names,
         repo,
         ..Arguments::default()
-    };
+    }
+    .target();
     preview_and_apply(archive, base, config, style)
 }
 
@@ -337,7 +334,6 @@ fn preview_and_apply(
         let selection = run_selected(
             None,
             Some(archive),
-            &[],
             Arguments {
                 phase: Phase::Confirm {
                     updated: updated_preview,
@@ -349,8 +345,8 @@ fn preview_and_apply(
             style,
             false,
         )?;
-        let work = match selection {
-            SelectionOutcome::Confirmed(work) => work,
+        let plan = match selection {
+            SelectionOutcome::Confirmed(plan) => plan,
             SelectionOutcome::Repair(name) => {
                 // Read the plan again: the repaired checkout can take part now.
                 if let Some((workspace, repo)) = name.split_once('/')
@@ -365,10 +361,9 @@ fn preview_and_apply(
         let result = run_selected(
             None,
             Some(archive),
-            &[],
             Arguments {
                 output: Output::Screen,
-                confirmed_work: Some(&work),
+                approved: Some(&plan),
                 ..base.clone()
             },
             config,
@@ -385,7 +380,6 @@ fn preview_and_apply(
 fn run_selected(
     explicit: Option<&str>,
     selected_archive: Option<&Path>,
-    words: &[&str],
     mut args: Arguments<'_>,
     config: &Config,
     style: &Style,
@@ -404,18 +398,6 @@ fn run_selected(
     }
     if args.browse || args.select {
         args.output = Output::Screen;
-    }
-    if let Some(operation) = computer_operation(&args.names) {
-        return crate::workstation::apply(
-            explicit,
-            &global_words(words),
-            None,
-            config,
-            style,
-            crate::terminal_prompt::interactive(non_interactive) && !args.yes,
-            operation,
-        )
-        .map(|_| SelectionOutcome::Closed);
     }
     let archive = match selected_archive {
         Some(archive) => archive.to_path_buf(),
@@ -440,8 +422,10 @@ fn run_selected(
         Some((workspace, repository)) => Arguments {
             names: vec![workspace],
             repo: repository.as_deref(),
+            select: false,
             ..args
-        },
+        }
+        .target(),
         None => args,
     };
     let guard = if args.dry() {
@@ -575,12 +559,13 @@ impl Session<'_> {
         } else {
             Mode::Apply
         };
-        let lists = jobs
+        let shared = self.args.shared.then(|| List::shared(self.archive));
+        let workspaces = jobs
             .iter()
             .filter(|_| self.args.repo.is_none())
-            .map(|job| List::workspace(self.archive, &job.name, &job.directory))
-            .collect();
-        let inventory = Inventory::new(self.archive, lists, mode, false);
+            .map(|job| List::workspace(self.archive, &job.name, &job.directory));
+        let lists = shared.into_iter().chain(workspaces).collect();
+        let inventory = Inventory::new(self.archive, lists, mode, self.args.shared);
         for job in jobs {
             job.programs = inventory.of(&job.name);
         }
@@ -624,27 +609,49 @@ impl Session<'_> {
         cancel.check()?;
         let mut jobs = select(archive, args, config, paths)?;
         let mut programs = self.programs(&mut jobs);
-        if args
-            .confirmed_work
-            .is_some_and(|confirmed| confirmed != jobs)
-        {
+        let plan = Plan {
+            jobs,
+            shared: args.shared.then(|| shared::revision(archive)).transpose()?,
+        };
+        if args.approved.is_some_and(|approved| *approved != plan) {
             log.line("Engramma · sync");
             log.record_scope(&args.names);
             log.line("Run outcome · Review required");
-            log.line("Run summary · The workspace scope changed after the local preview.");
+            log.line("Run summary · The archive changed after the plan. Nothing was applied.");
             run.selection = SelectionOutcome::Changed;
             return Ok(());
         }
         let (profile, global_received) = self.load_profile(previous.as_deref(), log, run, quiet)?;
         let verbose = crate::report::verbose(config, args.verbose);
         let width = crate::report::width(config);
-        run.record_selection(&jobs);
+        let jobs = &plan.jobs;
+        run.record_selection(jobs);
         let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
         let blocked = self.destinations(&names, &profile, &activity, log, quiet)?;
-        let (probes, unreachable) = self.remotes(&jobs, &blocked, threads, &activity);
+        let (probes, unreachable) = self.remotes(jobs, &blocked, threads, &activity);
         cancel.check()?;
         let mode = if args.dry() { Mode::Dry } else { Mode::Apply };
         self.archive_notes(run, log, quiet, planning, global_received, verbose)?;
+        let heading = Heading::new(args, jobs.len(), run.repositories.len());
+        let log_scope = if let (Some(name), Some(repo)) = (names.first(), args.repo) {
+            vec![format!("{name}/{repo}")]
+        } else {
+            let shared = args.shared.then_some("shared");
+            names
+                .iter()
+                .copied()
+                .chain(shared)
+                .map(str::to_owned)
+                .collect()
+        };
+        let log_scope = log_scope.iter().map(String::as_str).collect::<Vec<_>>();
+        log.record_scope(&log_scope);
+        let mut view = View::open(&heading, args, style, activity.enabled(), verbose)?;
+        let shared = args
+            .shared
+            .then(|| self.shared(&profile, &mut view, log, run, quiet))
+            .transpose()?;
+        cancel.check()?;
         if !jobs.is_empty() {
             log.line(&format!(
                 "\n WORKSPACE {}",
@@ -654,15 +661,6 @@ impl Session<'_> {
                 crate::report::section("WORKSPACE", style, width);
             }
         }
-        let heading = Heading::new(args, jobs.len(), run.repositories.len());
-        let log_scope = if let (Some(name), Some(repo)) = (names.first(), args.repo) {
-            vec![format!("{name}/{repo}")]
-        } else {
-            names.iter().map(|name| (*name).to_owned()).collect()
-        };
-        let log_scope = log_scope.iter().map(String::as_str).collect::<Vec<_>>();
-        log.record_scope(&log_scope);
-        let mut view = View::open(&heading, args, style, activity.enabled(), verbose)?;
         let inspector = workspace_checks::Inspector {
             archive,
             config,
@@ -685,10 +683,16 @@ impl Session<'_> {
             slow_after,
             unreachable,
         };
-        let (mut summaries, mut failures) = batch.run(&jobs, &mut view, log, memory, run)?;
+        let (mut summaries, mut failures) = batch.run(jobs, &mut view, log, memory, run)?;
+        failures |= shared
+            .iter()
+            .flat_map(|audit| &audit.items)
+            .any(|item| item.status == Status::Problem);
+        summaries.splice(0..0, shared);
         if !args.dry() {
             let selection = archive_sync::Selection {
                 archive,
+                shared: args.shared,
                 workspaces: &names,
                 repo: args.repo,
                 claude_memory: profile.agents.claude_memory,
@@ -756,7 +760,7 @@ impl Session<'_> {
         Completion {
             session: self,
             view,
-            jobs,
+            plan,
             blocked: &blocked,
             claude_memory: profile.agents.claude_memory,
             summaries,

@@ -13,7 +13,7 @@ teardown() {
 @test "eng app opens the dashboard and Escape restores the terminal" {
 	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All local workspaces"*"demo"*"Not here"*"This computer"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
+	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"Everything on this computer"*"demo"*"Not here"*"Shared settings"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
 	[[ "$output" != *"Inspect workspace status"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
@@ -240,7 +240,7 @@ teardown() {
 	'
 	[ "$status" -eq 0 ]
 	# The workspace panel appears on highlight, before expanding the branch.
-	[[ "$output" == *"All local workspaces"*"2 of 2 repos cloned"*"[ Sync  s ]"* ]]
+	[[ "$output" == *"Everything on this computer"*"2 of 2 repos cloned"*"[ Sync  s ]"* ]]
 	[[ "$output" == *"Dashboard › demo"*"develop · ● 1 local change"*"Notes · Memory"*">[ Sync  s ]"* ]]
 	[[ "$output" != *"local-file"* ]]
 }

@@ -474,17 +474,8 @@ fn save(
         ));
     }
     let (paths, default_message) = if area == "shared" {
-        let mut paths = vec!["shared".to_owned()];
-        // A removed folder still has deletions to save.
-        if dir.join("skills").is_dir()
-            || Repository::new(dir)
-                .probe(&["ls-files", "--", "skills"])?
-                .is_some_and(|files| !files.is_empty())
-        {
-            paths.push("skills".into());
-        }
         (
-            paths,
+            archive::shared_paths(dir)?,
             "chore(shared): update shared configuration".to_owned(),
         )
     } else {

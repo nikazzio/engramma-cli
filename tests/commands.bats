@@ -161,20 +161,20 @@ PY
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = "archive version" ]
 }
 
-@test "the app syncs this computer after showing the plan" {
+@test "the app syncs the shared settings after showing the plan" {
 	[ ! -L "$HOME/.local/bin/eng" ]
 	run_in_terminal 140 '\033[B\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Will change"*"Apply sync to this computer"* ]]
+	[[ "$output" == *"Sync preview"*"Apply the shared settings to this computer"*"Apply sync to the shared settings"* ]]
 	[ ! -L "$HOME/.local/bin/eng" ]
 	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync results"*"Changed"* ]]
+	[[ "$output" == *"Sync results"*"changed"* ]]
 	[ -L "$HOME/.local/bin/eng" ]
 }
 
 # Another computer sends a new shared file after the plan was computed.
-publish_global_file() {
+publish_shared_file() {
 	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
 	mkdir -p "$TEST_ROOT/publisher/shared"
 	echo new >"$TEST_ROOT/publisher/shared/published.md"
@@ -186,7 +186,7 @@ publish_global_file() {
 }
 
 @test "sync shared asks again when receiving changes the approved plan" {
-	publish_global_file
+	publish_shared_file
 	run_in_terminal 140 'y\nn\n' 'timeout 15 "$SYNC" sync shared'
 	[[ "$output" == *"[y/N]"*"The archive changed after the plan"*"published.md"*"[y/N]"*"Nothing changed"* ]]
 	[ -f "$ENGRAMMA_DIR/shared/published.md" ]
@@ -195,7 +195,7 @@ publish_global_file() {
 }
 
 @test "the app shows a new plan when receiving changes the approved one" {
-	publish_global_file
+	publish_shared_file
 	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"The archive changed. This is the new plan"* ]]

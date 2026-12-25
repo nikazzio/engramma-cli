@@ -1,4 +1,4 @@
-use super::Work;
+use super::Plan;
 use crate::{Error, Result};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -24,6 +24,10 @@ pub(super) enum Output {
 #[derive(Clone, Default)]
 pub(super) struct Arguments<'a> {
     pub(super) names: Vec<&'a str>,
+    /// Includes the shared settings of this computer.
+    pub(super) shared: bool,
+    /// The shared settings alone, without any workspace.
+    pub(super) only_shared: bool,
     pub(super) directory: Option<&'a str>,
     pub(super) repo: Option<&'a str>,
     pub(super) jobs: Option<usize>,
@@ -38,7 +42,7 @@ pub(super) struct Arguments<'a> {
     pub(super) local: bool,
     /// Applies without asking.
     pub(super) yes: bool,
-    pub(super) confirmed_work: Option<&'a [Work]>,
+    pub(super) approved: Option<&'a Plan>,
 }
 
 impl<'a> Arguments<'a> {
@@ -50,6 +54,16 @@ impl<'a> Arguments<'a> {
     }
     pub(super) fn screen(&self) -> bool {
         self.output == Output::Screen
+    }
+
+    /// Without a name a sync covers the shared settings and every workspace present.
+    pub(super) fn target(mut self) -> Self {
+        self.only_shared = self.names == ["shared"];
+        if self.only_shared {
+            self.names.clear();
+        }
+        self.shared = self.names.is_empty() && !self.select;
+        self
     }
 
     pub(super) fn parse(words: &[&'a str]) -> Result<Self> {
@@ -101,12 +115,13 @@ impl<'a> Arguments<'a> {
             }
         }
         crate::programs::alone("sync", &options.names)?;
-        let shared = matches!(options.names.as_slice(), ["shared" | "tools"]);
+        let tools = options.names == ["tools"];
+        let single = tools || options.names == ["shared"];
         if options.local && !options.dry() {
             return Err(bad("--local requires --dry-run"));
         }
-        if options.local && shared {
-            return Err(bad("--local works only with workspace sync"));
+        if options.local && tools {
+            return Err(bad("--local does not work with tools"));
         }
         if options.dry() && options.yes {
             return Err(bad("--yes and --dry-run cannot be combined"));
@@ -114,11 +129,11 @@ impl<'a> Arguments<'a> {
         if options.browse && !options.dry() {
             return Err(bad("--browse requires --dry-run"));
         }
-        if shared && options.browse {
-            return Err(bad("--browse works only with workspace sync"));
+        if tools && options.browse {
+            return Err(bad("--browse does not work with tools"));
         }
         if options.select
-            && (shared
+            && (single
                 || options.names.len() > 1
                 || options.repo.is_some()
                 || options.directory.is_some())
@@ -127,17 +142,17 @@ impl<'a> Arguments<'a> {
                 "--select accepts at most one workspace and cannot be combined with --repo or --path",
             ));
         }
-        if shared && (options.jobs.is_some() || options.prune) {
+        if single && (options.jobs.is_some() || options.prune) {
             return Err(bad("--jobs and --prune only work with sync"));
         }
-        if options.repo.is_some() && (shared || options.names.len() != 1) {
+        if options.repo.is_some() && (single || options.names.len() != 1) {
             return Err(bad("--repo works only with sync of a named workspace"));
         }
         if options.repo.is_some() && options.directory.is_some() {
             return Err(bad("--repo and --path cannot be used together"));
         }
         if let Some(path) = options.directory {
-            if shared || options.names.len() != 1 {
+            if single || options.names.len() != 1 {
                 return Err(bad("--path only works with sync of a single workspace"));
             }
             if path.chars().any(char::is_whitespace) {
@@ -147,6 +162,6 @@ impl<'a> Arguments<'a> {
                 ));
             }
         }
-        Ok(options)
+        Ok(options.target())
     }
 }

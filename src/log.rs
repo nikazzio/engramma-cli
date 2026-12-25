@@ -269,10 +269,6 @@ pub(crate) fn latest() -> Option<String> {
     file_body(recent(&directory()).first()?).ok()
 }
 
-pub(crate) fn latest_finding<A>(style: &Style) -> Option<Finding<A>> {
-    finding(recent(&directory()).first()?, style)
-}
-
 /// Latest recorded check and sync for a workspace or one of its repositories.
 pub(crate) struct LastRuns(Vec<LastRun>);
 

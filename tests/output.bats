@@ -335,9 +335,9 @@ for row in rows:
 	[[ "$output" == *"alpha  develop, already up to date"* ]]
 }
 
-@test "sync shared keeps its command title" {
+@test "sync shared names its part of the work" {
 	run "$SYNC" sync --yes shared --plain
-	[[ "$output" == *"sync shared  ·"* ]]
+	[[ "$output" == *"SHARED SETTINGS"* && "$output" != *"WORKSPACE"* ]]
 }
 
 @test "verbose check repeats missing links on stderr" {

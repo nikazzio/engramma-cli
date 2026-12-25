@@ -41,8 +41,14 @@ pub(crate) fn app_report(
                 CheckAction::Conflicts(target) => {
                     crate::conflicts::app(&archive, &target, config, style)?
                 }
-                CheckAction::Computer => {
-                    crate::workstation::app(explicit, config, style)?;
+                CheckAction::Shared => {
+                    crate::project_sync::app_preview(
+                        &archive,
+                        vec!["shared"],
+                        None,
+                        config,
+                        style,
+                    )?;
                 }
                 CheckAction::Repair(workspace, repo) => {
                     if let Some(line) =

@@ -106,7 +106,7 @@ teardown() {
 
 	run_in_terminal 120 '\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Apply sync to demo"*"Scope changed"*"demo/gamma · Clone"*"Apply sync to demo"* ]]
+	[[ "$output" == *"Apply sync to demo"*"The archive changed. This is the new plan"*"demo/gamma · Clone"*"Apply sync to demo"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 

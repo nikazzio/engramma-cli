@@ -170,7 +170,7 @@ pub(crate) fn archive_changes(
     let excluded_memory = format!(":(exclude,literal){workspace_path}/memory");
     let mut args = vec!["status", "--porcelain", "--untracked-files=all", "--"];
     if workspace == "shared" {
-        args.extend(["shared", "skills"]);
+        args.extend(crate::archive::SHARED_PATHS);
     } else {
         args.push(&workspace_path);
     }
@@ -217,7 +217,7 @@ pub(crate) fn snapshot(dir: &Path, area: &str, agents: &AgentProfile) -> Result<
 
 fn area_paths(area: &str) -> Vec<String> {
     if area == "shared" {
-        vec!["shared".into(), "skills".into()]
+        crate::archive::SHARED_PATHS.map(str::to_owned).to_vec()
     } else {
         vec![format!("workspaces/{area}")]
     }

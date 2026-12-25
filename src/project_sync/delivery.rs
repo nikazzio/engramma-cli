@@ -130,12 +130,8 @@ impl Session<'_> {
                     style.command(&format!("{} setup", crate::style::shell_path(&executable)))
                 );
             }
-        } else if global_received || verbose {
-            let hint = if global_received {
-                "shared updates received, to apply them:"
-            } else {
-                "update the configuration of this computer:"
-            };
+        } else if global_received && !self.args.shared {
+            let hint = "shared updates received, to apply them:";
             log.line(&format!("   {hint} eng sync shared"));
             if !quiet {
                 println!(

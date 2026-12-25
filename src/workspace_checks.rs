@@ -306,7 +306,9 @@ impl Audit {
         match links::inspect(archive, target, link) {
             Ok(state) => {
                 let replaceable = match &state {
-                    links::State::Missing | links::State::IdenticalFile => true,
+                    links::State::Missing | links::State::Orphan | links::State::IdenticalFile => {
+                        true
+                    }
                     links::State::Directory {
                         new_files,
                         different,

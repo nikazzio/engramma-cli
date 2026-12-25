@@ -451,7 +451,6 @@ pub(crate) enum Outcome {
 pub(crate) enum Operation {
     Setup,
     Preview,
-    SyncGlobal,
     SyncTools,
 }
 
@@ -560,27 +559,44 @@ fn programs_missing(explicit: Option<&str>, config: &Config) -> Result<bool> {
     Ok(!inventory.missing().is_empty())
 }
 
-pub(crate) fn confirm_sync(
+/// Installs the missing programs. Asks first, unless the user already approved.
+pub(crate) fn sync_tools(
     explicit: Option<&str>,
-    operation: Operation,
-    words: &[&str],
+    dry: bool,
+    approved: bool,
+    verbose: bool,
     config: &Config,
     style: &Style,
     interactive: bool,
 ) -> Result<()> {
-    confirm(
+    let args = Arguments {
+        dry,
+        verbose,
+        ..Arguments::default()
+    };
+    let operation = Operation::SyncTools;
+    if !dry && !approved {
+        let question = "Install these programs?";
+        return confirm(
+            explicit,
+            args,
+            config,
+            style,
+            interactive,
+            operation,
+            question,
+        );
+    }
+    execute(
         explicit,
-        Arguments::parse(words)?,
+        &args,
         config,
         style,
-        interactive,
+        false,
         operation,
-        if matches!(operation, Operation::SyncTools) {
-            "Install these programs?"
-        } else {
-            "Apply sync to this computer?"
-        },
+        &mut Vec::new(),
     )
+    .map(|_| ())
 }
 
 /// Findings on the files linked from the shared configuration.
@@ -598,26 +614,21 @@ pub(crate) fn linked_files(archive: &Path, profile: &ComputerProfile) -> Result<
     Ok(audit)
 }
 
-/// Plans or applies the shared configuration without printing. Used by the app
-/// and by the JSON output, which present the findings themselves.
-pub(crate) fn sync_silently(
+/// Plans or installs without printing, for the JSON output.
+pub(crate) fn sync_tools_silently(
     explicit: Option<&str>,
-    operation: Operation,
     dry: bool,
     verbose: bool,
-    approved: Option<&str>,
     config: &Config,
     style: &Style,
 ) -> Result<(Vec<Audit>, Result<Outcome>)> {
     let args = Arguments {
         dry,
         verbose,
-        approved,
         ..Arguments::default()
     };
     let mut audits = Vec::new();
     let outcome = {
-        // The app and JSON render the collected audits themselves.
         let _silence = crate::output::Silence::everything()?;
         execute(
             explicit,
@@ -625,78 +636,11 @@ pub(crate) fn sync_silently(
             config,
             style,
             false,
-            operation,
+            Operation::SyncTools,
             &mut audits,
         )
     };
     Ok((audits, outcome))
-}
-
-/// Shows the plan for this computer, asks, applies it and shows the result.
-pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<bool> {
-    let _scope = crate::picker::scope("This computer", None, None);
-    let open =
-        |title| crate::picker::ScanBrowser::open(title, "Shared configuration".into(), style, true);
-    let mut updated = false;
-    loop {
-        let browser = open("Sync preview")?;
-        crate::picker::phase("Comparing the configuration");
-        let commit = planned_commit(explicit, &Arguments::default())?;
-        let (audits, outcome) = sync_silently(
-            explicit,
-            Operation::SyncGlobal,
-            true,
-            false,
-            None,
-            config,
-            style,
-        )?;
-        crate::terminal_prompt::planned(outcome.map(|_| ()))?;
-        let mut plan = crate::report::computer_report(&audits, true, style);
-        if updated {
-            plan.summary = (
-                Style::warn,
-                format!(
-                    "{} The archive changed. This is the new plan · {}",
-                    style.warning_icon(),
-                    plan.summary.1
-                ),
-            );
-        }
-        if browser.findings(&plan, &mut 0, style)? != Some(true) {
-            return Ok(false);
-        }
-        let browser = open("Sync results")?;
-        crate::picker::phase("Applying the configuration");
-        let (audits, outcome) = sync_silently(
-            explicit,
-            Operation::SyncGlobal,
-            false,
-            false,
-            commit.as_deref(),
-            config,
-            style,
-        )?;
-        if matches!(outcome, Ok(Outcome::Changed)) {
-            updated = true;
-            continue;
-        }
-        // Ctrl+C stops the sync, not the app.
-        let interrupted = matches!(&outcome, Err(error) if error.code == 130);
-        if !interrupted {
-            crate::terminal_prompt::planned(outcome.map(|_| ()))?;
-        }
-        let mut result = crate::report::computer_report(&audits, false, style);
-        result.findings.extend(crate::log::latest_finding(style));
-        if interrupted {
-            result.summary = (Style::warn, SYNC_INTERRUPTED.into());
-            drop(browser);
-            crate::picker::findings::open(&result, &mut 0, style)?;
-        } else {
-            browser.findings(&result, &mut 0, style)?;
-        }
-        return Ok(true);
-    }
 }
 
 fn execute(
@@ -709,7 +653,6 @@ fn execute(
     collected: &mut Vec<Audit>,
 ) -> Result<Outcome> {
     let command = match operation {
-        Operation::SyncGlobal => "sync shared",
         Operation::SyncTools => "sync tools",
         Operation::Setup | Operation::Preview => "setup",
     };
@@ -776,10 +719,8 @@ fn execute(
     } else {
         Some(Cancellation::new()?)
     };
-    match operation {
-        Operation::SyncGlobal => log.record_scope(&["shared"]),
-        Operation::SyncTools => log.record_scope(&["tools"]),
-        Operation::Setup | Operation::Preview => {}
+    if matches!(operation, Operation::SyncTools) {
+        log.record_scope(&["tools"]);
     }
     if let Some(cancel) = &cancel {
         let mut memory = MemoryReport::default();
@@ -1103,6 +1044,8 @@ pub(crate) struct Inspection {
     claude_memory: bool,
     codex: bool,
     copilot: bool,
+    /// The archive takes, or would take, settings changed on this computer.
+    pub(crate) adopted: bool,
 }
 
 pub(crate) fn inspect(
@@ -1176,6 +1119,7 @@ pub(crate) fn inspect(
         MergeMode::Dry
     };
     let mut merge_ok = true;
+    let mut adopted = false;
     for outcome in global_settings::reconcile(archive, profile, merge_mode, true, interactive)? {
         let source = outcome.source;
         match outcome.events {
@@ -1192,6 +1136,7 @@ pub(crate) fn inspect(
             }
             Ok(events) => {
                 for event in events {
+                    adopted |= event.kind == Kind::Adopted;
                     if event.path.is_empty() && event.detail.starts_with("symlink → copy") {
                         audit.notice(
                             None,
@@ -1274,5 +1219,6 @@ pub(crate) fn inspect(
             || project_destinations::agent(&profile.agents, "codex")
             || crate::agents::implicit_codex(archive, &profile.agents)?,
         copilot: project_destinations::agent(&profile.agents, "copilot"),
+        adopted,
     })
 }

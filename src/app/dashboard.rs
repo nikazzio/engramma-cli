@@ -22,7 +22,7 @@ enum Target {
     Local,
     Workspace(String),
     Repo(String, String),
-    Computer,
+    Shared,
     Section(&'static str),
     Setup,
     Problem(String),
@@ -276,10 +276,10 @@ fn dashboard(
         ));
         let present = catalog.iter().filter(|(_, w)| w.directory.is_dir()).count();
         let mut local = row(
-            "All local workspaces",
+            "Everything on this computer",
             Target::Local,
             Kind::Local,
-            "All local workspaces",
+            "Everything on this computer",
             vec![
                 (
                     Style::text,
@@ -395,8 +395,8 @@ fn dashboard(
         jobs.append(&mut programs);
         rows.push(
             tool(
-                "This computer",
-                Target::Computer,
+                "Shared settings",
+                Target::Shared,
                 "Commands, agents, tools and the files linked from the shared configuration.",
             )
             .with_actions(
@@ -598,23 +598,6 @@ pub(super) fn home(
             (_, Target::Problem(message)) => {
                 super::report("Workspace", message, Style::error, &style)
             }
-            (Action::Sync, Target::Computer) => crate::workstation::app(explicit, &config, &style)
-                .and_then(|applied| {
-                    if applied {
-                        home.notice = Some(check::after_sync(
-                            explicit,
-                            Some("shared"),
-                            None,
-                            &config,
-                            &style,
-                        )?);
-                    }
-                    Ok(())
-                }),
-            (_, Target::Computer) => {
-                check::app_report(explicit, &["shared", "--browse"], &config, &style)
-            }
-
             (Action::Review, target) => {
                 let focus = match target {
                     Target::Workspace(name) => Some((name.as_str(), None)),
@@ -626,6 +609,7 @@ pub(super) fn home(
             (action, scope) => {
                 let (name, repo) = match scope {
                     Target::Local => (None, None),
+                    Target::Shared => (Some("shared"), None),
                     Target::Workspace(n) => (Some(n.as_str()), None),
                     Target::Repo(n, r) => (Some(n.as_str()), Some(r.as_str())),
                     _ => unreachable!(),

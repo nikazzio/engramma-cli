@@ -73,6 +73,29 @@ pub(crate) fn locate(explicit: Option<&str>) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Files that every computer shares, outside the workspaces.
+pub(crate) const SHARED_PATHS: [&str; 3] = ["shared", "skills", "skills-ignore.txt"];
+
+pub(crate) fn shared_path(path: &str) -> bool {
+    path == "skills-ignore.txt" || path.starts_with("shared/") || path.starts_with("skills/")
+}
+
+/// The shared paths Git can save. A removed one still has deletions to save.
+pub(crate) fn shared_paths(dir: &Path) -> Result<Vec<String>> {
+    let git = Repository::new(dir);
+    let mut paths = Vec::new();
+    for path in SHARED_PATHS {
+        if dir.join(path).exists()
+            || git
+                .probe(&["ls-files", "--", path])?
+                .is_some_and(|files| !files.is_empty())
+        {
+            paths.push(path.to_owned());
+        }
+    }
+    Ok(paths)
+}
+
 pub(crate) fn workspaces(dir: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(dir.join("workspaces"))? {

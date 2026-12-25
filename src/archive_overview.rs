@@ -91,7 +91,7 @@ pub(crate) fn area(path: &str) -> &str {
         .and_then(|path| path.split_once('/'))
     {
         name
-    } else if path.starts_with("shared/") || path.starts_with("skills/") {
+    } else if crate::archive::shared_path(path) {
         "shared"
     } else {
         OTHER
@@ -387,6 +387,7 @@ mod tests {
         assert_eq!(area("workspaces/studio/docs/a.md"), "studio");
         assert_eq!(area("shared/claude/CLAUDE.md"), "shared");
         assert_eq!(area("skills/review/SKILL.md"), "shared");
+        assert_eq!(area("skills-ignore.txt"), "shared");
         assert_eq!(area("README.md"), OTHER);
         assert!(in_repo(
             "workspaces/studio/repo-notes/api.md",

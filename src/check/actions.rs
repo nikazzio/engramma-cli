@@ -14,8 +14,7 @@ pub(crate) enum CheckAction {
     Repair(String, String),
     /// Files with two versions, in a workspace or in the shared configuration.
     Conflicts(String),
-    /// Shared configuration of this computer.
-    Computer,
+    Shared,
     /// Command that only the user can run, shown alone to copy it.
     Command(String),
     Again,
@@ -111,13 +110,13 @@ impl<'a> CheckCommands<'a> {
                 .push(CheckAction::Conflicts(audit.target().to_owned()));
         }
         if computer {
-            let button = Button::new("s", "Sync this computer", self.actions.len());
+            let button = Button::new("s", "Sync shared settings", self.actions.len());
             buttons.push(if item.fix == Some(Fix::Sync) {
                 button.suggested("sync solves this")
             } else {
                 button
             });
-            self.actions.push(CheckAction::Computer);
+            self.actions.push(CheckAction::Shared);
         }
         if workspace {
             let repo = item.repo.as_deref().or(self.checked);

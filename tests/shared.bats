@@ -97,7 +97,7 @@ teardown() {
 	git -C "$publisher" commit -qam "change shared theme"
 	git -C "$publisher" push -q
 
-	run "$SYNC" sync --yes
+	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"shared updates received, to apply them: eng sync shared"* ]]
 	[ "$(json_value "$SHARED/claude/settings.json" '["theme"]')" = '"light"' ]
@@ -105,7 +105,6 @@ teardown() {
 
 	run "$SYNC" sync --yes demo
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"update the configuration of this computer: eng sync shared"* ]]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["theme"]')" = '"dark"' ]
 
 	run "$SYNC" sync --yes shared
