@@ -91,7 +91,7 @@ EOF
 }
 
 @test "config and notes retain permissions and preserve the original on publication failure" {
-	local config="$XDG_CONFIG_HOME/engramma/config" notes="$NOTES/docs/notes.md"
+	local config="$XDG_CONFIG_HOME/engramma/config.toml" notes="$NOTES/docs/notes.md"
 	mkdir -p "${config%/*}"
 	echo 'threads = 3' >"$config"
 	echo 'first' >"$notes"
@@ -309,7 +309,7 @@ PYTHON
 
 @test "settings replacement never moves the live configuration out of the way" {
 	"$SYNC" config set threads 4
-	export SETTINGS="$XDG_CONFIG_HOME/engramma/config"
+	export SETTINGS="$XDG_CONFIG_HOME/engramma/config.toml"
 	mkdir -p "$TEST_ROOT/bin"
 	cat >"$TEST_ROOT/bin/mv" <<'MV'
 #!/usr/bin/env bash

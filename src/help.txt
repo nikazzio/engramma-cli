@@ -4,7 +4,7 @@ and links them to your projects, on every computer.
 Usage: eng [--data-dir <archive>] [command] [workspace | shared] [options]
 
 Run eng for a quick local check. Run eng app to open the dashboard or current workspace.
-Use eng app sync|check|log|settings|context|search|note|help to open a screen directly.
+Use eng app sync|check|log|settings|context|search|note|update|help to open a screen directly.
 
 Daily commands
   check [ws | shared | tools]
@@ -52,7 +52,8 @@ Workspaces and archive
 Configuration and maintenance
   setup [archive]          choose an archive and prepare this computer
   config [--all]           show settings and their sources; --all adds workstation state
-  config get|set|unset     read, change or reset one setting
+  config get|set|unset     read, change or reset one setting; --shared changes it for
+                           every computer
   config path|edit         show the settings file or open it in your editor
   agents                   show the selected agents and the memory state
   integrations             show which agent integrations are active and what is missing
@@ -93,7 +94,7 @@ Options
   --path <dir>         with sync of a single workspace: where its repos live on this
                        computer (saved in ~/.config/engramma/paths)
   -j, --jobs <n>       with sync: how many repos to clone or update at once
-                       (default from ~/.config/engramma/config, otherwise 3)
+                       (default from ~/.config/engramma/config.toml, otherwise 3)
   --prune              with sync: delete finished branches without asking
                        when their commits are on the remote
 

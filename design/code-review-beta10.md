@@ -16,6 +16,6 @@ Scope — local Rust tree, with a closer reading of dashboard navigation, Check,
 - **Choices.** `src/picker/choose.rs` handles every list to pick from, with the rows, filter and keys of the other screens. Notes and branch cleanup confirm through the shared plan screen.
 - **CLI.** Dispatch and offline help match the same command enum. The inventory also reserves command names and the historical `resolve` alias when creating a workspace.
 
-## Remaining work
+## Setup and detach
 
-Planned for beta.11 in a separate pull request: simplify the setup wizard (`guide` and `choose_source`) and reorganize detach and uninstall (`detach` and `profile_transition`). Both write or remove local files, so cover cancellation, partial failure and retry before moving code.
+The setup wizard and detach were split by responsibility in beta.11, after covering cancellation, partial failure and retry. `tests/detach.bats` and `tests/wizard.bats` hold that coverage.

@@ -209,7 +209,10 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
         if let Some(socket) = archive_push::agent_socket() {
             git.env("SSH_AUTH_SOCK", socket);
         }
-        if !git.status()?.success() {
+        let cancel = Cancellation::new()?;
+        let cloned = cancel.run(&mut git);
+        cancel.check()?;
+        if !cloned?.success() {
             return Err(Error::fail(format!(
                 "clone of {source} failed (right address? SSH key in the agent?)"
             )));
@@ -787,7 +790,11 @@ fn execute(
             collected,
         );
     }
-    let changes = save_preferences(&archive, &profile, args, config, style)?;
+    let changes = save_preferences(&archive, &profile, args, config, style);
+    if changes.is_err() {
+        interrupted(cancel.as_ref(), command, &mut log)?;
+    }
+    let changes = changes?;
     crate::removed_links::report(&archive, !args.dry, false)?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     crate::report::header(
@@ -890,7 +897,7 @@ fn execute(
             } else {
                 let message = Config::save_session(value, style)?;
                 inspection.audit.notice(None, Status::Done, message);
-                setting = Config::load()?.get("session_start");
+                setting = Config::load(None)?.get("session_start");
                 if setting != value {
                     inspection.audit.notice(
                         None,
@@ -1082,7 +1089,7 @@ pub(crate) fn inspect(
     activity("Engramma commands and completions");
     command_links(&mut audit, archive, Some(profile))?;
     workstation_checks::commands(&mut audit, config)?;
-    let settings = config::root().join("config");
+    let settings = config::root().join("config.toml");
     if mode == Mode::Apply && !settings.exists() {
         match storage::create_if_missing(&settings, config::template().as_bytes()) {
             Ok(()) => audit.notice(

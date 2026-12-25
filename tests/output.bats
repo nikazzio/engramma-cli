@@ -229,10 +229,10 @@ for row in rows:
 
 @test "the configuration file picks the icon set and an unknown name falls back" {
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	printf 'icons = unicode\n' >"$XDG_CONFIG_HOME/engramma/config"
+	printf 'icons = "unicode"\n' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run "$SYNC" check
 	[[ "$output" == *"✚"* ]]
-	printf 'icons = emoji\n' >"$XDG_CONFIG_HOME/engramma/config"
+	printf 'icons = "emoji"\n' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run "$SYNC" check
 	[[ "$output" != *"✚"* ]]
 }

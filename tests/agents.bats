@@ -219,12 +219,12 @@ teardown() {
 @test "default_agents replaces the agents of the archive defaults until this computer chooses" {
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
 	printf 'claude,codex off\n' >"$SHARED/agents-defaults.txt"
-	echo "default_agents = copilot" >"$XDG_CONFIG_HOME/engramma/config"
+	echo 'default_agents = "copilot"' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run "$SYNC" agents
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"copilot  active"* && "$output" == *"claude   disabled"* ]]
 
-	echo "default_agents = claude" >"$XDG_CONFIG_HOME/engramma/config"
+	echo 'default_agents = "claude"' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run "$SYNC" agents
 	[[ "$output" == *"claude   active"* && "$output" == *"sync disabled"* ]]
 

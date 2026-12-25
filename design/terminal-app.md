@@ -11,15 +11,15 @@ Build typed checkout states once per dashboard visit. Run local Git validation a
 ## Dashboard
 
     Archive                      Review, save, send, refresh
-    Everything on this computer  Sync or check the shared settings and every workspace
-    studio                       Workspace scope
+    Everything on this computer  Sync or check the shared settings and every workspace, add a workspace
+    studio                       Workspace scope, add a repository
       catalog-api                Single repository scope
     Shared settings              Sync or check what every computer shares
-    Logs, Settings, Search & notes, Help
+    Logs, Settings, Search & notes, Update Engramma, Help
 
 The tall header names this computer, the archive folder, the remote and the counts between them. It is shared by every screen and needs 24 rows and 76 columns. A panel never repeats facts already in the header.
 
-Opening the dashboard or moving the selection must never fetch, clone, push, apply settings or mark a review as read. Show absent workspaces explicitly and exclude them from the local scope.
+Opening the dashboard or moving the selection must never fetch, clone, push, apply settings, contact the release server or mark a review as read. Show absent workspaces explicitly and exclude them from the local scope.
 
 Resolve the current Git root once. Compare the canonical checkout location with registered destinations including workstation path overrides. Require a valid origin and one unambiguous owner. Fall back to the dashboard for unregistered nested repositories, unrelated clones, missing origins and ambiguous paths. Never infer ownership from a folder name or remote URL alone.
 
@@ -47,6 +47,14 @@ Show the effects of a write as numbered steps on one screen. The focus starts on
 Check, Sync, Logs, Settings and Help share one report. Each check finding says whether sync solves it, a decision is needed or the user has to act. A running operation lists its steps, and its log stays available in the result. Repeat the check after an action or a sync and report the recorded outcomes.
 
 Bind a save to the reviewed contents. Compare a listing built in a temporary index under the archive lock, then compare the commit before sending it.
+
+## Questions
+
+Adding a workspace or a repository asks one thing per screen, then uses the shared confirmation. An optional answer says what Enter keeps. The command code checks each answer, and its reason appears above the text, which stays editable. Esc goes back one question with the draft. The dashboard selects the new row and names the next step.
+
+## Program update
+
+Update Engramma is a row of the dashboard. Entering it reads the published releases on the progress screen, and the shared confirmation shows the installed and the latest version. The operation holds the update lock until the screen closes. After the switch the running process is still the previous program, now in the backup directory, so the result has one button that closes the app. A failure or a cancellation returns to the dashboard and says which version is installed.
 
 ## Follow-up increments
 

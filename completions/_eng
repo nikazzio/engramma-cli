@@ -19,7 +19,7 @@ if (( CURRENT == offset )); then
 	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
 else
 	case $words[offset] in
-		config) option_list+=('--all:show effective workstation configuration') ;;
+		config) option_list+=('--all:show effective workstation configuration' '--shared:change the value of every computer') ;;
 		save)
 			option_list+=('--require-push:require confirmation from the remote' '--push-only:push existing archive commits')
 			[[ $words[offset+1] == --push-only ]] && option_list+=('--run:retry the recorded push for a run')
@@ -86,7 +86,7 @@ elif (( CURRENT == offset )); then
 	_describe 'command' command_list
 	_describe 'workspace' workspaces
 elif [[ $words[offset] == app ]]; then
-	(( CURRENT == offset + 1 )) && compadd -- sync check log settings context search note help
+	(( CURRENT == offset + 1 )) && compadd -- sync check log settings context search note update help
 elif [[ $words[offset] == log ]]; then
 	(( CURRENT == offset + 1 )) && compadd -- browse ${(f)"$("${commands[$service]}" log browse --ids 2>/dev/null | cut -f1)"}
 elif [[ $words[offset] == detach ]]; then

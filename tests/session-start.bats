@@ -85,9 +85,9 @@ push_from_other_computer() {
 	[ "$status" -eq 2 ]
 	[[ "$output" == *"Invalid value for session_start: 'manual' (expected off, check or update)"* ]]
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	echo 'session_start = manual' >"$XDG_CONFIG_HOME/engramma/config"
+	echo 'session_start = "manual"' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run "$SYNC" config
-	[[ "$output" == *"session_start = manual is not valid (expected off, check or update): using off"* ]]
+	[[ "$output" == *'session_start = "manual" in ~/.config/engramma/config.toml is not valid (expected off, check or update): using off'* ]]
 	[ "$("$SYNC" config get session_start)" = off ]
 	push_from_other_computer "from the other computer"
 	run "$SYNC" session-start

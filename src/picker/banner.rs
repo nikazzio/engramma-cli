@@ -56,7 +56,7 @@ impl Banner {
     pub(super) fn load() -> Option<Self> {
         let directory = APP.with_borrow(|app| app.as_ref().map(|app| app.directory.clone()))?;
         let dir = crate::archive::select(directory.as_deref()).ok()?;
-        let config = config::Config::load().ok()?;
+        let config = config::Config::load(directory.as_deref()).ok()?;
         let style = Style::new(&config, false, None);
         let profile = crate::profile::ComputerProfile::load(&dir, &config, &style).ok()?;
         let overview = Overview::load(&dir, profile.agents.claude_memory).ok()?;

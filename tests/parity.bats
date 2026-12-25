@@ -219,3 +219,49 @@ settings_theme() {
 	[ "$(settings_theme "$archived") $(settings_theme "$local_file")" = "night night" ]
 	[ -z "$(solution "theme")" ]
 }
+
+@test "a new workspace has the same files from the CLI and from the app" {
+	local location notes="$ENGRAMMA_DIR/workspaces/studio"
+	for location in "" clients/studio; do
+		rm -rf "$notes" "$TEST_ROOT/from-cli"
+		run "$SYNC" new studio $location
+		[ "$status" -eq 0 ]
+		mv "$notes" "$TEST_ROOT/from-cli"
+		app "nstudio\n$location\n\033[C\n\033\033"
+		[[ "$output" == *"New workspace"*"[ Create workspace"*"Dashboard › studio"*"Workspace added. Next step: Add repository"* ]]
+		[[ "$output" == *"~/workspace/${location:-studio}"* ]]
+		diff -r "$TEST_ROOT/from-cli" "$notes"
+	done
+	[ ! -e "$HOME/workspace/clients" ]
+}
+
+@test "a repository is registered with the same line from the CLI and from the app" {
+	local branch url="git@github.com:example/gamma.git"
+	cp "$NOTES/repos.txt" "$TEST_ROOT/before"
+	for branch in "" develop; do
+		cp "$TEST_ROOT/before" "$NOTES/repos.txt"
+		run "$SYNC" add demo "$url" $branch
+		[ "$status" -eq 0 ]
+		cp "$NOTES/repos.txt" "$TEST_ROOT/from-cli"
+		cp "$TEST_ROOT/before" "$NOTES/repos.txt"
+		app "\033[B\033[B+$url\n$branch\n\033[C\n\033\033"
+		[[ "$output" == *"demo › Add repository"*"[ Add repository"*"Dashboard › demo › gamma"*"Repository added. Next step: Sync"* ]]
+		cmp "$TEST_ROOT/from-cli" "$NOTES/repos.txt"
+	done
+	[ "$(tail -n 1 "$NOTES/repos.txt")" = "gamma $url develop" ]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "update installs the same release from the CLI and from the app" {
+	fake_releases
+	cp -a "$PROGRAM" "$TEST_ROOT/installed"
+	run "$PROGRAM/bin/eng" update
+	[ "$status" -eq 0 ]
+	mv "$PROGRAM" "$TEST_ROOT/from-cli"
+	mv "$TEST_ROOT/installed" "$PROGRAM"
+	SYNC="$PROGRAM/bin/eng"
+	app '/Update\n\033[C\n\n'
+	[[ "$output" == *"Installed"*"$INSTALLED_VERSION"*"Latest"*"$PUBLISHED_VERSION"*"[ Install $PUBLISHED_VERSION"*"Downloading and verifying $PUBLISHED_VERSION"* ]]
+	[[ "$output" == *"Updated Engramma to $PUBLISHED_VERSION"*"eng app"*"fix stale list (closes #27)"*$'\e[?1049l'* ]]
+	diff -r "$TEST_ROOT/from-cli" "$PROGRAM"
+}

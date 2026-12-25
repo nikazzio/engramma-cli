@@ -745,7 +745,7 @@ complete_eng_zsh() {
 
 @test "courier shows confirmation only for a confirmed archive push" {
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	printf 'courier = true\n' >"$XDG_CONFIG_HOME/engramma/config"
+	printf 'courier = true\n' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	echo outgoing >>"$NOTES/repo-notes/alpha.md"
 	run_in_terminal 100 '' '"$SYNC" save demo'
 	[ "$status" -eq 0 ]
