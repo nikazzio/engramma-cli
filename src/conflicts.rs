@@ -43,7 +43,9 @@ impl Conflict {
     fn name(&self) -> String {
         let file = config::short(&self.computer);
         match &self.setting {
-            Some(setting) if !setting.key.is_empty() => format!("{file}:{}", setting.key),
+            Some(setting) if !setting.key.is_empty() => {
+                format!("{file}:{}", shown_key(&setting.key))
+            }
             _ => file,
         }
     }
@@ -56,9 +58,10 @@ impl Conflict {
         };
         same_file(word)
             || self.setting.as_ref().is_some_and(|setting| {
-                word.strip_suffix(&setting.key)
-                    .and_then(|file| file.strip_suffix(':'))
-                    .is_some_and(same_file)
+                [setting.key.clone(), shown_key(&setting.key)]
+                    .iter()
+                    .filter_map(|key| word.strip_suffix(key.as_str())?.strip_suffix(':'))
+                    .any(same_file)
             })
     }
 
@@ -317,7 +320,7 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
                 group: format!("{} Two versions · {target}", style.warning_icon()),
                 mark: (Style::warn as TextStyle, "~".into()),
                 label: match &conflict.setting {
-                    Some(setting) if !setting.key.is_empty() => setting.key.clone(),
+                    Some(setting) if !setting.key.is_empty() => shown_key(&setting.key),
                     _ => conflict
                         .computer
                         .file_name()
@@ -559,6 +562,11 @@ fn show_values(tty: &mut fs::File, versions: &Versions, style: &Style) -> Result
     Ok(())
 }
 
+/// A key on one line, as a person reads it and gives it back.
+pub(crate) fn shown_key(key: &str) -> String {
+    escape(key).replace('\n', "\\n").replace('\t', "\\t")
+}
+
 /// Shows control characters as codes, so that they cannot act on the terminal.
 fn escape(text: &str) -> String {
     use std::fmt::Write as _;
@@ -637,6 +645,12 @@ mod tests {
         assert!(error.message.contains("changed meanwhile"));
         assert_eq!(fs::read_to_string(conflict.computer).unwrap(), "new edit");
         assert_eq!(fs::read_to_string(conflict.archive).unwrap(), "remote");
+    }
+
+    #[test]
+    fn a_key_with_control_characters_stays_on_one_harmless_line() {
+        assert_eq!(shown_key("a\u{1b}[2J\nb\tc"), "a\\x1b[2J\\nb\\tc");
+        assert_eq!(shown_key("env.EDITOR"), "env.EDITOR");
     }
 
     #[test]

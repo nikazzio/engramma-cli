@@ -283,8 +283,9 @@ impl MergedFile {
         let mut choices = Choices::new();
         for (key, reviewed) in self.conflicts(dir) {
             let answer = crate::terminal_prompt::read(&format!(
-                "{} {key}: changed on both sides\n     {}\n     keep [c] this computer · [e] engramma · [s] skip?",
+                "{} {}: changed on both sides\n     {}\n     keep [c] this computer · [e] engramma · [s] skip?",
                 self.source,
+                crate::conflicts::shown_key(&key),
                 reviewed.summary()
             ))?;
             let side = match answer.as_str() {
