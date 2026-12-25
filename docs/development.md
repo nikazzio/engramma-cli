@@ -4,17 +4,26 @@ Engramma builds with Rust 1.100.1 and the 2024 edition. Linux releases contain a
 
 | Path | Contents |
 |---|---|
-| `src/main.rs` | CLI arguments and direct commands |
+| `src/main.rs` | Process entry point, hooks and exit codes |
+| `src/cli.rs`, `src/cli/` | Global options, command inventory and dispatch |
+| `src/help.rs`, `src/help.txt` | Offline command descriptions and general help |
+| `src/check.rs`, `src/check/` | Check arguments, inspection, suggested actions and output |
 | `src/app.rs` | Terminal menu and direct app sections |
 | `src/picker.rs`, `src/picker/` | Shared controls, header and list layout, scan progress and terminal session |
-| `src/archive_overview.rs`, `src/review.rs` | Archive state and the review with side-by-side differences |
+| `src/archive_overview.rs`, `src/review.rs`, `src/review/screen.rs` | Archive state and the review with side-by-side differences |
 | `src/receive.rs`, `src/repair.rs` | Receive the archive and correct a checkout address, for the CLI and the app |
 | `src/workspace_picker.rs` | Workspace and repository selection for `--select` and Add note |
-| `src/project_sync.rs`, `src/project_sync/` | Shared sync operation, preview, scope validation and results |
+| `src/project_sync.rs`, `src/project_sync/` | Sync preview, scope validation, workspace and checkout operations, delivery and results |
 | `src/report.rs`, `src/report/` | Command output and diagnostics |
 | `completions/` | Bash and Zsh completions |
 | `tests/` | Bats and Python tests with isolated profiles and local Git remotes |
 | `examples/archive/` | Sample archive layout |
+
+## Adding a command
+
+Register the command, usage and example in `src/cli/commands.rs`. The shell, offline help and workspace name validation share this inventory. Route the command in `src/cli/dispatch.rs` and describe it in `src/help.rs`. Update general help, completions and the [command guide](commands.md).
+
+Add the command to the appropriate group in `tests/commands.bats`. These groups specify which commands can change files immediately, which offer a preview and which require approval of a plan.
 
 ## Development checkout
 
