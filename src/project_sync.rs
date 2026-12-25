@@ -1,5 +1,6 @@
 mod arguments;
 mod checkout;
+mod completion;
 mod delivery;
 mod outcome;
 mod preflight;
@@ -7,11 +8,10 @@ mod preview;
 mod workspace;
 
 use arguments::{Arguments, Output, Phase};
+use completion::{Completion, Heading, View};
 
 use crate::{
-    Error, Result, archive,
-    archive_overview::{self, Overview},
-    archive_sync,
+    Error, Result, archive, archive_sync,
     config::{self, Config, ProjectRepository, Workspace, WorkspacePaths},
     destination,
     git::Repository,
@@ -529,14 +529,12 @@ impl Session<'_> {
             config,
             style,
             paths,
-            directory,
             non_interactive,
             cancel,
             ..
         } = *self;
         let app = crate::picker::in_app();
-        // A plan has its own output: the same steps that the app shows.
-        let planning = args.dry() && args.output == Output::Text;
+        let planning = completion::planning(args);
         let quiet = app || args.json() || planning;
         let activity = crate::activity::Activity::new(config, style, non_interactive || app);
         let progress =
@@ -584,24 +582,7 @@ impl Session<'_> {
                 crate::report::section("WORKSPACE", style, width);
             }
         }
-        let title = preview::title(args.dry());
-        let target = match (args.names.as_slice(), args.repo) {
-            ([workspace], Some(repo)) => Some(format!("{workspace}/{repo}")),
-            ([workspace], None) => Some((*workspace).into()),
-            _ => None,
-        };
-        let preview_target = matches!(args.phase, Phase::Confirm { .. }).then(|| {
-            target
-                .clone()
-                .unwrap_or_else(|| "all workspaces on this computer".into())
-        });
-        let details = preview::scope(jobs.len(), run.repositories.len());
-        let scope = match preview_target.as_ref().or(target.as_ref()) {
-            Some(target) => format!("{target} · {details}"),
-            None => details,
-        };
-        let open_browser =
-            || crate::picker::ScanBrowser::open(title, scope.clone(), style, activity.enabled());
+        let heading = Heading::new(args, jobs.len(), run.repositories.len());
         let log_scope = if let (Some(name), Some(repo)) = (names.first(), args.repo) {
             vec![format!("{name}/{repo}")]
         } else {
@@ -609,13 +590,7 @@ impl Session<'_> {
         };
         let log_scope = log_scope.iter().map(String::as_str).collect::<Vec<_>>();
         log.record_scope(&log_scope);
-        let mut browser = if args.screen() {
-            Some(open_browser()?)
-        } else {
-            None
-        };
-        let mut preview =
-            (args.screen() || planning).then(|| preview::Preview::new(args.dry(), verbose));
+        let mut view = View::open(&heading, args, style, activity.enabled(), verbose)?;
         let inspector = workspace_checks::Inspector {
             archive,
             config,
@@ -625,9 +600,6 @@ impl Session<'_> {
             mode,
             blocked: &blocked,
         };
-        let mut failures = false;
-        let mut summaries = Vec::new();
-
         let slow_after = config::variable("ENGRAMMA_SLOW_REPO_SECONDS")
             .and_then(|value| value.parse::<i64>().ok())
             .unwrap_or(30);
@@ -641,63 +613,7 @@ impl Session<'_> {
             slow_after,
             unreachable,
         };
-        for (job_index, selected) in jobs.iter().enumerate() {
-            cancel.check()?;
-            let workspace::Inspected {
-                mut audit,
-                branches,
-                planned_repositories,
-            } = batch.inspect(selected, browser.as_ref(), &mut preview, run, log)?;
-            let asks_prune = !args.dry()
-                && !cancel.stopped()
-                && crate::prune::needs_prompt(&branches, config, args.prune, non_interactive);
-            if asks_prune {
-                drop(browser.take());
-            }
-            let prune = self.prune(&mut audit, &branches, log);
-            for notice in &audit.items {
-                if notice.status == Status::Done && !notice.message.starts_with("cloned ·") {
-                    let scope = notice.repo.as_ref().map_or_else(
-                        || selected.name.clone(),
-                        |repo| format!("{}/{repo}", selected.name),
-                    );
-                    run.changed.push(format!("{scope}: {}", notice.message));
-                }
-            }
-            for observation in &audit.memory {
-                memory.observe(observation, log);
-            }
-            if args.dry() && !args.screen() && !profile.agents.claude_memory {
-                memory.excluded_worktree(log, archive, &selected.name, args.repo);
-            }
-            cancel.check()?;
-            let deleted_branches = prune?;
-            if asks_prune && args.screen() && (app || job_index + 1 < jobs.len()) {
-                browser = Some(open_browser()?);
-            }
-            if args.json() {
-                let mut workspace = preview::workspace_json(&audit, planned_repositories);
-                if !args.dry() {
-                    workspace["local_branches_deleted"] = deleted_branches.into();
-                }
-                run.json_workspaces.push(workspace);
-            }
-            if let Some(preview) = &mut preview {
-                preview.workspace(&audit, !selected.repos.is_empty(), deleted_branches);
-            } else {
-                failures |= crate::report::sync_audit(
-                    &audit,
-                    style,
-                    log,
-                    width,
-                    verbose,
-                    args.repo,
-                    !args.json(),
-                );
-            }
-            summaries.push(audit);
-            cancel.check()?;
-        }
+        let (mut summaries, mut failures) = batch.run(&jobs, &mut view, log, memory, run)?;
         if !args.dry() {
             let selection = archive_sync::Selection {
                 archive,
@@ -706,7 +622,7 @@ impl Session<'_> {
                 claude_memory: profile.agents.claude_memory,
             };
             if let Some(item) =
-                self.deliver(selection, browser.as_ref(), quiet, log, memory, run)?
+                self.deliver(selection, view.browser.as_ref(), quiet, log, memory, run)?
             {
                 failures = true;
                 summaries.push(item);
@@ -730,202 +646,19 @@ impl Session<'_> {
         }
         run.finished = true;
         drop(guard);
-        let elapsed = activity.elapsed();
-        if args.json() {
-            log.line(&format!(" Sync elapsed · {:.3}s", elapsed.as_secs_f64()));
-            log.line(&format!("Engramma · sync · result {}", u8::from(failures)));
-            if args.dry() {
-                failures |= args.phase == Phase::Plan;
-                run.write_preview(log, directory, args.phase == Phase::Plan, failures);
-            }
-            return if failures {
-                Err(Error::fail(""))
-            } else {
-                Ok(())
-            };
-        }
-        let mut browse_result = Ok(());
-        if !args.dry() && args.screen() {
-            if let Some(preview) = &mut preview {
-                preview.archive(
-                    run.delivery.push_started,
-                    run.delivery.push_confirmed,
-                    &run.delivery.messages,
-                    summaries
-                        .last()
-                        .filter(|audit| audit.scope == workspace_checks::AuditScope::Archive),
-                );
-            }
-            if browser.is_none() {
-                match open_browser() {
-                    Ok(view) => browser = Some(view),
-                    Err(error) => browse_result = Err(error),
-                }
-            }
-        }
-        if let Some(preview) = preview {
-            let overview = preview.overview();
-            if args.dry() && (planning || preview_target.is_some()) {
-                let state = Overview::load(archive, profile.agents.claude_memory)?;
-                let files = names
-                    .iter()
-                    .flat_map(|name| state.area_files(name))
-                    .filter(|file| {
-                        args.repo.is_none_or(|repo| {
-                            archive_overview::in_repo(&file.path, names[0], repo)
-                        })
-                    })
-                    .map(|file| (file.change.tone(), file.change.mark(), file.path.clone()))
-                    .collect();
-                let everything = "all workspaces on this computer".to_owned();
-                let target = preview::Target {
-                    name: preview_target
-                        .as_ref()
-                        .or(target.as_ref())
-                        .unwrap_or(&everything),
-                    files,
-                    overview: &state,
-                    notes: run
-                        .archive_findings
-                        .iter()
-                        .cloned()
-                        .chain(directory.map(|directory| {
-                            format!(
-                                "remember {} for this workspace in {}",
-                                config::short(directory),
-                                config::short(&config::root().join("paths"))
-                            )
-                        }))
-                        .collect(),
-                    local: args.local,
-                    refreshed: fetched,
-                    blocked: summaries.is_empty() || (args.repo.is_some() && !blocked.is_empty()),
-                    repair: blocked
-                        .iter()
-                        .find(|(_, checkout)| checkout.repairable())
-                        .map(|(name, _)| name.as_str()),
-                    changed: matches!(args.phase, Phase::Confirm { updated: true }),
-                };
-                if let Some(browser) = browser {
-                    browse_result =
-                        preview
-                            .confirm(browser, &scope, &target, style)
-                            .map(|decision| match decision {
-                                preview::Decision::Apply => {
-                                    run.selection = SelectionOutcome::Confirmed(jobs);
-                                }
-                                preview::Decision::Repair => {
-                                    if let Some(name) = target.repair {
-                                        run.selection = SelectionOutcome::Repair(name.to_owned());
-                                    }
-                                }
-                                preview::Decision::Cancel => {}
-                            });
-                } else {
-                    preview.print(&scope, &target, style, width);
-                    if args.phase == Phase::Plan && !target.blocked {
-                        run.selection = SelectionOutcome::Confirmed(jobs);
-                    }
-                }
-            } else if let Some(browser) = browser {
-                browse_result = show_results(
-                    browser,
-                    &preview,
-                    &scope,
-                    (!args.dry()).then_some(&*log),
-                    retry_stamp.as_deref(),
-                    (archive, config, style),
-                );
-            }
-            if !app && !planning {
-                println!(" {}  {overview}", style.title(title));
-                for message in &run.delivery.messages {
-                    println!("{message}");
-                }
-            }
-            for audit in &summaries {
-                if args.dry() && !profile.agents.claude_memory {
-                    memory.excluded_worktree(log, archive, &audit.name, args.repo);
-                }
-                failures |=
-                    crate::report::sync_audit(audit, style, log, width, verbose, args.repo, false);
-            }
-        }
-        log.line(&format!(" Sync elapsed · {:.3}s", elapsed.as_secs_f64()));
-        if !args.screen() && !planning {
-            crate::report::summary_details(&summaries, style, verbose, width, log);
-        }
-        if verbose && !args.screen() && !run.failed_repos.is_empty() {
-            println!(
-                " {}  {}",
-                style.title("failed repos"),
-                run.failed_repos.join(", ")
-            );
-        }
-        if !app && !run.slow.is_empty() {
-            println!(
-                " {}  over {slow_after}s  {}",
-                style.title("slow repos"),
-                run.slow.join(" · ")
-            );
-        }
-        std::mem::take(memory).finish(log);
-        crate::report::summary_outcome(
-            &summaries,
-            style,
-            log,
-            args.dry(),
+        Completion {
+            session: self,
+            view,
+            jobs,
+            blocked: &blocked,
+            claude_memory: profile.agents.claude_memory,
+            summaries,
             failures,
-            Some(elapsed),
-            verbose && !args.screen(),
-            width,
-        );
-        browse_result?;
-        if failures {
-            Err(Error::fail(""))
-        } else {
-            Ok(())
+            retry_stamp,
+            slow_after,
+            elapsed: activity.elapsed(),
         }
-    }
-}
-
-/// Keeps the results open after a retry.
-fn show_results(
-    browser: crate::picker::ScanBrowser,
-    preview: &preview::Preview,
-    scope: &str,
-    log: Option<&RunLog>,
-    mut retry: Option<&str>,
-    (archive, config, style): (&Path, &Config, &Style),
-) -> Result<()> {
-    let mut browser = Some(browser);
-    let mut notice = None;
-    let mut cursor = 0;
-    loop {
-        let mut report = preview.report(scope, retry.is_some(), notice.take(), style);
-        report.findings.extend(
-            log.and_then(RunLog::path)
-                .and_then(|path| crate::log::finding(path, style)),
-        );
-        let choice = match browser.take() {
-            Some(browser) => browser.findings(&report, &mut cursor, style)?,
-            None => crate::picker::findings::open(&report, &mut cursor, style)?,
-        };
-        let (Some(preview::Choice::Retry), Some(log), Some(stamp)) = (choice, log, retry) else {
-            return Ok(());
-        };
-        if !crate::log::confirm_retry(log.id().unwrap_or("this run"), style)? {
-            continue;
-        }
-        let screen =
-            crate::picker::ScanBrowser::open("Send commits", "Archive".into(), style, true)?;
-        let result = crate::save::retry_recorded_push(archive, config, style, stamp);
-        drop(screen);
-        if result.is_ok() {
-            log.clear_retry();
-            retry = None;
-        }
-        notice = Some(crate::log::retry_result(result, style)?);
+        .finish(log, memory, run)
     }
 }
 

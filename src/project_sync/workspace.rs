@@ -2,12 +2,14 @@
 use super::{
     Session, SyncRun, Work,
     checkout::{self, Prepared},
+    completion::View,
     log_operation, preview,
 };
 use crate::{
     Result,
     config::ProjectRepository,
     log::RunLog,
+    memory_report::MemoryReport,
     picker::{ScanBrowser, ScanProgress},
     project_progress::Progress,
     prune::Branch,
@@ -24,10 +26,10 @@ pub(super) struct Batch<'a> {
     pub unreachable: BTreeMap<String, String>,
 }
 
-pub(super) struct Inspected {
-    pub audit: Audit,
-    pub branches: Vec<Branch>,
-    pub planned_repositories: Vec<serde_json::Value>,
+struct Inspected {
+    audit: Audit,
+    branches: Vec<Branch>,
+    planned_repositories: Vec<serde_json::Value>,
 }
 
 struct Updates<'a> {
@@ -40,7 +42,81 @@ struct Updates<'a> {
 }
 
 impl Batch<'_> {
-    pub(super) fn inspect(
+    /// Returns the findings of every workspace and whether one of them failed.
+    pub(super) fn run(
+        &self,
+        jobs: &[Work],
+        view: &mut View<'_>,
+        log: &mut RunLog,
+        memory: &mut MemoryReport,
+        run: &mut SyncRun,
+    ) -> Result<(Vec<Audit>, bool)> {
+        let Session {
+            archive,
+            args,
+            config,
+            style,
+            cancel,
+            non_interactive,
+            ..
+        } = *self.session;
+        let verbose = crate::report::verbose(config, args.verbose);
+        let width = crate::report::width(config);
+        let mut failures = false;
+        let mut summaries = Vec::new();
+        for (index, selected) in jobs.iter().enumerate() {
+            cancel.check()?;
+            let Inspected {
+                mut audit,
+                branches,
+                planned_repositories,
+            } = self.inspect(selected, view.browser.as_ref(), &mut view.preview, run, log)?;
+            let asks_prune = !args.dry()
+                && !cancel.stopped()
+                && crate::prune::needs_prompt(&branches, config, args.prune, non_interactive);
+            if asks_prune {
+                drop(view.browser.take());
+            }
+            let prune = self.session.prune(&mut audit, &branches, log);
+            run.record_changes(&audit);
+            for observation in &audit.memory {
+                memory.observe(observation, log);
+            }
+            if args.dry() && !args.screen() && !self.inspector.agents.claude_memory {
+                memory.excluded_worktree(log, archive, &selected.name, args.repo);
+            }
+            cancel.check()?;
+            let deleted_branches = prune?;
+            if asks_prune && args.screen() && (crate::picker::in_app() || index + 1 < jobs.len()) {
+                view.reopen()?;
+            }
+            if args.json() {
+                let mut workspace = preview::workspace_json(&audit, planned_repositories);
+                if !args.dry() {
+                    workspace["local_branches_deleted"] = deleted_branches.into();
+                }
+                run.json_workspaces.push(workspace);
+            }
+            if let Some(preview) = &mut view.preview {
+                preview.workspace(&audit, !selected.repos.is_empty(), deleted_branches);
+            } else {
+                failures |= crate::report::sync_audit(
+                    &audit,
+                    style,
+                    log,
+                    width,
+                    verbose,
+                    args.repo,
+                    !args.json(),
+                );
+            }
+            summaries.push(audit);
+            cancel.check()?;
+        }
+        Ok((summaries, failures))
+    }
+
+    fn inspect(
         &self,
         selected: &Work,
         browser: Option<&ScanBrowser>,
@@ -285,12 +361,7 @@ impl Batch<'_> {
 }
 
 impl Session<'_> {
-    pub(super) fn prune(
-        &self,
-        audit: &mut Audit,
-        branches: &[Branch],
-        log: &mut RunLog,
-    ) -> Result<usize> {
+    fn prune(&self, audit: &mut Audit, branches: &[Branch], log: &mut RunLog) -> Result<usize> {
         let Self {
             args,
             config,

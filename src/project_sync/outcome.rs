@@ -1,7 +1,23 @@
 use super::SyncRun;
-use crate::{Result, log::RunLog};
+use crate::{
+    Result,
+    log::RunLog,
+    workspace_checks::{Audit, Status},
+};
 use std::path::Path;
 impl SyncRun {
+    pub(super) fn record_changes(&mut self, audit: &Audit) {
+        for notice in &audit.items {
+            if notice.status == Status::Done && !notice.message.starts_with("cloned ·") {
+                let scope = notice.repo.as_ref().map_or_else(
+                    || audit.name.clone(),
+                    |repo| format!("{}/{repo}", audit.name),
+                );
+                self.changed.push(format!("{scope}: {}", notice.message));
+            }
+        }
+    }
+
     pub(super) fn write_preview(
         &self,
         log: &RunLog,
