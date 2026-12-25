@@ -1,3 +1,4 @@
+use crate::cli::commands::{COMMANDS, Command, lookup};
 use crate::{
     Error, Result,
     picker::{self, Finding, InspectEntry, Pane, findings::Report},
@@ -6,103 +7,14 @@ use crate::{
 
 const GUIDE: &str = "https://nikazzio.github.io/engramma-cli/";
 
-const COMMANDS: &[(&str, &str)] = &[
-    (
-        "app [sync|check|log|settings|context|search|note|help]",
-        "eng app sync",
-    ),
-    (
-        "check [workspace ... | global] [--repo <folder> | --select] [--local] [-v] [--browse | --json]",
-        "eng check demo --json",
-    ),
-    (
-        "sync [workspace ... | global] [--yes | -n [--local] [--browse]] [--json] [-v] [--path <directory> | --repo <folder> | --select] [-j <number>] [--prune]",
-        "eng sync demo --dry-run --browse",
-    ),
-    (
-        "setup [<archive> [<destination>]] [--agents <list>] [--claude-memory on|off] [--session-start <mode>] [--integrations <list>] [--yes | -n] [-v]",
-        "eng setup",
-    ),
-    ("init [<directory>] [-n]", "eng init ~/engramma-data"),
-    (
-        "detach <workspace | global | all> [--yes | -n] [-v] [--uninstall with all]",
-        "eng detach all --uninstall --dry-run",
-    ),
-    ("list [workspace ...] [--json]", "eng list --json"),
-    (
-        "search <query> [--workspace <ws>] [--scope all|instructions|notes|memory] [--limit <n>] [--json]",
-        "eng search \"release checklist\" --scope notes",
-    ),
-    (
-        "tools [workspace ... | global] or tools install [workspace ... | global] [-n]",
-        "eng tools install global",
-    ),
-    ("agents", "eng agents"),
-    ("integrations", "eng integrations"),
-    (
-        "diff <workspace | global> [--patch] [--json]",
-        "eng diff studio --patch",
-    ),
-    ("receive [-n] [--json]", "eng receive --dry-run"),
-    (
-        "repair <workspace> <repo> [-n] [--json]",
-        "eng repair studio catalog-api",
-    ),
-    (
-        "conflicts <workspace | global> [--keep archive|computer <file>]",
-        "eng conflicts studio",
-    ),
-    (
-        "note <workspace> [repo] <text>",
-        "eng note studio \"Review the release\"",
-    ),
-    ("changes <workspace>", "eng changes studio"),
-    ("update [-n]", "eng update --dry-run"),
-    (
-        "save <workspace | global> [<message>] [--require-push] [--no-push] [-n] [--json] or save --push-only [--run <id>]",
-        "eng save demo \"Update the notes\"",
-    ),
-    (
-        "new <workspace> [<directory>]",
-        "eng new demo projects/demo",
-    ),
-    (
-        "add <workspace> <Git url> [<branch>]",
-        "eng add demo git@example.org:team/catalog-api.git",
-    ),
-    (
-        "log [browse [--ids] | <id> [--verbose]]",
-        "eng log browse --ids",
-    ),
-    (
-        "config [--all | path | get <key> | set <key> <value> | unset <key> | edit]",
-        "eng config set threads 6",
-    ),
-    (
-        "status [--short | --verbose | --browse | --json]",
-        "eng status --short",
-    ),
-    ("session-start", "eng session-start"),
-];
-
-pub(crate) fn known(name: &str) -> bool {
-    // The former name of conflicts still works, so no workspace can take it.
-    name == "resolve"
-        || COMMANDS
-            .iter()
-            .any(|(syntax, _)| syntax.split(' ').next() == Some(name))
-}
-
 pub(crate) fn show(name: &str) -> Result<()> {
-    let (syntax, example) = COMMANDS
-        .iter()
-        .find(|(s, _)| s.split(' ').next() == Some(name))
-        .ok_or_else(|| Error::usage("", format!("Unknown command: {name}")))?;
-    println!("{}", description(name));
+    let (syntax, example, command) =
+        lookup(name).ok_or_else(|| Error::usage("", format!("Unknown command: {name}")))?;
+    println!("{}", description(command));
     println!(
         "\nUsage: eng {syntax}\nExample: {example}\n\nCommon options: --plain, --color auto|always|never, --non-interactive, --version.\nGeneral help: eng --help"
     );
-    if name == "sync" {
+    if command == Command::Sync {
         println!(
             "\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync global."
         );
@@ -122,8 +34,8 @@ fn report(style: &Style) -> Report<'static, ()> {
         ),
         findings: COMMANDS
             .iter()
-            .map(|(syntax, _)| {
-                let topic = topic(syntax.split(' ').next().expect("command name"));
+            .map(|&(syntax, example, command)| {
+                let topic = topic(syntax, example, command);
                 Finding {
                     group: "Commands".into(),
                     mark: (Style::command, style.suggestion().into()),
@@ -168,7 +80,7 @@ pub(crate) fn for_screen(title: &str) -> Option<InspectEntry> {
         "sync"
     } else if heading.contains("check") {
         "check"
-    } else if heading.starts_with("log") || heading.starts_with("logs") {
+    } else if heading.starts_with("log") {
         "log"
     } else if heading.starts_with("settings") {
         "config"
@@ -181,17 +93,14 @@ pub(crate) fn for_screen(title: &str) -> Option<InspectEntry> {
     } else {
         return None;
     };
-    Some(topic(command))
+    lookup(command).map(|(syntax, example, id)| topic(syntax, example, id))
 }
 
-fn topic(command: &str) -> InspectEntry {
-    let (syntax, example) = COMMANDS
-        .iter()
-        .find(|(syntax, _)| syntax.split(' ').next() == Some(command))
-        .expect("known help command");
+fn topic(syntax: &str, example: &str, command: Command) -> InspectEntry {
+    let name = syntax.split(' ').next().expect("command name");
     InspectEntry {
-        label: format!("eng {command}"),
-        title: format!("eng {command}"),
+        label: format!("eng {name}"),
+        title: format!("eng {name}"),
         tone: Style::text,
         attention: false,
         lines: vec![
@@ -205,73 +114,74 @@ fn topic(command: &str) -> InspectEntry {
     }
 }
 
-fn description(command: &str) -> &'static str {
+fn description(command: Command) -> &'static str {
     match command {
-        "app" => {
+        Command::App => {
             "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive or f to refresh it. Press Esc twice on the dashboard to quit."
         }
-        "sync" => {
+        Command::Sync => {
             "Review the plan before receiving the archive, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Workspace previews fetch Git references unless you add --local. Without a terminal, use --yes or --non-interactive to apply."
         }
-        "check" => {
+        Command::Check => {
             "Compare this computer, a workspace or a repository with the archive and the remotes. Fetching updates Git references and leaves working files alone. Use --local to skip the remotes or --browse to inspect findings in a terminal."
         }
-        "log" => {
+        Command::Log => {
             "Read a past run. Use browse --ids to list run IDs, or open a run by ID and add --verbose for its details."
         }
-        "config" => {
+        Command::Config => {
             "Read effective local settings and where they come from. Change one value with set or remove a local override with unset. Environment variables take precedence."
         }
-        "save" => {
+        Command::Save => {
             "Commit workspace or global changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."
         }
-        "search" => {
+        Command::Search => {
             "Find matching lines in archived instructions, notes and memory. Narrow the search with --workspace or --scope."
         }
-        "note" => {
+        Command::Note => {
             "Append one note to the local archive for the selected workspace or repository. Send it later with eng save."
         }
-        "new" => "Register a workspace in the private archive.",
-        "add" => {
+        Command::New => "Register a workspace in the private archive.",
+        Command::Add => {
             "Register a Git repository inside an existing workspace. Sync downloads its checkout."
         }
-        "setup" => {
+        Command::Setup => {
             "Connect or create an archive and choose agents, memory and integrations for this computer. In a terminal it asks one question at a time, starting from your current choices. With options it shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
         }
-        "detach" => {
+        Command::Detach => {
             "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
         }
-        "tools" => {
+        Command::Tools => {
             "List the tools that the archive requires, installed or missing. Add install to get the missing ones through mise."
         }
-        "update" => "Install a verified release of Engramma.",
-        "init" => "Create and select a private archive.",
-        "list" => {
+        Command::Update => "Install a verified release of Engramma.",
+        Command::Init => "Create and select a private archive.",
+        Command::List => {
             "List registered workspaces and repositories, including those absent from this computer."
         }
-        "agents" => "Show which agents and memory settings are active.",
-        "integrations" => {
+        Command::Agents => "Show which agents and memory settings are active.",
+        Command::Integrations => {
             "Show the integrations available in the archive and active on this computer."
         }
-        "diff" => {
+        Command::Diff => {
             "Review archive files to save, send or receive. Add --patch to read the differences."
         }
-        "receive" => {
+        Command::Receive => {
             "Update the archive on this computer from its remote. Projects stay as they are. With --dry-run it refreshes the remote state and lists what would arrive."
         }
-        "repair" => {
+        Command::Repair => {
             "Point a checkout at the repository address registered in the archive. Engramma verifies that both hold the same project. Files, branches and commits stay as they are."
         }
-        "changes" => {
+        Command::Changes => {
             "Show the files that changed since the last time you ran this command, then mark them as seen."
         }
-        "conflicts" => {
+        Command::Conflicts => {
             "List the files that have one version in the archive and another on this computer. In a terminal, compare them and choose one. Both versions are saved first."
         }
-        "status" => {
+        Command::Status => {
             "Show archive and checkout status using the last known Git references. Use --browse for project details or eng check to contact the remotes."
         }
-        "session-start" => "Run the configured action for the Claude Code session-start hook.",
-        _ => "",
+        Command::SessionStart => {
+            "Run the configured action for the Claude Code session-start hook."
+        }
     }
 }

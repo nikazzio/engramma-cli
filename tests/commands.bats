@@ -52,12 +52,15 @@ command_words() {
 	for entry in "${PLANNED[@]}" "${PREVIEWED[@]}" "${DIRECT[@]}" "${READING[@]}"; do
 		names+="${entry%% *} "
 	done
+	local inventory
+	inventory=$(sed -n '/^pub(crate) const COMMANDS/,/^];/p' "$BATS_TEST_DIRNAME/../src/cli/commands.rs" | sed -nE 's/^ *\(?"([a-z-]+)[ "].*/\1/p' | grep -vx eng | sort -u)
+	[[ -n "$inventory" ]]
 	while read -r entry; do
 		[[ "$names" == *" $entry "* ]] || {
 			echo "Command without rules: $entry"
 			return 1
 		}
-	done < <(sed -n '/^const COMMANDS/,/^];/p' "$BATS_TEST_DIRNAME/../src/help.rs" | sed -nE 's/^ *\(?"([a-z-]+)[ "].*/\1/p' | grep -vx eng | sort -u)
+	done <<<"$inventory"
 }
 
 @test "commands with many effects show a plan and change nothing without an approval" {
