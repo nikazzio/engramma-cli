@@ -611,7 +611,7 @@ scanned_app() {
 }
 
 @test "an unreadable workspace counts once in the sum" {
-	printf '\377' >"$NOTES/repos.txt"
+	printf '\377' >"$NOTES/workspace.toml"
 	scanned_app 110 34 '\033[B' '\033\033'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"scanned just now"*"▲ demo · "* ]]
