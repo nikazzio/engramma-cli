@@ -95,7 +95,9 @@ CI checks the build and links. GitHub Pages uses GitHub Actions as the source. E
 
 ## Compatibility rehearsal
 
-Installer tests verify switching both command links, restoring offline, and preserving the previous installation when activation fails or a backup already exists. The legacy archive rehearsal uses an isolated workstation and a fake archive to verify that switching the program preserves the archive, Git history and local edits.
+`tests/install.bats` verifies that a package with a wrong checksum installs nothing and that an existing installation is left as it is.
+
+`tests/migration.bats` rehearses the move from a legacy archive with an isolated workstation and a fake archive. The test switches the command and completion links itself, then interrupts, retries and rolls back the switch. It verifies that a sync preserves the repository's commit, local changes and stash. After the rollback, the old command runs and a note written after the switch is still there.
 
 ## Optional native memory verification
 

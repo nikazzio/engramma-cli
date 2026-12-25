@@ -1,6 +1,6 @@
 # Quickstart
 
-Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. Setup checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
+Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. Setup checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory. Setup reports when it is missing.
 
 ## 1. Install
 
@@ -8,7 +8,7 @@ Engramma ships as a statically linked Rust executable for Linux and WSL on x86-6
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer and `eng update` check all release pages for the highest published version, including betas. The installer verifies the download against `SHA256SUMS` and stops on a mismatch. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. An existing installation is left untouched by default.
+The installer and `eng update` check all release pages for the highest published version, including betas. The installer verifies the download against `SHA256SUMS` and stops on a mismatch. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. An existing installation is left untouched.
 
 To read the script before running it:
 

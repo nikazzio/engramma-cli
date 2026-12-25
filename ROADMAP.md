@@ -47,7 +47,7 @@
 
 ### Beta.10 — Product scope and a consistent terminal experience
 
-The [beta.10 candidate](https://github.com/nikazzio/engramma-cli/pull/83) puts daily tasks in the terminal app and keeps the direct CLI available for people, scripts and agents.
+Beta.10, in [#83](https://github.com/nikazzio/engramma-cli/pull/83) and [#87](https://github.com/nikazzio/engramma-cli/pull/87), puts daily tasks in the terminal app and keeps the direct CLI available for people, scripts and agents.
 
 - [x] Preview and confirm a sync for one repository, one workspace or the workspaces already on the computer. Ask for confirmation again when the archive changes the selected repositories or their destinations.
 - [x] Review archive changes and retry delivery of an existing commit. Open a run by ID and read structured sync plans and results from the CLI.
@@ -78,6 +78,8 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 
 ### Beta.11 — TOML, settings and dashboard
 
+- [ ] Simplify the setup wizard in a separate pull request. Cover cancellation, partial failure and retry before moving code. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
+- [ ] Reorganize detach and uninstall in the same pull request, with the same tests first. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
 - [ ] Define global and workspace TOML schemas, shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
 - [ ] Provide a one-time conversion with preview and backup. Preserve originals on failure and report invalid settings in `eng check`.
 - [ ] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)

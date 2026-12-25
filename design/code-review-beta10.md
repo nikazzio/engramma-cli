@@ -18,4 +18,4 @@ Scope — local Rust tree, with a closer reading of dashboard navigation, Check,
 
 ## Remaining work
 
-Simplify the setup wizard and reorganize detach and uninstall in a separate pull request. Both write or remove local files, so cover cancellation, partial failure and retry before moving code.
+Planned for beta.11 in a separate pull request: simplify the setup wizard (`guide` and `choose_source`) and reorganize detach and uninstall (`detach` and `profile_transition`). Both write or remove local files, so cover cancellation, partial failure and retry before moving code.
