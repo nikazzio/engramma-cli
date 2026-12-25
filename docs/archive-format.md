@@ -4,11 +4,16 @@ An archive is the root of a private Git repository with a `workspaces/` director
 
 ```text
 archive/
+├── engramma.toml    format of the archive
 ├── workspaces/       one directory per workspace
 ├── shared/           workstation configuration
 ├── skills/           shared agent skills
 └── skills-ignore.txt skills installed outside Engramma
 ```
+
+## Format version
+
+`engramma.toml` declares the format of the archive, such as `format = 1`. Before it reads or receives an archive, Engramma compares it with the formats it knows. With a newer one it changes nothing, on the computer and in the archive, and asks for `eng update`. The Claude Code session start does the same.
 
 ## Manifest syntax
 

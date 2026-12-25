@@ -52,6 +52,7 @@ pub(crate) fn receive(
     if pending == 0 {
         return Ok(true);
     }
+    crate::archive_format::incoming(&git)?;
     let previous = git.read(&["rev-parse", "HEAD"])?;
     let previous = String::from_utf8_lossy(&previous);
     cancel.check()?;

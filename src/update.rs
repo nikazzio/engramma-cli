@@ -125,7 +125,7 @@ fn run_update(
         .skip(1)
         .find(|path| path.join("VERSION").is_file())
         .ok_or_else(|| Error::fail("Cannot determine the installation directory"))?;
-    if let Ok(archive) = archive::select(explicit)
+    if let Ok(archive) = archive::locate(explicit)
         && (archive.starts_with(root) || root.starts_with(&archive))
     {
         return Err(Error::fail(

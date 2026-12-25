@@ -17,6 +17,7 @@ macro_rules! template {
 }
 
 const TEMPLATE: &[(&str, &[u8])] = template![
+    "engramma.toml",
     "shared/agents-defaults.txt",
     "shared/claude/CLAUDE.md",
     "shared/claude/settings.json",

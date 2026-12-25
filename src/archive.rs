@@ -39,7 +39,7 @@ pub(crate) fn select(explicit: Option<&str>) -> Result<PathBuf> {
 /// Without this stop the shared settings would look absent, and everything in place.
 pub(crate) fn current_layout(dir: &Path) -> Result<()> {
     if !dir.join("global").is_dir() || dir.join("shared").is_dir() {
-        return Ok(());
+        return crate::archive_format::check(dir);
     }
     let path = crate::style::shell_path(dir);
     Err(Error::fail(format!(
@@ -79,7 +79,12 @@ pub(crate) fn locate(explicit: Option<&str>) -> Result<PathBuf> {
 }
 
 /// Files that every computer shares, outside the workspaces.
-pub(crate) const SHARED_PATHS: [&str; 3] = ["shared", "skills", "skills-ignore.txt"];
+pub(crate) const SHARED_PATHS: [&str; 4] = [
+    "shared",
+    "skills",
+    "skills-ignore.txt",
+    crate::archive_format::FILE,
+];
 
 pub(crate) fn shared_path(path: &str) -> bool {
     SHARED_PATHS.iter().any(|shared| {

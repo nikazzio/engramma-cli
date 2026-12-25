@@ -17,6 +17,7 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 | `Invalid archive` | The selected directory must be a Git root containing `workspaces/`. |
 | `No remote configured` | The archive stays on this computer. To share it, add a private remote and set an upstream with `git -C <archive> push -u origin main`. |
 | `keeps the shared settings in global/` | The folder has to be called `shared`. Run `eng receive` if another computer has already renamed it. Otherwise run the command in the message. |
+| `uses format` | Another computer has a newer release. Run `eng update` here, then sync again. |
 | `Both sides changed` | Your version is saved on this computer and nothing was sent. Run the Git command in the message, then sync again. |
 | `a rebase is needed` | Local and remote archive commits have diverged. Review and reconcile them with Git before retrying. |
 | `Pending merge in the archive` | Resolve the pending Git merge or abort it before retrying. |

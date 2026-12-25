@@ -36,12 +36,14 @@ impl Session<'_> {
                 if !git.has_upstream()? {
                     return Ok(false);
                 }
-                match archive::lock(archive) {
-                    Ok(_lock) => {
-                        git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)
-                    }
-                    Err(_) => Ok(false),
-                }
+                let fetched = match archive::lock(archive) {
+                    Ok(_lock) => git
+                        .fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)?,
+                    Err(_) => false,
+                };
+                // A plan for commits that this release cannot apply would mislead.
+                crate::archive_format::incoming(&git)?;
+                Ok(fetched)
             })?
         } else {
             let start = Instant::now();

@@ -132,7 +132,9 @@ pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
         let behind = git.commit_count("HEAD..@{upstream}")?;
         if behind > 0 {
             let incoming = count(behind, "new commit");
-            if setting == "check" {
+            if let Err(error) = crate::archive_format::incoming(&git) {
+                println!("engramma: {incoming} not applied. {}", error.message);
+            } else if setting == "check" {
                 println!(
                     "engramma: {incoming} on the remote, not applied (session_start = check): run eng sync to receive them."
                 );
