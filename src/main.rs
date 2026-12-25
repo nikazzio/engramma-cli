@@ -112,6 +112,14 @@ impl Error {
         }
     }
 
+    /// The message without the help line that the CLI adds below it.
+    fn reason(&self) -> &str {
+        self.message
+            .split_once("\nHelp: ")
+            .map_or(self.message.as_str(), |(reason, _)| reason)
+            .trim()
+    }
+
     /// Stopped by a signal, such as Ctrl+C.
     fn interrupted(&self) -> bool {
         self.code > 128

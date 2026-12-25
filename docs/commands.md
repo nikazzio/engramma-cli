@@ -12,7 +12,7 @@ Run `eng app` to open the dashboard. Inside a managed checkout it selects the cu
 
 `eng app sync` and `eng app check` open the same tree. A sync shows its effects on code and archive first. Nothing changes until you choose **Apply sync**.
 
-Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
+Use `eng app log`, `eng app settings`, `eng app context`, `eng app update`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
 
 `eng` runs a quick check with local data only. `eng check` also contacts the remotes. Direct check, sync and log commands print in the shell. Use `--plain` for static output without color. **Only `--yes` approves sync, setup and detach without a question.** Use `--dry-run` for previews. To check a workspace named `app`, use `eng check app`.
 

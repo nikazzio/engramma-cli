@@ -1,14 +1,15 @@
-use crate::{Error, Result, config};
+use crate::{Error, Result, cancellation, config};
 use flate2::read::GzDecoder;
 use std::{
     fs::{self, File, OpenOptions},
-    io,
+    io::{self, Seek, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{OpenOptionsExt, PermissionsExt},
+        process::CommandExt,
     },
     path::{Component, Path},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 const REPO: &str = "nikazzio/engramma-cli";
@@ -21,20 +22,21 @@ pub(crate) fn target() -> Result<&'static str> {
     }
 }
 
+/// The error carries the reason given by curl, on one line.
 pub(crate) fn download(url: &str, seconds: u64) -> Result<Vec<u8>> {
-    let output = curl(url, seconds).stderr(Stdio::inherit()).output()?;
+    let output = cancellation::output(
+        Command::new("curl")
+            .args(["-fsSL", "--max-time", &seconds.to_string(), "--"])
+            .arg(url)
+            .process_group(0),
+    )?;
     if !output.status.success() {
-        return Err(Error::fail("Cannot download release data"));
+        let name = url.rsplit('/').next().unwrap_or(url);
+        let reason = crate::log::sanitize(&String::from_utf8_lossy(&output.stderr));
+        let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+        return Err(Error::fail(format!("Cannot download {name}: {reason}")));
     }
     Ok(output.stdout)
-}
-
-fn curl(url: &str, seconds: u64) -> Command {
-    let mut command = Command::new("curl");
-    command
-        .args(["-fsSL", "--max-time", &seconds.to_string(), "--"])
-        .arg(url);
-    command
 }
 
 pub(crate) fn installed_version(root: &Path) -> Result<String> {
@@ -62,20 +64,13 @@ pub(crate) fn unpack_from(
     let base = format!("{}/v{version}", downloads.trim_end_matches('/'));
     let checksums = download(&format!("{base}/SHA256SUMS"), 20)?;
     let checksum = checksum_for(&checksums, &filename)?;
-    let file = tempfile::tempfile_in(directory)?;
-    let data = curl(&format!("{base}/{filename}"), 60)
-        .stdout(file.try_clone()?)
-        .status()?;
-    if !data.success() {
-        return Err(Error::fail(format!("Cannot download {filename}")));
-    }
-    use std::io::{Seek, SeekFrom};
-    let mut file = file;
-    file.seek(SeekFrom::Start(0))?;
+    let mut file = tempfile::tempfile_in(directory)?;
+    file.write_all(&download(&format!("{base}/{filename}"), 60)?)?;
+    file.rewind()?;
     if digest(&file)? != checksum {
         return Err(Error::fail("Release checksum mismatch"));
     }
-    file.seek(SeekFrom::Start(0))?;
+    file.rewind()?;
     extract(file, &stem, directory)?;
     if installed_version(directory)? != version {
         return Err(Error::fail("Unexpected package version"));

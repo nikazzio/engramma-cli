@@ -59,6 +59,19 @@ impl State {
                 .as_ref()
                 .is_none_or(|(n, _)| self.expanded.contains(n))
     }
+
+    /// Moves to a row by its place in the tree, opening its workspace.
+    pub fn reveal<T>(&mut self, rows: &[Row<T>], location: &(String, Option<String>)) {
+        self.filter = None;
+        if location.1.is_some() {
+            self.expanded.insert(location.0.clone());
+        }
+        self.cursor = rows
+            .iter()
+            .filter(|row| self.visible(row))
+            .position(|row| row.location.as_ref() == Some(location))
+            .unwrap_or_default();
+    }
 }
 
 /// Local Git facts for one checkout, sent by the background scan.
@@ -144,6 +157,8 @@ pub(crate) enum Action {
     Open,
     Check,
     Sync,
+    NewWorkspace,
+    AddRepository,
     Help,
 }
 
@@ -412,7 +427,7 @@ pub(crate) fn select<'a, T>(
             "Enter Open · / Find · ? Help · Esc Quit".into()
         } else {
             format!(
-                "↑↓ Move · {} · Esc Quit · ←→ Tree · / Find · f Refresh · r Rescan · ? Help",
+                "↑↓ Move · {} · Esc Quit · ←→ Tree · / Find · f Refresh · r Rescan · ? Help · n New workspace",
                 areas.hint(focus)
             )
         };
@@ -539,6 +554,9 @@ pub(crate) fn select<'a, T>(
                     Key::Text('r') => break (Action::Rescan, index),
                     Key::Text('f') if items[0].kind == Kind::Archive => {
                         break (Action::Refresh, index);
+                    }
+                    Key::Text('n') if items[0].kind == Kind::Archive => {
+                        break (Action::NewWorkspace, index);
                     }
                     Key::Help => break (Action::Help, index),
                     _ => {

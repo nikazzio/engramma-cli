@@ -1,3 +1,4 @@
+use super::{Next, workspace};
 use crate::report::plural;
 use crate::{
     Error, Result, archive,
@@ -231,6 +232,12 @@ fn notes_line(count: usize, style: &Style) -> Line {
     }
 }
 
+fn workspace_actions() -> Vec<Button<Action>> {
+    let mut actions = target_actions();
+    actions.push(Button::new("+", "Add repository", Action::AddRepository));
+    actions
+}
+
 fn target_actions() -> Vec<Button<Action>> {
     vec![
         Button::new("s", "Sync", Action::Sync),
@@ -293,8 +300,14 @@ fn dashboard(
             vec![
                 Button::new("s", "Sync all", Action::Sync),
                 Button::new("c", "Check all", Action::Check),
+                Button::new("n", "New workspace", Action::NewWorkspace),
             ],
-            None,
+            catalog.is_empty().then(|| {
+                (
+                    Action::NewWorkspace,
+                    "the archive has no workspace yet".into(),
+                )
+            }),
         );
         rows.push(local);
         let runs = crate::log::LastRuns::read();
@@ -347,7 +360,9 @@ fn dashboard(
             } else if missing > 0 {
                 item.badges = vec![(Style::dim, format!("{}{missing}", style.absent()))];
             }
-            let advice = if !files.is_empty() {
+            let advice = if states.is_empty() {
+                Some((Action::AddRepository, "no repository yet".into()))
+            } else if !files.is_empty() {
                 Some((
                     Action::Review,
                     format!("{} to save", plural(files.len(), "file")),
@@ -360,7 +375,7 @@ fn dashboard(
                     )
                 })
             };
-            rows.push(item.with_actions(target_actions(), advice));
+            rows.push(item.with_actions(workspace_actions(), advice));
             if present {
                 programs.push(ScanJob::Programs {
                     index: parent,
@@ -421,6 +436,7 @@ fn dashboard(
             "log" => "Inspect past runs and retry delivery.",
             "settings" => "Review settings and appearance.",
             "context" => "Search the archive or add a note.",
+            "update" => "Compare this installation with the published releases.",
             _ => "Browse offline help and CLI examples.",
         };
         rows.push(tool(label, Target::Section(section), hint));
@@ -523,7 +539,8 @@ pub(super) fn home(
     detect_checkout: bool,
 ) -> Result<()> {
     let mut home = State::default();
-
+    // The row to select in the next tree, such as one that was just added.
+    let mut reveal = None;
     let mut first = detect_checkout;
     loop {
         session.section("");
@@ -567,15 +584,12 @@ pub(super) fn home(
             && let Some((i, j)) = current(&catalog)
         {
             let (name, work) = &catalog[i];
-            home.expanded.insert(name.clone());
-            let folder = &work.repos[j].folder;
-            home.cursor = items
-                .iter()
-                .filter(|r| home.visible(r))
-                .position(|r| matches!(&r.target, Target::Repo(n,f) if n==name && f==folder))
-                .unwrap_or_default();
+            reveal = Some((name.clone(), Some(work.repos[j].folder.clone())));
         }
         first = false;
+        if let Some(location) = reveal.take() {
+            home.reveal(&items, &location);
+        }
         let present = catalog.iter().filter(|(_, w)| w.directory.is_dir()).count();
         let repos = catalog.iter().map(|(_, w)| w.repos.len()).sum();
         let inventory = format!(
@@ -598,8 +612,26 @@ pub(super) fn home(
                 &style,
             )
             .map(|notice| home.notice = Some(notice)),
-            (Action::Help, _) => super::open(session, "help", explicit, color),
-            (_, Target::Section(section)) => super::open(session, section, explicit, color),
+            (Action::NewWorkspace | Action::AddRepository, scope) => {
+                let dir = archive.as_deref().unwrap();
+                let added = match (action, scope) {
+                    (Action::AddRepository, Target::Workspace(name)) => {
+                        workspace::add_repository(dir, name, &config, &style)
+                    }
+                    _ => workspace::create(dir, &config, &style),
+                };
+                added.map(|added| {
+                    if let Some((location, notice)) = added {
+                        reveal = Some(location);
+                        home.notice = Some(notice);
+                    }
+                })
+            }
+            (Action::Help, _) => super::open(session, "help", explicit, color).map(|_| ()),
+            (_, Target::Section(section)) => match super::open(session, section, explicit, color) {
+                Ok(Next::Close) => return Ok(()),
+                other => other.map(|_| ()),
+            },
             (_, Target::Setup) => session.suspend(|| {
                 crate::workstation::run(explicit, &["--wizard"], &config, &style, false, false)
             }),

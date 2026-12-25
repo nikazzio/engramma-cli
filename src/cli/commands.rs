@@ -29,7 +29,7 @@ pub(crate) enum Command {
 
 pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
     (
-        "app [sync|check|log|settings|context|search|note|help]",
+        "app [sync|check|log|settings|context|search|note|update|help]",
         "eng app sync",
         Command::App,
     ),

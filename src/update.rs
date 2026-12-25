@@ -1,5 +1,8 @@
 use crate::{
-    Error, Result, archive, config,
+    Error, Result, archive,
+    cancellation::Cancellation,
+    config,
+    picker::{self, Pane},
     release_package::{self, digest, installed_version},
     storage,
     style::Style,
@@ -82,6 +85,132 @@ fn releases() -> Result<BTreeMap<Version, String>> {
     Ok(versions)
 }
 
+/// The installed program. It holds the lock that keeps another update out.
+pub(crate) struct Installation {
+    root: PathBuf,
+    binary: PathBuf,
+    pub(crate) version: String,
+    clone: bool,
+    _guard: File,
+}
+
+/// A verified package, unpacked beside the installation.
+pub(crate) struct Release {
+    version: String,
+    /// One panel for each version after the installed one.
+    pub(crate) notes: Vec<Pane>,
+    package: PathBuf,
+    original: PathBuf,
+    temporary: tempfile::TempDir,
+}
+
+pub(crate) struct Updated {
+    pub(crate) version: String,
+    /// Where the replaced program is kept.
+    pub(crate) previous: PathBuf,
+}
+
+impl Installation {
+    pub(crate) fn open(explicit: Option<&str>) -> Result<Self> {
+        let binary = std::env::current_exe()?.canonicalize()?;
+        let root = binary
+            .ancestors()
+            .skip(1)
+            .find(|path| path.join("VERSION").is_file())
+            .ok_or_else(|| Error::fail("Cannot determine the installation directory"))?
+            .to_owned();
+        if let Ok(archive) = archive::locate(explicit)
+            && (archive.starts_with(&root) || root.starts_with(&archive))
+        {
+            return Err(Error::fail(
+                "Update requires a program directory separate from the archive",
+            ));
+        }
+        let guard = storage::lock(File::open(parent(&root)?)?, 0)
+            .map_err(|_| Error::fail("Another update is running"))?;
+        Ok(Self {
+            clone: root.join(".git").symlink_metadata().is_ok(),
+            version: installed_version(&root)?,
+            binary,
+            root,
+            _guard: guard,
+        })
+    }
+
+    pub(crate) fn interrupted(&self) -> Result<bool> {
+        Ok(self.clone && crate::update_clone::interrupted(&self.root)?)
+    }
+
+    pub(crate) fn resume(&self) -> Result<Updated> {
+        let (version, previous) = crate::update_clone::resume(&self.root, &self.binary)?;
+        Ok(Updated { version, previous })
+    }
+
+    /// Published versions after the installed one, oldest first.
+    pub(crate) fn newer(&self) -> Result<Vec<String>> {
+        let version = Version::parse(&self.version)
+            .ok_or_else(|| Error::fail("Unrecognized installation version"))?;
+        picker::phase("Reading the published releases");
+        Ok(releases()?
+            .into_iter()
+            .filter_map(|(candidate, text)| (candidate > version).then_some(text))
+            .collect())
+    }
+
+    /// Downloads and verifies the last of the newer versions.
+    pub(crate) fn download(&self, newer: &[String]) -> Result<Release> {
+        let next = newer
+            .last()
+            .ok_or_else(|| Error::fail("No newer release to install"))?;
+        let temporary = tempfile::Builder::new()
+            .prefix(".engramma-download-")
+            .tempdir_in(parent(&self.root)?)?;
+        let package = temporary.path().join("release");
+        let original = temporary.path().join("original");
+        for (version, directory) in [(next, &package), (&self.version, &original)] {
+            picker::phase(format!("Downloading and verifying {version}"));
+            fs::create_dir(directory)?;
+            release_package::unpack(version, true, directory)?;
+        }
+        Ok(Release {
+            notes: release_notes(&fs::read_to_string(package.join("CHANGELOG.md"))?, newer),
+            version: next.clone(),
+            package,
+            original,
+            temporary,
+        })
+    }
+
+    pub(crate) fn install(&self, release: Release) -> Result<Updated> {
+        let Release {
+            version,
+            package,
+            original,
+            temporary,
+            ..
+        } = release;
+        picker::phase(format!("Installing {version}"));
+        let previous = if self.clone {
+            crate::update_clone::apply(
+                &self.root,
+                &self.binary,
+                &version,
+                &original.join("bin/eng"),
+                &package.join("bin/eng"),
+                temporary.path(),
+            )?
+        } else {
+            replace_package(&self.root, &self.version, &package, &original)?
+        };
+        Ok(Updated { version, previous })
+    }
+}
+
+fn parent(root: &Path) -> Result<&Path> {
+    root.parent()
+        .ok_or_else(|| Error::fail("Cannot determine the installation directory"))
+}
+
 pub(crate) fn run(
     explicit: Option<&str>,
     words: &[&str],
@@ -104,12 +233,15 @@ pub(crate) fn run(
             "eng update does not accept arguments",
         ));
     }
-    run_update(explicit, config, style, dry).map_err(|error| {
-        Error::fail(format!(
-            " {} Update stopped: {}",
-            style.error(style.error_icon()),
-            error.message
-        ))
+    let cancel = Cancellation::new()?;
+    run_update(explicit, config, style, dry, &cancel).map_err(|error| {
+        cancel.check().err().unwrap_or_else(|| {
+            Error::fail(format!(
+                " {} Update stopped: {}",
+                style.error(style.error_icon()),
+                error.message
+            ))
+        })
     })
 }
 
@@ -118,113 +250,61 @@ fn run_update(
     config: &config::Config,
     style: &Style,
     dry: bool,
+    cancel: &Cancellation,
 ) -> Result<()> {
-    let binary = std::env::current_exe()?.canonicalize()?;
-    let root = binary
-        .ancestors()
-        .skip(1)
-        .find(|path| path.join("VERSION").is_file())
-        .ok_or_else(|| Error::fail("Cannot determine the installation directory"))?;
-    if let Ok(archive) = archive::locate(explicit)
-        && (archive.starts_with(root) || root.starts_with(&archive))
-    {
-        return Err(Error::fail(
-            "Update requires a program directory separate from the archive",
-        ));
-    }
-    let parent = root
-        .parent()
-        .ok_or_else(|| Error::fail("Cannot determine the installation directory"))?;
-    let _guard = storage::lock(File::open(parent)?, 0)
-        .map_err(|_| Error::fail("Another update is running"))?;
-    let clone = root.join(".git").symlink_metadata().is_ok();
-    if clone && !dry && crate::update_clone::resume(root, &binary, style)? {
+    let installation = Installation::open(explicit)?;
+    let current = &installation.version;
+    if !dry && installation.interrupted()? {
+        let updated = installation.resume()?;
+        crate::report::command_title("update", &updated.version, style);
+        show_updated(&updated, style);
         return Ok(());
     }
-    let current = installed_version(root)?;
-    let version =
-        Version::parse(&current).ok_or_else(|| Error::fail("Unrecognized installation version"))?;
-    let newer = releases()?
-        .into_iter()
-        .filter_map(|(candidate, text)| (candidate > version).then_some(text))
-        .collect::<Vec<_>>();
+    let newer = installation.newer()?;
     let Some(next) = newer.last() else {
-        crate::report::command_title("update", &current, style);
+        crate::report::command_title("update", current, style);
         println!(" {} Engramma is up to date", style.ok(style.ok_icon()));
         return Ok(());
     };
     if dry {
-        crate::report::command_title("update", &current, style);
+        crate::report::command_title("update", current, style);
         println!(
             " would update {current} {} {next}\n Nothing changed.",
             style.arrow()
         );
         return Ok(());
     }
-    let temporary = tempfile::Builder::new()
-        .prefix(".engramma-download-")
-        .tempdir_in(parent)?;
-    let package = temporary.path().join("release");
-    fs::create_dir(&package)?;
-    release_package::unpack(next, true, &package)?;
-    let notes = fs::read_to_string(package.join("CHANGELOG.md"))?;
+    let release = installation.download(&newer)?;
     crate::report::command_title(
         "update",
         &format!("{current} {} {next}", style.arrow()),
         style,
     );
-    let headings =
-        regex::Regex::new(r"(?m)^## ").map_err(|error| Error::fail(error.to_string()))?;
-    for section in headings.split(&notes).skip(1) {
-        let title = section.strip_prefix('[').unwrap_or(section);
-        if newer.iter().any(|version| {
-            title
-                .strip_prefix(version)
-                .and_then(|rest| rest.chars().next())
-                .is_some_and(|c| c == ']' || c.is_whitespace())
-        }) {
-            show_release_notes(section, crate::report::width(config), style);
-        }
-    }
-
-    println!();
-    let original = temporary.path().join("original");
-    fs::create_dir(&original)?;
-    release_package::unpack(&current, true, &original)?;
-    let backup = if clone {
-        crate::update_clone::apply(
-            root,
-            &binary,
-            next,
-            &original.join("bin/eng"),
-            &package.join("bin/eng"),
-            temporary.path(),
-        )?;
-        None
-    } else {
-        Some(replace_package(root, &current, &package, &original)?)
-    };
-    println!(
-        " {} Updated Engramma to {next}",
-        style.ok(style.done_icon())
-    );
-    if let Some(backup) = backup {
-        println!(
-            "   {}",
-            style.dim(&format!(
-                "Previous installation kept in {}",
-                config::short(&backup)
-            ))
-        );
-    }
+    show_release_notes(&release.notes, crate::report::width(config), style);
+    cancel.check()?;
+    show_updated(&installation.install(release)?, style);
     Ok(())
 }
 
-fn show_release_notes(section: &str, width: usize, style: &Style) {
+fn show_updated(updated: &Updated, style: &Style) {
+    println!(
+        " {} Updated Engramma to {}\n   {}",
+        style.ok(style.done_icon()),
+        updated.version,
+        style.dim(&format!(
+            "Previous version kept in {}",
+            config::short(&updated.previous)
+        ))
+    );
+}
+
+/// The changelog sections of the given versions, without commit links and repeated items.
+fn release_notes(changelog: &str, versions: &[String]) -> Vec<Pane> {
     use regex::Regex;
     use std::sync::LazyLock;
-    use unicode_width::UnicodeWidthStr;
 
+    static SECTION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?m)^## ").expect("constant section pattern"));
     static HEADING: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^\[?([^\]\s]+)\]?(?:\([^)]*\))?\s*(?:\(([^)]*)\))?")
             .expect("constant heading pattern")
@@ -234,69 +314,75 @@ fn show_release_notes(section: &str, width: usize, style: &Style) {
     });
     static LINK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\([^)]*\)").expect("constant link pattern"));
-    let mut lines = section.trim().lines();
-    let Some(heading) = lines.next() else { return };
-    let title = HEADING.captures(heading).map_or_else(
-        || heading.to_owned(),
-        |parts| {
-            parts.get(2).map_or_else(
+    let mut panes = Vec::new();
+    for section in SECTION.split(changelog).skip(1) {
+        let mut rows = section.trim().lines();
+        let Some(parts) = rows.next().and_then(|heading| HEADING.captures(heading)) else {
+            continue;
+        };
+        if !versions.iter().any(|version| *version == parts[1]) {
+            continue;
+        }
+        let mut lines: Vec<picker::Line> = Vec::new();
+        let mut seen = BTreeSet::new();
+        for row in rows.filter(|line| !line.trim().is_empty()) {
+            if let Some(group) = row.strip_prefix("### ") {
+                lines.push((Style::title, group.trim().into()));
+                seen.clear();
+                continue;
+            }
+            let item = row.strip_prefix("* ");
+            let without_commit = COMMIT.replace_all(item.unwrap_or(row), "");
+            let text = LINK.replace_all(&without_commit, "$1");
+            let text = text.trim();
+            let text = text.split_once(", closes ").map_or_else(
+                || text.to_owned(),
+                |(before, issues)| format!("{before} (closes {issues})"),
+            );
+            if item.is_none() {
+                lines.push((Style::text, text));
+            } else if seen.insert(text.clone()) {
+                lines.push((Style::text, format!("{BULLET}{text}")));
+            }
+        }
+        panes.push(Pane {
+            title: parts.get(2).map_or_else(
                 || parts[1].to_owned(),
                 |date| format!("{} · {}", &parts[1], date.as_str()),
-            )
-        },
-    );
-    println!("\n  {}", style.title(&title));
-    let mut seen = BTreeSet::new();
-    for row in lines.filter(|line| !line.trim().is_empty()) {
-        if let Some(group) = row.strip_prefix("### ") {
-            println!("    {}", style.title(group.trim()));
-            seen.clear();
-            continue;
-        }
-        let item = row.strip_prefix("* ");
-        let without_commit = COMMIT.replace_all(item.unwrap_or(row), "");
-        let text = LINK.replace_all(&without_commit, "$1");
-        let text = text.trim();
-        let text = text.split_once(", closes ").map_or_else(
-            || text.to_owned(),
-            |(before, issues)| format!("{before} (closes {issues})"),
-        );
-        if item.is_some() && !seen.insert(text.clone()) {
-            continue;
-        }
-        let mut line = if item.is_some() {
-            "      • ".to_owned()
-        } else {
-            "    ".to_owned()
-        };
-        let empty_width = line.width();
-        let continuation = " ".repeat(empty_width);
-        for word in text.split_whitespace() {
-            if line.width() > empty_width && line.width() + word.width() + 1 > width.max(40) {
-                println!("{line}");
-                line.clone_from(&continuation);
+            ),
+            lines,
+        });
+    }
+    panes
+}
+
+const BULLET: &str = "• ";
+
+fn show_release_notes(notes: &[Pane], width: usize, style: &Style) {
+    for Pane { title, lines } in notes {
+        println!("\n  {}", style.title(title));
+        for (tone, line) in lines {
+            let (first, next, text) = match line.strip_prefix(BULLET) {
+                Some(text) => ("      • ", "        ", text),
+                None => ("    ", "    ", line.as_str()),
+            };
+            let room = width.max(40) - next.len();
+            for (index, part) in crate::report::wrap_words(text, room).iter().enumerate() {
+                let indent = if index == 0 { first } else { next };
+                println!("{indent}{}", tone(style, part));
             }
-            if line.width() > empty_width {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
-        if line.width() > empty_width {
-            println!("{line}");
         }
     }
+    println!();
 }
 
 fn replace_package(root: &Path, current: &str, package: &Path, original: &Path) -> Result<PathBuf> {
     if inventory(root)? != inventory(original)? {
         return Err(Error::fail("The installed package has local changes"));
     }
-    let parent = root
-        .parent()
-        .ok_or_else(|| Error::fail("Cannot determine the installation directory"))?;
     let backup = tempfile::Builder::new()
         .prefix(&format!("engramma-{current}-"))
-        .tempdir_in(parent)?;
+        .tempdir_in(parent(root)?)?;
     let previous = backup.path().join("program");
     fs::rename(package, &previous)?;
     let backup = backup.keep();

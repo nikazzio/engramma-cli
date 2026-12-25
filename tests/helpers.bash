@@ -87,6 +87,38 @@ setup_sandbox() {
 	make_notes
 }
 
+# An installed program and a release server in local files, with one newer version.
+fake_releases() {
+	INSTALLED_VERSION=0.1.0-beta.41
+	PUBLISHED_VERSION=0.1.0-beta.42
+	PROGRAM="$TEST_ROOT/program"
+	local version stem builds="$TEST_ROOT/build" releases="$TEST_ROOT/releases"
+	mkdir -p "$PROGRAM"
+	for version in "$INSTALLED_VERSION" "$PUBLISHED_VERSION"; do
+		stem="engramma-$version-$(uname -m)-unknown-linux-musl"
+		mkdir -p "$builds/$stem/bin" "$releases/v$version"
+		cp "$SYNC" "$builds/$stem/bin/eng"
+		# Bytes after the end of an executable make each version different.
+		echo "$version" >>"$builds/$stem/bin/eng"
+		echo "$version" >"$builds/$stem/VERSION"
+		cat >"$builds/$stem/CHANGELOG.md" <<'NOTES'
+## [0.1.0-beta.42](https://example.test/compare) (2026-12-18)
+
+### Features
+
+* add menus ([#41](https://example.test/issues/41)) ([1f323ea](https://example.test/commit/1f323ea))
+* fix stale list ([b273c82](https://example.test/commit/b273c82)), closes [#27](https://example.test/issues/27)
+* add menus ([#41](https://example.test/issues/41)) ([abcdef0](https://example.test/commit/abcdef0))
+NOTES
+		tar -czf "$releases/v$version/$stem.tar.gz" -C "$builds" "$stem/bin/eng" "$stem/VERSION" "$stem/CHANGELOG.md"
+		(cd "$releases/v$version" && sha256sum "$stem.tar.gz" >SHA256SUMS)
+	done
+	cp -a "$builds/engramma-$INSTALLED_VERSION-$(uname -m)-unknown-linux-musl"/. "$PROGRAM/"
+	printf '[{"tag_name":"v%s","draft":false},{"tag_name":"v%s","draft":false}]\n' "$INSTALLED_VERSION" "$PUBLISHED_VERSION" >"$TEST_ROOT/releases.json"
+	export PROGRAM INSTALLED_VERSION PUBLISHED_VERSION
+	export ENGRAMMA_RELEASES_API="file://$TEST_ROOT/releases.json" ENGRAMMA_DOWNLOADS="file://$releases"
+}
+
 teardown_sandbox() {
 	rm -rf "$TEST_ROOT"
 }
