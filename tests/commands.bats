@@ -169,3 +169,45 @@ PY
 	[[ "$output" == *"Sync results"*"Changed"* ]]
 	[ -L "$HOME/.local/bin/eng" ]
 }
+
+# Another computer sends a new global file after the plan was computed.
+publish_global_file() {
+	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
+	mkdir -p "$TEST_ROOT/publisher/global"
+	echo new >"$TEST_ROOT/publisher/global/published.md"
+	echo 'published.md ${HOME}/published.md' >>"$TEST_ROOT/publisher/global/links.txt"
+	git -C "$TEST_ROOT/publisher" add .
+	git -C "$TEST_ROOT/publisher" commit -qm "Publish a global file"
+	git -C "$TEST_ROOT/publisher" push -q
+	git -C "$ENGRAMMA_DIR" reset -q --hard '@{upstream}'
+}
+
+@test "sync global asks again when receiving changes the approved plan" {
+	publish_global_file
+	run_in_terminal 140 'y\nn\n' 'timeout 15 "$SYNC" sync global'
+	[[ "$output" == *"[y/N]"*"The archive changed after the plan"*"published.md"*"[y/N]"*"Nothing changed"* ]]
+	[ -f "$ENGRAMMA_DIR/global/published.md" ]
+	[ ! -e "$HOME/published.md" ]
+	[ ! -L "$HOME/.local/bin/eng" ]
+}
+
+@test "the app shows a new plan when receiving changes the approved one" {
+	publish_global_file
+	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"The archive changed. This is the new plan"* ]]
+	[ ! -e "$HOME/published.md" ]
+	[ ! -L "$HOME/.local/bin/eng" ]
+}
+
+@test "conflicts never replaces a file inside a Git directory" {
+	mkdir -p "$ENGRAMMA_DIR/global"
+	git init -q "$HOME/project"
+	echo "archive version" >"$ENGRAMMA_DIR/global/exclude"
+	echo "computer version" >"$HOME/project/.git/info/exclude"
+	echo 'exclude ${HOME}/project/.git/info/exclude' >>"$ENGRAMMA_DIR/global/links.txt"
+	run "$SYNC" conflicts global --keep archive "$HOME/project/.git/info/exclude"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"belongs to the project or to Git"* ]]
+	[ "$(cat "$HOME/project/.git/info/exclude")" = "computer version" ]
+}

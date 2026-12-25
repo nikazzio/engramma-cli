@@ -507,7 +507,7 @@ pub(crate) fn run(
     if args.json && args.names == ["global"] {
         let apply = !args.dry && (args.yes || unattended);
         let (audits, outcome) =
-            crate::workstation::sync_global(explicit, !apply, args.verbose, config, style)?;
+            crate::workstation::sync_global(explicit, !apply, args.verbose, None, config, style)?;
         let waiting = !args.dry && !apply;
         return crate::output::report(
             "sync-global",
@@ -520,7 +520,7 @@ pub(crate) fn run(
             if waiting {
                 Err(Error::fail(""))
             } else {
-                outcome
+                outcome.map(|_| ())
             },
         );
     }
@@ -533,12 +533,13 @@ pub(crate) fn run(
         return run(words, args).map(|_| ());
     }
     if args.names == ["global"] {
-        let plan = run(&[words, &["--dry-run"]].concat(), args.clone()).map(|_| ());
-        crate::terminal_prompt::planned(plan)?;
-        if crate::terminal_prompt::approved("Apply sync to this computer?")? {
-            run(words, args)?;
-        }
-        return Ok(());
+        return crate::workstation::confirm_global(
+            explicit,
+            &global_words(words),
+            config,
+            style,
+            crate::terminal_prompt::interactive(non_interactive),
+        );
     }
     if args.select {
         return select_and_sync(explicit, args, config, style, non_interactive);
@@ -571,6 +572,15 @@ pub(crate) fn run(
         }
         println!("\n The archive changed the selection. This is the new plan.");
     }
+}
+
+/// Options of a global sync, without its target.
+fn global_words<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    words
+        .iter()
+        .copied()
+        .filter(|&word| word != "global")
+        .collect()
 }
 
 fn select_and_sync(
@@ -703,11 +713,7 @@ fn run_selected(
     if args.names == ["global"] {
         return crate::workstation::apply(
             explicit,
-            &words
-                .iter()
-                .copied()
-                .filter(|&word| word != "global")
-                .collect::<Vec<_>>(),
+            &global_words(words),
             config,
             style,
             crate::terminal_prompt::interactive(non_interactive) && !args.yes,

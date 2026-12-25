@@ -3,7 +3,9 @@ mod links;
 use crate::{
     Error, Result, archive, archive_config, archive_push, archive_sync,
     config::{self, Config},
-    destination, global_settings,
+    destination,
+    git::Repository,
+    global_settings,
     json_merge::{Kind, Mode as MergeMode},
     log::RunLog,
     memory_report::MemoryReport,
@@ -33,6 +35,8 @@ struct Arguments<'a> {
     yes: bool,
     dry: bool,
     verbose: bool,
+    /// Archive commit of the plan the user approved. Nothing is applied from another one.
+    approved: Option<&'a str>,
 }
 
 impl<'a> Arguments<'a> {
@@ -368,15 +372,18 @@ pub(crate) fn run(
     }
     if !args.dry && !args.yes && !unattended {
         args.dry = true;
-        crate::terminal_prompt::planned(execute(
-            explicit,
-            &args,
-            config,
-            style,
-            interactive,
-            Operation::Setup,
-            &mut Vec::new(),
-        ))?;
+        crate::terminal_prompt::planned(
+            execute(
+                explicit,
+                &args,
+                config,
+                style,
+                interactive,
+                Operation::Setup,
+                &mut Vec::new(),
+            )
+            .map(|_| ()),
+        )?;
         if !crate::terminal_prompt::approved("Apply the setup?")? {
             return Ok(());
         }
@@ -391,6 +398,7 @@ pub(crate) fn run(
         Operation::Setup,
         &mut Vec::new(),
     )
+    .map(|_| ())
 }
 
 pub(crate) fn unavailable(
@@ -433,6 +441,13 @@ pub(crate) fn unavailable(
     Ok(audit)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Outcome {
+    Finished,
+    /// The archive is no longer the one of the approved plan. Nothing was applied.
+    Changed,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Operation {
     Setup,
@@ -459,6 +474,54 @@ pub(crate) fn apply(
         operation,
         &mut Vec::new(),
     )
+    .map(|_| ())
+}
+
+/// Archive commit a plan is based on. Empty when there is no archive or commit.
+fn planned_commit(explicit: Option<&str>) -> Result<String> {
+    let Ok(archive) = archive::select(explicit) else {
+        return Ok(String::new());
+    };
+    let commit = Repository::new(&archive).probe(&["rev-parse", "HEAD"])?;
+    Ok(String::from_utf8_lossy(&commit.unwrap_or_default())
+        .trim_end()
+        .to_owned())
+}
+
+/// Shows the plan for this computer in a terminal, asks and applies it.
+pub(crate) fn confirm_global(
+    explicit: Option<&str>,
+    words: &[&str],
+    config: &Config,
+    style: &Style,
+    interactive: bool,
+) -> Result<()> {
+    let run = |args: &Arguments<'_>| {
+        execute(
+            explicit,
+            args,
+            config,
+            style,
+            interactive,
+            Operation::SyncGlobal,
+            &mut Vec::new(),
+        )
+    };
+    loop {
+        let mut args = Arguments::parse(words)?;
+        let commit = planned_commit(explicit)?;
+        args.dry = true;
+        crate::terminal_prompt::planned(run(&args).map(|_| ()))?;
+        if !crate::terminal_prompt::approved("Apply sync to this computer?")? {
+            return Ok(());
+        }
+        args.dry = false;
+        args.approved = Some(&commit);
+        if run(&args)? == Outcome::Finished {
+            return Ok(());
+        }
+        println!("\n The archive changed after the plan. This is the new plan.");
+    }
 }
 
 /// Findings on the files linked from the shared configuration.
@@ -481,12 +544,14 @@ pub(crate) fn sync_global(
     explicit: Option<&str>,
     dry: bool,
     verbose: bool,
+    approved: Option<&str>,
     config: &Config,
     style: &Style,
-) -> Result<(Vec<Audit>, Result<()>)> {
+) -> Result<(Vec<Audit>, Result<Outcome>)> {
     let args = Arguments {
         dry,
         verbose,
+        approved,
         ..Arguments::default()
     };
     let mut audits = Vec::new();
@@ -514,22 +579,40 @@ pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Res
     let _scope = crate::picker::scope("This computer", None, None);
     let open =
         |title| crate::picker::ScanBrowser::open(title, "Shared configuration".into(), style, true);
-    let browser = open("Sync preview")?;
-    crate::picker::phase("Comparing the configuration");
-    let (audits, outcome) = sync_global(explicit, true, false, config, style)?;
-    crate::terminal_prompt::planned(outcome)?;
-    let plan = crate::report::computer_report(&audits, true, style);
-    if browser.findings(&plan, &mut 0, style)? != Some(true) {
-        return Ok(false);
+    let mut updated = false;
+    loop {
+        let browser = open("Sync preview")?;
+        crate::picker::phase("Comparing the configuration");
+        let commit = planned_commit(explicit)?;
+        let (audits, outcome) = sync_global(explicit, true, false, None, config, style)?;
+        crate::terminal_prompt::planned(outcome.map(|_| ()))?;
+        let mut plan = crate::report::computer_report(&audits, true, style);
+        if updated {
+            plan.summary = (
+                Style::warn,
+                format!(
+                    "{} The archive changed. This is the new plan · {}",
+                    style.warning_icon(),
+                    plan.summary.1
+                ),
+            );
+        }
+        if browser.findings(&plan, &mut 0, style)? != Some(true) {
+            return Ok(false);
+        }
+        let browser = open("Sync results")?;
+        crate::picker::phase("Applying the configuration");
+        let (audits, outcome) = sync_global(explicit, false, false, Some(&commit), config, style)?;
+        if matches!(outcome, Ok(Outcome::Changed)) {
+            updated = true;
+            continue;
+        }
+        crate::terminal_prompt::planned(outcome.map(|_| ()))?;
+        let mut result = crate::report::computer_report(&audits, false, style);
+        result.findings.extend(crate::log::latest_finding(style));
+        browser.findings(&result, &mut 0, style)?;
+        return Ok(true);
     }
-    let browser = open("Sync results")?;
-    crate::picker::phase("Applying the configuration");
-    let (audits, outcome) = sync_global(explicit, false, false, config, style)?;
-    crate::terminal_prompt::planned(outcome)?;
-    let mut result = crate::report::computer_report(&audits, false, style);
-    result.findings.extend(crate::log::latest_finding(style));
-    browser.findings(&result, &mut 0, style)?;
-    Ok(true)
 }
 
 fn execute(
@@ -540,7 +623,7 @@ fn execute(
     interactive: bool,
     operation: Operation,
     collected: &mut Vec<Audit>,
-) -> Result<()> {
+) -> Result<Outcome> {
     let command = if matches!(operation, Operation::SyncGlobal) {
         "sync global"
     } else {
@@ -580,7 +663,7 @@ fn execute(
         }
     } else {
         let Some(archive) = attach(args, style)? else {
-            return Ok(());
+            return Ok(Outcome::Finished);
         };
         archive
     };
@@ -604,6 +687,14 @@ fn execute(
             false,
         )?;
         memory.finish(&mut log);
+        if let Some(approved) = args.approved
+            && planned_commit(explicit)? != approved
+        {
+            log.line(&format!("Engramma · {command}"));
+            log.line("Run outcome · Review required");
+            log.line("Run summary · The archive changed after the plan. Nothing was applied.");
+            return Ok(Outcome::Changed);
+        }
     }
     crate::removed_links::report(&archive, !args.dry, false)?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
@@ -761,7 +852,11 @@ fn execute(
         width,
     );
     collected.extend(audits);
-    if failed { Err(Error::fail("")) } else { Ok(()) }
+    if failed {
+        Err(Error::fail(""))
+    } else {
+        Ok(Outcome::Finished)
+    }
 }
 
 pub(crate) struct Inspection {

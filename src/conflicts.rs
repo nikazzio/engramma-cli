@@ -3,13 +3,12 @@
 use crate::{
     Error, Result, archive,
     config::{self, Config},
-    git::Repository,
     picker::{
         self, Button, Line, Pane, TextStyle,
         changes::{self, Diff, Item, Review},
     },
     profile::ComputerProfile,
-    project_destinations, repository_context,
+    project_destinations,
     storage::Snapshot,
     style::Style,
     workspace_checks::{Inspector, Mode},
@@ -304,9 +303,9 @@ fn difference(conflict: &Conflict) -> Vec<Diff> {
 fn keep_version(conflict: &Conflict, side: Keep) -> Result<PathBuf> {
     let changed =
         || Error::fail("The files changed meanwhile. Nothing replaced. Compare them again.");
-    if team_file(&conflict.computer)? {
+    if !crate::checkout::personal_destination(&conflict.computer)? {
         return Err(Error::fail(
-            "The project tracks this file, so it is left alone.",
+            "This file belongs to the project or to Git, so it is left alone.",
         ));
     }
     let paths = [&conflict.archive, &conflict.computer];
@@ -350,20 +349,6 @@ fn keep_version(conflict: &Conflict, side: Keep) -> Result<PathBuf> {
         ))
     })?;
     Ok(backup)
-}
-
-fn team_file(file: &Path) -> Result<bool> {
-    let parent = file
-        .parent()
-        .ok_or_else(|| Error::fail("missing destination parent"))?;
-    let Some(root) = Repository::new(parent).root()? else {
-        return Ok(false);
-    };
-    let relative = file.strip_prefix(&root).ok().and_then(Path::to_str);
-    let Some(relative) = relative else {
-        return Ok(true);
-    };
-    Ok(repository_context::untracked(&Repository::new(&root), relative)? != Some(true))
 }
 
 fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path, style: &Style) -> Result<()> {
