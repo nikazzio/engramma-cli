@@ -33,7 +33,14 @@ impl Options<'_> {
             Command::App => unreachable!("app runs in its own terminal session"),
             Command::Config => config.command(args, &style, self.directory),
             Command::SessionStart if args.is_empty() => {
-                session_start::run(&archive::select(self.directory)?, &config, &style)
+                // Claude reads the output only when the hook succeeds.
+                match archive::select(self.directory) {
+                    Err(error) if archive::locate(self.directory).is_ok() => {
+                        println!("engramma: {}", error.message);
+                        Ok(())
+                    }
+                    archive => session_start::run(&archive?, &config, &style),
+                }
             }
             Command::SessionStart => Err(Error::usage(
                 command,

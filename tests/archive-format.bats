@@ -50,17 +50,39 @@ publish_newer() {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	for mode in check update; do
 		"$SYNC" config set session_start "$mode" >/dev/null
+		echo "{\"theme\": \"$mode\"}" >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 		run "$SYNC" session-start
 		[ "$status" -eq 0 ]
 		[[ "$output" == *"uses format 99"*"eng update"* ]]
 		[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
 	done
 	[ "$(cat "$NOTES/docs/guide.md")" = guide ]
+
+	# The newer commits are known now: nothing may add work beside them.
+	mv "$TEST_ROOT/archive.git" "$TEST_ROOT/away.git"
+	for command in "note demo text" "new other" "add demo https://example.com/team/x.git" "save demo" "save --push-only" \
+		"sync demo --yes" "sync --dry-run --local" "receive" "receive --dry-run" "diff demo" "conflicts shared" "detach demo --yes" "setup --yes"; do
+		# shellcheck disable=SC2086 # command and options
+		run "$SYNC" $command
+		[ "$status" -eq 1 ] || { echo "$command: $output"; return 1; }
+		[[ "$output" == *"uses format 99"*"eng update"* && "$output" != *"eng init"* ]] || { echo "$command: $output"; return 1; }
+	done
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+}
+
+@test "a refresh that finds a newer format says so at once" {
+	publish_newer
+	run "$SYNC" receive --dry-run
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"uses format 99"* && "$output" != *"to receive"* ]]
+	run bash -c '"$SYNC" check --json 2>/dev/null'
+	[ "$("$PYTHON" -c 'import json,sys; r=json.load(sys.stdin)["results"][0]; print(r["suggestion"], "format 99" in r["message"])' <<<"$output")" = "None True" ]
 }
 
 @test "an archive already in a newer format stops every command, in the app too" {
 	echo 'format = 99' >"$ENGRAMMA_DIR/engramma.toml"
-	for command in check sync "save demo" "diff demo" list status "note demo text" "search guide" "detach demo"; do
+	for command in check sync receive "save demo" "diff demo" list status "note demo text" "search guide" "detach demo"; do
 		# shellcheck disable=SC2086 # command and options
 		run "$SYNC" $command
 		[ "$status" -eq 1 ] || { echo "$command: $output"; return 1; }

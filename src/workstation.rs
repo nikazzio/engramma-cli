@@ -377,6 +377,9 @@ pub(crate) fn run(
     // straight to the plan. --wizard stays valid for the installer.
     let direct = requested || args.yes || args.dry || explicit.is_some();
     if args.wizard || (interactive && !direct) {
+        if archive::locate(explicit).is_ok() {
+            archive::select(explicit)?;
+        }
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
     }
     if !args.dry && !args.yes {

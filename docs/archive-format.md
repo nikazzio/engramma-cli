@@ -13,7 +13,7 @@ archive/
 
 ## Format version
 
-`engramma.toml` declares the format of the archive, such as `format = 1`. Before it reads or receives an archive, Engramma compares it with the formats it knows. With a newer one it changes nothing, on the computer and in the archive, and asks for `eng update`. The Claude Code session start does the same.
+`engramma.toml` declares the format of the archive, such as `format = 1`. Before it reads or receives an archive, Engramma compares it with the formats it knows. With a newer one, on this computer or already seen on the remote, every command stops, changes nothing and asks for `eng update`. The Claude Code session start does the same. An archive without the file has the first format.
 
 ## Manifest syntax
 

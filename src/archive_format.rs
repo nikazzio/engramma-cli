@@ -7,13 +7,15 @@ use toml_edit::DocumentMut;
 pub(crate) const FILE: &str = "engramma.toml";
 const SUPPORTED: i64 = 1;
 
-/// Checks the archive on this computer.
+/// Checks the archive on this computer and what is already known of its remote.
+/// Work added to an archive that another computer has converted could not be sent.
 pub(crate) fn check(dir: &Path) -> Result<()> {
     match std::fs::read(dir.join(FILE)) {
-        Ok(bytes) => verify(&bytes),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
+        Ok(bytes) => verify(&bytes)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
+    incoming(&Repository::new(dir))
 }
 
 /// Checks the commits already fetched from the remote, before they are applied.
