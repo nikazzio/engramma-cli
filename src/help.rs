@@ -58,7 +58,6 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     ("changes <workspace>", "eng changes studio"),
     ("update [-n]", "eng update --dry-run"),
-    // Installed agent plugins look for the exact text "[--require-push]" here.
     (
         "save <workspace | global> [<message>] [--require-push] [--no-push] [-n] [--json] or save --push-only [--run <id>]",
         "eng save demo \"Update the notes\"",
