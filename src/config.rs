@@ -89,7 +89,7 @@ const SETTINGS: &[Setting] = &[
         key: "default_agents",
         default: "archive",
         expected: "archive, none, or claude, codex, copilot separated by commas",
-        description: "agents of a computer without its own choice; archive: shared/agents-defaults.txt",
+        description: "agents of a computer without its own choice; archive: [agents] in engramma.toml",
     },
     Setting {
         key: "session_start",
@@ -234,29 +234,21 @@ impl Config {
         archive_key: &str,
         style: &Style,
     ) -> Result<AgentProfile> {
-        let profile = root().join("agent-profiles").join(archive_key);
-        let defaults = archive.join("shared/agents-defaults.txt");
-        let selected = if profile.exists() {
-            &profile
-        } else {
-            &defaults
-        };
-        let configured = self.get("default_agents");
-        if selected == &defaults && configured != "archive" {
-            let defaults = fs::read_to_string(selected).unwrap_or_default();
-            let mut lines = defaults.lines();
-            let mode = lines.next().and_then(|line| line.split_whitespace().nth(1));
-            let disabled = lines.next().is_none() && mode == Some("off");
-            let claude_memory = !disabled && configured.split(',').any(|agent| agent == "claude");
-            return Ok(AgentProfile {
-                selected: Some(configured),
-                claude_memory,
-            });
-        }
+        let selected = root().join("agent-profiles").join(archive_key);
         if !selected.exists() {
-            return Ok(AgentProfile {
-                selected: None,
-                claude_memory: true,
+            let defaults = crate::manifest::Archive::load(archive)?.agents;
+            let configured = self.get("default_agents");
+            return Ok(if configured == "archive" {
+                AgentProfile {
+                    claude_memory: defaults.as_ref().is_none_or(|agents| agents.claude_memory),
+                    selected: defaults.map(|agents| agents.selected),
+                }
+            } else {
+                let claude = configured.split(',').any(|agent| agent == "claude");
+                AgentProfile {
+                    claude_memory: claude && defaults.is_none_or(|agents| agents.claude_memory),
+                    selected: Some(configured),
+                }
             });
         }
         let invalid = |message| {
@@ -267,7 +259,7 @@ impl Config {
             ))
         };
         let text =
-            fs::read_to_string(selected).map_err(|_| invalid("cannot read the agent selection"))?;
+            fs::read_to_string(&selected).map_err(|_| invalid("cannot read the agent selection"))?;
         let mut lines = text.lines();
         let line = lines
             .next()

@@ -1,7 +1,7 @@
 use crate::{
     Error, Result, agents,
     config::{self, AgentProfile},
-    storage,
+    manifest,
     style::Style,
 };
 use serde_json::Value;
@@ -35,12 +35,7 @@ impl Selection {
         };
         let value = fs::read_to_string(&file).map_err(|_| invalid())?;
         let value = value.strip_suffix('\n').unwrap_or(&value);
-        if !value.split(',').all(|name| {
-            !name.is_empty()
-                && name.bytes().enumerate().all(|(index, b)| {
-                    b.is_ascii_lowercase() || b.is_ascii_digit() || (index > 0 && b == b'-')
-                })
-        }) {
+        if !value.split(',').all(manifest::valid_integration) {
             return Err(invalid());
         }
         Ok(Self(value.to_owned()))
@@ -168,16 +163,8 @@ pub(crate) fn report(
     selection: &Selection,
     style: &Style,
 ) -> Result<()> {
-    let file = dir.join("shared/integrations.txt");
-    let entries = storage::read_optional(&file)?;
-    let entries: Vec<_> = entries
-        .lines()
-        .filter_map(|line| {
-            let (tokens, hint) = line.split_once('#').unwrap_or((line, ""));
-            let name = tokens.split_whitespace().next()?;
-            Some((name, hint.trim_start()))
-        })
-        .collect();
+    let file = dir.join(manifest::ARCHIVE);
+    let entries = manifest::Archive::load(dir)?.integrations;
     println!(
         "\n {}  {}",
         style.title("agent integrations"),
@@ -190,20 +177,21 @@ pub(crate) fn report(
     }
     let computer = Computer::new(profile);
     let mut incomplete = false;
-    for (name, hint) in &entries {
+    for integration in &entries {
+        let name = integration.name.as_str();
         let label = style.text(&format!("{name:20}"));
         if !selection.includes(name) {
             println!("   {label} {}", style.dim("off on this computer"));
             continue;
         }
-        if !KNOWN.contains(name) {
+        if !KNOWN.contains(&name) {
             println!(
                 "   {label} {}",
                 style.dim("custom: hooks and files of the archive only")
             );
             continue;
         }
-        let program = match *name {
+        let program = match name {
             "boost" | "code-review-graph" => Part::checked(agents::installed(name)),
             _ => Part::Unavailable,
         };
@@ -219,10 +207,10 @@ pub(crate) fn report(
         );
         if [program, claude, codex].contains(&Part::Missing) {
             incomplete = true;
-            let hint = if hint.is_empty() {
+            let hint = if integration.install.is_empty() {
                 "see docs/agents.md to install it"
             } else {
-                hint
+                &integration.install
             };
             println!("     {}", style.command(hint));
         }
@@ -230,7 +218,7 @@ pub(crate) fn report(
     let available = KNOWN
         .iter()
         .copied()
-        .filter(|name| !entries.iter().any(|(entry, _)| entry == name))
+        .filter(|name| !entries.iter().any(|entry| entry.name == *name))
         .collect::<Vec<_>>();
     if !available.is_empty() {
         println!(

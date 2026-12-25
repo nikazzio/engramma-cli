@@ -31,6 +31,7 @@ mod json_merge;
 mod link_install;
 mod links;
 mod log;
+mod manifest;
 mod memory_inventory;
 mod memory_report;
 mod mise;
