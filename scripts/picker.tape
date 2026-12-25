@@ -25,10 +25,10 @@ Enter
 Wait+Line@30s /Agents \[/
 Type "?"
 Enter
-Wait+Screen@30s /Type to filter/
+Wait+Screen@30s /Space Select/
 Show
 Sleep 1s
-Type "co"
+Type "/co"
 Space
 Sleep 2s
 Screenshot docs/assets/agent-picker.png

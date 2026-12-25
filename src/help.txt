@@ -7,14 +7,19 @@ Run eng for a quick local check. Run eng app to open the dashboard or current wo
 Use eng app sync|check|log|settings|context|search|note|help to open a screen directly.
 
 Daily commands
-  check [ws | global]      checks this computer, its workspaces and what is new on
+  check [ws | global | tools]
+                           checks this computer, its workspaces and what is new on
                            the remotes, without changing files. --local skips them.
                            Use --select to choose a workspace or repository.
-  sync [ws | global]       show the plan, ask, then receive the archive, update repos,
-                           link workspace context and send the archive.
+                           Use check tools for the programs alone.
+  sync [ws | global | tools]
+                           show the plan, ask, then receive the archive, update repos,
+                           link workspace context, send the archive and install
+                           the programs that mise manages.
                            Use --yes to apply without asking. A workspace preview
                            fetches references unless you add --local.
-                           Use sync global to apply this computer's configuration.
+                           Use sync global to apply this computer's configuration
+                           and sync tools to install programs alone.
   save <ws | global>       save and push archive changes without updating repos
                            Use save --push-only to retry the current archive branch.
                            Add --run <id> to retry the recorded commits from a failed run.
@@ -50,7 +55,6 @@ Configuration and maintenance
   config path|edit         show the settings file or open it in your editor
   agents                   show the selected agents and the memory state
   integrations             show which agent integrations are active and what is missing
-  tools [install] [scope]  list or install tools for this computer or a workspace
   session-start            run the configured Claude Code session-start action
   update                   upgrade the program to a verified release
   help [command]           show general or command-specific help
@@ -80,7 +84,7 @@ Options
                        apply their plan
   -n, --dry-run        show what it would do without doing it
                        (init, sync, setup, detach, repair, receive,
-                       save, update, tools install)
+                       save, update)
   --uninstall          with detach all: also remove the untouched installation files
                        that Engramma recorded on this computer
   -v, --verbose        also show the checks that passed

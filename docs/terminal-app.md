@@ -60,7 +60,7 @@ After a dashboard sync, the app checks the same target using the references just
 
 In a window with at least 24 rows and 76 columns, the header of every screen shows where the archive is on this computer, its remote repository and branch, and what is waiting to be saved, sent or received. `as of 2 days ago` is the age of the last successful refresh.
 
-At 76 columns or wider, the details show the facts for the selected row: checkout changes, archive files to save, and the latest recorded check and sync. Repository counts use local Git references. ASCII icons are available in Settings.
+At 76 columns or wider, the details show the facts for the selected row: checkout changes, archive files to save, programs to install, and the latest recorded check and sync. Repository counts use local Git references. ASCII icons are available in Settings.
 
 ## Save, send and sync
 
@@ -145,10 +145,10 @@ Select a workspace or repository and press `c`, or select **This computer** for 
 
 Each finding explains the problem and how to solve it:
 
-- **Sync solves this.** The **Sync** command handles it: new commits to receive, a missing clone, link, note or Git exclusion.
+- **Sync solves this.** The **Sync** command handles it: new commits to receive, a missing clone, link, note, Git exclusion or program that mise installs.
 - **It needs a decision.** For a checkout that points to another address, **Use registered address** corrects it after verifying that both addresses hold the same project.
 - **The same file has two versions.** **Choose version** shows the archive and the computer version side by side and keeps the one you pick. Both are backed up first. If either file changes while you compare them, reopen the comparison before choosing.
-- **It needs a change from you.** The details show the command or the file to edit.
+- **It needs a change from you.** The details show the command or the file to edit. When one command solves it, press `y` to see it alone and copy it. Enter goes back.
 - **Work that exists only here.** Uncommitted files and local branches stay as they are until you save or push them.
 
 **Check again** repeats the check. The app also repeats it after an action.
@@ -165,7 +165,7 @@ Open **Settings** to see effective values and their sources. Select a setting to
 
 Open **Search & notes → Search** to search the entire archive or one workspace. Choose **All context**, **Instructions**, **Notes**, or **Memory**, then type a query. Open a result to read the matching line and its location. The direct command is `eng search`.
 
-Open **Search & notes → Add note** and choose a workspace or one repository. Enter the note, verify its destination, and choose **Save note locally**. Use **Review archive** or `eng save <workspace>` when you are ready to send it. The direct command for recording a note is `eng note <workspace> [repo] <text>`.
+Open **Search & notes → Add note** and choose a workspace or one repository. Enter the note, verify its destination, and choose **Save note locally** in the command bar. Cancel returns to the text. Use **Review archive** or `eng save <workspace>` when you are ready to send it. The direct command for recording a note is `eng note <workspace> [repo] <text>`.
 
 ## Help
 

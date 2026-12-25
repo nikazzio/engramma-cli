@@ -273,14 +273,14 @@ pub(crate) fn retire_workspace_rules(
     link: &Path,
     rules: &Path,
 ) -> crate::Result<()> {
-    use crate::workspace_checks::Mode;
+    use crate::workspace_checks::{Mode, Status};
     if audit.stopped() || !fs::read_link(link).is_ok_and(|p| p == rules) {
         return Ok(());
     }
     if !crate::checkout::personal_destination(link)? {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             "workspace CLAUDE.local.md is tracked; leaving it untouched",
         );
         return Ok(());
@@ -288,12 +288,12 @@ pub(crate) fn retire_workspace_rules(
     match audit.mode {
         Mode::Check => audit.notice(
             None,
-            "problem",
+            Status::Problem,
             "obsolete workspace CLAUDE.local.md link; run eng sync",
         ),
         Mode::Dry => audit.notice(
             None,
-            "planned",
+            Status::Planned,
             "remove obsolete workspace CLAUDE.local.md link",
         ),
         Mode::Apply if audit.stopped() => return Ok(()),
@@ -307,18 +307,18 @@ pub(crate) fn retire_workspace_rules(
             }
             fs::rename(link, &saved)?;
             if fs::read_link(&saved).is_ok_and(|p| p == rules) {
-                audit.notice(None, "done", "removed workspace CLAUDE.local.md link");
+                audit.notice(None, Status::Done, "removed workspace CLAUDE.local.md link");
             } else if renameat_with(CWD, &saved, CWD, link, RenameFlags::NOREPLACE).is_err() {
                 let _ = stage.keep();
                 audit.notice(
                     None,
-                    "problem",
+                    Status::Problem,
                     format!("concurrent change preserved in {}", config::short(&saved)),
                 );
             } else {
                 audit.notice(
                     None,
-                    "problem",
+                    Status::Problem,
                     "workspace CLAUDE.local.md changed; left untouched",
                 );
             }

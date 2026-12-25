@@ -206,7 +206,8 @@ fn browse(labels: &[String], paths: &[PathBuf], style: &Style) -> Result<()> {
         return Ok(());
     }
     let mut answer = String::new();
-    while let Some(index) = picker::select("Project details", labels, style)? {
+    let mut state = picker::SelectionState::default();
+    while let Some(index) = picker::choose("Project details", "", labels, &mut state, style)? {
         let (Some(label), Some(dir)) = (labels.get(index), paths.get(index)) else {
             return Err(Error::fail("Invalid project selection"));
         };

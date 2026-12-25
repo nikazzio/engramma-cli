@@ -1,7 +1,7 @@
 //! Report shared by Check, Sync, Logs, Settings and Help: grouped rows on the left,
 //! the full explanation on the right and the commands of the row in the bar.
 use super::{
-    Button, Header, Key, Line, Pane, Terminal, button, draw, fit,
+    Button, Header, Key, Line, Pane, Terminal, button, fit,
     frame::{Areas, Body, Focus, bar, scroll, window},
     layout::{list_row, pane_rows, pane_widths},
     wait_for_key,
@@ -45,6 +45,15 @@ pub(crate) fn open<A: Copy>(
     style: &Style,
 ) -> Result<Option<A>> {
     show(&mut Terminal::open(true)?, report, cursor, style)
+}
+
+/// Opens the topic of a screen above it, in the same terminal.
+pub(super) fn help(terminal: &mut Terminal, title: &str, style: &Style) -> Result<()> {
+    if title != "Help" {
+        let (report, mut cursor) = crate::help::topic_report(title, style);
+        show(terminal, &report, &mut cursor, style)?;
+    }
+    Ok(())
 }
 
 pub(super) fn show<A: Copy>(
@@ -226,8 +235,6 @@ pub(super) fn show<A: Copy>(
         }
         .render(&mut rows);
         rows.extend(commands);
-        rows.truncate(height.saturating_sub(1).max(1));
-        rows.resize(height.saturating_sub(1), String::new());
         let footer = if !enough {
             "Enlarge the terminal to continue · Esc Cancel".to_owned()
         } else if focus == Focus::Detail && !choices.is_empty() {
@@ -235,7 +242,10 @@ pub(super) fn show<A: Copy>(
         } else if hint {
             "Enter runs a command from the bar. Press Tab to reach it.".into()
         } else if filter.is_some() && focus == Focus::List {
-            format!("{} · Esc Clear filter", areas.hint(focus))
+            match areas.hint(focus) {
+                "" => "Esc Clear filter".into(),
+                hint => format!("{hint} · Esc Clear filter"),
+            }
         } else if focus == Focus::List {
             let attention = if can_filter {
                 " · ! Attention only"
@@ -252,9 +262,12 @@ pub(super) fn show<A: Copy>(
         } else {
             areas.hint(focus).into()
         };
-        rows.push(style.dim(&fit(&footer, columns)));
-        rows.truncate(height);
-        draw(&mut terminal.file, &mut previous, rows)?;
+        terminal.draw_frame(
+            &mut previous,
+            rows,
+            height,
+            style.dim(&fit(&footer, columns)),
+        )?;
         let key = wait_for_key(terminal, size)?;
         if matches!(key, Key::Idle) {
             continue;
@@ -324,7 +337,7 @@ pub(super) fn show<A: Copy>(
         match key {
             Key::Left | Key::Cancel => return Ok(None),
             Key::Enter => hint = !buttons.is_empty(),
-            Key::Help => crate::help::open(report.title, style)?,
+            Key::Help => help(terminal, report.title, style)?,
             Key::Up => cursor = cursor.saturating_sub(1),
             Key::Down => cursor += 1,
             Key::PageUp => cursor = cursor.saturating_sub(page),

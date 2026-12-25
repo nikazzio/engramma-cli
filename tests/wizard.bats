@@ -168,7 +168,7 @@ teardown() {
 }
 
 @test "keyboard agent selection filters and toggles an agent before preview" {
-	run_in_terminal 100 '\n\n\n?\nclaude \n\n\n' 'timeout 12 "$SYNC" setup --wizard --dry-run'
+	run_in_terminal 100 '\n\n\n?\n/claude \n\n\n' 'timeout 12 "$SYNC" setup --wizard --dry-run'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Agents: claude"* && "$output" == *"Claude memory: off"* ]]
 	[ ! -e "$ARCHIVE_CONFIG" ]
@@ -179,7 +179,7 @@ teardown() {
 	mkdir -p "$program/bin"
 	cp "$SYNC" "$program/bin/eng"
 	export PICKER_PROGRAM="$program/bin/eng"
-	run_in_terminal 100 '\n\n\n?\nclaude \n\n\n' 'timeout 12 "$PICKER_PROGRAM" setup --wizard --dry-run'
+	run_in_terminal 100 '\n\n\n?\n/claude \n\n\n' 'timeout 12 "$PICKER_PROGRAM" setup --wizard --dry-run'
 	[ "$status" -eq 0 ]
 	[ -z "$(find "$program" -name __pycache__)" ]
 }
@@ -237,7 +237,7 @@ teardown() {
 @test "the wizard ends with the next steps" {
 	run_in_terminal 110 '\n\nclaude\n\n\ny\n' '"$SYNC" setup --plain'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Next steps"*"eng check"*"eng tools install global"* ]]
+	[[ "$output" == *"Next steps"*"eng check"* ]]
 }
 
 @test "a host never seen by SSH is trusted only after its fingerprints are confirmed" {

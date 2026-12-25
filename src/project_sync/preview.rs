@@ -5,7 +5,7 @@ use crate::{
     config::{self, ProjectRepository},
     picker::{Button, Finding, Line, Pane, ScanBrowser, TextStyle, findings::Report},
     style::Style,
-    workspace_checks::{Audit, Notice},
+    workspace_checks::{Audit, Notice, Status},
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
@@ -35,15 +35,15 @@ enum Action {
 
 impl Action {
     fn from_git(clone: bool, notices: &[Notice]) -> Self {
-        if notices.iter().any(|item| item.status == "problem") {
+        if notices.iter().any(|item| item.status == Status::Problem) {
             Self::Blocked
         } else if clone {
             Self::Clone
-        } else if notices.iter().any(|item| item.status == "planned") {
+        } else if notices.iter().any(|item| item.status == Status::Planned) {
             Self::Update
         } else if notices
             .iter()
-            .any(|item| matches!(item.status, "local" | "skipped"))
+            .any(|item| matches!(item.status, Status::Local | Status::Skipped))
         {
             Self::Skipped
         } else {
@@ -57,15 +57,15 @@ impl Action {
                 .chain(context)
                 .fold((false, false), |(problem, changed), item| {
                     (
-                        problem || item.status == "problem",
-                        changed || item.status == "done",
+                        problem || item.status == Status::Problem,
+                        changed || item.status == Status::Done,
                     )
                 });
         if problem {
             Self::Blocked
         } else if git
             .iter()
-            .any(|item| matches!(item.status, "local" | "skipped"))
+            .any(|item| matches!(item.status, Status::Local | Status::Skipped))
         {
             Self::Skipped
         } else if changed {
@@ -152,18 +152,15 @@ pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
         .items
         .iter()
         .filter_map(|item| {
-            let message = item.safe_message.as_deref().unwrap_or(&item.message);
-            if message.is_empty() {
-                return None;
-            }
-            let message = if item.status == "planned" && message.starts_with("git clone ") {
+            let message = item.public_message()?;
+            let message = if item.status == Status::Planned && message.starts_with("git clone ") {
                 "Would clone from the repository's configured origin.".into()
             } else {
                 crate::log::sanitize(message)
             };
             Some(json!({
                 "repo": item.repo,
-                "status": item.status,
+                "status": item.status.as_str(),
                 "message": message,
                 "suggestion": item.suggestion.as_deref().map(crate::log::sanitize),
             }))
@@ -196,6 +193,7 @@ pub(super) struct Preview {
     repos: Vec<Repo>,
     workspaces: Vec<Workspace>,
     delivery: Option<(Vec<Line>, bool)>,
+    programs: Vec<Notice>,
     totals: BTreeMap<Action, usize>,
     deleted_branches: usize,
 }
@@ -237,6 +235,7 @@ impl Preview {
             repos: Vec::new(),
             workspaces: Vec::new(),
             delivery: None,
+            programs: Vec::new(),
             totals: BTreeMap::new(),
             deleted_branches: 0,
         }
@@ -307,10 +306,14 @@ impl Preview {
             .iter()
             .filter(|item| item.repo.is_none())
             .collect::<Vec<_>>();
-        notices.sort_by_key(|notice| matches!(notice.status, "fine" | "info"));
+        notices.sort_by_key(|notice| matches!(notice.status, Status::Fine | Status::Info));
         let mut attention = false;
         for item in notices {
-            attention |= append_notice(&mut lines, item, self.verbose || item.status == "info");
+            attention |= append_notice(
+                &mut lines,
+                item,
+                self.verbose || item.status == Status::Info,
+            );
         }
         let mut repos = std::mem::take(&mut self.repos);
         repos.sort_by_key(|repo| repo.action);
@@ -326,6 +329,40 @@ impl Preview {
             attention,
             repos,
         });
+    }
+
+    pub(super) fn programs(&mut self, audit: &Audit) {
+        self.programs = audit
+            .items
+            .iter()
+            .filter(|item| self.verbose || item.status != Status::Fine)
+            .cloned()
+            .collect();
+    }
+
+    fn program_rows<A>(&self, group: &str, style: &Style) -> impl Iterator<Item = Finding<A>> {
+        self.programs.iter().map(move |item| {
+            let mut lines = Vec::new();
+            append_notice(&mut lines, item, true);
+            let place = item.program_of.as_deref().unwrap_or("mise");
+            let (tone, attention): (TextStyle, bool) = match item.status {
+                Status::Problem => (Style::error, true),
+                Status::Planned => (Style::cyan, true),
+                _ => (Style::ok, false),
+            };
+            Finding {
+                group: group.to_owned(),
+                mark: (tone, program_icon(item.status, style).into()),
+                label: format!("{place} · {}", item.message),
+                attention,
+                panes: vec![Pane {
+                    title: place.to_owned(),
+                    lines,
+                }],
+                buttons: Vec::new(),
+                choices: Vec::new(),
+            }
+        })
     }
 
     pub(super) fn archive(
@@ -578,6 +615,9 @@ impl Preview {
             label,
             vec![(Style::text, detail.into())],
         ));
+        if !self.programs.is_empty() {
+            findings.extend(self.program_rows(&group("Install programs with mise".into()), style));
+        }
 
         let skipped = self
             .totals
@@ -722,8 +762,13 @@ impl Preview {
                 findings.push(delivery);
             }
         }
+        findings.extend(self.program_rows("Programs", style));
         let summary = notice.unwrap_or_else(|| {
-            let attention = self.totals.contains_key(&Action::Blocked)
+            let attention = self
+                .programs
+                .iter()
+                .any(|item| item.status == Status::Problem)
+                || self.totals.contains_key(&Action::Blocked)
                 || self.totals.contains_key(&Action::Skipped)
                 || self
                     .delivery
@@ -750,6 +795,14 @@ fn status_mark(attention: bool, style: &Style) -> Line {
     }
 }
 
+fn program_icon(status: Status, style: &Style) -> &'static str {
+    match status {
+        Status::Problem => style.error_icon(),
+        Status::Planned => style.done_icon(),
+        _ => style.ok_icon(),
+    }
+}
+
 const HEADINGS: [&str; 8] = [
     "Planned",
     "Changed",
@@ -763,14 +816,14 @@ const HEADINGS: [&str; 8] = [
 
 fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose: bool) -> bool {
     let (heading, tone): (&str, TextStyle) = match notice.status {
-        "planned" => ("Planned", Style::cyan),
-        "done" => ("Changed", Style::ok),
-        "current" => ("Up to date", Style::dim),
-        "problem" => ("To fix", Style::error),
-        "local" | "skipped" => ("Skipped", Style::warn),
-        "warning" | "incomplete" => ("Warning", Style::warn),
-        "fine" if verbose => ("Passed", Style::ok),
-        "info" if verbose && notice.safe_message.is_none() => ("Info", Style::dim),
+        Status::Planned => ("Planned", Style::cyan),
+        Status::Done => ("Changed", Style::ok),
+        Status::Current => ("Up to date", Style::dim),
+        Status::Problem => ("To fix", Style::error),
+        Status::Local | Status::Skipped => ("Skipped", Style::warn),
+        Status::Warning => ("Warning", Style::warn),
+        Status::Fine if verbose => ("Passed", Style::ok),
+        Status::Info if verbose && notice.is_public() => ("Info", Style::dim),
         _ => return false,
     };
     lines.extend([
@@ -784,5 +837,5 @@ fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose:
             (Style::command, hint.clone()),
         ]);
     }
-    !matches!(notice.status, "current" | "fine" | "info")
+    !matches!(notice.status, Status::Current | Status::Fine | Status::Info)
 }

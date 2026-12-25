@@ -1,6 +1,6 @@
 //! Dashboard: the tree on the left, facts on the right and the commands in the bar.
 use super::{
-    Button, Header, Key, Line, Terminal, button, draw, fit,
+    Button, Header, Key, Line, Terminal, button, fit,
     frame::{Areas, Body, Focus, bar, scroll, window},
     layout::{Pane, pane_rows, pane_widths, target_line},
     wait_for_key,
@@ -65,12 +65,14 @@ impl State {
 pub(crate) struct Update {
     pub index: usize,
     /// Rows that add this checkout to their own totals.
-    pub parents: [usize; 2],
+    pub parents: Vec<usize>,
     pub lines: Vec<Line>,
     pub changed: usize,
     pub ahead: usize,
     pub behind: usize,
     pub attention: bool,
+    /// Suggested command for the row, when nothing else is suggested.
+    pub advice: Option<(Action, String)>,
 }
 
 #[derive(Default)]
@@ -81,6 +83,7 @@ struct Diagnostic {
     ahead: usize,
     behind: usize,
     warnings: usize,
+    advice: Option<(Action, String)>,
 }
 
 impl Diagnostic {
@@ -93,7 +96,9 @@ impl Diagnostic {
             row.behind += update.behind;
             row.warnings += usize::from(update.attention);
         }
-        rows[update.index].lines = update.lines;
+        let row = &mut rows[update.index];
+        row.lines = update.lines;
+        row.advice = update.advice;
     }
 
     fn badges(&self, kind: Kind, style: &Style) -> Vec<Line> {
@@ -117,7 +122,7 @@ impl Diagnostic {
 
     fn suggestion(&self, kind: Kind) -> Option<(Action, String)> {
         if kind != Kind::Repository {
-            None
+            self.advice.clone()
         } else if self.warnings > 0 {
             Some((Action::Check, "needs attention".into()))
         } else {
@@ -210,7 +215,9 @@ pub(crate) fn select<'a, T>(
                     let index = update.index;
                     Diagnostic::apply(&mut diagnostics, update);
                     let row = &mut items[index];
-                    if let Some(suggestion) = diagnostics[index].suggestion(row.kind) {
+                    // What the archive says about a workspace comes before its programs.
+                    let open = row.kind == Kind::Repository || row.suggestion.is_none();
+                    if open && let Some(suggestion) = diagnostics[index].suggestion(row.kind) {
                         row.suggestion = Some(suggestion);
                         row.mark_suggestion();
                     }
@@ -394,8 +401,6 @@ pub(crate) fn select<'a, T>(
         if show_legend {
             rows.push(style.dim(&fit(&legend(style), columns)));
         }
-        rows.truncate(height.saturating_sub(1).max(1));
-        rows.resize(height.saturating_sub(1), String::new());
 
         let footer = if quitting {
             "Quit Engramma?  Esc again to quit · Any other key stays".to_owned()
@@ -412,13 +417,16 @@ pub(crate) fn select<'a, T>(
             )
         };
         let footer = fit(&footer, columns);
-        rows.push(if quitting {
-            style.warn(&footer)
-        } else {
-            style.dim(&footer)
-        });
-        rows.truncate(height);
-        draw(&mut terminal.file, &mut previous, rows)?;
+        terminal.draw_frame(
+            &mut previous,
+            rows,
+            height,
+            if quitting {
+                style.warn(&footer)
+            } else {
+                style.dim(&footer)
+            },
+        )?;
         let key = if scanning {
             terminal.key()?
         } else {

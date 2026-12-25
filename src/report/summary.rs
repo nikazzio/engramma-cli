@@ -1,5 +1,7 @@
 use super::{Audit, Notice, RunLog, Style, config, wrap_words};
-use crate::picker::{InspectEntry, InspectView, ScanBrowser, TextStyle};
+use crate::check::actions::{CheckAction, CheckCommands, CheckTargets};
+use crate::picker::{Finding as Row, Pane, ScanBrowser, TextStyle, findings::Report};
+use crate::workspace_checks::{AuditScope, Status};
 use std::{collections::BTreeMap, time::Duration};
 use unicode_width::UnicodeWidthStr;
 
@@ -17,15 +19,15 @@ pub(crate) fn summary(
 }
 
 /// Findings grouped by who solves them. JSON keeps the plain status.
-fn bucket(item: &Notice) -> &'static str {
+fn bucket(item: &Notice) -> Status {
     if item.fix == Some(crate::workspace_checks::Fix::Sync) {
-        "sync"
+        Status::Sync
     } else {
         item.status
     }
 }
 
-fn group_notices<'a>(audits: &'a [Audit], status: &str) -> Vec<(String, Vec<&'a Notice>)> {
+fn group_notices(audits: &[Audit], status: Status) -> Vec<(String, Vec<&Notice>)> {
     let mut places: Vec<(String, Vec<&Notice>)> = Vec::new();
     for audit in audits {
         for item in audit.items.iter().filter(|item| bucket(item) == status) {
@@ -41,6 +43,9 @@ fn group_notices<'a>(audits: &'a [Audit], status: &str) -> Vec<(String, Vec<&'a 
 }
 
 fn notice_place(audit: &Audit, item: &Notice) -> String {
+    if let Some(owner) = &item.program_of {
+        return owner.clone();
+    }
     let area = item.area.unwrap_or(&audit.name);
     match &item.repo {
         Some(repo) => format!("{area}/{repo}"),
@@ -53,7 +58,7 @@ struct Finding<'a> {
     locations: Vec<(String, Option<&'a str>)>,
 }
 
-fn findings<'a>(audits: &'a [Audit], status: &str) -> Vec<Finding<'a>> {
+fn findings<'a>(audits: &'a [Audit], status: Status) -> Vec<Finding<'a>> {
     let mut results = Vec::<Finding<'a>>::new();
     let mut by_message = BTreeMap::new();
     for audit in audits {
@@ -74,12 +79,11 @@ fn findings<'a>(audits: &'a [Audit], status: &str) -> Vec<Finding<'a>> {
     results
 }
 
-const DIAGNOSTICS: [(&str, &str, TextStyle); 5] = [
-    ("problem", "To fix", Style::error),
-    ("sync", "Sync solves", Style::cyan),
-    ("local", "Local work", Style::warn),
-    ("warning", "Warning", Style::warn),
-    ("incomplete", "Incomplete", Style::warn),
+const DIAGNOSTICS: [(Status, &str, TextStyle); 4] = [
+    (Status::Problem, "To fix", Style::error),
+    (Status::Sync, "Sync solves", Style::cyan),
+    (Status::Local, "Local work", Style::warn),
+    (Status::Warning, "Warning", Style::warn),
 ];
 
 fn append_diagnosis(
@@ -98,7 +102,7 @@ fn append_diagnosis(
     );
     lines.push((tone, heading));
     lines.push((tone, style.message(&notice.message)));
-    if let Some(next_step) = &notice.suggestion {
+    if let Some(next_step) = notice.suggestion.as_ref().or(notice.by_hand.as_ref()) {
         lines.extend([
             (Style::text as TextStyle, String::new()),
             (Style::title, "Next step".into()),
@@ -137,7 +141,7 @@ fn browse_entry(
     checkout: Option<&Notice>,
     verbose: bool,
     style: &Style,
-) -> InspectEntry {
+) -> Row<()> {
     let (mut counts, mut lines, mut tone) =
         ([0; DIAGNOSTICS.len()], Vec::new(), Style::ok as TextStyle);
     if let Some(checkout) = checkout {
@@ -167,8 +171,8 @@ fn browse_entry(
             .filter(|item| item.repo.as_deref() == repo)
         {
             let (heading, tone): (&str, TextStyle) = match item.status {
-                "fine" | "done" | "current" => ("Passed", Style::ok),
-                "info" => ("Info", Style::dim),
+                Status::Fine | Status::Done | Status::Current => ("Passed", Style::ok),
+                Status::Info => ("Info", Style::dim),
                 _ => continue,
             };
             append_diagnosis(&mut lines, item, heading, tone, style);
@@ -182,26 +186,42 @@ fn browse_entry(
     }
     let repository = repo.map_or_else(|| audit.name.clone(), str::to_owned);
     let status = browse_counts(counts);
-    InspectEntry {
-        title: repo.map_or_else(
-            || audit.name.clone(),
-            |repo| format!("{} › {repo}", audit.name),
+    let kind = if repo.is_none() && audit.scope == AuditScope::Workspace {
+        "Workspace · "
+    } else {
+        ""
+    };
+    Row {
+        group: audit.name.clone(),
+        mark: (
+            tone,
+            if attention {
+                style.warning_icon()
+            } else {
+                style.ok_icon()
+            }
+            .into(),
         ),
-        label: format!("{repository} · {status}"),
-        tone,
+        label: format!("{kind}{repository} · {status}"),
         attention,
-        lines,
-        children: Vec::new(),
+        panes: vec![Pane {
+            title: repo.map_or_else(
+                || audit.name.clone(),
+                |repo| format!("{} › {repo}", audit.name),
+            ),
+            lines,
+        }],
+        buttons: Vec::new(),
+        choices: Vec::new(),
     }
 }
 
-fn browse_counts([problems, sync, local, warnings, incomplete]: [usize; 5]) -> String {
+fn browse_counts([problems, sync, local, warnings]: [usize; DIAGNOSTICS.len()]) -> String {
     let counts = [
         (problems, "to fix"),
         (sync, "to sync"),
         (local, "local"),
         (warnings, "warnings"),
-        (incomplete, "incomplete"),
     ];
     let labels: Vec<_> = counts
         .into_iter()
@@ -215,57 +235,25 @@ fn browse_counts([problems, sync, local, warnings, incomplete]: [usize; 5]) -> S
     }
 }
 
-fn browse_attention(items: &[Notice]) -> [usize; 5] {
+fn browse_attention(items: &[Notice]) -> [usize; DIAGNOSTICS.len()] {
     DIAGNOSTICS.map(|(status, _, _)| items.iter().filter(|item| bucket(item) == status).count())
 }
 
-pub(crate) enum CheckAction {
-    Preview {
-        workspace: String,
-        repo: Option<String>,
-    },
-    Review(String),
-    Retry(crate::log::RecordedRetry),
-    /// Workspace and repository whose address does not match the archive.
-    Repair(String, String),
-    /// Files with two versions, in a workspace or in the shared configuration.
-    Conflicts(String),
-    /// Shared configuration of this computer.
-    Computer,
-    Again,
-}
-
-#[derive(Default)]
-pub(crate) struct CheckTargets<'a> {
-    pub missing: &'a [&'a str],
-    pub workspaces: &'a [&'a str],
-    /// Keeps the actions inside a check of one repository.
-    pub repo: Option<&'a str>,
-    pub actions: Vec<CheckAction>,
-}
-
+/// Read-only report for the shell: one row for each workspace and repository.
 pub(crate) fn browse_findings(
     browser: ScanBrowser,
     audits: &[Audit],
     scope: &str,
-    targets: CheckTargets<'_>,
+    missing: &[&str],
     verbose: bool,
     style: &Style,
-) -> crate::Result<Option<CheckAction>> {
-    let mut entries = Vec::new();
-    let CheckTargets {
-        missing,
-        workspaces,
-        ..
-    } = targets;
+) -> crate::Result<()> {
+    let mut groups = Vec::new();
     let mut counts = [0; DIAGNOSTICS.len()];
-    let mut repositories = 0;
     for audit in audits {
-        let own_counts = browse_attention(&audit.items);
-        for (total, count) in counts.iter_mut().zip(own_counts) {
+        for (total, count) in counts.iter_mut().zip(browse_attention(&audit.items)) {
             *total += count;
         }
-        let mut entry = browse_entry(audit, None, None, verbose, style);
         let mut names = audit
             .repos
             .iter()
@@ -274,232 +262,59 @@ pub(crate) fn browse_findings(
             .collect::<Vec<_>>();
         names.sort_unstable();
         names.dedup();
-        repositories += names.len();
-        if !names.is_empty() {
-            if entry.attention || verbose {
-                let mut workspace = browse_entry(audit, None, None, verbose, style);
-                workspace.label = "Workspace diagnostics".into();
-                workspace.title = workspace.label.clone();
-                entry.children.push(workspace);
-            }
-            for name in names {
-                let checkout = audit
-                    .repos
-                    .iter()
-                    .find(|item| item.repo.as_deref() == Some(name));
-                let mut repository = browse_entry(audit, Some(name), checkout, verbose, style);
-                repository.title = name.to_owned();
-                entry.children.push(repository);
-            }
-            entry.children.sort_by_key(|child| !child.attention);
-        }
-        let label = if workspaces.contains(&audit.name.as_str()) {
-            "Workspace · "
-        } else {
-            ""
-        };
-        entry.label = format!("{label}{} · {}", audit.name, browse_counts(own_counts));
-        entry.attention = own_counts.iter().any(|&count| count > 0);
-        if let Some((index, _)) = own_counts.iter().enumerate().find(|(_, count)| **count > 0) {
-            entry.tone = DIAGNOSTICS[index].2;
-        }
-        entries.push(entry);
+        let mut rows = vec![browse_entry(audit, None, None, verbose, style)];
+        rows.extend(names.into_iter().map(|name| {
+            let checkout = audit
+                .repos
+                .iter()
+                .find(|item| item.repo.as_deref() == Some(name));
+            browse_entry(audit, Some(name), checkout, verbose, style)
+        }));
+        rows.sort_by_key(|row| !row.attention);
+        groups.push(rows);
     }
-    for name in missing {
-        entries.push(InspectEntry {
-            label: format!("Workspace · {name} · not yet on this computer"),
+    groups.sort_by_key(|rows| !rows.iter().any(|row| row.attention));
+    let mut findings = groups.into_iter().flatten().collect::<Vec<_>>();
+    findings.extend(missing.iter().map(|name| Row {
+        group: "Not on this computer".into(),
+        mark: (Style::dim, style.absent().into()),
+        label: format!("Workspace · {name}"),
+        attention: false,
+        panes: vec![Pane {
             title: (*name).into(),
-            tone: Style::dim,
-            attention: false,
             lines: vec![
                 (
                     Style::text,
                     "This workspace has no local directory yet.".into(),
                 ),
+                (Style::text, String::new()),
                 (Style::title, "Next step".into()),
                 (Style::command, format!("eng sync {name}")),
             ],
-            children: Vec::new(),
-        });
-    }
-    entries.sort_by_key(|entry| !entry.attention);
-    if entries.is_empty() {
-        entries.push(InspectEntry {
-            label: "No diagnostics".into(),
-            title: "Check complete".into(),
-            tone: Style::ok,
-            attention: false,
-            lines: vec![(Style::ok, "No diagnostics for this selection.".into())],
-            children: Vec::new(),
-        });
-    }
-    let [problems, sync, local, warnings, incomplete] = counts;
-    let mut overview = format!(
-        "{problems} to fix · {sync} to sync · {local} local · {} · {}",
-        super::plural(warnings, "warning"),
-        super::plural(repositories, "repo")
-    );
-    if incomplete > 0 {
-        use std::fmt::Write as _;
-        let _ = write!(overview, " · {incomplete} incomplete");
-    }
-    browser.inspect(
-        InspectView {
-            title: "Check diagnostics",
-            scope,
-            overview: &overview,
-            entries: &entries,
-        },
-        style,
-    )?;
-    Ok(None)
+        }],
+        buttons: Vec::new(),
+        choices: Vec::new(),
+    }));
+    let [problems, sync, local, warnings] = counts;
+    let report = Report {
+        title: "Check diagnostics",
+        summary: (
+            Style::text,
+            format!(
+                "{problems} to fix · {sync} to sync · {local} local · {} · {scope}",
+                super::plural(warnings, "warning")
+            ),
+        ),
+        findings,
+        decision: Vec::new(),
+        choosing: false,
+    };
+    browser.findings(&report, &mut 0, style).map(|_| ())
 }
 
-/// App report: one row per finding, with what the app can run and what is manual.
-pub(crate) fn check_findings(
-    browser: ScanBrowser,
-    audits: &[Audit],
-    scope: &str,
-    targets: CheckTargets<'_>,
-    log: Option<crate::picker::Finding<usize>>,
-    style: &Style,
-) -> crate::Result<Option<CheckAction>> {
-    use crate::{
-        picker::{Button, Finding, Pane},
-        workspace_checks::Fix,
-    };
-    let CheckTargets {
-        missing,
-        workspaces,
-        repo: checked,
-        mut actions,
-    } = targets;
-    actions.push(CheckAction::Again);
-    let again = actions.len() - 1;
-    let review = actions
-        .iter()
-        .position(|action| matches!(action, CheckAction::Review(_)))
-        .or_else(|| {
-            // Incoming commits need the archive screen even with nothing to save.
-            actions.push(CheckAction::Review(String::new()));
-            Some(actions.len() - 1)
-        });
-    let retry = actions
-        .iter()
-        .position(|action| matches!(action, CheckAction::Retry(_)));
-    let mut findings: Vec<Finding<usize>> = Vec::new();
-    let mut totals = Vec::new();
-    for (status, heading, tone) in DIAGNOSTICS {
-        let icon = match status {
-            "problem" => style.error_icon(),
-            "local" => style.present(),
-            "sync" => style.done_icon(),
-            _ => style.warning_icon(),
-        };
-        let count = browse_total(audits, status);
-        if count == 0 {
-            continue;
-        }
-        let short = if status == "sync" {
-            "to sync".into()
-        } else {
-            heading.to_lowercase()
-        };
-        totals.push((tone, format!("{icon} {count} {short}")));
-        for audit in audits {
-            let workspace = workspaces.contains(&audit.name.as_str()) && audit.name != "global";
-            let absent = |item: &Notice| {
-                item.repo.is_some()
-                    && audit
-                        .repos
-                        .iter()
-                        .any(|repo| repo.repo == item.repo && repo.missing_checkout)
-            };
-            let mut items = audit
-                .items
-                .iter()
-                .filter(|item| bucket(item) == status)
-                .collect::<Vec<_>>();
-            // A missing checkout explains the findings that follow it.
-            items.sort_by_key(|item| !absent(item));
-            for item in items {
-                let place = item.repo.as_ref().map_or_else(
-                    || audit.name.clone(),
-                    |repo| format!("{}/{repo}", audit.name),
-                );
-                let message = style.message(&item.message);
-                let mut buttons = Vec::new();
-                let computer = matches!(audit.name.as_str(), "configuration" | "program");
-                if item.fix == Some(Fix::Conflicts) {
-                    buttons.push(
-                        Button::new("v", "Choose version", actions.len())
-                            .suggested("the same file has two versions"),
-                    );
-                    actions.push(CheckAction::Conflicts(if computer {
-                        "global".into()
-                    } else {
-                        audit.name.clone()
-                    }));
-                }
-                if computer {
-                    let button = Button::new("s", "Sync this computer", actions.len());
-                    buttons.push(if item.fix == Some(Fix::Sync) {
-                        button.suggested("sync solves this")
-                    } else {
-                        button
-                    });
-                    actions.push(CheckAction::Computer);
-                }
-                if workspace {
-                    let repo = item.repo.as_deref().or(checked);
-                    let target = repo.map_or_else(
-                        || audit.name.clone(),
-                        |repo| format!("{}/{repo}", audit.name),
-                    );
-                    if let (Some(Fix::Repair), Some(repo)) = (item.fix, repo) {
-                        buttons.push(
-                            Button::new("o", "Use registered address", actions.len())
-                                .suggested("then sync can update this repo"),
-                        );
-                        actions.push(CheckAction::Repair(audit.name.clone(), repo.to_owned()));
-                    } else {
-                        let button = Button::new("s", format!("Sync {target}"), actions.len());
-                        buttons.push(if item.fix == Some(Fix::Sync) {
-                            button.suggested("sync solves this")
-                        } else {
-                            button
-                        });
-                        actions.push(CheckAction::Preview {
-                            workspace: audit.name.clone(),
-                            repo: repo.map(str::to_owned),
-                        });
-                    }
-                } else if audit.name == "engramma" && status != "warning" {
-                    if let Some(retry) = retry {
-                        buttons.push(Button::new("p", "Send recorded commits", retry));
-                    }
-                    if let Some(review) = review {
-                        buttons.push(Button::new("a", "Review archive", review));
-                    }
-                    if let Some(first) = buttons.first_mut() {
-                        first.reason = Some("next step".into());
-                    }
-                }
-                buttons.push(Button::new("c", "Check again", again));
-                let path = item.repo.as_ref().map_or_else(
-                    || audit.directory.clone(),
-                    |repo| audit.directory.join(repo),
-                );
-                let mut lines: Vec<(TextStyle, String)> = Vec::new();
-                if !path.as_os_str().is_empty() {
-                    lines.push((Style::file, config::short(&path)));
-                }
-                lines.push((tone, format!("{icon} {message}")));
-                let mut panes = vec![Pane {
-                    title: place.clone(),
-                    lines,
-                }];
-                let how: Vec<(TextStyle, String)> = match (item.fix, status) {
+fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {
+    use crate::workspace_checks::Fix;
+    match (item.fix, status) {
                     (Some(Fix::Sync), _) => vec![(
                         Style::ok,
                         "Sync solves this. It shows every change before applying it.".into(),
@@ -532,20 +347,97 @@ pub(crate) fn check_findings(
                             "Compare them and choose one. Both are saved before the change.".into(),
                         ),
                     ],
-                    (None, "local") => vec![(
+                    (None, Status::Local) => vec![(
                         Style::text,
                         "Work that exists only here. Sync leaves it alone. Save, commit or push it when you are ready.".into(),
                     )],
-                    (None, "problem") => vec![(
+                    (None, Status::Problem) => vec![(
                         Style::warn,
                         "Sync does not solve this. It needs a change from you.".into(),
                     )],
                     _ => Vec::new(),
+                }
+}
+
+/// App report: one row per finding, with what the app can run and what is manual.
+pub(crate) fn check_findings(
+    browser: ScanBrowser,
+    audits: &[Audit],
+    scope: &str,
+    targets: CheckTargets<'_>,
+    log: Option<crate::picker::Finding<usize>>,
+    style: &Style,
+) -> crate::Result<Option<CheckAction>> {
+    use crate::picker::{Button, Finding, Pane};
+    let missing = targets.missing;
+    let mut commands = CheckCommands::new(targets);
+    let again = commands.again;
+    let mut findings: Vec<Finding<usize>> = Vec::new();
+    let mut totals = Vec::new();
+    for (status, heading, tone) in DIAGNOSTICS {
+        let icon = match status {
+            Status::Problem => style.error_icon(),
+            Status::Local => style.present(),
+            Status::Sync => style.done_icon(),
+            _ => style.warning_icon(),
+        };
+        let count = browse_total(audits, status);
+        if count == 0 {
+            continue;
+        }
+        let short = if status == Status::Sync {
+            "to sync".into()
+        } else {
+            heading.to_lowercase()
+        };
+        totals.push((tone, format!("{icon} {count} {short}")));
+        for audit in audits {
+            let absent = |item: &Notice| {
+                item.repo.is_some()
+                    && audit
+                        .repos
+                        .iter()
+                        .any(|repo| repo.repo == item.repo && repo.missing_checkout)
+            };
+            let mut items = audit
+                .items
+                .iter()
+                .filter(|item| bucket(item) == status)
+                .collect::<Vec<_>>();
+            // A missing checkout explains the findings that follow it.
+            items.sort_by_key(|item| !absent(item));
+            for item in items {
+                let place = match (&item.program_of, &item.repo) {
+                    (Some(owner), _) => owner.clone(),
+                    (None, Some(repo)) => format!("{}/{repo}", audit.name),
+                    (None, None) => audit.name.clone(),
                 };
+                let message = style.message(&item.message);
+                let buttons = commands.buttons(audit, item, status);
+                let path = item.repo.as_ref().map_or_else(
+                    || audit.directory.clone(),
+                    |repo| audit.directory.join(repo),
+                );
+                let mut lines: Vec<(TextStyle, String)> = Vec::new();
+                if !path.as_os_str().is_empty() {
+                    lines.push((Style::file, config::short(&path)));
+                }
+                lines.push((tone, format!("{icon} {message}")));
+                let mut panes = vec![Pane {
+                    title: place.clone(),
+                    lines,
+                }];
+                let how = remedy(item, status);
                 if !how.is_empty() {
                     panes.push(Pane {
                         title: "How to solve it".into(),
                         lines: how,
+                    });
+                }
+                if let Some(command) = &item.by_hand {
+                    panes.push(Pane {
+                        title: "Install it yourself".into(),
+                        lines: vec![(Style::command, command.clone())],
                     });
                 }
                 if let Some(step) = &item.suggestion {
@@ -570,10 +462,10 @@ pub(crate) fn check_findings(
         let mut buttons = Vec::new();
         if crate::archive::valid_workspace(name) && *name != "global" {
             buttons.push(
-                Button::new("s", format!("Sync {name}"), actions.len())
+                Button::new("s", format!("Sync {name}"), commands.actions.len())
                     .suggested("creates it here"),
             );
-            actions.push(CheckAction::Preview {
+            commands.actions.push(CheckAction::Preview {
                 workspace: (*name).to_owned(),
                 repo: None,
             });
@@ -603,7 +495,7 @@ pub(crate) fn check_findings(
         let passed = audit
             .items
             .iter()
-            .filter(|item| matches!(item.status, "fine" | "done" | "current"))
+            .filter(|item| matches!(item.status, Status::Fine | Status::Done | Status::Current))
             .collect::<Vec<_>>();
         if passed.is_empty() {
             continue;
@@ -672,7 +564,7 @@ pub(crate) fn check_findings(
         choosing: false,
     };
     let choice = browser.findings(&report, &mut 0, style)?;
-    Ok(choice.map(|index| actions.swap_remove(index)))
+    Ok(choice.map(|index| commands.actions.swap_remove(index)))
 }
 
 /// Plan or result of the shared configuration, grouped by what happens.
@@ -682,12 +574,22 @@ pub(crate) fn computer_report(
     style: &Style,
 ) -> crate::picker::findings::Report<'static, bool> {
     use crate::picker::{Button, Finding, Pane};
-    let groups: [(&str, &str, TextStyle, &str); 5] = [
-        ("problem", "To fix", Style::error, style.error_icon()),
-        ("planned", "Will change", Style::cyan, style.done_icon()),
-        ("done", "Changed", Style::ok, style.done_icon()),
-        ("warning", "Warnings", Style::warn, style.warning_icon()),
-        ("fine", "Already in place", Style::ok, style.ok_icon()),
+    let groups: [(Status, &str, TextStyle, &str); 5] = [
+        (Status::Problem, "To fix", Style::error, style.error_icon()),
+        (
+            Status::Planned,
+            "Will change",
+            Style::cyan,
+            style.done_icon(),
+        ),
+        (Status::Done, "Changed", Style::ok, style.done_icon()),
+        (
+            Status::Warning,
+            "Warnings",
+            Style::warn,
+            style.warning_icon(),
+        ),
+        (Status::Fine, "Already in place", Style::ok, style.ok_icon()),
     ];
     let mut findings = Vec::new();
     let mut totals = Vec::new();
@@ -718,9 +620,14 @@ pub(crate) fn computer_report(
                 group: format!("{icon} {heading} · {count}"),
                 mark: (tone, icon.into()),
                 label: message,
-                attention: matches!(status, "problem" | "planned" | "warning"),
+                attention: matches!(status, Status::Problem | Status::Planned | Status::Warning),
                 panes: vec![Pane {
-                    title: item.area.unwrap_or("this computer").into(),
+                    title: item
+                        .program_of
+                        .as_deref()
+                        .or(item.area)
+                        .unwrap_or("this computer")
+                        .into(),
                     lines,
                 }],
                 buttons: Vec::new(),
@@ -761,26 +668,23 @@ pub(crate) fn results(audits: &[Audit], style: &Style) -> Vec<serde_json::Value>
         .iter()
         .flat_map(|audit| {
             let detail = config::short(&audit.directory);
-            audit
-                .items
-                .iter()
-                .filter(|item| item.safe_message.as_deref() != Some(""))
-                .map(move |item| {
-                    serde_json::json!({
-                        "section": audit.name,
-                        "detail": detail,
-                        "repo": item.repo,
-                        "status": item.status,
-                        "message": style.message(&item.message),
-                        "suggestion": item.suggestion,
-                        "solved_by": item.fix.map(crate::workspace_checks::Fix::command),
-                    })
-                })
+            audit.items.iter().filter_map(move |item| {
+                let message = item.check_message()?;
+                Some(serde_json::json!({
+                    "section": audit.name,
+                    "detail": detail,
+                    "repo": item.repo,
+                    "status": item.status.as_str(),
+                    "message": style.message(message),
+                    "suggestion": item.suggestion,
+                    "solved_by": item.fix.map(crate::workspace_checks::Fix::command),
+                }))
+            })
         })
         .collect()
 }
 
-fn browse_total(audits: &[Audit], status: &str) -> usize {
+fn browse_total(audits: &[Audit], status: Status) -> usize {
     audits
         .iter()
         .flat_map(|audit| &audit.items)
@@ -791,15 +695,15 @@ fn browse_total(audits: &[Audit], status: &str) -> usize {
 pub(crate) fn json_problems(audits: &[Audit], style: &Style, verbose: bool, width: usize) {
     for (status, label, icon) in [
         (
-            "problem",
+            Status::Problem,
             "to fix yourself",
             style.error(style.error_icon()),
         ),
-        ("sync", "sync solves", style.cyan(style.done_icon())),
+        (Status::Sync, "sync solves", style.cyan(style.done_icon())),
     ] {
         let mut places = group_notices(audits, status);
         for (_, items) in &mut places {
-            items.retain(|item| item.status == "problem");
+            items.retain(|item| item.status == Status::Problem && item.check_message().is_some());
         }
         places.retain(|(_, items)| !items.is_empty());
         if !places.is_empty() {
@@ -810,17 +714,24 @@ pub(crate) fn json_problems(audits: &[Audit], style: &Style, verbose: bool, widt
 
 fn write_group(
     places: Vec<(String, Vec<&Notice>)>,
-    (status, label, icon): (&str, &str, String),
+    (status, label, icon): (Status, &str, String),
     style: &Style,
     verbose: bool,
     width: usize,
     json: bool,
 ) {
     use std::io::{self, IsTerminal};
+    let message = |item: &Notice| {
+        style.message(if json {
+            item.check_message().unwrap_or_default()
+        } else {
+            &item.message
+        })
+    };
     let problem = places
         .iter()
         .flat_map(|(_, items)| items)
-        .any(|item| item.status == "problem");
+        .any(|item| item.status == Status::Problem);
     let terminal_error = problem && (json || !io::stdout().is_terminal());
     let write = |line: &str| {
         if terminal_error {
@@ -839,8 +750,8 @@ fn write_group(
             format!("{icon} ")
         },
         style.bold(&match status {
-            "problem" => style.error(label),
-            "local" => style.warn(label),
+            Status::Problem => style.error(label),
+            Status::Local => style.warn(label),
             _ => style.cyan(label),
         }),
         style.dim(&format!("({count})"))
@@ -863,7 +774,7 @@ fn write_group(
                 write(&format!(
                     "   {}{padding}  {}",
                     style.repo(&name),
-                    style.message(&item.message)
+                    message(item)
                 ));
                 if let Some(hint) = &item.suggestion {
                     write(&format!(
@@ -879,26 +790,30 @@ fn write_group(
             write(&format!("   {}", style.repo(&part)));
         }
         for item in items {
-            for line in wrap_words(&style.message(&item.message), width.saturating_sub(5)) {
+            for line in wrap_words(&message(item), width.saturating_sub(5)) {
                 write(&format!("     {}", style.text(&line)));
             }
             if let Some(suggestion) = &item.suggestion {
-                // Align wrapped command lines under the command rather than the marker.
-                for (index, line) in wrap_words(suggestion, width.saturating_sub(9))
-                    .into_iter()
-                    .enumerate()
-                {
-                    let marker = if index == 0 {
-                        style.dim(style.suggestion())
-                    } else {
-                        " ".into()
-                    };
-                    write(&format!("       {marker} {}", style.command(&line)));
-                }
+                write_suggestion(suggestion, width, style, write);
             }
         }
     }
     write("");
+}
+
+fn write_suggestion(suggestion: &str, width: usize, style: &Style, write: impl Fn(&str)) {
+    // Align wrapped command lines under the command rather than the marker.
+    for (index, line) in wrap_words(suggestion, width.saturating_sub(9))
+        .into_iter()
+        .enumerate()
+    {
+        let marker = if index == 0 {
+            style.dim(style.suggestion())
+        } else {
+            " ".into()
+        };
+        write(&format!("       {marker} {}", style.command(&line)));
+    }
 }
 
 fn write_compact_findings(
@@ -963,17 +878,7 @@ fn write_compact_findings(
             })
         };
         if let Some(hint) = example {
-            for (index, line) in wrap_words(hint, width.saturating_sub(9))
-                .into_iter()
-                .enumerate()
-            {
-                let marker = if index == 0 {
-                    style.dim(style.suggestion())
-                } else {
-                    " ".into()
-                };
-                write(&format!("       {marker} {}", style.command(&line)));
-            }
+            write_suggestion(hint, width, style, write);
         }
     }
     if more {
@@ -996,28 +901,28 @@ pub(crate) fn summary_details(
         style.brand_text(&"─".repeat(width.saturating_sub(1)))
     );
     for (status, label, icon) in [
-        ("done", "changed", style.ok(style.ok_icon())),
+        (Status::Done, "changed", style.ok(style.ok_icon())),
         (
-            "problem",
+            Status::Problem,
             "to fix yourself",
             style.error(style.error_icon()),
         ),
-        ("sync", "sync solves", style.cyan(style.done_icon())),
-        ("local", "only on this computer", style.warning()),
-        ("warning", "warnings", style.info()),
+        (Status::Sync, "sync solves", style.cyan(style.done_icon())),
+        (Status::Local, "only on this computer", style.warning()),
+        (Status::Warning, "warnings", style.info()),
     ] {
-        if !verbose && status != "done" {
+        if !verbose && status != Status::Done {
             let issues = findings(audits, status);
             if !issues.is_empty() {
                 let count: usize = issues.iter().map(|finding| finding.locations.len()).sum();
                 log.line(&format!(" {label} ({count})"));
                 let heading = match status {
-                    "problem" => style.error(label),
-                    "local" => style.warn(label),
+                    Status::Problem => style.error(label),
+                    Status::Local => style.warn(label),
                     _ => style.cyan(label),
                 };
-                let problem =
-                    status == "problem" || (status == "sync" && count_problems(audits) > 0);
+                let problem = status == Status::Problem
+                    || (status == Status::Sync && count_problems(audits) > 0);
                 write_compact_findings(&issues, &heading, &icon, style, width, problem);
             }
             continue;
@@ -1026,7 +931,7 @@ pub(crate) fn summary_details(
         if places.is_empty() {
             continue;
         }
-        if status == "done" {
+        if status == Status::Done {
             let names = places
                 .iter()
                 .map(|(name, _)| name.as_str())
@@ -1082,7 +987,7 @@ pub(crate) fn summary_outcome(
     verbose: bool,
     width: usize,
 ) {
-    let problems = count(audits, "problem");
+    let problems = count(audits, Status::Problem);
     let (outcome, icon) = if failed {
         (
             format!(
@@ -1099,7 +1004,7 @@ pub(crate) fn summary_outcome(
             format!("{} to sync", updates(audits)),
             style.cyan(style.done_icon()),
         )
-    } else if count(audits, "warning") + count(audits, "local") > 0 {
+    } else if count(audits, Status::Warning) + count(audits, Status::Local) > 0 {
         ("done with warnings".into(), style.warning())
     } else {
         ("all in place".into(), style.ok(style.ok_icon()))
@@ -1119,7 +1024,7 @@ pub(crate) fn summary_outcome(
             style.cyan("[ DRY  ]")
         } else if updates(audits) > 0 {
             style.cyan("[ SYNC ]")
-        } else if count(audits, "warning") + count(audits, "local") > 0 {
+        } else if count(audits, Status::Warning) + count(audits, Status::Local) > 0 {
             style.warn("[ WARN ]")
         } else {
             style.ok("[  OK  ]")
@@ -1142,7 +1047,7 @@ fn count_problems(audits: &[Audit]) -> usize {
     audits
         .iter()
         .flat_map(|audit| &audit.items)
-        .filter(|item| bucket(item) == "sync" && item.status == "problem")
+        .filter(|item| bucket(item) == Status::Sync && item.status == Status::Problem)
         .count()
 }
 
@@ -1151,11 +1056,11 @@ fn updates(audits: &[Audit]) -> usize {
     audits
         .iter()
         .flat_map(|audit| &audit.items)
-        .filter(|item| item.status == "planned" && item.fix.is_some())
+        .filter(|item| item.status == Status::Planned && item.fix.is_some())
         .count()
 }
 
-fn count(audits: &[Audit], status: &str) -> usize {
+fn count(audits: &[Audit], status: Status) -> usize {
     audits
         .iter()
         .flat_map(|audit| &audit.items)

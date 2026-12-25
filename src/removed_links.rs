@@ -1,3 +1,4 @@
+use crate::workspace_checks::Status;
 use crate::{Result, config, git::Repository, global_settings::Homes};
 use std::{
     collections::BTreeSet,
@@ -127,7 +128,7 @@ pub(crate) fn check(dir: &Path, audit: &mut crate::workspace_checks::Audit) -> R
         } else {
             format!("{source}: deleted in engramma but not committed, {path} points to nothing")
         };
-        audit.notice(None, "problem", message);
+        audit.notice(None, Status::Problem, message);
     }
     Ok(())
 }

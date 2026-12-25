@@ -1,6 +1,6 @@
 # Quickstart
 
-Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. Setup checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory, or let setup run the install command your archive declares.
+Engramma ships as a statically linked Rust executable for Linux and WSL on x86-64 and ARM64. It uses Git, OpenSSH for SSH remotes, and [mise](https://mise.jdx.dev) for project tools. The installer requires Bash 5 and Python 3. Installation and updates use curl and sha256sum. Setup checks your Git identity and access to the private archive. Install [Claude Code](https://code.claude.com/docs/en/setup) if you want to sync its memory. Setup reports when it is missing.
 
 ## 1. Install
 
@@ -8,7 +8,7 @@ Engramma ships as a statically linked Rust executable for Linux and WSL on x86-6
 curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.sh | bash
 ```
 
-The installer and `eng update` check all release pages for the highest published version, including betas. The installer verifies the download against `SHA256SUMS` and stops on a mismatch. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. An existing installation is left untouched by default.
+The installer and `eng update` check all release pages for the highest published version, including betas. The installer verifies the download against `SHA256SUMS` and stops on a mismatch. It unpacks the program in `~/.local/share/engramma/program` and starts the guided setup. Without an interactive terminal, or with `bash -s -- --no-setup`, it prints the setup command instead. An existing installation is left untouched.
 
 To read the script before running it:
 
@@ -20,7 +20,7 @@ bash install.sh
 
 First, `eng setup` shows three symbol samples. Pick the row your terminal displays clearly. Applying setup remembers the choice on this computer. Run `eng setup` again to change any choice. Plain mode and an explicit `ENGRAMMA_ICONS` skip the sample.
 
-At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Type to filter, move with the arrow keys, and press Space to toggle agent or integration selections. Enter accepts and Esc returns to the prompt. The filter line shows how many choices match and how many are selected, including selections hidden by the filter. Ctrl-U clears the search. Press `?` inside the menu for navigation keys. Plain mode uses text prompts.
+At the archive, agent, integration and first-workspace prompts, type `?` and press Enter to open the keyboard menu. Move with the arrow keys and press Space to toggle agent or integration selections. Press `/` to filter by name. Enter accepts and Esc returns to the prompt. The line under the title counts the selections, including those hidden by the filter. Press `?` for help. Plain mode uses text prompts.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/agent-picker.png">
@@ -39,7 +39,7 @@ Setup asks for:
 6. **Confirmation.** Review the archive and workstation settings. Press `y` to apply, `e` to edit, or Enter to cancel. SSH changes you approve during the access check take effect immediately. Cancelling setup keeps any keys you created and hosts you trusted.
 7. **First workspace.** Optionally sync one right away.
 
-Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. Setup ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. It installs the shared [programs](tools.md) that its plan lists. For a required command outside mise or a selected agent that is missing, it shows the install command written next to it in `global/requires.txt`. Setup ends with the next steps: `eng check` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
 
 ## 2. Connect the archive to a private remote
@@ -70,7 +70,7 @@ Install Engramma there and choose **clone a private Git archive** in setup. Then
 
 The archive does not manage the shell, personal files outside it, or system packages. On a new computer:
 
-- **Shell.** Keep your own `~/.zshrc` or `~/.bashrc` on each computer. A file copied from another computer can call tools that arrive only after `eng tools install global`: guard each such line, so a half-installed computer still opens a working terminal.
+- **Shell.** Keep your own `~/.zshrc` or `~/.bashrc` on each computer. A file copied from another computer can call tools that arrive only after `eng sync global`: guard each such line, so a half-installed computer still opens a working terminal.
 
   ```bash
   command -v mise >/dev/null && eval "$(mise activate zsh)"

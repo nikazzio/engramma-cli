@@ -199,21 +199,21 @@ pub(crate) fn inspect(
 ) -> Result<()> {
     use crate::{
         config,
-        workspace_checks::{Mode, manifest},
+        workspace_checks::{Mode, Status, manifest},
     };
     let file = directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("settings.json");
     let path = short(&file);
     if file.is_symlink() {
         if setting == "manual" {
-            audit.notice(None, "info", format!("session_start = manual: {path} is linked to the archive, so its hooks are shared by the computers that link it"));
+            audit.notice(None, Status::Info, format!("session_start = manual: {path} is linked to the archive, so its hooks are shared by the computers that link it"));
         } else {
-            audit.notice(None, "problem", format!("session_start = {setting} needs {path} as a file of this computer, not a link (merge in global/links.txt)"));
+            audit.notice(None, Status::Problem, format!("session_start = {setting} needs {path} as a file of this computer, not a link (merge in global/links.txt)"));
         }
         return Ok(());
     }
     let raw = storage::read_optional(&file)?;
     let invalid = |audit: &mut crate::workspace_checks::Audit| {
-        audit.notice(None, "problem", format!("{path} is not valid JSON or its hooks are not in the documented shape: session-start hook not checked"));
+        audit.notice(None, Status::Problem, format!("{path} is not valid JSON or its hooks are not in the documented shape: session-start hook not checked"));
     };
     let Ok(data) = serde_json::from_str::<Value>(if raw.is_empty() { "{}" } else { &raw }) else {
         invalid(audit);
@@ -229,7 +229,11 @@ pub(crate) fn inspect(
         } else {
             "no hook (eng config set session_start check or update to add it)"
         };
-        audit.notice(None, "info", format!("session_start = manual: {detail}"));
+        audit.notice(
+            None,
+            Status::Info,
+            format!("session_start = manual: {detail}"),
+        );
     } else {
         let required = update(&mut data.clone(), setting).unwrap_or(true);
         if required {
@@ -241,23 +245,23 @@ pub(crate) fn inspect(
                 "add the session-start hook"
             };
             match audit.mode {
-                Mode::Check => audit.notice(None, "problem", format!("session_start = {setting}, but the hook does not match: eng setup will {action}")),
-                Mode::Dry => audit.notice(None, "planned", format!("would {action} in {path} (session_start = {setting})")),
+                Mode::Check => audit.notice(None, Status::Problem, format!("session_start = {setting}, but the hook does not match: eng setup will {action}")),
+                Mode::Dry => audit.notice(None, Status::Planned, format!("would {action} in {path} (session_start = {setting})")),
                 Mode::Apply => {}
             }
         } else if setting == "off" {
-            audit.notice(None, "fine", "session_start = off: no hook");
+            audit.notice(None, Status::Fine, "session_start = off: no hook");
         } else {
             audit.notice(
                 None,
-                "fine",
+                Status::Fine,
                 format!("session_start = {setting}: hook in {path}"),
             );
         }
     }
     let commands = config::home().join(".local/bin/engramma");
     if present && setting != "off" && !crate::program::executable(&commands) {
-        audit.notice(None, "problem", format!("the session-start hook runs {}, which is missing: the hook does nothing (eng setup links the command)", short(&commands)));
+        audit.notice(None, Status::Problem, format!("the session-start hook runs {}, which is missing: the hook does nothing (eng setup links the command)", short(&commands)));
     }
     let entries = storage::read_optional(&archive.join("global/links.txt"))?;
     for line in manifest(&entries) {
@@ -275,7 +279,7 @@ pub(crate) fn inspect(
         if contains {
             audit.notice(
                 None,
-                "info",
+                Status::Info,
                 format!("global/{source} in the archive still has a session-start hook: the merge ignores it, each computer chooses with session_start (delete it from that file, then eng save global)"),
             );
         }

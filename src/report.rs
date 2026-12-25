@@ -3,13 +3,13 @@ use crate::{
     log::RunLog,
     profile::ComputerProfile,
     style::Style,
-    workspace_checks::{Audit, Notice},
+    workspace_checks::{Audit, Notice, Status},
 };
 use std::path::Path;
 mod summary;
 pub(crate) use summary::{
-    CheckAction, CheckTargets, browse_findings, check_findings, computer_report, json_problems,
-    results, summary, summary_details, summary_outcome,
+    browse_findings, check_findings, computer_report, json_problems, results, summary,
+    summary_details, summary_outcome,
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -202,13 +202,13 @@ pub(crate) fn section(title: &str, style: &Style, width: usize) {
 }
 
 fn block_failed(items: &[Notice]) -> bool {
-    items.iter().any(|item| item.status == "error")
+    items.iter().any(|item| item.status == Status::Error)
         || (items
             .iter()
-            .any(|item| item.status == "problem" && item.repo.is_some())
+            .any(|item| item.status == Status::Problem && item.repo.is_some())
             && !items
                 .iter()
-                .any(|item| matches!(item.status, "warning" | "local")))
+                .any(|item| matches!(item.status, Status::Warning | Status::Local)))
 }
 
 fn block_status(
@@ -218,9 +218,14 @@ fn block_status(
     selected_repo: bool,
 ) -> (String, String, usize, usize) {
     let count = |status| items.iter().filter(|item| item.status == status).count();
-    let problems = count("problem");
-    let warnings = count("warning") + if selected_repo { 0 } else { count("local") };
-    let checks = count("fine");
+    let problems = count(Status::Problem);
+    let warnings = count(Status::Warning)
+        + if selected_repo {
+            0
+        } else {
+            count(Status::Local)
+        };
+    let checks = count(Status::Fine);
     let plural =
         |count, singular: &str| format!("{count} {singular}{}", if count == 1 { "" } else { "s" });
     let noun = match title {
@@ -229,9 +234,9 @@ fn block_status(
         _ => "check",
     };
     let outcome = match (problems, warnings) {
-        (0, _) if selected_repo && count("local") > 0 => String::new(),
-        (0, 0) if count("done") + count("planned") > 0 => String::new(),
-        (0, 0) if checks == 0 && count("info") > 0 => String::new(),
+        (0, _) if selected_repo && count(Status::Local) > 0 => String::new(),
+        (0, 0) if count(Status::Done) + count(Status::Planned) > 0 => String::new(),
+        (0, 0) if checks == 0 && count(Status::Info) > 0 => String::new(),
         (0, 0) if checks == 0 => "ok".to_owned(),
         (0, 0) => format!("{} ok", plural(checks, noun)),
         (0, warnings) => plural(warnings, "warning"),
@@ -240,15 +245,18 @@ fn block_status(
     };
     let icon = if block_failed(items) {
         style.error(style.error_icon())
-    } else if problems > 0 || warnings > 0 || count("local") > 0 {
+    } else if problems > 0 || warnings > 0 || count(Status::Local) > 0 {
         style.warning()
     } else if items.iter().any(Notice::missing_upstream)
-        || (count("info") > 0 && checks == 0 && count("done") == 0 && count("planned") == 0)
+        || (count(Status::Info) > 0
+            && checks == 0
+            && count(Status::Done) == 0
+            && count(Status::Planned) == 0)
     {
         style.info()
-    } else if count("planned") > 0 {
+    } else if count(Status::Planned) > 0 {
         style.cyan(style.preview())
-    } else if count("done") > 0 {
+    } else if count(Status::Done) > 0 {
         style.changed(style.done_icon())
     } else {
         style.ok(style.ok_icon())
@@ -366,30 +374,30 @@ pub(crate) fn block(
 pub(crate) fn status_line(
     indent: &str,
     message: &str,
-    status: &str,
+    status: Status,
     style: &Style,
     width: usize,
     verbose: bool,
 ) {
     let mark = if verbose {
         match status {
-            "error" => style.error("[ FAIL ]"),
-            "skipped" => style.warn("[ SKIP ]"),
-            "problem" | "warning" | "local" => style.warn("[ WARN ]"),
-            "planned" => style.cyan("[ DRY  ]"),
-            "done" => style.ok("[ DONE ]"),
-            "fine" | "current" => style.ok("[  OK  ]"),
+            Status::Error => style.error("[ FAIL ]"),
+            Status::Skipped => style.warn("[ SKIP ]"),
+            Status::Problem | Status::Warning | Status::Local => style.warn("[ WARN ]"),
+            Status::Planned => style.cyan("[ DRY  ]"),
+            Status::Done => style.ok("[ DONE ]"),
+            Status::Fine | Status::Current => style.ok("[  OK  ]"),
             _ => style.cyan("[ INFO ]"),
         }
     } else {
         match status {
-            "error" => style.error(style.error_icon()),
-            "problem" => style.warning(),
-            "warning" | "local" => style.warning(),
-            "skipped" => style.dim("–"),
-            "planned" => style.cyan(style.preview()),
-            "done" => style.changed(style.done_icon()),
-            "fine" | "current" => style.ok(style.ok_icon()),
+            Status::Error => style.error(style.error_icon()),
+            Status::Problem => style.warning(),
+            Status::Warning | Status::Local => style.warning(),
+            Status::Skipped => style.dim("–"),
+            Status::Planned => style.cyan(style.preview()),
+            Status::Done => style.changed(style.done_icon()),
+            Status::Fine | Status::Current => style.ok(style.ok_icon()),
             _ => style.info(),
         }
     };
@@ -429,8 +437,8 @@ pub(crate) fn status_line(
     }
 }
 
-fn summary_status(status: &str) -> bool {
-    matches!(status, "problem" | "warning" | "local")
+fn summary_status(status: Status) -> bool {
+    matches!(status, Status::Problem | Status::Warning | Status::Local)
 }
 
 fn workspace_details<'a>(
@@ -474,7 +482,7 @@ pub(crate) fn check_workspace(
         audit
             .items
             .iter()
-            .filter(|item| verbose || item.status != "fine"),
+            .filter(|item| verbose || item.status != Status::Fine),
         style,
         width,
         verbose,
@@ -486,12 +494,12 @@ pub(crate) fn check_workspace(
     let missing = audit
         .repos
         .iter()
-        .filter(|row| row.status == "error" && !row.message.is_empty())
+        .filter(|row| row.status == Status::Error && !row.message.is_empty())
         .collect::<Vec<_>>();
     let rows = audit
         .repos
         .iter()
-        .filter(|row| row.status != "error" || row.message.is_empty())
+        .filter(|row| row.status != Status::Error || row.message.is_empty())
         .collect::<Vec<_>>();
     let longest = audit
         .repos
@@ -516,7 +524,7 @@ pub(crate) fn check_workspace(
         );
         for item in audit.items.iter().filter(|item| {
             item.repo == row.repo
-                && (verbose || item.status != "fine")
+                && (verbose || item.status != Status::Fine)
                 && item.message != row.message
         }) {
             status_line(
@@ -553,24 +561,24 @@ pub(crate) fn log_notice(
     prefix: &str,
     width: usize,
 ) {
-    let safe = item.safe_message.as_deref().unwrap_or(&item.message);
+    let safe = item.public_message().unwrap_or_default();
     if safe.is_empty() {
         return;
     }
     let message = style.message(safe);
     let mark = match item.status {
-        "fine" | "current" => "[  OK  ]",
-        "done" => style.done_icon(),
-        "planned" => style.preview(),
-        "error" => style.error_icon(),
-        "problem" | "warning" | "local" => &style.warning(),
+        Status::Fine | Status::Current => "[  OK  ]",
+        Status::Done => style.done_icon(),
+        Status::Planned => style.preview(),
+        Status::Error => style.error_icon(),
+        Status::Problem | Status::Warning | Status::Local => &style.warning(),
         _ => &style.info(),
     };
     let padding = width
         .saturating_sub(prefix.width() + message.width() + 1)
         .max(2);
     log.line(&format!("{prefix}{message}{}{mark}", " ".repeat(padding)));
-    if item.safe_message.is_none()
+    if item.is_public()
         && let Some(hint) = &item.suggestion
     {
         log.line(&format!("       > {hint}"));
@@ -601,7 +609,7 @@ fn log_workspace(
         .items
         .iter()
         .filter(|n| n.repo.is_none())
-        .partition(|n| n.status == "fine");
+        .partition(|n| n.status == Status::Fine);
     for item in visible {
         if section != item.section {
             section = item.section;
@@ -663,7 +671,7 @@ pub(crate) fn log_audit(audit: &Audit, log: &mut RunLog) {
     ));
     let mut section = None;
     for item in &audit.items {
-        let safe = item.safe_message.as_deref().unwrap_or(&item.message);
+        let safe = item.public_message().unwrap_or_default();
         if safe.is_empty() {
             continue;
         }
@@ -681,16 +689,16 @@ pub(crate) fn log_audit(audit: &Audit, log: &mut RunLog) {
             .as_deref()
             .map_or_else(String::new, |name| format!("{name}  "));
         let status = match item.status {
-            "fine" | "current" => "OK",
-            "planned" if item.fix.is_some() => "SYNC",
-            "planned" => "DRY",
-            "error" => "FAIL",
-            "problem" | "local" | "warning" => "WARN",
-            "done" => "DONE",
+            Status::Fine | Status::Current => "OK",
+            Status::Planned if item.fix.is_some() => "SYNC",
+            Status::Planned => "DRY",
+            Status::Error => "FAIL",
+            Status::Problem | Status::Local | Status::Warning => "WARN",
+            Status::Done => "DONE",
             _ => "INFO",
         };
         log.line(&format!("     {repo}{safe}  [{status:^6}]"));
-        if item.safe_message.is_none()
+        if item.is_public()
             && let Some(hint) = &item.suggestion
         {
             log.line(&format!("       > {hint}"));
@@ -707,11 +715,14 @@ pub(crate) fn audit(audit: &Audit, style: &Style, log: &mut RunLog, verbose: boo
     log_audit(audit, log);
     let verbose = verbose || config::variable("ENGRAMMA_VERBOSE").as_deref() == Some("1");
     for item in &audit.items {
-        if item.status != "fine" || verbose {
+        if item.status != Status::Fine || verbose {
             audit_line(item, style, "   ");
         }
     }
-    audit.items.iter().any(|item| item.status == "problem")
+    audit
+        .items
+        .iter()
+        .any(|item| item.status == Status::Problem)
 }
 
 struct RepoGroup<'a> {
@@ -746,8 +757,8 @@ fn repo_groups<'a>(items: impl IntoIterator<Item = &'a Notice>) -> Vec<RepoGroup
     }
     let mut groups: Vec<RepoGroup<'_>> = Vec::new();
     for (name, notices) in repos {
-        if let [notice]=notices.as_slice() && notice.status=="current"
-            && let Some(group)=groups.iter_mut().find(|g|matches!(g.notices.as_slice(),[n] if n.status=="current" && n.message==notice.message)) {
+        if let [notice]=notices.as_slice() && notice.status==Status::Current
+            && let Some(group)=groups.iter_mut().find(|g|matches!(g.notices.as_slice(),[n] if n.status==Status::Current && n.message==notice.message)) {
             group.append(name);
         } else {
             groups.push(RepoGroup{names:vec![name.to_owned()],notices});
@@ -759,21 +770,24 @@ fn repo_groups<'a>(items: impl IntoIterator<Item = &'a Notice>) -> Vec<RepoGroup
 fn primary_notice(notices: &[&Notice]) -> usize {
     notices
         .iter()
-        .position(|item| item.status == "local")
+        .position(|item| item.status == Status::Local)
         .or_else(|| {
-            notices
-                .iter()
-                .position(|item| item.status == "done" && item.message.starts_with("cloned ·"))
+            notices.iter().position(|item| {
+                item.status == Status::Done && item.message.starts_with("cloned ·")
+            })
         })
         .or_else(|| {
-            notices
-                .iter()
-                .position(|item| item.status == "planned" && item.message.starts_with("checkout "))
+            notices.iter().position(|item| {
+                item.status == Status::Planned && item.message.starts_with("checkout ")
+            })
         })
         .or_else(|| {
-            notices
-                .iter()
-                .position(|item| matches!(item.status, "problem" | "planned" | "current"))
+            notices.iter().position(|item| {
+                matches!(
+                    item.status,
+                    Status::Problem | Status::Planned | Status::Current
+                )
+            })
         })
         .unwrap_or(0)
 }
@@ -792,7 +806,10 @@ pub(crate) fn sync_audit(
         |repo| format!("{}/{repo}", audit.name),
     );
     log_workspace(audit, log, &title, style, width, selected.is_some());
-    let failed = audit.items.iter().any(|item| item.status == "problem");
+    let failed = audit
+        .items
+        .iter()
+        .any(|item| item.status == Status::Problem);
     if !render {
         return failed;
     }
@@ -808,8 +825,8 @@ pub(crate) fn sync_audit(
     let visible = |item: &&Notice| {
         verbose
             || (!summary_status(item.status)
-                && item.status != "fine"
-                && (selected.is_some() || item.status != "current"))
+                && item.status != Status::Fine
+                && (selected.is_some() || item.status != Status::Current))
     };
     workspace_details(audit.items.iter().filter(visible), style, width, verbose);
     let repos = repo_groups(audit.items.iter().filter(visible));
@@ -817,7 +834,7 @@ pub(crate) fn sync_audit(
         let current = audit
             .items
             .iter()
-            .filter(|item| item.status == "current")
+            .filter(|item| item.status == Status::Current)
             .count();
         if current > 0 {
             let noun = if current == 1 {
@@ -852,8 +869,8 @@ pub(crate) fn sync_audit(
                 " ".repeat(longest.saturating_sub(name.width())),
                 head.message
             ),
-            if head.status == "local" {
-                "skipped"
+            if head.status == Status::Local {
+                Status::Skipped
             } else {
                 head.status
             },
@@ -900,14 +917,14 @@ fn audit_line(item: &Notice, style: &Style, indent: &str) {
         .as_deref()
         .map_or_else(String::new, |name| format!("{name}: "));
     let mark = match item.status {
-        "problem" => style.error(style.error_icon()),
-        "warning" => style.warning(),
-        "planned" => style.cyan(style.preview()),
-        "done" => style.changed(style.done_icon()),
+        Status::Problem => style.error(style.error_icon()),
+        Status::Warning => style.warning(),
+        Status::Planned => style.cyan(style.preview()),
+        Status::Done => style.changed(style.done_icon()),
         _ => style.dim("·"),
     };
     let line = format!("{indent}{mark} {repo}{}", style.message(&item.message));
-    if item.status == "problem" {
+    if item.status == Status::Problem {
         eprintln!("{line}");
         if let Some(suggestion) = &item.suggestion {
             eprintln!("{indent}  > {suggestion}");

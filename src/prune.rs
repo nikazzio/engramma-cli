@@ -4,7 +4,7 @@ use crate::{
     git::Repository,
     repository_sync::{finished, git_text},
     style::{shell_path, shell_quote},
-    workspace_checks::Audit,
+    workspace_checks::{Audit, Status},
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
@@ -83,7 +83,7 @@ pub(crate) fn collect(
         };
         audit.notice(
             Some(repo),
-            "fine",
+            Status::Fine,
             format!("{branch} {details} · {reason}{suffix}"),
         );
         list.push(Branch {
@@ -146,8 +146,8 @@ pub(crate) fn apply(
             let name = &branch.name;
             let path = shell_path(&branch.path);
             let quoted = shell_quote(name);
-            audit.notice(None, "warning", format!("{} left {name}: commits not on the remote · git -C {path} log --oneline {quoted} --not --remotes=origin lists the commits of {name} that are on no branch of origin", branch.repo));
-            audit.notice(Some(&branch.repo), "info", &branch.shown);
+            audit.notice(None, Status::Warning, format!("{} left {name}: commits not on the remote · git -C {path} log --oneline {quoted} --not --remotes=origin lists the commits of {name} that are on no branch of origin", branch.repo));
+            audit.notice(Some(&branch.repo), Status::Info, &branch.shown);
         }
     }
     if candidates.is_empty() || audit.stopped() {
@@ -166,8 +166,13 @@ pub(crate) fn apply(
                 .iter()
                 .map(|branch| branch.shown.clone())
                 .collect::<Vec<_>>();
-            let chosen =
-                crate::picker::multi(&format!("Local branches › {repo}"), &labels, &[], style)?;
+            let chosen = crate::picker::choose_many(
+                &format!("Local branches › {repo}"),
+                "Finished branches, their commits are on the remote",
+                &labels,
+                &[],
+                style,
+            )?;
             if let Some(indices) = chosen
                 && !indices.is_empty()
             {
@@ -175,19 +180,24 @@ pub(crate) fn apply(
                     .iter()
                     .map(|index| branches[*index])
                     .collect::<Vec<_>>();
-                let choices = [
-                    "Keep local branches".into(),
-                    "Delete selected local branches".into(),
-                ];
-                if crate::picker::select_overview(
+                let effects = [crate::picker::Pane {
+                    title: format!("Delete from {repo} on this computer"),
+                    lines: targets
+                        .iter()
+                        .map(|branch| {
+                            (
+                                crate::style::Style::text as crate::picker::TextStyle,
+                                branch.shown.clone(),
+                            )
+                        })
+                        .collect(),
+                }];
+                if crate::picker::plan::confirm(
                     "Confirm branch cleanup",
-                    repo,
-                    &names(&targets),
-                    &choices,
-                    &mut crate::picker::SelectionState::default(),
+                    &effects,
+                    "Delete local branches",
                     style,
-                )? == Some(1)
-                {
+                )? {
                     selected.extend(targets);
                 }
             }
@@ -233,7 +243,7 @@ pub(crate) fn apply(
         };
         audit.notice(
             None,
-            "info",
+            Status::Info,
             format!(
                 "{count} {noun} left: eng sync {} --prune deletes {pronoun}",
                 audit.name
@@ -251,7 +261,7 @@ pub(crate) fn apply(
         if !published(&git, &reference)? {
             audit.notice(
                 None,
-                "warning",
+                Status::Warning,
                 format!(
                     "{}: branch {} left, its commits are not on the remote",
                     choice.repo, choice.name
@@ -270,13 +280,13 @@ pub(crate) fn apply(
             deleted += 1;
             audit.notice(
                 None,
-                "done",
+                Status::Done,
                 format!("{}: local branch {} deleted", choice.repo, choice.name),
             );
         } else {
             audit.notice(
                 None,
-                "warning",
+                Status::Warning,
                 format!(
                     "{} git branch -D {} failed (checked out in another worktree?)",
                     choice.repo, choice.name

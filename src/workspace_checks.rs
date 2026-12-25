@@ -33,6 +33,43 @@ impl Fix {
     }
 }
 
+/// What a finding says about one item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Problem,
+    /// A repository row that could not be read.
+    Error,
+    Warning,
+    Planned,
+    Done,
+    Fine,
+    Info,
+    /// Work that exists only on this computer.
+    Local,
+    Skipped,
+    Current,
+    Sync,
+}
+
+impl Status {
+    /// Spelling used in JSON and in the logs.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Problem => "problem",
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Planned => "planned",
+            Self::Done => "done",
+            Self::Fine => "fine",
+            Self::Info => "info",
+            Self::Local => "local",
+            Self::Skipped => "skipped",
+            Self::Current => "current",
+            Self::Sync => "sync",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Notice {
     pub(crate) fix: Option<Fix>,
@@ -42,18 +79,29 @@ pub(crate) struct Notice {
     pub(crate) section: Option<&'static str>,
     pub(crate) area: Option<&'static str>,
     pub(crate) repo: Option<String>,
-    pub(crate) status: &'static str,
+    pub(crate) status: Status,
     pub(crate) message: String,
-    pub(crate) safe_message: Option<String>,
+    disclosure: Disclosure,
     pub(crate) suggestion: Option<String>,
+    /// The suggestion is one command that the user can copy and run as it is.
+    pub(crate) runnable: bool,
+    /// Command from requires.txt. It can hold private details, so JSON and logs leave it out.
+    pub(crate) by_hand: Option<String>,
+    /// Workspace, or this computer, that lists the program.
+    pub(crate) program_of: Option<String>,
+}
+
+#[derive(Clone)]
+enum Disclosure {
+    Full,
+    Redacted(String),
+    Hidden,
+    // Check JSON includes the broken reference so a caller can locate it.
+    ContextReference,
 }
 
 impl Notice {
-    pub(crate) fn new(
-        repo: Option<&str>,
-        status: &'static str,
-        message: impl Into<String>,
-    ) -> Self {
+    pub(crate) fn new(repo: Option<&str>, status: Status, message: impl Into<String>) -> Self {
         Self {
             missing_checkout: false,
             fix: None,
@@ -63,19 +111,48 @@ impl Notice {
             repo: repo.map(str::to_owned),
             status,
             message: message.into(),
-            safe_message: None,
+            disclosure: Disclosure::Full,
             suggestion: None,
+            runnable: false,
+            by_hand: None,
+            program_of: None,
         }
+    }
+
+    /// Suggests one command that runs as it is.
+    pub(crate) fn suggest_command(&mut self, command: impl Into<String>) {
+        self.suggestion = Some(command.into());
+        self.runnable = true;
+    }
+
+    pub(crate) fn public_message(&self) -> Option<&str> {
+        match &self.disclosure {
+            Disclosure::Full => Some(&self.message),
+            Disclosure::Redacted(text) => Some(text),
+            Disclosure::Hidden => None,
+            Disclosure::ContextReference => Some("broken context reference"),
+        }
+    }
+
+    pub(crate) fn check_message(&self) -> Option<&str> {
+        match self.disclosure {
+            Disclosure::ContextReference => Some(&self.message),
+            _ => self.public_message(),
+        }
+    }
+
+    pub(crate) fn is_public(&self) -> bool {
+        matches!(self.disclosure, Disclosure::Full)
     }
 
     const NO_UPSTREAM: &'static str =
         "no remote branch configured for engramma: automatic update not available";
     pub(crate) fn no_upstream() -> Self {
-        Self::new(None, "info", Self::NO_UPSTREAM)
+        Self::new(None, Status::Info, Self::NO_UPSTREAM)
     }
 
     pub(crate) fn missing_upstream(&self) -> bool {
-        self.status == "info" && self.message == Self::NO_UPSTREAM
+        self.status == Status::Info && self.message == Self::NO_UPSTREAM
     }
 }
 
@@ -86,7 +163,19 @@ pub(crate) enum Mode {
     Apply,
 }
 
+/// The display name can also be a valid workspace name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuditScope {
+    Workspace,
+    Computer,
+    Archive,
+    Programs,
+    Destinations,
+    Detach,
+}
+
 pub(crate) struct Audit {
+    pub(crate) scope: AuditScope,
     pub(crate) mode: Mode,
     pub(crate) name: String,
     pub(crate) directory: PathBuf,
@@ -99,26 +188,26 @@ impl Audit {
     pub(crate) fn notice(
         &mut self,
         repo: Option<&str>,
-        status: &'static str,
+        status: Status,
         message: impl Into<String>,
     ) {
         self.items.push(Notice::new(repo, status, message));
     }
 
     pub(crate) fn blocked_checkout(&mut self, repo: &str, blocked: &crate::checkout::Blocked) {
-        let mut item = Notice::new(Some(repo), "problem", blocked.message());
+        let mut item = Notice::new(Some(repo), Status::Problem, blocked.message());
         item.fix = blocked.repairable().then_some(Fix::Repair);
         item.suggestion = Some(blocked.suggestion(&self.name, repo));
         self.items.push(item.clone());
         if self.mode == Mode::Check {
-            item.status = "error";
+            item.status = Status::Error;
             self.repos.push(item);
         }
     }
 
     /// Name to use after `eng sync` and `eng conflicts`.
-    fn target(&self) -> &str {
-        if matches!(self.name.as_str(), "configuration" | "program") {
+    pub(crate) fn target(&self) -> &str {
+        if self.scope == AuditScope::Computer {
             "global"
         } else {
             &self.name
@@ -131,7 +220,7 @@ impl Audit {
         message: impl Into<String>,
         files: Vec<(PathBuf, PathBuf)>,
     ) {
-        let mut item = Notice::new(repo, "problem", message);
+        let mut item = Notice::new(repo, Status::Problem, message);
         item.fix = Some(Fix::Conflicts);
         item.suggestion = Some(format!("eng conflicts {}", self.target()));
         item.conflicts = files;
@@ -140,7 +229,7 @@ impl Audit {
 
     /// A problem that `eng sync` solves for this workspace.
     pub(crate) fn sync_solves(&mut self, repo: Option<&str>, message: impl Into<String>) {
-        let mut item = Notice::new(repo, "problem", message);
+        let mut item = Notice::new(repo, Status::Problem, message);
         item.fix = Some(Fix::Sync);
         item.suggestion = Some(repo.map_or_else(
             || format!("eng sync {}", self.target()),
@@ -153,7 +242,7 @@ impl Audit {
     pub(crate) fn sync_updates(&mut self, repo: Option<&str>, message: impl Into<String>) {
         self.sync_solves(repo, message);
         if let Some(item) = self.items.last_mut() {
-            item.status = "planned";
+            item.status = Status::Planned;
         }
     }
 
@@ -169,19 +258,32 @@ impl Audit {
         }
     }
 
+    pub(crate) fn suggest_command(&mut self, command: impl Into<String>) {
+        if let Some(item) = self.items.last_mut() {
+            item.suggest_command(command);
+        }
+    }
+
+    pub(crate) fn broken_reference(&mut self, message: String, suggestion: String) {
+        let mut item = Notice::new(None, Status::Warning, message);
+        item.disclosure = Disclosure::ContextReference;
+        item.suggestion = Some(suggestion);
+        self.items.push(item);
+    }
+
     pub(crate) fn private_problem(&mut self, message: String, safe_message: String) {
-        self.private(None, "problem", message, Some(safe_message));
+        self.private(None, Status::Problem, message, Some(safe_message));
     }
 
     pub(crate) fn private(
         &mut self,
         repo: Option<&str>,
-        status: &'static str,
+        status: Status,
         message: String,
         safe: Option<String>,
     ) {
         let mut item = Notice::new(repo, status, message);
-        item.safe_message = Some(safe.unwrap_or_default());
+        item.disclosure = safe.map_or(Disclosure::Hidden, Disclosure::Redacted);
         self.items.push(item);
     }
 
@@ -218,7 +320,7 @@ impl Audit {
                     match link_install::apply(archive, target, link, &state, adopt) {
                         Ok(()) => self.notice(
                             repo,
-                            "done",
+                            Status::Done,
                             format!(
                                 "{label} → symlink created ({})",
                                 config::short(if target.starts_with(archive.join("global")) {
@@ -230,7 +332,7 @@ impl Audit {
                         ),
                         Err(error) => self.notice(
                             repo,
-                            "problem",
+                            Status::Problem,
                             format!(
                                 "{label}: cannot create the link {} ({error})",
                                 config::short(link)
@@ -240,7 +342,7 @@ impl Audit {
                 } else if replaceable && self.mode == Mode::Dry {
                     self.notice(
                         repo,
-                        "planned",
+                        Status::Planned,
                         format!("{label} → symlink to {}", config::short(target)),
                     );
                 } else {
@@ -275,7 +377,11 @@ impl Audit {
                     } else if replaceable && !ok && self.mode == Mode::Check {
                         self.sync_solves(repo, message);
                     } else {
-                        self.notice(repo, if ok { "fine" } else { "problem" }, message);
+                        self.notice(
+                            repo,
+                            if ok { Status::Fine } else { Status::Problem },
+                            message,
+                        );
                     }
                     if let Some(suggestion) = suggestion {
                         self.suggest(suggestion);
@@ -284,7 +390,7 @@ impl Audit {
             }
             Err(_) => self.notice(
                 repo,
-                "problem",
+                Status::Problem,
                 format!(
                     "{label}: cannot read the local destination {}",
                     config::short(link)
@@ -321,17 +427,24 @@ fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
     let path = env::var_os("PATH");
     let requires = storage::read_optional(&notes.join("requires.txt"))?;
     let mut declared = BTreeSet::new();
-    for line in std::iter::once("git").chain(manifest(&requires)) {
-        let mut words = line.split_whitespace();
+    for line in std::iter::once("git").chain(requires.lines()) {
+        let (entry, purpose) = line.split_once('#').unwrap_or((line, ""));
+        let purpose = purpose.trim();
+        let mut words = entry.split_whitespace();
         let Some(command) = words.next().filter(|command| declared.insert(*command)) else {
             continue;
         };
         if program::find(command, path.as_deref()).is_some() {
-            audit.notice(None, "fine", command);
+            audit.notice(None, Status::Fine, command);
         } else if words.next() == Some("optional") {
-            audit.notice(None, "fine", format!("{command} missing, optional"));
+            audit.notice(None, Status::Fine, format!("{command} missing, optional"));
         } else {
-            audit.notice(None, "problem", format!("{command} not installed"));
+            let missing = format!("{command} not installed");
+            if purpose.is_empty() {
+                audit.notice(None, Status::Problem, missing);
+            } else {
+                audit.private_problem(format!("{missing} · {purpose}"), missing);
+            }
         }
     }
     let hosts = config::variable("ENGRAMMA_HOSTS_FILE")
@@ -357,9 +470,9 @@ fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
                     .any(|field| field == hostname)
             });
         if present {
-            audit.notice(None, "fine", format!("{hostname} in the hosts file"));
+            audit.notice(None, Status::Fine, format!("{hostname} in the hosts file"));
         } else {
-            audit.notice(None, "problem", format!("{hostname} is not in the hosts file ({}): add 127.0.0.1 {hostname} as administrator", config::short(&hosts)));
+            audit.notice(None, Status::Problem, format!("{hostname} is not in the hosts file ({}): add 127.0.0.1 {hostname} as administrator", config::short(&hosts)));
         }
     }
     Ok(())
@@ -374,17 +487,17 @@ pub(crate) fn report_lock(audit: &mut Audit, repo: Option<&str>, directory: &Pat
         return;
     }
     match (audit.mode, crate::save::stale_index_lock(directory)) {
-        (_, None) => audit.notice(repo, "info", format!("git is working right now ({})", config::short(&file))),
+        (_, None) => audit.notice(repo, Status::Info, format!("git is working right now ({})", config::short(&file))),
         (Mode::Check, Some(_)) => audit.sync_solves(repo, "git lock left by an interrupted operation: commit and checkout fail (eng sync removes it)"),
-        (Mode::Dry, Some(_)) => audit.notice(repo, "planned", format!("git lock left by an interrupted operation: would remove {}", config::short(&file))),
+        (Mode::Dry, Some(_)) => audit.notice(repo, Status::Planned, format!("git lock left by an interrupted operation: would remove {}", config::short(&file))),
         (Mode::Apply, Some(_)) => {
             if audit.stopped() {
                 return;
             }
             if crate::save::remove_stale_index_lock(directory) {
-                audit.notice(repo, "done", format!("git lock left by an interrupted operation: removed ({})", config::short(&file)));
+                audit.notice(repo, Status::Done, format!("git lock left by an interrupted operation: removed ({})", config::short(&file)));
             } else {
-                audit.notice(repo, "problem", format!("cannot remove {}", config::short(&file)));
+                audit.notice(repo, Status::Problem, format!("cannot remove {}", config::short(&file)));
             }
         }
     }
@@ -427,6 +540,7 @@ impl Inspector<'_> {
             workspace.repos.retain(|entry| entry.folder == folder);
         }
         let mut audit = Audit {
+            scope: crate::workspace_checks::AuditScope::Workspace,
             mode,
             name: name.into(),
             directory: workspace.directory.clone(),
@@ -453,7 +567,7 @@ impl Inspector<'_> {
         let mut reported = 0;
         let mut stage = |task: &str, audit: &Audit| {
             for item in &audit.items[reported..] {
-                let detail = item.safe_message.as_deref().unwrap_or(&item.message);
+                let detail = item.public_message().unwrap_or_default();
                 activity(task, detail);
             }
             reported = audit.items.len();
@@ -479,12 +593,12 @@ impl Inspector<'_> {
                 let path = config::short(&workspace.directory);
                 match mode {
                     Mode::Check => audit.sync_solves(None, format!("{path} does not exist")),
-                    Mode::Dry => audit.notice(None, "planned", format!("mkdir {path}")),
+                    Mode::Dry => audit.notice(None, Status::Planned, format!("mkdir {path}")),
                     Mode::Apply if audit.stopped() => return Ok(audit),
                     Mode::Apply => match fs::create_dir_all(&workspace.directory) {
-                        Ok(()) => audit.notice(None, "done", format!("mkdir {path}")),
+                        Ok(()) => audit.notice(None, Status::Done, format!("mkdir {path}")),
                         Err(_) => {
-                            audit.notice(None, "problem", format!("cannot create {path}"));
+                            audit.notice(None, Status::Problem, format!("cannot create {path}"));
                             section(&mut audit, notes_start, "notes");
                             return Ok(audit);
                         }
@@ -512,7 +626,7 @@ impl Inspector<'_> {
                 if local.symlink_metadata().is_ok()
                     && !fs::read_link(&local).is_ok_and(|p| p == rules)
                 {
-                    audit.notice(None, "problem", "CLAUDE.local.md already exists: left untouched; Claude may miss the workspace rules");
+                    audit.notice(None, Status::Problem, "CLAUDE.local.md already exists: left untouched; Claude may miss the workspace rules");
                 } else {
                     audit.link(
                         archive,
@@ -530,7 +644,7 @@ impl Inspector<'_> {
                 && workspace.directory.join("CLAUDE.md").is_file()
                 && notes.join(".claude/CLAUDE.md").is_file()
             {
-                audit.notice(None, "problem", "stale CLAUDE.md in the workspace directory: Claude would load the rules twice (delete it by hand)");
+                audit.notice(None, Status::Problem, "stale CLAUDE.md in the workspace directory: Claude would load the rules twice (delete it by hand)");
             }
         }
         section(&mut audit, notes_start, "notes");

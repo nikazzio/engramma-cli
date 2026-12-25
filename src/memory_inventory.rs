@@ -1,6 +1,6 @@
 use crate::{
     links,
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -69,13 +69,13 @@ pub(crate) fn scope(
         if special {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!("{label}: items of unsupported type"),
             );
         } else if foreign {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!("{label}: directory linked elsewhere"),
             );
         } else if archived.is_dir() || !here.is_empty() || managed {
@@ -84,7 +84,7 @@ pub(crate) fn scope(
     }
     let failed = audit.items[had_issue..]
         .iter()
-        .any(|item| item.status == "problem");
+        .any(|item| item.status == Status::Problem);
     let linked = fs::read_link(&local).is_ok_and(|target| target == archived);
     let scope = format!("{}/{}", audit.name, key);
     let files = here.keys().chain(there.keys()).collect::<BTreeSet<_>>();

@@ -2,7 +2,7 @@ use crate::{
     Result, config, links,
     storage::Snapshot,
     terminal_prompt,
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
 };
 use std::{
     fs,
@@ -33,7 +33,7 @@ pub(crate) fn report(
     if !crate::checkout::personal_destination(computer)? {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!("{name}: cannot replace a team file"),
         );
         return Ok(());
@@ -54,7 +54,7 @@ pub(crate) fn report(
         }
     };
     let Some(keep_local) = choose else {
-        audit.notice(None, "problem", description);
+        audit.notice(None, Status::Problem, description);
         return Ok(());
     };
     let state = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/backup/global");
@@ -88,7 +88,7 @@ pub(crate) fn report(
     let Ok(folder) = backup() else {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!("{name}: backup failed, copies kept"),
         );
         return Ok(());
@@ -96,7 +96,7 @@ pub(crate) fn report(
     if Snapshot::read(computer)? != local_file || Snapshot::read(source)? != archive_file {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!("{name}: files changed while reviewing them, copies kept"),
         );
         return Ok(());
@@ -108,7 +108,7 @@ pub(crate) fn report(
     {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!(
                 "{name}: copy into engramma failed, this computer's file left as it is ({})",
                 config::short(computer)
@@ -126,16 +126,16 @@ pub(crate) fn report(
                 config::short(&folder)
             )
         };
-        audit.notice(None, "done", format!("{name}: {detail}"));
+        audit.notice(None, Status::Done, format!("{name}: {detail}"));
         audit.notice(
             None,
-            "done",
+            Status::Done,
             format!("{name} → symlink created ({})", config::short(computer)),
         );
     } else {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!(
                 "{name}: link failed, local copy kept in {} ({})",
                 config::short(computer),

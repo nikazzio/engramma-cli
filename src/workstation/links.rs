@@ -5,7 +5,7 @@ use crate::{
     profile::ComputerProfile,
     project_destinations, storage,
     style::shell_path,
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
 };
 use std::{
     collections::BTreeSet,
@@ -32,7 +32,7 @@ fn recorded_link(
     {
         audit.notice(
             None,
-            "warning",
+            Status::Warning,
             format!(
                 "cannot record {} for the uninstall",
                 config::short(destination)
@@ -62,12 +62,12 @@ pub(super) fn command_links(
                 match audit.mode {
                     Mode::Check => audit.notice(
                         None,
-                        "problem",
+                        Status::Problem,
                         format!("{label}: points to {previous}, which no longer exists"),
                     ),
                     Mode::Dry => audit.notice(
                         None,
-                        "planned",
+                        Status::Planned,
                         format!(
                             "{label}: {previous} no longer exists, would point to {}",
                             config::short(&executable)
@@ -77,7 +77,7 @@ pub(super) fn command_links(
                         if crate::link_install::relink_broken(&executable, &link, &old).is_ok() {
                             audit.notice(
                                 None,
-                                "done",
+                                Status::Done,
                                 format!(
                                     "{label}: {previous} no longer exists, now points to {}",
                                     config::short(&executable)
@@ -86,7 +86,7 @@ pub(super) fn command_links(
                         } else {
                             audit.notice(
                                 None,
-                                "problem",
+                                Status::Problem,
                                 format!(
                                     "{label}: cannot point it to {}",
                                     config::short(&executable)
@@ -122,22 +122,22 @@ pub(super) fn command_links(
                     config::short(&old)
                 );
                 match audit.mode {
-                    Mode::Check => audit.notice(None, "problem", message),
+                    Mode::Check => audit.notice(None, Status::Problem, message),
                     Mode::Dry => audit.notice(
                         None,
-                        "planned",
+                        Status::Planned,
                         format!("{message}; would point to {}", config::short(&source)),
                     ),
                     Mode::Apply => {
                         match crate::link_install::relink_broken(&source, &destination, &old) {
                             Ok(()) => audit.notice(
                                 None,
-                                "done",
+                                Status::Done,
                                 format!("{target}: now points to {}", config::short(&source)),
                             ),
                             Err(error) => audit.notice(
                                 None,
-                                "problem",
+                                Status::Problem,
                                 format!("{target}: cannot replace the broken link ({error})"),
                             ),
                         }
@@ -169,13 +169,13 @@ pub(super) fn command_links(
         let place = first.parent().and_then(Path::parent).unwrap_or(first);
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!(
                 "eng and engramma point to another copy of the program: {} (left untouched)",
                 config::short(place)
             ),
         );
-        audit.suggest(
+        audit.suggest_command(
             elsewhere
                 .iter()
                 .map(|(link, _, target)| {
@@ -207,7 +207,7 @@ pub(super) fn global_links(
             continue;
         };
         let Some(target) = homes.expand(target).filter(|path| path.is_absolute()) else {
-            audit.notice(None, "problem", format!("{source}: placeholder not allowed in the destination (use the documented paths)"));
+            audit.notice(None, Status::Problem, format!("{source}: placeholder not allowed in the destination (use the documented paths)"));
             continue;
         };
         let tokens = fields.collect::<Vec<_>>();
@@ -225,7 +225,11 @@ pub(super) fn global_links(
             .components()
             .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
         {
-            audit.notice(None, "problem", format!("{source}: invalid global source"));
+            audit.notice(
+                None,
+                Status::Problem,
+                format!("{source}: invalid global source"),
+            );
             continue;
         }
         let file = global.join(source);
@@ -244,7 +248,7 @@ pub(super) fn global_links(
         if !file.is_file() {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!("{source}: listed in global/links.txt but missing from global/"),
             );
         } else if tokens.first() != Some(&"merge") {
@@ -280,7 +284,7 @@ fn moved_links(audit: &mut Audit, archive: &Path) -> Result<()> {
             ),
             Mode::Dry => audit.notice(
                 None,
-                "planned",
+                Status::Planned,
                 format!("{source}: its destination changed, would remove the old link {path}"),
             ),
             // The old link stays in use until the new destination works.
@@ -288,11 +292,15 @@ fn moved_links(audit: &mut Audit, archive: &Path) -> Result<()> {
             Mode::Apply => {
                 let current = fs::read_link(&link).is_ok_and(|target| target == file);
                 if current && fs::remove_file(&link).is_ok() {
-                    audit.notice(None, "done", format!("{source}: old link {path} removed"));
+                    audit.notice(
+                        None,
+                        Status::Done,
+                        format!("{source}: old link {path} removed"),
+                    );
                 } else {
                     audit.notice(
                         None,
-                        "problem",
+                        Status::Problem,
                         format!("{source}: cannot remove the old link {path}"),
                     );
                 }

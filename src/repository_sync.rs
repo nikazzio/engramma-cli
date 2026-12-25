@@ -3,7 +3,7 @@ use crate::{
     cancellation::{Cancellation, interrupted},
     config::ProjectRepository,
     git::Repository,
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
     workspace_environment::SshProbes,
 };
 use std::{
@@ -165,7 +165,7 @@ pub(crate) fn incoming(
         None
     };
     match waiting {
-        Some(reason) => audit.notice(name, "local", format!("{commits}: {reason}")),
+        Some(reason) => audit.notice(name, Status::Local, format!("{commits}: {reason}")),
         None => audit.sync_updates(name, commits),
     }
     Ok(())
@@ -373,16 +373,20 @@ pub(crate) fn align(
     let git = Repository::new(path);
     let name = Some(repo.folder.as_str());
     let Some(status) = git.probe(&["status", "--porcelain"])? else {
-        audit.notice(name, "problem", "cannot read Git status: update skipped");
+        audit.notice(
+            name,
+            Status::Problem,
+            "cannot read Git status: update skipped",
+        );
         return Ok(None);
     };
     if !status.is_empty() {
         audit.notice(
             name,
-            "local",
+            Status::Local,
             "files with uncommitted changes: update skipped",
         );
-        audit.suggest(format!(
+        audit.suggest_command(format!(
             "git -C {} status --short",
             crate::style::shell_path(path)
         ));
@@ -392,7 +396,7 @@ pub(crate) fn align(
     let Some(branch) = current_branch(&git)? else {
         audit.notice(
             name,
-            "skipped",
+            Status::Skipped,
             format!("detached HEAD @ {before}: checkout left on the current commit"),
         );
         return Ok(None);
@@ -401,7 +405,7 @@ pub(crate) fn align(
     if branch != default && !finished(&git, &branch, &default)? {
         audit.notice(
             name,
-            "local",
+            Status::Local,
             format!("branch {branch} still in progress: update skipped"),
         );
         return Ok(None);
@@ -414,7 +418,11 @@ pub(crate) fn align(
     let switched = branch != default;
     if switched && !switch_branch(&git, &default)? {
         if !interrupted() {
-            audit.notice(name, "problem", format!("git checkout {default} failed"));
+            audit.notice(
+                name,
+                Status::Problem,
+                format!("git checkout {default} failed"),
+            );
         }
         return Ok(None);
     }
@@ -431,18 +439,18 @@ pub(crate) fn align(
     ])) {
         if switched {
             let at = short_head(&git)?;
-            audit.notice(name, "done", format!("{branch} → {default} @ {at}"));
+            audit.notice(name, Status::Done, format!("{branch} → {default} @ {at}"));
         }
         if !interrupted() {
             audit.notice(
                 name,
-                "problem",
+                Status::Problem,
                 format!(
                     "cannot update {default} from origin/{default}: check local files and commits"
                 ),
             );
             let path = crate::style::shell_path(path);
-            audit.suggest(format!("git -C {path} status"));
+            audit.suggest_command(format!("git -C {path} status"));
         }
         return Ok(None);
     }
@@ -459,13 +467,17 @@ pub(crate) fn align(
         };
         audit.notice(
             name,
-            "done",
+            Status::Done,
             format!("{branch} → {default} @ {after} · {branch} {reason}"),
         );
     } else if before != after {
-        audit.notice(name, "done", format!("{default} {before} → {after}"));
+        audit.notice(name, Status::Done, format!("{default} {before} → {after}"));
     } else {
-        audit.notice(name, "current", format!("{branch}, already up to date"));
+        audit.notice(
+            name,
+            Status::Current,
+            format!("{branch}, already up to date"),
+        );
     }
     Ok(Some(default))
 }
@@ -484,7 +496,7 @@ fn preview_alignment(
     if branch != default && (local_head.is_some() || remote_head.is_some()) {
         audit.notice(
             repo,
-            "planned",
+            Status::Planned,
             format!("would switch {branch} to {default}"),
         );
     }
@@ -498,7 +510,7 @@ fn preview_alignment(
             let count = git.commit_count(&format!("{local}..{origin}"))?;
             audit.notice(
                 repo,
-                "planned",
+                Status::Planned,
                 format!(
                     "would fast-forward {default} by {}",
                     crate::report::plural(count, "commit")
@@ -510,7 +522,7 @@ fn preview_alignment(
         {
             audit.notice(
                 repo,
-                "local",
+                Status::Local,
                 format!(
                     "{default} and origin/{default} both have new commits: cannot fast-forward"
                 ),

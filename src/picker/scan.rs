@@ -1,8 +1,6 @@
 //! Running operation: the steps done so far, the current one and its progress.
 use super::{
-    InspectView,
     findings::Report,
-    inspect_menu,
     layout::{Header, fit},
     terminal::{Terminal, draw, terminal_size},
 };
@@ -202,15 +200,6 @@ impl ScanBrowser {
         match super::findings::show(&mut self.terminal, report, cursor, style) {
             Err(error) if error.code == 130 => Ok(None),
             result => result,
-        }
-    }
-
-    pub(crate) fn inspect(mut self, view: InspectView<'_>, style: &Style) -> Result<()> {
-        self.finish_scan();
-        self.terminal.enable_raw_input()?;
-        match inspect_menu(&mut self.terminal, view, "", &[], style) {
-            Err(error) if error.code == 130 => Ok(()),
-            result => result.map(|_| ()),
         }
     }
 }

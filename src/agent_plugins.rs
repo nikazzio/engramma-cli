@@ -2,7 +2,7 @@ use crate::{
     Error, Result, config, installation,
     profile::ComputerProfile,
     session, storage,
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
     workstation_agents::{action, json_output},
 };
 use serde_json::{Value, json};
@@ -47,8 +47,8 @@ pub(crate) fn claude(
         for (name, entry) in markets {
             if !registered.contains(name) {
                 match audit.mode {
-                    Mode::Dry => audit.notice(None, "planned", format!("marketplace {name}: would register it in Claude Code")),
-                    Mode::Check => audit.notice(None, "problem", format!("marketplace {name} declared in settings.json but not registered in Claude Code (eng setup registers it)")),
+                    Mode::Dry => audit.notice(None, Status::Planned, format!("marketplace {name}: would register it in Claude Code")),
+                    Mode::Check => audit.notice(None, Status::Problem, format!("marketplace {name} declared in settings.json but not registered in Claude Code (eng setup registers it)")),
                     Mode::Apply => {
                         if add_claude(audit, archive, profile, file, name, entry)? {
                             registered.insert(name.clone());
@@ -60,11 +60,11 @@ pub(crate) fn claude(
             } else if entry.get("autoUpdate").and_then(Value::as_bool) == Some(true) {
                 audit.notice(
                     None,
-                    "fine",
+                    Status::Fine,
                     format!("marketplace {name} · automatic update"),
                 );
             } else {
-                audit.notice(None, "info", format!("marketplace {name}: automatic update off (updates only with /plugin marketplace update {name})"));
+                audit.notice(None, Status::Info, format!("marketplace {name}: automatic update off (updates only with /plugin marketplace update {name})"));
             }
         }
     }
@@ -102,16 +102,18 @@ pub(crate) fn claude(
                     format!("{plugin}: Claude Code reports a plugin error"),
                 );
             } else {
-                audit.notice(None, "fine", plugin);
+                audit.notice(None, Status::Fine, plugin);
             }
         } else {
             match audit.mode {
-                Mode::Dry => {
-                    audit.notice(None, "planned", format!("claude plugin install {plugin}"))
-                }
+                Mode::Dry => audit.notice(
+                    None,
+                    Status::Planned,
+                    format!("claude plugin install {plugin}"),
+                ),
                 Mode::Check => audit.notice(
                     None,
-                    "problem",
+                    Status::Problem,
                     format!(
                         "{plugin}: enabled in settings.json, not installed (eng setup installs it)"
                     ),
@@ -196,7 +198,7 @@ fn add_claude(
     if restore().is_err() {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!("cannot restore the settings for marketplace {name}"),
         );
         return Ok(false);
@@ -266,7 +268,7 @@ pub(crate) fn codex(
         codex_state(marketplaces.into_iter())
     };
     if state.is_none() {
-        audit.notice(None, "warning", "Codex plugins not checked: incomplete response or timeout (15s) (nothing installed or reinstalled)");
+        audit.notice(None, Status::Warning, "Codex plugins not checked: incomplete response or timeout (15s) (nothing installed or reinstalled)");
     }
     let mut touched = BTreeSet::new();
     for (kind, name, source, hint) in entries {
@@ -280,7 +282,7 @@ pub(crate) fn codex(
                     Mode::Check => {
                         audit.notice(
                             None,
-                            "problem",
+                            Status::Problem,
                             format!(
                                 "marketplace {market} not registered in Codex (eng setup adds it)"
                             ),
@@ -289,7 +291,7 @@ pub(crate) fn codex(
                     }
                     Mode::Dry => audit.notice(
                         None,
-                        "planned",
+                        Status::Planned,
                         format!("codex plugin marketplace add {source}"),
                     ),
                     Mode::Apply => {
@@ -309,15 +311,17 @@ pub(crate) fn codex(
                 }
             }
             if plugins.contains(name) {
-                audit.notice(None, "fine", name);
+                audit.notice(None, Status::Fine, name);
             } else {
                 match audit.mode {
                     Mode::Check => audit.notice(
                         None,
-                        "problem",
+                        Status::Problem,
                         format!("{name} not installed in Codex (eng setup installs it)"),
                     ),
-                    Mode::Dry => audit.notice(None, "planned", format!("codex plugin add {name}")),
+                    Mode::Dry => {
+                        audit.notice(None, Status::Planned, format!("codex plugin add {name}"))
+                    }
                     Mode::Apply => {
                         if !name.starts_with('-') {
                             action(
@@ -349,7 +353,7 @@ pub(crate) fn codex(
                 name.into()
             };
             if present() {
-                audit.notice(None, "fine", label);
+                audit.notice(None, Status::Fine, label);
                 continue;
             }
             let (command, note) = hint
@@ -362,6 +366,7 @@ pub(crate) fn codex(
             };
             if audit.mode == Mode::Apply
                 && interactive
+                && !audit.stopped()
                 && !command.is_empty()
                 && matches!(
                     crate::terminal_prompt::read(&format!(
@@ -373,36 +378,35 @@ pub(crate) fn codex(
             {
                 let output = process_install(command)?;
                 if !output.is_empty() {
-                    audit.private(None, "info", output, None);
+                    audit.private(None, Status::Info, output, None);
                 }
                 if present() {
-                    audit.notice(None, "done", format!("{label} installed"));
+                    audit.notice(None, Status::Done, format!("{label} installed"));
                     if !note.is_empty() {
-                        audit.private(None, "info", note.into(), None);
+                        audit.private(None, Status::Info, note.into(), None);
                     }
                     continue;
                 }
             }
-            audit.notice(None, "problem", missing);
+            audit.notice(None, Status::Problem, missing);
             if !command.is_empty() {
-                audit.suggest(if note.is_empty() {
-                    command.into()
+                if note.is_empty() {
+                    audit.suggest_command(command);
                 } else {
-                    format!("{command} · {note}")
-                });
+                    audit.suggest(format!("{command} · {note}"));
+                }
             }
         } else {
-            audit.notice(None, "problem", format!("global/codex/plugins.txt: invalid line \"{kind} {name}\" (types: plugin, skill, path)"));
+            audit.notice(None, Status::Problem, format!("global/codex/plugins.txt: invalid line \"{kind} {name}\" (types: plugin, skill, path)"));
         }
     }
     Ok(())
 }
 
 fn process_install(command: &str) -> Result<String> {
-    let output = std::process::Command::new("timeout")
-        .args(["600", "bash", "-c", command])
-        .stdin(std::process::Stdio::null())
-        .output()?;
+    let output = crate::cancellation::output(
+        std::process::Command::new("timeout").args(["600", "bash", "-c", command]),
+    )?;
     Ok(
         String::from_utf8_lossy(&[output.stdout, output.stderr].concat())
             .trim_end()

@@ -1,6 +1,6 @@
 //! Archive review: files on the left, the selected difference on the right.
 use super::{
-    Button, Header, Key, Line, Terminal, button, draw, fit,
+    Button, Header, Key, Line, Terminal, button, fit,
     frame::{Areas, Body, Focus, bar, scroll, window},
     layout::{beside, list_row, painted, pane_widths},
     wait_for_key,
@@ -322,8 +322,6 @@ pub(crate) fn review<A: Copy>(
         }
         .render(&mut rows);
         rows.extend(commands);
-        rows.truncate(height.saturating_sub(1).max(1));
-        rows.resize(height.saturating_sub(1), String::new());
         let footer = if focus == Focus::List {
             format!(
                 "↑↓ Files · {} · PgUp/PgDn Scroll · ← Back",
@@ -332,9 +330,12 @@ pub(crate) fn review<A: Copy>(
         } else {
             areas.hint(focus).into()
         };
-        rows.push(style.dim(&fit(&footer, columns)));
-        rows.truncate(height);
-        draw(&mut terminal.file, &mut previous, rows)?;
+        terminal.draw_frame(
+            &mut previous,
+            rows,
+            height,
+            style.dim(&fit(&footer, columns)),
+        )?;
         let key = wait_for_key(&mut terminal, size)?;
         if matches!(key, Key::Idle) {
             continue;

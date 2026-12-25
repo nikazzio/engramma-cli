@@ -6,7 +6,7 @@ use crate::{
     project_destinations::{agent, enabled_file},
     repo_state::repo_details,
     storage,
-    workspace_checks::{Audit, Mode, Notice, files, manifest, report_lock},
+    workspace_checks::{Audit, Mode, Notice, Status, files, manifest, report_lock},
     workspace_environment,
 };
 use std::{
@@ -95,7 +95,7 @@ fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Pa
     let Some(file) = exclusions else {
         audit.notice(
             Some(repo),
-            "problem",
+            Status::Problem,
             format!("{pattern}: cannot find the Git exclusions"),
         );
         return false;
@@ -128,9 +128,12 @@ fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Pa
         Ok(false) => true,
         Ok(true) => {
             let (status, message) = match audit.mode {
-                Mode::Check => ("problem", format!("{pattern} is not in .git/info/exclude")),
-                Mode::Dry => ("planned", format!("{pattern} → .git/info/exclude")),
-                Mode::Apply => ("done", format!("{pattern} → .git/info/exclude")),
+                Mode::Check => (
+                    Status::Problem,
+                    format!("{pattern} is not in .git/info/exclude"),
+                ),
+                Mode::Dry => (Status::Planned, format!("{pattern} → .git/info/exclude")),
+                Mode::Apply => (Status::Done, format!("{pattern} → .git/info/exclude")),
             };
             if audit.mode == Mode::Check {
                 audit.sync_solves(Some(repo), message);
@@ -142,7 +145,7 @@ fn excluded(audit: &mut Audit, repo: &str, pattern: &str, exclusions: Option<&Pa
         Err(_) => {
             audit.notice(
                 Some(repo),
-                "problem",
+                Status::Problem,
                 format!("{pattern}: cannot update the Git exclusions"),
             );
             false
@@ -184,7 +187,7 @@ fn repo_note(
     if untracked(git, FILE)? != Some(true) {
         audit.notice(
             Some(name),
-            "problem",
+            Status::Problem,
             "CLAUDE.local.md: team file or Git index unreadable, personal note skipped",
         );
         return Ok(());
@@ -192,7 +195,7 @@ fn repo_note(
     let Ok(original) = storage::Snapshot::read(link) else {
         audit.notice(
             Some(name),
-            "problem",
+            Status::Problem,
             "CLAUDE.local.md: invalid note destination",
         );
         return Ok(());
@@ -209,7 +212,7 @@ fn repo_note(
     let mut old_import = None;
     if let Some(contents) = original.bytes() {
         if trim_newlines(contents) == expected {
-            audit.notice(Some(name), "fine", "CLAUDE.local.md → @import ok");
+            audit.notice(Some(name), Status::Fine, "CLAUDE.local.md → @import ok");
             excluded(audit, name, FILE, exclusions);
             return Ok(());
         }
@@ -223,7 +226,7 @@ fn repo_note(
                     != Some(trim_newlines(contents))
             })
         {
-            audit.notice(Some(name), "problem", format!("CLAUDE.local.md has its own content: not overwriting it (move it to repo-notes/{name}.md)"));
+            audit.notice(Some(name), Status::Problem, format!("CLAUDE.local.md has its own content: not overwriting it (move it to repo-notes/{name}.md)"));
             return Ok(());
         }
     }
@@ -243,7 +246,7 @@ fn repo_note(
         ),
         Mode::Dry => audit.notice(
             Some(name),
-            "planned",
+            Status::Planned,
             "CLAUDE.local.md → @import of the personal note",
         ),
         Mode::Apply => {
@@ -257,11 +260,15 @@ fn repo_note(
             {
                 audit.notice(
                     Some(name),
-                    "done",
+                    Status::Done,
                     format!("CLAUDE.local.md updated → @{}", config::short(note)),
                 );
             } else {
-                audit.notice(Some(name), "problem", "CLAUDE.local.md: note write failed");
+                audit.notice(
+                    Some(name),
+                    Status::Problem,
+                    "CLAUDE.local.md: note write failed",
+                );
             }
         }
     }
@@ -281,13 +288,13 @@ fn include(
         Some(false) => {
             audit.notice(
                 Some(name),
-                "fine",
+                Status::Fine,
                 ".worktreeinclude: versioned by the team, left untouched",
             );
             return Ok(());
         }
         None => {
-            audit.notice(Some(name), "problem", ".worktreeinclude: cannot verify the Git index and current commit, leaving the path untouched");
+            audit.notice(Some(name), Status::Problem, ".worktreeinclude: cannot verify the Git index and current commit, leaving the path untouched");
             return Ok(());
         }
     }
@@ -308,7 +315,7 @@ fn include(
         if !ours {
             audit.notice(
                 Some(name),
-                "fine",
+                Status::Fine,
                 ".worktreeinclude: has its own content, left untouched",
             );
             return Ok(());
@@ -320,7 +327,7 @@ fn include(
             false
         };
         if !valid {
-            audit.notice(Some(name), "problem", ".worktreeinclude edited by hand, left untouched (delete it and run eng sync to list the personal files again)");
+            audit.notice(Some(name), Status::Problem, ".worktreeinclude edited by hand, left untouched (delete it and run eng sync to list the personal files again)");
             return Ok(());
         }
     }
@@ -336,7 +343,7 @@ fn include(
             || candidate.ends_with(' ')
             || candidate.contains(['[', ']', '*', '?', '\\'])
         {
-            audit.notice(Some(name), "warning", format!("{candidate}: not listed in .worktreeinclude, its name holds characters that Git patterns treat as syntax"));
+            audit.notice(Some(name), Status::Warning, format!("{candidate}: not listed in .worktreeinclude, its name holds characters that Git patterns treat as syntax"));
         } else {
             entries.push(candidate.as_str());
         }
@@ -350,7 +357,7 @@ fn include(
                 ),
                 Mode::Dry => audit.notice(
                     Some(name),
-                    "planned",
+                    Status::Planned,
                     ".worktreeinclude: no personal files → would remove it",
                 ),
                 Mode::Apply => {
@@ -360,11 +367,15 @@ fn include(
                     if removed {
                         audit.notice(
                             Some(name),
-                            "done",
+                            Status::Done,
                             ".worktreeinclude removed: no personal files",
                         );
                     } else {
-                        audit.notice(Some(name), "problem", ".worktreeinclude: removal failed");
+                        audit.notice(
+                            Some(name),
+                            Status::Problem,
+                            ".worktreeinclude: removal failed",
+                        );
                     }
                 }
             }
@@ -380,7 +391,7 @@ fn include(
     if old.is_some_and(|bytes| trim_newlines(bytes) == trim_newlines(expected.as_bytes())) {
         audit.notice(
             Some(name),
-            "fine",
+            Status::Fine,
             ".worktreeinclude → personal files for new worktrees",
         );
     } else if audit.mode == Mode::Apply {
@@ -390,16 +401,20 @@ fn include(
         if written {
             audit.notice(
                 Some(name),
-                "done",
+                Status::Done,
                 ".worktreeinclude → personal files for new worktrees",
             );
         } else {
-            audit.notice(Some(name), "problem", ".worktreeinclude: write failed");
+            audit.notice(
+                Some(name),
+                Status::Problem,
+                ".worktreeinclude: write failed",
+            );
         }
     } else if audit.mode == Mode::Dry {
         audit.notice(
             Some(name),
-            "planned",
+            Status::Planned,
             ".worktreeinclude → personal files for new worktrees",
         );
     } else if old.is_some() {
@@ -463,7 +478,7 @@ fn retire_missing_skills(
         }
         let (status, action) = if untracked(git, &component)? != Some(true) {
             (
-                "problem",
+                Status::Problem,
                 "cannot verify a private skill link, leaving it untouched",
             )
         } else {
@@ -475,11 +490,11 @@ fn retire_missing_skills(
                     );
                     continue;
                 }
-                Mode::Dry => ("planned", "would remove broken skill link"),
+                Mode::Dry => (Status::Planned, "would remove broken skill link"),
                 Mode::Apply if !audit.stopped() && stale() && fs::remove_file(&link).is_ok() => {
-                    ("done", "removed broken skill link")
+                    (Status::Done, "removed broken skill link")
                 }
-                Mode::Apply => ("problem", "could not remove broken skill link"),
+                Mode::Apply => (Status::Problem, "could not remove broken skill link"),
             }
         };
         audit.notice(Some(name), status, format!("{component}: {action}"));
@@ -504,7 +519,7 @@ pub(crate) fn inspect(
         }
         let message = "not cloned · eng sync clones it";
         audit.sync_solves(Some(name), message);
-        let mut checkout = Notice::new(Some(name), "error", message);
+        let mut checkout = Notice::new(Some(name), Status::Error, message);
         checkout.missing_checkout = true;
         audit.repos.push(checkout);
         return Ok(());
@@ -560,7 +575,7 @@ pub(crate) fn inspect(
             if !valid_skill(skill) {
                 audit.notice(
                     Some(name),
-                    "problem",
+                    Status::Problem,
                     format!("Invalid skill name: {skill}"),
                 );
                 continue;
@@ -568,7 +583,7 @@ pub(crate) fn inspect(
             if agent(agents, "claude") && !roots.contains(&".claude") {
                 audit.notice(
                     Some(name),
-                    "info",
+                    Status::Info,
                     format!(
                         "{skill}: repo-files manages .claude, skipping the native Claude skill link"
                     ),
@@ -611,7 +626,7 @@ pub(crate) fn inspect(
         }) {
             audit.notice(
                 Some(name),
-                "problem",
+                Status::Problem,
                 format!("Skill directory linked elsewhere: {component}"),
             );
         } else if untracked(&git, &component)? != Some(true) {
@@ -624,7 +639,7 @@ pub(crate) fn inspect(
             } else {
                 format!("{component}: tracked in the repo, not linking it")
             };
-            audit.notice(Some(name), "problem", message);
+            audit.notice(Some(name), Status::Problem, message);
         } else if skill
             && link.exists()
             && !link.is_symlink()
@@ -635,13 +650,13 @@ pub(crate) fn inspect(
         {
             audit.notice(
                 Some(name),
-                "problem",
+                Status::Problem,
                 format!("Skill already present in the project: {component}"),
             );
         } else if skill && fs::read_link(&link).is_ok_and(|current| current != target) {
             audit.notice(
                 Some(name),
-                "problem",
+                Status::Problem,
                 format!("Skill linked elsewhere: {component}"),
             );
         } else if shared
@@ -651,13 +666,13 @@ pub(crate) fn inspect(
         {
             audit.notice(
                 Some(name),
-                "problem",
+                Status::Problem,
                 format!("{component} already exists and differs, leaving the local copy untouched"),
             );
         } else if shared && fs::read_link(&link).is_ok_and(|current| current != target) {
             audit.notice(
                 Some(name),
-                "problem",
+                Status::Problem,
                 format!("{component} is linked elsewhere, leaving the link untouched"),
             );
         } else if excluded(audit, name, &format!("/{component}"), exclusions) {
@@ -699,16 +714,27 @@ pub(crate) fn inspect(
     let details = repo_details(&git)?;
     let (state, label) = if details.is_empty() {
         let problem = audit.items.iter().any(|item| {
-            item.repo.as_deref() == Some(name) && matches!(item.status, "problem" | "warning")
+            item.repo.as_deref() == Some(name)
+                && matches!(item.status, Status::Problem | Status::Warning)
         });
-        (if problem { "warning" } else { "fine" }, branch.to_owned())
+        (
+            if problem {
+                Status::Warning
+            } else {
+                Status::Fine
+            },
+            branch.to_owned(),
+        )
     } else {
         let path = crate::style::shell_path(repo);
         for item in details {
-            audit.notice(Some(name), "local", item.message);
-            audit.suggest(format!("git -C {path} {}", item.git_command));
+            audit.notice(Some(name), Status::Local, item.message);
+            audit.suggest_command(format!("git -C {path} {}", item.git_command));
         }
-        ("warning", format!("{branch} · work only on this computer"))
+        (
+            Status::Warning,
+            format!("{branch} · work only on this computer"),
+        )
     };
     audit.repos.push(Notice::new(Some(name), state, label));
     Ok(())

@@ -1,3 +1,4 @@
+use crate::workspace_checks::Status;
 use crate::{Result, config, workspace_checks::Audit};
 use regex::Regex;
 use std::{
@@ -80,7 +81,7 @@ pub(crate) fn report(
                             };
                             audit.notice(
                                 None,
-                                "warning",
+                                Status::Warning,
                                 format!(
                                     "permission {value} {meaning}: write {}(~{rest}) in {name}",
                                     &fields[1]
@@ -102,7 +103,7 @@ pub(crate) fn report(
                         } else {
                             format!("{path} does not exist on this computer in {name}")
                         };
-                        audit.notice(None, "warning", message);
+                        audit.notice(None, Status::Warning, message);
                     }
                 }
             } else {
@@ -124,7 +125,7 @@ pub(crate) fn report(
                         };
                         audit.notice(
                             None,
-                            "warning",
+                            Status::Warning,
                             format!("absolute path {path}: write ~{rest}{absent} in {name}"),
                         );
                     }
@@ -179,7 +180,7 @@ impl CodexLimit {
                 self.reported = true;
                 audit.notice(
                     repo,
-                    "warning",
+                    Status::Warning,
                     format!(
                         "Cannot read project_doc_max_bytes from {}",
                         config::short(&self.path)
@@ -197,7 +198,7 @@ impl CodexLimit {
                     format!("{bytes} bytes")
                 }
             };
-            audit.notice(repo, "warning", format!("{label}: {}, over the {} of project_doc_max_bytes (Codex truncates the rest without warning · {})", count(size), count(limit), config::short(file)));
+            audit.notice(repo, Status::Warning, format!("{label}: {}, over the {} of project_doc_max_bytes (Codex truncates the rest without warning · {})", count(size), count(limit), config::short(file)));
         }
     }
 }

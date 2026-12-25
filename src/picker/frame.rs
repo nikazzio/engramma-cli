@@ -215,6 +215,21 @@ pub(super) fn window(
     rows
 }
 
+impl super::Terminal {
+    /// Keep the last row for navigation, including after a resize.
+    pub(super) fn draw_frame(
+        &mut self,
+        previous: &mut Vec<String>,
+        mut rows: Vec<String>,
+        height: usize,
+        footer: String,
+    ) -> std::io::Result<()> {
+        rows.resize(height.saturating_sub(1), String::new());
+        rows.push(footer);
+        super::draw(&mut self.file, previous, rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

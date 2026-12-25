@@ -5,7 +5,7 @@ use crate::{
     mise::Mise,
     profile::ComputerProfile,
     project_destinations, session, storage,
-    workspace_checks::{Audit, Mode, manifest},
+    workspace_checks::{Audit, Mode, Status, manifest},
 };
 use serde_json::{Value, json};
 use std::{
@@ -49,13 +49,13 @@ pub(crate) fn shell(audit: &mut Audit, mise: Option<&Mise>, requires: &str) -> R
         if contents.lines().any(|line| pattern.is_match(line)) {
             audit.notice(
                 None,
-                "fine",
+                Status::Fine,
                 format!("{program} {subcommand} in {location}"),
             );
         } else {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!("{program} not activated in {location}: {reason}"),
             );
             let shell = Path::new(&shell)
@@ -84,7 +84,7 @@ pub(crate) fn commands(audit: &mut Audit, config: &Config) -> Result<()> {
     {
         audit.notice(
             None,
-            "warning",
+            Status::Warning,
             format!(
                 "{} is not in PATH: eng and engramma cannot be found",
                 config::short(&bin)
@@ -110,18 +110,18 @@ pub(crate) fn commands(audit: &mut Audit, config: &Config) -> Result<()> {
             });
         }
         if present {
-            audit.notice(None, "fine", "completion of eng in fpath");
+            audit.notice(None, Status::Fine, "completion of eng in fpath");
         } else {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 "completion of eng not in fpath: Tab does not complete the commands of eng in zsh",
             );
             audit.suggest(r#"printf '%s\n' 'fpath=("${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions" $fpath)' >> ~/.zshenv, then open a new terminal"#);
         }
     }
     for problem in config.problems() {
-        audit.notice(None, "warning", format!("configuration: {problem}"));
+        audit.notice(None, Status::Warning, format!("configuration: {problem}"));
     }
     Ok(())
 }
@@ -191,16 +191,16 @@ pub(crate) fn claude_settings(
         update(&file)
     };
     match result {
-        Ok(false) => audit.notice(None, "fine", "Claude Code can read the archive through the workspace links"),
+        Ok(false) => audit.notice(None, Status::Fine, "Claude Code can read the archive through the workspace links"),
         Ok(true) if audit.mode == Mode::Apply => {
-            audit.notice(None, "done", "archive folder added to Claude Code permissions.additionalDirectories (this computer only)");
+            audit.notice(None, Status::Done, "archive folder added to Claude Code permissions.additionalDirectories (this computer only)");
             if installation::record(&file, archive, &profile.archive_key, before.as_deref()).is_err() {
-                audit.notice(None, "warning", format!("cannot record {} for the uninstall", config::short(&file)));
+                audit.notice(None, Status::Warning, format!("cannot record {} for the uninstall", config::short(&file)));
             }
         }
-        Ok(true) if audit.mode == Mode::Dry => audit.notice(None, "planned", format!("archive folder → Claude Code permissions.additionalDirectories ({})", config::short(archive))),
-        Ok(true) => audit.notice(None, "problem", "Claude Code asks before reading the workspace notes: the archive folder is not in permissions.additionalDirectories"),
-        Err(_) => audit.notice(None, "problem", format!("cannot add the archive folder to {}", config::short(&file))),
+        Ok(true) if audit.mode == Mode::Dry => audit.notice(None, Status::Planned, format!("archive folder → Claude Code permissions.additionalDirectories ({})", config::short(archive))),
+        Ok(true) => audit.notice(None, Status::Problem, "Claude Code asks before reading the workspace notes: the archive folder is not in permissions.additionalDirectories"),
+        Err(_) => audit.notice(None, Status::Problem, format!("cannot add the archive folder to {}", config::short(&file))),
     }
     Ok(())
 }
@@ -285,7 +285,7 @@ fn clause_hooks(
         };
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!(
                 "Claude Code hook to {}: file does not exist, {reason}",
                 config::short(&path)

@@ -17,10 +17,10 @@ pub(crate) fn confirm(title: &str, panes: &[Pane], apply: &str, style: &Style) -
 }
 
 /// Shows an outcome that needs to be read before going on.
-pub(crate) fn acknowledge(title: &str, line: super::Line, style: &Style) -> Result<()> {
+pub(crate) fn acknowledge(title: &str, lines: Vec<super::Line>, style: &Style) -> Result<()> {
     let panes = [Pane {
         title: title.into(),
-        lines: vec![line],
+        lines,
     }];
     show(
         title,
