@@ -1,4 +1,4 @@
-use crate::{Error, Result, style::Style};
+use crate::{Error, Result, cancellation::Handling, style::Style};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
@@ -15,13 +15,12 @@ use std::{
     process::ExitStatus,
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
 };
 
 struct SignalHandlers {
     received: Arc<AtomicUsize>,
-    default_action: Arc<AtomicBool>,
 }
 
 impl SignalHandlers {
@@ -30,10 +29,9 @@ impl SignalHandlers {
         let handlers = HANDLERS.get_or_init(|| {
             let handlers = Self {
                 received: Arc::new(AtomicUsize::new(0)),
-                default_action: Arc::new(AtomicBool::new(true)),
             };
             for signal in [SIGHUP, SIGINT, SIGTERM] {
-                flag::register_conditional_default(signal, handlers.default_action.clone())?;
+                flag::register_conditional_default(signal, Handling::default_action().clone())?;
                 flag::register_usize(signal, handlers.received.clone(), signal as usize)?;
             }
             Ok(handlers)
@@ -43,13 +41,9 @@ impl SignalHandlers {
             .map_err(|error| io::Error::other(error.to_string()))
     }
 
-    fn begin(&self) {
+    fn begin(&self) -> Handling {
         self.received.store(0, Ordering::SeqCst);
-        self.default_action.store(false, Ordering::SeqCst);
-    }
-
-    fn end(&self) {
-        self.default_action.store(true, Ordering::SeqCst);
+        Handling::start()
     }
 
     fn check(&self) -> Result<()> {
@@ -67,6 +61,7 @@ pub(super) struct Terminal {
     original: Termios,
     pending_escape: bool,
     signals: &'static SignalHandlers,
+    _handling: Handling,
 }
 
 impl Terminal {
@@ -83,9 +78,8 @@ impl Terminal {
                 .remove(LocalModes::ECHO | LocalModes::ECHONL);
             input.local_modes.insert(LocalModes::ISIG);
         }
-        signals.begin();
+        let handling = signals.begin();
         if let Err(error) = tcsetattr(&file, OptionalActions::Now, &input) {
-            signals.end();
             return Err(error.into());
         }
         let mut terminal = Self {
@@ -93,6 +87,7 @@ impl Terminal {
             original,
             pending_escape: false,
             signals,
+            _handling: handling,
         };
         if !in_app() {
             terminal.file.write_all(ENTER)?;
@@ -235,7 +230,6 @@ impl Drop for Terminal {
             let _ = self.file.write_all(LEAVE);
         }
         let _ = tcsetattr(&self.file, OptionalActions::Now, &self.original);
-        self.signals.end();
     }
 }
 

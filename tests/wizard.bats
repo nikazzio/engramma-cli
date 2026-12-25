@@ -421,6 +421,27 @@ nothing_installed() {
 	[ ! -e "$WORKSPACE" ]
 }
 
+@test "Ctrl+C is not lost while the setup waits for the archive or after a menu" {
+	exec 8<"$SOURCE"
+	flock 8
+	type_in_terminal '"$SYNC" setup --wizard --plain 8<&-' true "2\n$SOURCE\nnone\ny\n" 'sleep 2.5' '\003'
+	flock -u 8
+	exec 8<&-
+	[ "$status" -eq 130 ]
+	[ ! -L "$HOME/.local/bin/eng" ]
+
+	# A menu opened with ? hands Ctrl+C back to the setup, which leaves nothing behind.
+	local real
+	real="$(command -v git)"
+	mkdir "$TEST_ROOT/bin"
+	printf '#!/bin/bash\nif [ "$1" = clone ]; then mkdir -p "${!#}/workspaces"; touch "%s/cloning"; sleep 5; fi\nexec %s "$@"\n' "$TEST_ROOT" "$real" >"$TEST_ROOT/bin/git"
+	chmod +x "$TEST_ROOT/bin/git"
+	PATH="$TEST_ROOT/bin:$PATH" type_in_terminal 'env -u ENGRAMMA_DIR "$SYNC" setup --wizard' "$(shown 'Choice \[')" '?\n' "$(shown 'Move')" '\033[B\033[B\n' \
+		"$(shown 'Git address')" "file://$TEST_ROOT/archive.git\n\nnone\ny\n" '[ -e "$TEST_ROOT/cloning" ]' '\003'
+	[ "$status" -eq 130 ]
+	nothing_installed
+}
+
 @test "Ctrl+C while the archive access is checked ends the guided setup" {
 	mkdir "$TEST_ROOT/bin"
 	printf '#!/bin/bash\ntouch "%s/checking"\nsleep 8\nexit 1\n' "$TEST_ROOT" >"$TEST_ROOT/bin/timeout"

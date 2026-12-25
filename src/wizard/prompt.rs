@@ -1,8 +1,4 @@
 use crate::{Result, cancellation::Cancellation, style::Style};
-use rustix::{
-    event::{PollFd, PollFlags, Timespec, poll},
-    io::Errno,
-};
 use std::{
     fs,
     io::{self, BufRead, Write},
@@ -52,29 +48,13 @@ impl Prompt {
         self.cancel.check()
     }
 
-    /// Waits for an answer or for Ctrl+C.
-    fn wait(&self) -> Result<()> {
-        let timeout = Timespec {
-            tv_sec: 0,
-            tv_nsec: 100_000_000,
-        };
-        while self.terminal.buffer().is_empty() {
-            self.check()?;
-            let mut terminal = [PollFd::new(self.terminal.get_ref(), PollFlags::IN)];
-            match poll(&mut terminal, Some(&timeout)) {
-                Ok(0) | Err(Errno::INTR) => {}
-                Ok(_) => break,
-                Err(error) => return Err(io::Error::from(error).into()),
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn ask(&mut self, prompt: &str) -> Result<Option<String>> {
         self.check()?;
         write!(self.terminal.get_mut(), "\n  > {prompt} ")?;
         self.terminal.get_mut().flush()?;
-        self.wait()?;
+        if self.terminal.buffer().is_empty() {
+            crate::terminal_prompt::wait(self.terminal.get_ref(), &self.cancel)?;
+        }
         let mut line = String::new();
         let size = self.terminal.read_line(&mut line)?;
         let answer = line.trim();
