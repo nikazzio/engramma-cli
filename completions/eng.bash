@@ -21,9 +21,7 @@ _eng() {
 	case "$previous" in
 		--repo)
 			local workspace="${COMP_WORDS[offset + 1]}"
-			if [[ -n "$dir" && "$workspace" =~ ^[a-z0-9][a-z0-9._-]*$ && -f "$dir/workspaces/$workspace/repos.txt" ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/workspaces/$workspace/repos.txt")" -- "$current")
-			fi
+			mapfile -t COMPREPLY < <(compgen -W "$("$command" "${archive_args[@]}" --manifest-candidates repos "$workspace" 2>/dev/null)" -- "$current")
 			return 0
 			;;
 		--path | --data-dir)
@@ -50,7 +48,7 @@ _eng() {
 			return 0
 			;;
 		--integrations)
-			mapfile -t COMPREPLY < <(compgen -W "all none $(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/shared/integrations.txt" 2>/dev/null)" -- "$current")
+			mapfile -t COMPREPLY < <(compgen -W "all none $("$command" "${archive_args[@]}" --manifest-candidates integrations 2>/dev/null)" -- "$current")
 			return 0
 			;;
 		-j | --jobs) return 0 ;;

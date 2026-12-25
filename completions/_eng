@@ -57,12 +57,7 @@ fi
 
 case $words[CURRENT-1] in
 	--repo)
-		local workspace=$words[offset+1]
-		if [[ -n $dir && $workspace =~ ^[a-z0-9][a-z0-9._-]*$ && -f "$dir/workspaces/$workspace/repos.txt" ]]; then
-			local -a repos
-			repos=("${(@f)$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/workspaces/$workspace/repos.txt")}")
-			compadd -- $repos
-		fi
+		compadd -- ${(f)"$("${commands[$service]}" "${archive_args[@]}" --manifest-candidates repos "$words[offset+1]" 2>/dev/null)"}
 		return
 		;;
 	--path | --data-dir) _files -/; return ;;
@@ -73,7 +68,7 @@ case $words[CURRENT-1] in
 	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;
 	--session-start) compadd off check update; return ;;
-	--integrations) compadd all none ${(f)"$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/shared/integrations.txt" 2>/dev/null)"}; return ;;
+	--integrations) compadd all none ${(f)"$("${commands[$service]}" "${archive_args[@]}" --manifest-candidates integrations 2>/dev/null)"}; return ;;
 	-j | --jobs) _message 'number of repos at once'; return ;;
 	--color) compadd auto always never; return ;;
 esac
