@@ -11,7 +11,7 @@ use crate::{
     picker::{ScanBrowser, ScanProgress},
     project_progress::Progress,
     prune::Branch,
-    workspace_checks::{Audit, Inspector},
+    workspace_checks::{Audit, Inspector, Status},
 };
 use std::{collections::BTreeMap, time::Instant};
 
@@ -247,12 +247,17 @@ impl Batch<'_> {
                     .find(|item| {
                         matches!(
                             item.status,
-                            "done" | "current" | "planned" | "local" | "skipped" | "problem"
+                            Status::Done
+                                | Status::Current
+                                | Status::Planned
+                                | Status::Local
+                                | Status::Skipped
+                                | Status::Problem
                         )
                     })
-                    .map_or("checked", |item| item.status)
+                    .map_or("checked", |item| item.status.as_str())
             };
-            if outcome == "problem" {
+            if outcome == Status::Problem.as_str() {
                 updates.run.failed_repos.push(name.clone());
             }
             log_operation(

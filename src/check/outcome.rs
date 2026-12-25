@@ -4,7 +4,7 @@ use crate::{
     memory_report::MemoryReport,
     report::{self, plural},
     style::Style,
-    workspace_checks::{Audit, AuditScope},
+    workspace_checks::{Audit, AuditScope, Status},
 };
 use serde_json::json;
 use std::time::Duration;
@@ -22,7 +22,7 @@ impl Outcome<'_> {
         self.audits
             .iter()
             .flat_map(|audit| &audit.items)
-            .filter(|notice| notice.status == "problem")
+            .filter(|notice| notice.status == Status::Problem)
             .count()
     }
 
@@ -78,7 +78,7 @@ impl Outcome<'_> {
                 results.extend(audit.items.iter().map(|item| {
                     json!({
                         "section": audit.name, "detail": null, "repo": null,
-                        "status": item.status, "message": item.message, "suggestion": null
+                        "status": item.status.as_str(), "message": item.message, "suggestion": null
                     })
                 }));
             } else {
@@ -86,7 +86,7 @@ impl Outcome<'_> {
             }
             repos.extend(audit.repos.iter().map(|notice| {
                 json!({
-                    "section": audit.name, "repo": notice.repo, "status": notice.status,
+                    "section": audit.name, "repo": notice.repo, "status": notice.status.as_str(),
                     "message": self.style.message(&notice.message)
                 })
             }));

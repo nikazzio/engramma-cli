@@ -13,7 +13,7 @@ use crate::{
     profile::ComputerProfile,
     project_destinations, session, storage,
     style::{Style, shell_path},
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
     workstation_checks,
 };
 use links::{command_links, global_links};
@@ -425,15 +425,15 @@ pub(crate) fn unavailable(
     command_links(&mut audit, &placeholder, None)?;
     workstation_checks::commands(&mut audit, config)?;
     if Mise::load().is_none() {
-        audit.notice(None, "problem", "mise not installed");
+        audit.notice(None, Status::Problem, "mise not installed");
     }
     if crate::agents::installed("git") {
-        audit.notice(None, "fine", "git");
+        audit.notice(None, Status::Fine, "git");
     } else {
-        audit.notice(None, "problem", "git not installed");
+        audit.notice(None, Status::Problem, "git not installed");
     }
     if setup && mode == Mode::Dry {
-        audit.notice(None, "info", "dry run finished");
+        audit.notice(None, Status::Info, "dry run finished");
     }
     Ok(audit)
 }
@@ -688,7 +688,7 @@ fn execute(
                 );
                 let mut audit = unavailable(&error.message, config, style, true, mode)?;
                 crate::report::audit(&audit, style, &mut log, args.verbose);
-                audit.notice(None, "problem", error.message);
+                audit.notice(None, Status::Problem, error.message);
                 crate::report::summary(
                     std::slice::from_ref(&audit),
                     style,
@@ -784,24 +784,24 @@ fn execute(
         if args.dry {
             selection.notice(
                 None,
-                "planned",
+                Status::Planned,
                 "would save the selection for this computer",
             );
         } else {
-            selection.notice(None, "done", "selection saved for this computer");
+            selection.notice(None, Status::Done, "selection saved for this computer");
         }
     }
     if let Some(request) = args.integrations {
         if args.dry {
             selection.notice(
                 None,
-                "planned",
+                Status::Planned,
                 format!("would save the integration selection for this computer: {request}"),
             );
         } else {
             selection.notice(
                 None,
-                "done",
+                Status::Done,
                 format!("selection saved for this computer: {request}"),
             );
         }
@@ -836,7 +836,7 @@ fn execute(
             if args.dry {
                 inspection.audit.notice(
                     None,
-                    "planned",
+                    Status::Planned,
                     format!("would set session_start = {value}"),
                 );
             } else {
@@ -845,12 +845,12 @@ fn execute(
                     fs::create_dir_all(&settings)?;
                 }
                 let message = Config::save_session(value, style)?;
-                inspection.audit.notice(None, "done", message);
+                inspection.audit.notice(None, Status::Done, message);
                 let actual = Config::load()?.get("session_start");
                 if actual != value {
                     inspection.audit.notice(
                         None,
-                        "warning",
+                        Status::Warning,
                         format!("This shell overrides session_start with {actual}"),
                     );
                 }
@@ -858,7 +858,7 @@ fn execute(
                     let action = if actual == "off" { "removed" } else { "added" };
                     inspection.audit.notice(
                         None,
-                        "done",
+                        Status::Done,
                         format!(
                             "{action} the session-start hook in {} (session_start = {actual})",
                             config::short(&settings.join("settings.json"))
@@ -879,7 +879,7 @@ fn execute(
     let failed = audits
         .iter()
         .flat_map(|audit| &audit.items)
-        .any(|item| item.status == "problem");
+        .any(|item| item.status == Status::Problem);
     if mode == Mode::Apply
         && args.session.is_none()
         && project_destinations::agent(&profile.agents, "claude")
@@ -942,7 +942,7 @@ pub(crate) fn inspect(
         match storage::create_if_missing(&settings, config::template().as_bytes()) {
             Ok(()) => audit.notice(
                 None,
-                "done",
+                Status::Done,
                 format!(
                     "settings file with every key commented: {} (eng config edit)",
                     config::short(&settings)
@@ -950,7 +950,7 @@ pub(crate) fn inspect(
             ),
             Err(_) => audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!(
                     "cannot write the settings file {}",
                     config::short(&settings)
@@ -974,7 +974,7 @@ pub(crate) fn inspect(
     if let Some(tool) = &mise {
         audit.notice(
             None,
-            "fine",
+            Status::Fine,
             format!("mise {}", config::short(tool.executable())),
         );
     }
@@ -995,7 +995,7 @@ pub(crate) fn inspect(
                 merge_ok = false;
                 audit.notice(
                     None,
-                    "problem",
+                    Status::Problem,
                     format!(
                         "{source}: settings merge failed ({}). Try again with eng setup",
                         error.message
@@ -1008,11 +1008,11 @@ pub(crate) fn inspect(
                         audit.notice(
                             None,
                             if mode == Mode::Apply {
-                                "done"
+                                Status::Done
                             } else if mode == Mode::Dry {
-                                "planned"
+                                Status::Planned
                             } else {
-                                "problem"
+                                Status::Problem
                             },
                             if mode == Mode::Check {
                             format!("{source} is still a symlink: Claude Code rewrites it and breaks it (eng setup switches to the 3-way merge)")
@@ -1025,11 +1025,11 @@ pub(crate) fn inspect(
                     let (status, message) = match event.kind {
                         Kind::Applied => (
                             if mode == Mode::Apply {
-                                "done"
+                                Status::Done
                             } else if mode == Mode::Dry {
-                                "planned"
+                                Status::Planned
                             } else {
-                                "problem"
+                                Status::Problem
                             },
                             format!(
                                 "{source} {} ← engramma{}",
@@ -1043,11 +1043,11 @@ pub(crate) fn inspect(
                         ),
                         Kind::Adopted => (
                             if mode == Mode::Apply {
-                                "done"
+                                Status::Done
                             } else if mode == Mode::Dry {
-                                "planned"
+                                Status::Planned
                             } else {
-                                "problem"
+                                Status::Problem
                             },
                             format!(
                                 "{source} {} → engramma{}",
@@ -1060,11 +1060,11 @@ pub(crate) fn inspect(
                             ),
                         ),
                         Kind::Conflict => (
-                            "problem",
+                            Status::Problem,
                             format!("{source} {}: conflict, changed on both sides", event.path),
                         ),
                         Kind::Invalid | Kind::Blocked => {
-                            ("problem", format!("{source}: {}", event.detail))
+                            (Status::Problem, format!("{source}: {}", event.detail))
                         }
                     };
                     audit.notice(None, status, message);

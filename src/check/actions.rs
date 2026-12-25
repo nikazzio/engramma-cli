@@ -1,6 +1,6 @@
 use crate::{
     picker::Button,
-    workspace_checks::{Audit, AuditScope, Fix, Notice},
+    workspace_checks::{Audit, AuditScope, Fix, Notice, Status},
 };
 
 pub(crate) enum CheckAction {
@@ -74,7 +74,7 @@ impl<'a> CheckCommands<'a> {
         &mut self,
         audit: &Audit,
         item: &Notice,
-        status: &str,
+        status: Status,
     ) -> Vec<Button<usize>> {
         let mut buttons = Vec::new();
         let computer = audit.scope == AuditScope::Computer;
@@ -121,7 +121,9 @@ impl<'a> CheckCommands<'a> {
                     repo: repo.map(str::to_owned),
                 });
             }
-        } else if audit.scope == AuditScope::Archive && self.include_computer && status != "warning"
+        } else if audit.scope == AuditScope::Archive
+            && self.include_computer
+            && status != Status::Warning
         {
             if let Some(retry) = self.retry {
                 buttons.push(Button::new("p", "Send recorded commits", retry));
@@ -160,7 +162,7 @@ mod tests {
                 repo: Some("alpha"),
                 ..Default::default()
             });
-            let buttons = commands.buttons(&audit, &audit.items[0], "problem");
+            let buttons = commands.buttons(&audit, &audit.items[0], Status::Problem);
             let action = |index: usize| &commands.actions[buttons[index].action];
             assert_eq!(buttons.len(), 3);
             assert!(matches!(action(0), CheckAction::Conflicts(target) if target == name));

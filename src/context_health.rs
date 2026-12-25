@@ -1,7 +1,7 @@
 use crate::{
     config::{self, AgentProfile, Config, ProjectRepository},
     project_destinations::agent,
-    workspace_checks::{Audit, files},
+    workspace_checks::{Audit, Status, files},
 };
 use regex::Regex;
 use std::{
@@ -112,7 +112,7 @@ fn memory(audit: &mut Audit, notes: &Path, selected: Option<&str>) {
         let lines = String::from_utf8_lossy(&raw).lines().count();
         if lines > MEMORY_LINES || raw.len() > MEMORY_BYTES {
             let name = scope.file_name().unwrap_or_default().to_string_lossy();
-            audit.notice(None, "warning", format!(
+            audit.notice(None, Status::Warning, format!(
                 "memory/{name}/MEMORY.md: {lines} lines ({}), over Claude Code's startup limit (200 lines / 25 KB)",
                 human_bytes(raw.len() as u64)
             ));
@@ -225,7 +225,7 @@ impl Context<'_> {
             if base > limit {
                 audit.notice(
                     None,
-                    "warning",
+                    Status::Warning,
                     format!(
                         "combined {agent} instructions: {} ({detail}), over {}",
                         human_bytes(base),
@@ -249,7 +249,7 @@ impl Context<'_> {
                 let bytes = instruction_bytes(candidates, agent, &self.home, &mut seen.clone());
                 let total = base.saturating_add(bytes);
                 if total > limit {
-                    audit.notice(None, "warning", format!("combined {agent} instructions for {name}: {} ({detail} + repo {}), over {}",
+                    audit.notice(None, Status::Warning, format!("combined {agent} instructions for {name}: {} ({detail} + repo {}), over {}",
                         human_bytes(total), human_bytes(bytes), human_bytes(limit)));
                     audit.suggest(suggestion);
                 }
@@ -362,7 +362,7 @@ impl Context<'_> {
                         .filter_map(|(_, line)| import(line))
                         .any(|target| matches!(target, "AGENTS.md" | "./AGENTS.md"))
                 {
-                    audit.notice(None, "warning", format!("{name}: {message}"));
+                    audit.notice(None, Status::Warning, format!("{name}: {message}"));
                     audit.suggest(suggestion);
                 }
             }
@@ -414,7 +414,7 @@ pub(crate) fn report(
     ctx.references(audit);
     ctx.precedence(audit, claude);
     if audit.items.len() == before {
-        audit.notice(None, "fine", "context files within limits");
+        audit.notice(None, Status::Fine, "context files within limits");
     }
 }
 

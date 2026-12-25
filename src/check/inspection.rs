@@ -8,7 +8,7 @@ use crate::{
     project_destinations::BlockedCheckouts,
     repository_sync,
     style::Style,
-    workspace_checks::{self, Audit},
+    workspace_checks::{self, Audit, Status},
     workspace_environment::SshProbes,
 };
 use std::path::Path;
@@ -211,7 +211,7 @@ impl Inspection<'_> {
                 if let Some(reason) = failure {
                     audit.notice(
                         Some(&entry.folder),
-                        "warning",
+                        Status::Warning,
                         format!("not compared with its remote: {reason}"),
                     );
                 }

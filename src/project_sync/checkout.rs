@@ -7,7 +7,7 @@ use crate::{
     log::RunLog,
     prune::Branch,
     repository_sync::{align, current_branch, prepare_repo, short_head},
-    workspace_checks::Audit,
+    workspace_checks::{Audit, Status},
     workspace_environment::SshProbes,
 };
 use std::{
@@ -187,7 +187,7 @@ pub(super) fn inspect(
             let branch = current_branch(&Repository::new(path))?.unwrap_or_default();
             audit.notice(
                 Some(&repo.folder),
-                "done",
+                Status::Done,
                 format!(
                     "cloned · {branch} @ {}",
                     short_head(&Repository::new(path))?
@@ -204,16 +204,16 @@ pub(super) fn inspect(
             }
         }
         Some(Err(error)) => {
-            audit.notice(Some(&repo.folder), "problem", &error.message);
+            audit.notice(Some(&repo.folder), Status::Problem, &error.message);
             if !error.detail.is_empty() {
-                audit.private(Some(&repo.folder), "info", error.detail.clone(), None);
+                audit.private(Some(&repo.folder), Status::Info, error.detail.clone(), None);
             }
         }
         None if path.join(".git").exists() => {
             if let Some(reason) = unreachable {
                 audit.notice(
                     Some(&repo.folder),
-                    "warning",
+                    Status::Warning,
                     format!("not compared with its remote: {reason}"),
                 );
             }
@@ -223,7 +223,7 @@ pub(super) fn inspect(
             would_clone = true;
             audit.notice(
                 Some(&repo.folder),
-                "planned",
+                Status::Planned,
                 format!("git clone {}", repo.url),
             );
         }

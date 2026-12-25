@@ -4,7 +4,7 @@ use crate::{
     portability::CodexLimit,
     profile::ComputerProfile,
     project_destinations, storage,
-    workspace_checks::{Audit, Mode, files, manifest},
+    workspace_checks::{Audit, Mode, Status, files, manifest},
 };
 use serde_json::Value;
 use std::{
@@ -52,14 +52,14 @@ pub(crate) fn action(
             .collect::<Vec<_>>()
             .join("\n");
         if !detail.is_empty() {
-            audit.private(None, "info", detail, None);
+            audit.private(None, Status::Info, detail, None);
         }
         if output.status.success() {
-            audit.notice(None, "done", description);
+            audit.notice(None, Status::Done, description);
             return true;
         }
     }
-    audit.notice(None, "problem", format!("{description} failed"));
+    audit.notice(None, Status::Problem, format!("{description} failed"));
     false
 }
 
@@ -87,9 +87,9 @@ pub(crate) fn run(
     let program = |audit: &mut Audit, name, label| {
         if explicit && active(name) || !explicit && required.contains(name) {
             if crate::agents::installed(name) {
-                audit.notice(None, "fine", format!("{label} installed"));
+                audit.notice(None, Status::Fine, format!("{label} installed"));
             } else if explicit {
-                audit.notice(None, "problem", format!("{name} not installed"));
+                audit.notice(None, Status::Problem, format!("{name} not installed"));
             }
         }
     };
@@ -217,7 +217,7 @@ pub(crate) fn skills(
             {
                 audit.notice(
                     None,
-                    "warning",
+                    Status::Warning,
                     format!("cannot record {} for the uninstall", config::short(&local)),
                 );
             }
@@ -234,13 +234,13 @@ pub(crate) fn skills(
             if target.starts_with(&source) && !target.exists() {
                 let label = format!("skill {name}{suffix}");
                 match audit.mode {
-                    Mode::Check => audit.notice(None, "problem", format!("{label}: is no longer in engramma, symlink left behind (eng sync removes it)")),
-                    Mode::Dry => audit.notice(None, "planned", format!("{label}: is no longer in engramma → would remove the symlink")),
+                    Mode::Check => audit.notice(None, Status::Problem, format!("{label}: is no longer in engramma, symlink left behind (eng sync removes it)")),
+                    Mode::Dry => audit.notice(None, Status::Planned, format!("{label}: is no longer in engramma → would remove the symlink")),
                     Mode::Apply => {
                         if fs::read_link(&local).is_ok_and(|current| current == target) && fs::remove_file(&local).is_ok() {
-                            audit.notice(None, "done", format!("{label}: is no longer in engramma, symlink removed"));
+                            audit.notice(None, Status::Done, format!("{label}: is no longer in engramma, symlink removed"));
                         } else {
-                            audit.notice(None, "problem", format!("{label}: cannot remove the symlink"));
+                            audit.notice(None, Status::Problem, format!("{label}: cannot remove the symlink"));
                         }
                     }
                 }
@@ -249,7 +249,7 @@ pub(crate) fn skills(
             && local.join("SKILL.md").is_file()
             && !ignored.contains(name.as_ref())
         {
-            audit.notice(None, "info", format!("skill {name} not versioned (yours: move it to skills/; from a tool: add it to skills-ignore.txt)"));
+            audit.notice(None, Status::Info, format!("skill {name} not versioned (yours: move it to skills/; from a tool: add it to skills-ignore.txt)"));
         }
     }
     Ok(())
@@ -269,7 +269,7 @@ fn generated(
         Err(_) => {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!(
                     "{label}: {} written by hand, not overwriting it",
                     config::short(file)
@@ -280,13 +280,17 @@ fn generated(
     };
     if let Some(old) = snapshot.text()? {
         if old.trim_end_matches('\n') == text.trim_end_matches('\n') {
-            audit.notice(None, "fine", format!("{label} generated and up to date"));
+            audit.notice(
+                None,
+                Status::Fine,
+                format!("{label} generated and up to date"),
+            );
             return Ok(());
         }
         if !replaceable(old) {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!(
                     "{label}: {} written by hand, not overwriting it",
                     config::short(file)
@@ -298,12 +302,12 @@ fn generated(
     match audit.mode {
         Mode::Check => audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!("{label} out of date with the global rules (eng setup regenerates it)"),
         ),
         Mode::Dry => audit.notice(
             None,
-            "planned",
+            Status::Planned,
             format!("{label}: would regenerate {}", config::short(file)),
         ),
         Mode::Apply => {
@@ -311,7 +315,7 @@ fn generated(
             if snapshot.publish(text.as_bytes()).is_ok() {
                 audit.notice(
                     None,
-                    "done",
+                    Status::Done,
                     format!("{label} regenerated ({})", config::short(file)),
                 );
                 if installation::record(file, archive, &profile.archive_key, before.as_deref())
@@ -319,14 +323,14 @@ fn generated(
                 {
                     audit.notice(
                         None,
-                        "warning",
+                        Status::Warning,
                         format!("cannot record {} for the uninstall", config::short(file)),
                     );
                 }
             } else {
                 audit.notice(
                     None,
-                    "problem",
+                    Status::Problem,
                     format!("{label}: cannot save {}", config::short(file)),
                 );
             }
@@ -430,16 +434,16 @@ fn codex_config(
         })
     };
     if disabled(&raw) {
-        audit.notice(None, "fine", "features.shell_snapshot = false");
+        audit.notice(None, Status::Fine, "features.shell_snapshot = false");
     } else {
         match audit.mode {
-            Mode::Check => audit.notice(None, "problem", "shell_snapshot is on: Codex freezes the environment at startup and uses the same node everywhere"),
-            Mode::Dry => audit.notice(None, "planned", "codex features disable shell_snapshot"),
+            Mode::Check => audit.notice(None, Status::Problem, "shell_snapshot is on: Codex freezes the environment at startup and uses the same node everywhere"),
+            Mode::Dry => audit.notice(None, Status::Planned, "codex features disable shell_snapshot"),
             Mode::Apply => {
                 if process("60", "codex", &["features", "disable", "shell_snapshot"]).is_some_and(|output| output.status.success()) {
-                    audit.notice(None, "done", "codex features disable shell_snapshot: each directory uses its own node");
+                    audit.notice(None, Status::Done, "codex features disable shell_snapshot: each directory uses its own node");
                 } else {
-                    audit.notice(None, "problem", "codex features disable shell_snapshot failed");
+                    audit.notice(None, Status::Problem, "codex features disable shell_snapshot failed");
                 }
             }
         }
@@ -458,16 +462,16 @@ fn codex_config(
     {
         audit.notice(
             None,
-            "fine",
+            Status::Fine,
             "project_doc_fallback_filenames include CLAUDE.md",
         );
     } else if !fallbacks.is_empty() {
-        audit.notice(None, "problem", format!("project_doc_fallback_filenames does not include \"CLAUDE.md\": add it by hand ({})", config::short(file)));
+        audit.notice(None, Status::Problem, format!("project_doc_fallback_filenames does not include \"CLAUDE.md\": add it by hand ({})", config::short(file)));
     } else {
         let declaration = "project_doc_fallback_filenames = [\"CLAUDE.md\"]";
         match audit.mode {
-            Mode::Check => audit.notice(None, "problem", "project_doc_fallback_filenames is missing: Codex ignores the CLAUDE.md of repos without AGENTS.md"),
-            Mode::Dry => audit.notice(None, "planned", format!("{declaration} in {}", config::short(file))),
+            Mode::Check => audit.notice(None, Status::Problem, "project_doc_fallback_filenames is missing: Codex ignores the CLAUDE.md of repos without AGENTS.md"),
+            Mode::Dry => audit.notice(None, Status::Planned, format!("{declaration} in {}", config::short(file))),
             Mode::Apply => {
                 let mut next = String::new();
                 let mut inserted = false;
@@ -482,9 +486,9 @@ fn codex_config(
                 }
                 if !inserted { next.push_str(declaration); next.push('\n'); }
                 if original.publish(next.as_bytes()).is_ok() {
-                    audit.notice(None, "done", format!("{declaration}: Codex reads the CLAUDE.md of repos"));
+                    audit.notice(None, Status::Done, format!("{declaration}: Codex reads the CLAUDE.md of repos"));
                 } else {
-                    audit.notice(None, "problem", format!("cannot update project_doc_fallback_filenames in {}", config::short(file)));
+                    audit.notice(None, Status::Problem, format!("cannot update project_doc_fallback_filenames in {}", config::short(file)));
                 }
             }
         }
@@ -495,7 +499,7 @@ fn codex_config(
     {
         audit.notice(
             None,
-            "warning",
+            Status::Warning,
             format!("cannot record {} for the uninstall", config::short(file)),
         );
     }
@@ -532,7 +536,7 @@ fn code_graph(
     {
         audit.notice(
             None,
-            "fine",
+            Status::Fine,
             format!("MCP code-review-graph registered in {label}"),
         );
     } else {
@@ -540,7 +544,7 @@ fn code_graph(
             Mode::Check => {
                 audit.notice(
                     None,
-                    "problem",
+                    Status::Problem,
                     format!(
                         "MCP code-review-graph not registered in {label} (eng setup registers it)"
                     ),
@@ -557,7 +561,7 @@ fn code_graph(
             }
             Mode::Dry => audit.notice(
                 None,
-                "planned",
+                Status::Planned,
                 format!("MCP code-review-graph: would register it in {label}"),
             ),
             Mode::Apply => {

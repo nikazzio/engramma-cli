@@ -2,7 +2,7 @@ use crate::{
     Result, config,
     mise::Mise,
     program, storage,
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ pub(super) fn registration(
     let Ok(mut doc) = snapshot.text()?.unwrap_or_default().parse::<DocumentMut>() else {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             "Cannot inspect code-review-graph: invalid Codex TOML",
         );
         return Ok(None);
@@ -66,7 +66,7 @@ pub(super) fn registration(
         if path.is_none() {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 "Cannot locate a direct code-review-graph executable for Codex",
             );
         }
@@ -75,7 +75,7 @@ pub(super) fn registration(
     if server.get("enabled").and_then(Item::as_bool) == Some(false) || server.get("url").is_some() {
         audit.notice(
             None,
-            "info",
+            Status::Info,
             "Codex code-review-graph is disabled or remote; skipping local startup",
         );
         return Ok(None);
@@ -83,7 +83,7 @@ pub(super) fn registration(
     let Some(command) = server.get("command").and_then(Item::as_str) else {
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             "Codex code-review-graph is missing its command",
         );
         return Ok(None);
@@ -91,24 +91,24 @@ pub(super) fn registration(
     let path = Path::new(command);
     if shim(path) || command == NAME {
         let Some(resolved) = direct(found) else {
-            audit.notice(None, "problem", "Cannot resolve code-review-graph outside mise shims; check the global installation");
+            audit.notice(None, Status::Problem, "Cannot resolve code-review-graph outside mise shims; check the global installation");
             return Ok(None);
         };
         match audit.mode {
-            Mode::Check => audit.notice(None, "problem", "Codex code-review-graph can depend on project mise trust; run eng setup to register the direct executable"),
-            Mode::Dry => audit.notice(None, "planned", "Would register the direct code-review-graph executable in Codex"),
+            Mode::Check => audit.notice(None, Status::Problem, "Codex code-review-graph can depend on project mise trust; run eng setup to register the direct executable"),
+            Mode::Dry => audit.notice(None, Status::Planned, "Would register the direct code-review-graph executable in Codex"),
             Mode::Apply => {
                 let Some(command) = resolved.to_str() else {
-                    audit.notice(None, "problem", "Cannot encode code-review-graph path in Codex TOML");
+                    audit.notice(None, Status::Problem, "Cannot encode code-review-graph path in Codex TOML");
                     return Ok(None);
                 };
                 let mut replacement = toml_edit::Value::from(command);
                 *replacement.decor_mut() = server["command"].as_value().unwrap().decor().clone();
                 server["command"] = Item::Value(replacement);
                 if snapshot.publish(doc.to_string().as_bytes()).is_ok() {
-                    audit.notice(None, "done", "Registered the direct code-review-graph executable in Codex");
+                    audit.notice(None, Status::Done, "Registered the direct code-review-graph executable in Codex");
                 } else {
-                    audit.notice(None, "problem", "Cannot safely update code-review-graph in Codex");
+                    audit.notice(None, Status::Problem, "Cannot safely update code-review-graph in Codex");
                 }
             }
         }
@@ -121,7 +121,7 @@ pub(super) fn registration(
         if path.is_absolute() && !program::executable(path) {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 "Codex code-review-graph executable is missing or not executable",
             );
         } else if !path.is_absolute()
@@ -129,13 +129,13 @@ pub(super) fn registration(
         {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 "Codex code-review-graph command is unavailable",
             );
         } else if direct(found).as_deref() != Some(path) {
             audit.notice(
                 None,
-                "warning",
+                Status::Warning,
                 "Custom Codex code-review-graph command; startup not checked",
             );
         } else if let Some(args) = args.filter(|a| a.first() == Some(&"serve")) {
@@ -145,22 +145,30 @@ pub(super) fn registration(
                 .unwrap_or(10)
                 .clamp(1, 30) as u64;
             match probe(path, &args, Duration::from_secs(seconds)) {
-                Ok(()) => audit.notice(None, "fine", "Codex code-review-graph MCP initialized"),
+                Ok(()) => audit.notice(
+                    None,
+                    Status::Fine,
+                    "Codex code-review-graph MCP initialized",
+                ),
                 Err(reason) => audit.notice(
                     None,
-                    "problem",
+                    Status::Problem,
                     format!("Codex code-review-graph MCP: {reason}"),
                 ),
             }
         } else {
             audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 "Codex code-review-graph requires a serve command",
             );
         }
     } else {
-        audit.notice(None, "fine", "MCP code-review-graph registered in Codex");
+        audit.notice(
+            None,
+            Status::Fine,
+            "MCP code-review-graph registered in Codex",
+        );
     }
     Ok(None)
 }

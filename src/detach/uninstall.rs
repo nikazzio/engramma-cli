@@ -1,7 +1,9 @@
 use super::{Detacher, command};
 use crate::{
-    Error, Result, config, destination, git::Repository, installation, storage,
-    workspace_checks::Mode,
+    Error, Result, config, destination,
+    git::Repository,
+    installation, storage,
+    workspace_checks::{Mode, Status},
 };
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::{
@@ -40,7 +42,7 @@ pub(super) fn uninstall_recorded(tool: &mut Detacher<'_>) -> Result<Vec<(PathBuf
         let receipt = entry.path();
         match remove_recorded(tool, &receipt) {
             Ok(absent) => receipts.push((receipt, absent)),
-            Err(error) => tool.audit.notice(None, "problem", error.message),
+            Err(error) => tool.audit.notice(None, Status::Problem, error.message),
         }
     }
     Ok(receipts)
@@ -96,14 +98,14 @@ fn remove_recorded(tool: &mut Detacher<'_>, receipt: &Path) -> Result<bool> {
     if expected != current || !outside {
         tool.audit.notice(
             None,
-            "warning",
+            Status::Warning,
             format!("kept {shown}: file changed or part of a checkout"),
         );
         return Ok(false);
     }
     if tool.audit.mode == Mode::Dry {
         tool.audit
-            .notice(None, "planned", format!("would remove {shown}"));
+            .notice(None, Status::Planned, format!("would remove {shown}"));
         return Ok(false);
     }
     let stage = tempfile::Builder::new()
@@ -118,7 +120,8 @@ fn remove_recorded(tool: &mut Detacher<'_>, receipt: &Path) -> Result<bool> {
         && command("rm", &[], &[&old])
     {
         fs::remove_dir(stage)?;
-        tool.audit.notice(None, "done", format!("removed {shown}"));
+        tool.audit
+            .notice(None, Status::Done, format!("removed {shown}"));
         return Ok(true);
     }
     let edited = installation::fingerprint(&old).ok().flatten().as_deref() != Some(expected);
@@ -127,14 +130,14 @@ fn remove_recorded(tool: &mut Detacher<'_>, receipt: &Path) -> Result<bool> {
     } else {
         tool.audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!("previous copy of {shown} kept in {}", config::short(&old)),
         );
     }
     if edited {
         tool.audit.notice(
             None,
-            "warning",
+            Status::Warning,
             format!("kept {shown}: changed during the uninstall"),
         );
         Ok(false)

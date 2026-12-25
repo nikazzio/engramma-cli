@@ -2,7 +2,7 @@ use crate::{
     Result, archive_push, config,
     config::ProjectRepository,
     program,
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
 };
 use regex::bytes::Regex;
 use std::{
@@ -123,7 +123,7 @@ impl SshProbes {
             {
                 audit.private(
                     None,
-                    "warning",
+                    Status::Warning,
                     format!("ssh {host} cannot be reached ({error}): its repos were not compared"),
                     Some(format!(
                         "ssh {host} cannot be reached: its repos were not compared"
@@ -135,7 +135,7 @@ impl SshProbes {
                     format!("ssh {host} not authenticated: clone and fetch of its repos skipped"),
                 );
             } else {
-                audit.notice(None, "fine", format!("ssh {host} authenticated"));
+                audit.notice(None, Status::Fine, format!("ssh {host} authenticated"));
             }
         }
     }
@@ -264,7 +264,7 @@ pub(crate) fn node(audit: &mut Audit, repos: &[ProjectRepository]) -> Result<()>
             Ok(version) if version == required => {
                 audit.notice(
                     None,
-                    "fine",
+                    Status::Fine,
                     format!("{name}: Node {version} required and available in the project"),
                 );
                 continue;
@@ -272,7 +272,7 @@ pub(crate) fn node(audit: &mut Audit, repos: &[ProjectRepository]) -> Result<()>
             Ok(version) => {
                 audit.notice(
                     None,
-                    "warning",
+                    Status::Warning,
                     format!("{name} requires Node {required}, but the project has Node {version}"),
                 );
                 if mise.is_some() {
@@ -288,11 +288,11 @@ pub(crate) fn node(audit: &mut Audit, repos: &[ProjectRepository]) -> Result<()>
             Err(NodeProbeFailure { reason, detail }) => {
                 let message = format!("{name} requires Node {required}; {reason}");
                 if detail.is_empty() {
-                    audit.notice(None, "warning", message);
+                    audit.notice(None, Status::Warning, message);
                 } else {
                     audit.private(
                         None,
-                        "warning",
+                        Status::Warning,
                         format!("{message}: {detail}"),
                         Some(message),
                     );
@@ -364,7 +364,7 @@ pub(crate) fn compose(audit: &mut Audit, notes: &Path, name: &str, repo: &Path) 
                 ".env missing, needs {vars} (required by repo-files/{name}, recreate it by hand)"
             )
         };
-        audit.notice(Some(name), "problem", message);
+        audit.notice(Some(name), Status::Problem, message);
     }
     Ok(())
 }

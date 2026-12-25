@@ -5,7 +5,7 @@ use crate::{
     config::{self, ProjectRepository},
     picker::{Button, Finding, Line, Pane, ScanBrowser, TextStyle, findings::Report},
     style::Style,
-    workspace_checks::{Audit, Notice},
+    workspace_checks::{Audit, Notice, Status},
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
@@ -35,15 +35,15 @@ enum Action {
 
 impl Action {
     fn from_git(clone: bool, notices: &[Notice]) -> Self {
-        if notices.iter().any(|item| item.status == "problem") {
+        if notices.iter().any(|item| item.status == Status::Problem) {
             Self::Blocked
         } else if clone {
             Self::Clone
-        } else if notices.iter().any(|item| item.status == "planned") {
+        } else if notices.iter().any(|item| item.status == Status::Planned) {
             Self::Update
         } else if notices
             .iter()
-            .any(|item| matches!(item.status, "local" | "skipped"))
+            .any(|item| matches!(item.status, Status::Local | Status::Skipped))
         {
             Self::Skipped
         } else {
@@ -57,15 +57,15 @@ impl Action {
                 .chain(context)
                 .fold((false, false), |(problem, changed), item| {
                     (
-                        problem || item.status == "problem",
-                        changed || item.status == "done",
+                        problem || item.status == Status::Problem,
+                        changed || item.status == Status::Done,
                     )
                 });
         if problem {
             Self::Blocked
         } else if git
             .iter()
-            .any(|item| matches!(item.status, "local" | "skipped"))
+            .any(|item| matches!(item.status, Status::Local | Status::Skipped))
         {
             Self::Skipped
         } else if changed {
@@ -153,14 +153,14 @@ pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
         .iter()
         .filter_map(|item| {
             let message = item.public_message()?;
-            let message = if item.status == "planned" && message.starts_with("git clone ") {
+            let message = if item.status == Status::Planned && message.starts_with("git clone ") {
                 "Would clone from the repository's configured origin.".into()
             } else {
                 crate::log::sanitize(message)
             };
             Some(json!({
                 "repo": item.repo,
-                "status": item.status,
+                "status": item.status.as_str(),
                 "message": message,
                 "suggestion": item.suggestion.as_deref().map(crate::log::sanitize),
             }))
@@ -304,10 +304,14 @@ impl Preview {
             .iter()
             .filter(|item| item.repo.is_none())
             .collect::<Vec<_>>();
-        notices.sort_by_key(|notice| matches!(notice.status, "fine" | "info"));
+        notices.sort_by_key(|notice| matches!(notice.status, Status::Fine | Status::Info));
         let mut attention = false;
         for item in notices {
-            attention |= append_notice(&mut lines, item, self.verbose || item.status == "info");
+            attention |= append_notice(
+                &mut lines,
+                item,
+                self.verbose || item.status == Status::Info,
+            );
         }
         let mut repos = std::mem::take(&mut self.repos);
         repos.sort_by_key(|repo| repo.action);
@@ -760,14 +764,14 @@ const HEADINGS: [&str; 8] = [
 
 fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose: bool) -> bool {
     let (heading, tone): (&str, TextStyle) = match notice.status {
-        "planned" => ("Planned", Style::cyan),
-        "done" => ("Changed", Style::ok),
-        "current" => ("Up to date", Style::dim),
-        "problem" => ("To fix", Style::error),
-        "local" | "skipped" => ("Skipped", Style::warn),
-        "warning" => ("Warning", Style::warn),
-        "fine" if verbose => ("Passed", Style::ok),
-        "info" if verbose && notice.is_public() => ("Info", Style::dim),
+        Status::Planned => ("Planned", Style::cyan),
+        Status::Done => ("Changed", Style::ok),
+        Status::Current => ("Up to date", Style::dim),
+        Status::Problem => ("To fix", Style::error),
+        Status::Local | Status::Skipped => ("Skipped", Style::warn),
+        Status::Warning => ("Warning", Style::warn),
+        Status::Fine if verbose => ("Passed", Style::ok),
+        Status::Info if verbose && notice.is_public() => ("Info", Style::dim),
         _ => return false,
     };
     lines.extend([
@@ -781,5 +785,5 @@ fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose:
             (Style::command, hint.clone()),
         ]);
     }
-    !matches!(notice.status, "current" | "fine" | "info")
+    !matches!(notice.status, Status::Current | Status::Fine | Status::Info)
 }

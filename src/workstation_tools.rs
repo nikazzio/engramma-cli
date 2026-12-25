@@ -4,7 +4,7 @@ use crate::{
     program,
     style::{shell_path, shell_quote},
     terminal_prompt,
-    workspace_checks::{Audit, Mode},
+    workspace_checks::{Audit, Mode, Status},
 };
 pub(crate) const OTHER_COMMANDS: &str = "other commands";
 use std::{
@@ -29,14 +29,14 @@ pub(crate) fn ensure_mise(audit: &mut Audit, interactive: bool) -> Result<Option
             if let Some(mut stdin) = child.stdin.take() { stdin.write_all(&fetched.stdout)?; }
             let result = child.wait_with_output()?;
             if result.status.success() && let Some(mise) = Mise::load() {
-                audit.notice(None, "done", "mise installed");
+                audit.notice(None, Status::Done, "mise installed");
                 return Ok(Some(mise));
             }
         }
     }
     audit.notice(
         None,
-        "problem",
+        Status::Problem,
         "mise not installed: it is needed for the programs and versions of each workspace",
     );
     audit.suggest(install);
@@ -76,12 +76,12 @@ pub(crate) fn report(
             format!(" ({hint})")
         };
         if present() {
-            audit.notice(None, "fine", name);
+            audit.notice(None, Status::Fine, name);
             duplicates(audit, name, hint, mise)?;
         } else if optional {
             audit.private(
                 None,
-                "fine",
+                Status::Fine,
                 format!("{name} missing, optional{suffix}"),
                 Some(format!("{name} missing, optional")),
             );
@@ -90,7 +90,7 @@ pub(crate) fn report(
             {
                 audit.private(
                     None,
-                    "done",
+                    Status::Done,
                     format!("{name} installed with {hint}"),
                     Some(format!("{name} installed")),
                 );
@@ -118,7 +118,7 @@ pub(crate) fn report(
             } else {
                 format!("{hint} (install {})", names.join(", "))
             };
-            audit.private(None, "info", format!("{}. {remedy}", index + 1), None);
+            audit.private(None, Status::Info, format!("{}. {remedy}", index + 1), None);
         }
         for item in &mut audit.items[start..] {
             item.section = Some(OTHER_COMMANDS);
@@ -147,7 +147,7 @@ pub(crate) fn offered(audit: &mut Audit, name: &str, hint: &str) -> Result<bool>
     if !diagnostic.is_empty() {
         audit.private(
             None,
-            "info",
+            Status::Info,
             String::from_utf8_lossy(&diagnostic).trim().to_owned(),
             None,
         );
@@ -197,7 +197,11 @@ fn duplicates(
     let first_expected = first == keep;
     audit.notice(
         None,
-        if first_expected { "warning" } else { "problem" },
+        if first_expected {
+            Status::Warning
+        } else {
+            Status::Problem
+        },
         format!(
             "{program_name}: {} installations found; the expected one is {}the first detected",
             copies.len(),
@@ -208,7 +212,7 @@ fn duplicates(
         let expected = copy == keep;
         audit.notice(
             None,
-            "info",
+            Status::Info,
             format!(
                 "{} {}",
                 config::short(copy),
@@ -222,14 +226,14 @@ fn duplicates(
         if !expected {
             audit.notice(
                 None,
-                "info",
+                Status::Info,
                 format!(
                     "optional, remove the extra copy of {program_name}: {}",
                     removal(copy)
                 ),
             );
             for hint in credentials(program_name, copy)? {
-                audit.private(None, "info", hint, None);
+                audit.private(None, Status::Info, hint, None);
             }
         }
     }

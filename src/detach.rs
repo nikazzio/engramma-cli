@@ -9,7 +9,7 @@ use crate::{
     project_destinations::memory_link,
     repository_context, session, storage,
     style::Style,
-    workspace_checks::{Audit, Mode, files, manifest},
+    workspace_checks::{Audit, Mode, Status, files, manifest},
     workspace_edit::RESERVED_REPO_FOLDERS,
 };
 use rustix::fs::{CWD, RenameFlags, renameat_with};
@@ -67,7 +67,7 @@ impl Detacher<'_> {
         {
             self.audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!("{label}: cannot detach a team file, leaving the link untouched"),
             );
             return Ok(());
@@ -82,7 +82,7 @@ impl Detacher<'_> {
             {
                 self.audit.notice(
                     None,
-                    "problem",
+                    Status::Problem,
                     format!("{label}: cannot detach a team file, leaving the link untouched"),
                 );
                 return Ok(());
@@ -91,7 +91,7 @@ impl Detacher<'_> {
         if !target.exists() {
             self.audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 format!(
                     "{label}: broken symlink to {}, leaving it",
                     config::short(&target)
@@ -100,18 +100,19 @@ impl Detacher<'_> {
         } else if self.audit.mode == Mode::Dry {
             self.audit.notice(
                 None,
-                "planned",
+                Status::Planned,
                 format!("{label}: symlink → copy of {}", config::short(&target)),
             );
         } else {
             match copy_link(local, &target) {
-                Ok(()) => {
-                    self.audit
-                        .notice(None, "done", format!("{label}: symlink → independent copy"))
-                }
+                Ok(()) => self.audit.notice(
+                    None,
+                    Status::Done,
+                    format!("{label}: symlink → independent copy"),
+                ),
                 Err(error) => self
                     .audit
-                    .notice(None, "problem", format!("{label}: {error}")),
+                    .notice(None, Status::Problem, format!("{label}: {error}")),
             }
         }
         Ok(())
@@ -154,22 +155,25 @@ impl Detacher<'_> {
         if repository_context::untracked(&Repository::new(repo), "CLAUDE.local.md")? != Some(true) {
             self.audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 "CLAUDE.local.md: cannot detach a team file, leaving the note untouched",
             );
         } else if self.audit.mode == Mode::Dry {
-            self.audit
-                .notice(None, "planned", "CLAUDE.local.md: @import → note text");
+            self.audit.notice(
+                None,
+                Status::Planned,
+                "CLAUDE.local.md: @import → note text",
+            );
         } else if repository_context::detached_note(&note, keep_team_import)
             .ok()
             .is_some_and(|bytes| copy.publish(&bytes).is_ok())
         {
             self.audit
-                .notice(None, "done", "CLAUDE.local.md: @import → note text");
+                .notice(None, Status::Done, "CLAUDE.local.md: @import → note text");
         } else {
             self.audit.notice(
                 None,
-                "problem",
+                Status::Problem,
                 "CLAUDE.local.md: note copy failed, the original reference stays",
             );
         }
@@ -239,12 +243,12 @@ impl Detacher<'_> {
                 item.repo = Some(repo.folder.clone());
             }
             let changes = &self.audit.items[repo_start..];
-            let status = if changes.iter().any(|item| item.status == "problem") {
-                "error"
+            let status = if changes.iter().any(|item| item.status == Status::Problem) {
+                Status::Error
             } else if self.audit.mode == Mode::Dry && !changes.is_empty() {
-                "planned"
+                Status::Planned
             } else {
-                "fine"
+                Status::Fine
             };
             self.audit.repos.push(crate::workspace_checks::Notice::new(
                 Some(&repo.folder),
@@ -352,13 +356,13 @@ impl Detacher<'_> {
                 let message = config::short(&link);
                 if self.audit.mode == Mode::Dry {
                     self.audit
-                        .notice(None, "planned", format!("would remove {message}"));
+                        .notice(None, Status::Planned, format!("would remove {message}"));
                 } else if fs::remove_file(&link).is_ok() {
                     self.audit
-                        .notice(None, "done", format!("removed {message}"));
+                        .notice(None, Status::Done, format!("removed {message}"));
                 } else {
                     self.audit
-                        .notice(None, "problem", format!("cannot remove {message}"));
+                        .notice(None, Status::Problem, format!("cannot remove {message}"));
                 }
             }
         }
@@ -631,7 +635,7 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
                     if !settings.is_symlink() {
                         tool.audit.notice(
                             None,
-                            "planned",
+                            Status::Planned,
                             format!(
                                 "would remove the session-start hook from {}",
                                 config::short(&settings)
@@ -658,7 +662,7 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
                     if archive_config::forget(&archive, dry)? {
                         tool.audit.notice(
                             None,
-                            if dry { "planned" } else { "done" },
+                            if dry { Status::Planned } else { Status::Done },
                             if dry {
                                 "would forget the archive"
                             } else {
@@ -704,7 +708,10 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
 }
 
 fn has_problems(audit: &Audit) -> bool {
-    audit.items.iter().any(|item| item.status == "problem")
+    audit
+        .items
+        .iter()
+        .any(|item| item.status == Status::Problem)
 }
 
 pub(crate) fn release_integration(
@@ -741,7 +748,7 @@ pub(crate) fn release_integration(
         );
         audit.notice(
             None,
-            "problem",
+            Status::Problem,
             format!("{label}: {reason}, still linked in {}", config::short(file)),
         );
         audit.suggest("eng setup keeps an independent copy");
@@ -920,7 +927,7 @@ pub(crate) fn profile_transition(
         .audit
         .items
         .iter()
-        .any(|item| item.status == "problem")
+        .any(|item| item.status == Status::Problem)
     {
         crate::report::audit(&change.audit, style, &mut quiet_log, false);
         return Err(Error::fail("cannot save the agent selection"));

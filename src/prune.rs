@@ -4,7 +4,7 @@ use crate::{
     git::Repository,
     repository_sync::{finished, git_text},
     style::{shell_path, shell_quote},
-    workspace_checks::Audit,
+    workspace_checks::{Audit, Status},
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
@@ -83,7 +83,7 @@ pub(crate) fn collect(
         };
         audit.notice(
             Some(repo),
-            "fine",
+            Status::Fine,
             format!("{branch} {details} · {reason}{suffix}"),
         );
         list.push(Branch {
@@ -146,8 +146,8 @@ pub(crate) fn apply(
             let name = &branch.name;
             let path = shell_path(&branch.path);
             let quoted = shell_quote(name);
-            audit.notice(None, "warning", format!("{} left {name}: commits not on the remote · git -C {path} log --oneline {quoted} --not --remotes=origin lists the commits of {name} that are on no branch of origin", branch.repo));
-            audit.notice(Some(&branch.repo), "info", &branch.shown);
+            audit.notice(None, Status::Warning, format!("{} left {name}: commits not on the remote · git -C {path} log --oneline {quoted} --not --remotes=origin lists the commits of {name} that are on no branch of origin", branch.repo));
+            audit.notice(Some(&branch.repo), Status::Info, &branch.shown);
         }
     }
     if candidates.is_empty() || audit.stopped() {
@@ -233,7 +233,7 @@ pub(crate) fn apply(
         };
         audit.notice(
             None,
-            "info",
+            Status::Info,
             format!(
                 "{count} {noun} left: eng sync {} --prune deletes {pronoun}",
                 audit.name
@@ -251,7 +251,7 @@ pub(crate) fn apply(
         if !published(&git, &reference)? {
             audit.notice(
                 None,
-                "warning",
+                Status::Warning,
                 format!(
                     "{}: branch {} left, its commits are not on the remote",
                     choice.repo, choice.name
@@ -270,13 +270,13 @@ pub(crate) fn apply(
             deleted += 1;
             audit.notice(
                 None,
-                "done",
+                Status::Done,
                 format!("{}: local branch {} deleted", choice.repo, choice.name),
             );
         } else {
             audit.notice(
                 None,
-                "warning",
+                Status::Warning,
                 format!(
                     "{} git branch -D {} failed (checked out in another worktree?)",
                     choice.repo, choice.name

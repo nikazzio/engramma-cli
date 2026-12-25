@@ -19,7 +19,7 @@ use crate::{
     memory_report::MemoryReport,
     storage,
     style::Style,
-    workspace_checks::{self, Mode},
+    workspace_checks::{self, Mode, Status},
 };
 use std::{
     collections::HashSet,
@@ -656,7 +656,7 @@ impl Session<'_> {
             }
             let prune = self.prune(&mut audit, &branches, log);
             for notice in &audit.items {
-                if notice.status == "done" && !notice.message.starts_with("cloned ·") {
+                if notice.status == Status::Done && !notice.message.starts_with("cloned ·") {
                     let scope = notice.repo.as_ref().map_or_else(
                         || selected.name.clone(),
                         |repo| format!("{}/{repo}", selected.name),
@@ -714,9 +714,12 @@ impl Session<'_> {
         }
         cancel.check()?;
         let failed = failures
-            || summaries
-                .iter()
-                .any(|audit| audit.items.iter().any(|notice| notice.status == "problem"));
+            || summaries.iter().any(|audit| {
+                audit
+                    .items
+                    .iter()
+                    .any(|notice| notice.status == Status::Problem)
+            });
         let retry_stamp = if run.delivery.push_failed && !run.delivery.push_verified {
             run.delivery.retry_stamp.clone()
         } else {

@@ -11,7 +11,7 @@ use crate::{
     profile::ComputerProfile,
     project_destinations,
     style::Style,
-    workspace_checks::{self, Audit},
+    workspace_checks::{self, Audit, Status},
 };
 use actions::{CheckAction, CheckTargets};
 use arguments::Arguments;
@@ -106,7 +106,7 @@ fn check_memory_directory(audit: &mut Audit) {
     {
         audit.notice(
             None,
-            "warning",
+            Status::Warning,
             "Claude Code sets autoMemoryDirectory. Check /memory before relying on sync. Engramma manages only the default project memory directories.",
         );
     }
@@ -355,7 +355,7 @@ fn run_once(
             memory: Vec::new(),
         };
         for problem in problems {
-            item.notice(None, "problem", problem);
+            item.notice(None, Status::Problem, problem);
         }
         if show_details {
             crate::report::block(&item.name, "", &item.items, style, width, verbose, false);
@@ -470,7 +470,11 @@ fn archive_inspection(
         memory: Vec::new(),
     };
     if include_computer && let Some(revision) = git.probe(&["log", "-1", "--format=%h · %cs"])? {
-        audit.notice(None, "info", String::from_utf8_lossy(&revision).trim_end());
+        audit.notice(
+            None,
+            Status::Info,
+            String::from_utf8_lossy(&revision).trim_end(),
+        );
     }
     workspace_checks::report_lock(&mut audit, None, dir);
     let upstream = git.has_upstream()?;
@@ -488,7 +492,7 @@ fn archive_inspection(
             None => false,
         };
         if refresh.is_some() && !fetched {
-            audit.notice(None, "warning", "git fetch failed: the archive was not compared with its remote (check network and SSH key)");
+            audit.notice(None, Status::Warning, "git fetch failed: the archive was not compared with its remote (check network and SSH key)");
         } else {
             let behind = git.commit_count("HEAD..@{upstream}")?;
             let ahead = git.commit_count("@{upstream}..HEAD")?;
@@ -499,7 +503,7 @@ fn archive_inspection(
             };
             let suffix = if fetched { "" } else { " · last known state" };
             if behind > 0 && ahead > 0 {
-                audit.notice(None, "problem", format!("engramma: {} only on this computer and {behind} only {remote}; a rebase is needed{suffix}", plural(ahead, "commit")));
+                audit.notice(None, Status::Problem, format!("engramma: {} only on this computer and {behind} only {remote}; a rebase is needed{suffix}", plural(ahead, "commit")));
             } else if behind > 0 {
                 audit.sync_updates(
                     None,
@@ -509,7 +513,7 @@ fn archive_inspection(
             } else {
                 audit.notice(
                     None,
-                    "fine",
+                    Status::Fine,
                     format!("in line with the remote reference{suffix}"),
                 );
             }
@@ -521,7 +525,7 @@ fn archive_inspection(
             let pronoun = if changed == 1 { "it" } else { "them" };
             audit.notice(
                 None,
-                "local",
+                Status::Local,
                 format!(
                     "{} (other computers cannot see {pronoun})",
                     plural(changed, "uncommitted file")
@@ -570,7 +574,7 @@ fn archive_inspection(
             if ahead > 0 {
                 audit.notice(
                     None,
-                    "local",
+                    Status::Local,
                     format!("{} not pushed to the remote", plural(ahead, "commit")),
                 );
                 if let Some(list) = actions
@@ -631,7 +635,7 @@ fn unavailable(
         );
         crate::report::audit(&audit, style, &mut log, verbose);
     }
-    audit.notice(None, "problem", error.message);
+    audit.notice(None, Status::Problem, error.message);
     audit.suggest(
         "eng init creates a new archive; eng setup <address or directory> links an existing one",
     );

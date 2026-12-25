@@ -1,4 +1,5 @@
 use super::Inspection;
+use crate::workspace_checks::Status;
 use crate::{config, style::Style, workspace_checks::Audit};
 
 impl Inspection {
@@ -26,9 +27,13 @@ impl Inspection {
             let mut section = None;
             for item in notices {
                 let session = area == "claude code"
-                    && item.status == "info"
+                    && item.status == Status::Info
                     && item.message.contains("session");
-                let visible = expanded && matches!(item.status, "done" | "planned" | "warning");
+                let visible = expanded
+                    && matches!(
+                        item.status,
+                        Status::Done | Status::Planned | Status::Warning
+                    );
                 if !verbose && !session && !visible && !item.missing_upstream() {
                     continue;
                 }
@@ -90,7 +95,7 @@ impl Inspection {
         if !found {
             let choice = crate::workspace_checks::Notice::new(
                 None,
-                "info",
+                Status::Info,
                 "Choose with eng setup --agents claude,codex,copilot",
             );
             crate::report::block(

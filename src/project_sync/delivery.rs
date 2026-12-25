@@ -1,5 +1,6 @@
 //! Archive I/O and delivery diagnostics. The caller owns the archive lock.
 use super::{Session, SyncRun, log_operation};
+use crate::workspace_checks::Status;
 use crate::{
     Result, activity::Activity, archive, archive_sync, config, git::Repository, log::RunLog,
     memory_report::MemoryReport, picker::ScanBrowser, workspace_checks::Audit,
@@ -89,7 +90,7 @@ impl Session<'_> {
         } else if fetched && git.commit_count("HEAD..@{upstream}")? == 0 {
             archive_notes.push(crate::workspace_checks::Notice::new(
                 None,
-                "fine",
+                Status::Fine,
                 "in line with the remote reference",
             ));
         }
@@ -218,7 +219,7 @@ impl Session<'_> {
                 run.archive_findings
                     .push(crate::log::sanitize(&error.message));
             }
-            item.notice(None, "problem", error.message);
+            item.notice(None, Status::Problem, error.message);
             if args.json() || args.screen() {
                 crate::report::log_audit(&item, log);
             } else {
