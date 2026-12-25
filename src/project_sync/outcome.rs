@@ -1,0 +1,145 @@
+use super::SyncRun;
+use crate::{Result, log::RunLog};
+use std::path::Path;
+impl SyncRun {
+    pub(super) fn write_preview(
+        &self,
+        log: &RunLog,
+        directory: Option<&Path>,
+        waiting: bool,
+        failures: bool,
+    ) {
+        println!(
+            "{:#}",
+            serde_json::json!({
+                "format": "engramma.sync-preview",
+                "version": 1,
+                "ok": !failures,
+                "exit_status": u8::from(failures),
+                "applied": false,
+                "next_step": waiting.then_some("Nothing changed. Repeat with --yes to apply this plan."),
+                "reference_state": if self.references_refreshed { "refreshed" } else { "local" },
+                "archive_has_upstream": self.archive_has_upstream,
+                "workspace_path_override": directory,
+                "log_id": log.id(),
+                "workspaces": self.json_workspaces,
+            })
+        );
+    }
+    pub(super) fn record_outcome(&self, log: &mut RunLog, failed: bool, retry_stamp: Option<&str>) {
+        log.line(&format!(
+            "Run outcome · {}",
+            if !failed {
+                "Completed"
+            } else if self.changed.is_empty() {
+                "Failed"
+            } else {
+                "Partially completed"
+            }
+        ));
+        if self.archive_committed {
+            log.line("Run summary · Archive commit saved on this computer.");
+        }
+        if self.delivery.push_failed {
+            log.line("Run summary · Archive push failed.");
+        } else if self.delivery.push_verified {
+            log.line("Run summary · Archive push confirmed.");
+        }
+        if let Some(stamp) = retry_stamp {
+            log.record_retry(stamp);
+        }
+    }
+
+    pub(super) fn write_json(&self, outcome: &Result<()>, log: &RunLog) {
+        let push = if self.delivery.push_verified {
+            "confirmed"
+        } else if self.delivery.push_failed {
+            "failed"
+        } else if self.delivery.push_started {
+            "unconfirmed"
+        } else {
+            "not_started"
+        };
+        let error = outcome.as_ref().err();
+        let remaining = self
+            .repositories
+            .iter()
+            .filter(|repo| !self.completed.contains(*repo))
+            .collect::<Vec<_>>();
+        let processed = self
+            .repositories
+            .iter()
+            .filter(|repo| self.completed.contains(*repo))
+            .collect::<Vec<_>>();
+        println!(
+            "{:#}",
+            serde_json::json!({
+                "format": "engramma.sync",
+                "version": 1,
+                "ok": outcome.is_ok(),
+                "exit_status": error.map_or(0, |error| error.code),
+                "interrupted": error.is_some_and(|error| error.code == 130),
+                "error": error.filter(|error| !error.message.is_empty())
+                    .map(|error| crate::log::sanitize(&error.message)),
+                "log": log.path(),
+                "log_id": log.id(),
+                "workspaces": self.json_workspaces,
+                "processed_repositories": processed,
+                "remaining_repositories": remaining,
+                "changes": self.changed.iter().map(|line| crate::log::sanitize(line)).collect::<Vec<_>>(),
+                "archive": {
+                    "references_refreshed": self.references_refreshed,
+                    "updated": self.archive_updated,
+                    "commit_created": self.archive_committed,
+                    "changes_staged": self.delivery.staged,
+                    "has_upstream": self.archive_has_upstream,
+                    "push": push,
+                    "findings": self.archive_findings,
+                },
+            })
+        );
+    }
+
+    pub(super) fn interrupted(&self, log: &mut RunLog) {
+        let heading = "Sync interrupted. No further changes will be started.";
+        eprintln!("{heading}");
+        log.line(heading);
+        for (label, items) in [
+            (
+                "Changed",
+                self.changed.iter().map(String::as_str).collect::<Vec<_>>(),
+            ),
+            (
+                "Verify before retrying",
+                self.verify.iter().map(String::as_str).collect(),
+            ),
+            (
+                "Repository work remaining",
+                self.repositories
+                    .iter()
+                    .filter(|repo| !self.completed.contains(*repo))
+                    .map(String::as_str)
+                    .collect(),
+            ),
+        ] {
+            if !items.is_empty() {
+                eprintln!(" {label}");
+                log.line(label);
+                for item in items {
+                    eprintln!("   {item}");
+                    log.line(&format!("  {item}"));
+                }
+            }
+        }
+        let delivery = if self.delivery.push_confirmed {
+            "Archive push confirmed."
+        } else if self.delivery.push_started {
+            "Archive push outcome unknown. Check the remote before retrying."
+        } else {
+            "Archive push was not started."
+        };
+        eprintln!(" {delivery}");
+        log.line(delivery);
+        eprintln!(" Details: eng log");
+    }
+}
