@@ -729,7 +729,7 @@ pub(crate) fn inspect(
         let path = crate::style::shell_path(repo);
         for item in details {
             audit.notice(Some(name), Status::Local, item.message);
-            audit.suggest(format!("git -C {path} {}", item.git_command));
+            audit.suggest_command(format!("git -C {path} {}", item.git_command));
         }
         (
             Status::Warning,

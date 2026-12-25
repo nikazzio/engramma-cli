@@ -83,6 +83,8 @@ pub(crate) struct Notice {
     pub(crate) message: String,
     disclosure: Disclosure,
     pub(crate) suggestion: Option<String>,
+    /// The suggestion is one command that the user can copy and run as it is.
+    pub(crate) runnable: bool,
     /// Command from requires.txt. It can hold private details, so JSON and logs leave it out.
     pub(crate) by_hand: Option<String>,
     /// Workspace, or this computer, that lists the program.
@@ -111,9 +113,16 @@ impl Notice {
             message: message.into(),
             disclosure: Disclosure::Full,
             suggestion: None,
+            runnable: false,
             by_hand: None,
             program_of: None,
         }
+    }
+
+    /// Suggests one command that runs as it is.
+    pub(crate) fn suggest_command(&mut self, command: impl Into<String>) {
+        self.suggestion = Some(command.into());
+        self.runnable = true;
     }
 
     pub(crate) fn public_message(&self) -> Option<&str> {
@@ -246,6 +255,12 @@ impl Audit {
     pub(crate) fn suggest(&mut self, suggestion: impl Into<String>) {
         if let Some(item) = self.items.last_mut() {
             item.suggestion = Some(suggestion.into());
+        }
+    }
+
+    pub(crate) fn suggest_command(&mut self, command: impl Into<String>) {
+        if let Some(item) = self.items.last_mut() {
+            item.suggest_command(command);
         }
     }
 

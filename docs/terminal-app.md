@@ -148,7 +148,7 @@ Each finding explains the problem and how to solve it:
 - **Sync solves this.** The **Sync** command handles it: new commits to receive, a missing clone, link, note, Git exclusion or program that mise installs.
 - **It needs a decision.** For a checkout that points to another address, **Use registered address** corrects it after verifying that both addresses hold the same project.
 - **The same file has two versions.** **Choose version** shows the archive and the computer version side by side and keeps the one you pick. Both are backed up first. If either file changes while you compare them, reopen the comparison before choosing.
-- **It needs a change from you.** The details show the command or the file to edit. Press `y` to see the command alone and copy it.
+- **It needs a change from you.** The details show the command or the file to edit. When one command solves it, press `y` to see it alone and copy it. Enter goes back.
 - **Work that exists only here.** Uncommitted files and local branches stay as they are until you save or push them.
 
 **Check again** repeats the check. The app also repeats it after an action.

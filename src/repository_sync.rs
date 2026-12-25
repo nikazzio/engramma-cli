@@ -386,7 +386,7 @@ pub(crate) fn align(
             Status::Local,
             "files with uncommitted changes: update skipped",
         );
-        audit.suggest(format!(
+        audit.suggest_command(format!(
             "git -C {} status --short",
             crate::style::shell_path(path)
         ));
@@ -450,7 +450,7 @@ pub(crate) fn align(
                 ),
             );
             let path = crate::style::shell_path(path);
-            audit.suggest(format!("git -C {path} status"));
+            audit.suggest_command(format!("git -C {path} status"));
         }
         return Ok(None);
     }

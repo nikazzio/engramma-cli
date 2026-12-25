@@ -17,7 +17,7 @@ pub(crate) use findings::Finding;
 pub(crate) use layout::Pane;
 use layout::{Header, fit};
 pub(crate) use scan::{ScanBrowser, ScanProgress, phase};
-pub(crate) use terminal::{AppSession, in_app, scope};
+pub(crate) use terminal::{AppSession, copy, in_app, scope};
 use terminal::{Key, Terminal, draw, wait_for_key};
 
 pub(crate) type TextStyle = fn(&Style, &str) -> String;

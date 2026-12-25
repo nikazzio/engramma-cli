@@ -1,4 +1,4 @@
-use crate::{Error, Result};
+use crate::{Error, Result, style::Style};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
@@ -342,6 +342,29 @@ impl Drop for Scope {
     fn drop(&mut self) {
         self.swap();
     }
+}
+
+/// Prints a command below the shell history. The terminal wraps a long line by
+/// itself, so copying it gives the whole command back.
+pub(crate) fn copy(command: &str, style: &Style) -> Result<()> {
+    let mut terminal = Terminal::open(true)?;
+    write!(
+        terminal.file,
+        "{}\r\n {}\r\n\r\n{}\r\n\r\n {}\r\n",
+        std::str::from_utf8(LEAVE).unwrap_or_default(),
+        style.title("Copy the command"),
+        style.command(command),
+        style.dim("Enter goes back"),
+    )?;
+    let outcome = loop {
+        match terminal.key() {
+            Ok(Key::Enter | Key::Cancel | Key::Left) => break Ok(()),
+            Ok(_) => {}
+            Err(error) => break Err(error),
+        }
+    };
+    terminal.file.write_all(ENTER)?;
+    outcome
 }
 
 pub(crate) struct AppSession(File);

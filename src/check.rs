@@ -37,11 +37,7 @@ pub(crate) fn app_report(
                 )
                 .map(|_| ())?,
                 CheckAction::Again => {}
-                CheckAction::Command(command) => crate::picker::plan::acknowledge(
-                    "Copy the command",
-                    vec![(Style::command, command)],
-                    style,
-                )?,
+                CheckAction::Command(command) => crate::picker::copy(&command, style)?,
                 CheckAction::Conflicts(target) => {
                     crate::conflicts::app(&archive, &target, config, style)?
                 }

@@ -22,7 +22,7 @@ pub(crate) fn mise(audit: &mut Audit) -> Option<Mise> {
             Status::Problem,
             "mise not installed: it is needed for the programs and versions of each workspace",
         );
-        audit.suggest(MISE_INSTALL);
+        audit.suggest_command(MISE_INSTALL);
     }
     mise
 }

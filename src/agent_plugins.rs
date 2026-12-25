@@ -389,11 +389,11 @@ pub(crate) fn codex(
             }
             audit.notice(None, Status::Problem, missing);
             if !command.is_empty() {
-                audit.suggest(if note.is_empty() {
-                    command.into()
+                if note.is_empty() {
+                    audit.suggest_command(command);
                 } else {
-                    format!("{command} · {note}")
-                });
+                    audit.suggest(format!("{command} · {note}"));
+                }
             }
         } else {
             audit.notice(None, Status::Problem, format!("global/codex/plugins.txt: invalid line \"{kind} {name}\" (types: plugin, skill, path)"));

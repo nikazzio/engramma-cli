@@ -95,7 +95,7 @@ impl<'a> CheckCommands<'a> {
         let by_hand = item
             .by_hand
             .as_ref()
-            .or(item.suggestion.as_ref().filter(|_| item.fix.is_none()));
+            .or(item.suggestion.as_ref().filter(|_| item.runnable));
         if let Some(command) = by_hand {
             buttons.push(Button::new("y", "Show command to copy", self.actions.len()));
             self.actions.push(CheckAction::Command(command.clone()));
@@ -194,5 +194,44 @@ mod tests {
             );
             assert!(matches!(action(2), CheckAction::Again));
         }
+    }
+
+    #[test]
+    fn only_a_command_that_runs_as_it_is_can_be_copied() {
+        let labels = |scope, suggest: fn(&mut Audit)| {
+            let mut audit = Audit {
+                scope,
+                mode: Mode::Check,
+                name: "studio".into(),
+                directory: Default::default(),
+                items: Vec::new(),
+                repos: Vec::new(),
+                memory: Vec::new(),
+            };
+            audit.notice(None, Status::Problem, "finding");
+            suggest(&mut audit);
+            CheckCommands::new(CheckTargets {
+                include_computer: true,
+                ..Default::default()
+            })
+            .buttons(&audit, &audit.items[0], Status::Problem)
+            .into_iter()
+            .map(|button| button.label)
+            .collect::<Vec<_>>()
+        };
+        let sentence: fn(&mut Audit) = |audit| audit.suggest("eng save demo · eng save other");
+        assert_eq!(
+            labels(AuditScope::Archive, sentence),
+            ["Review archive", "Check again"]
+        );
+        assert_eq!(
+            labels(AuditScope::Workspace, sentence),
+            ["Sync studio", "Check again"]
+        );
+        assert_eq!(
+            labels(AuditScope::Programs, |audit| audit
+                .suggest_command("mise trust list.toml")),
+            ["Show command to copy", "Check again"]
+        );
     }
 }

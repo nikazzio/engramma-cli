@@ -555,7 +555,7 @@ fn code_graph(
                 } else {
                     crate::style::shell_path(&executable)
                 };
-                audit.suggest(format!(
+                audit.suggest_command(format!(
                     "{program} mcp add{scope} code-review-graph -- {executable} serve --auto-watch"
                 ));
             }

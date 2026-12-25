@@ -175,7 +175,7 @@ pub(super) fn command_links(
                 config::short(place)
             ),
         );
-        audit.suggest(
+        audit.suggest_command(
             elsewhere
                 .iter()
                 .map(|(link, _, target)| {
