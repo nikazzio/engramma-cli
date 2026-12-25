@@ -95,7 +95,7 @@ pub(super) fn registration(
             return Ok(None);
         };
         match audit.mode {
-            Mode::Check => audit.notice(None, Status::Problem, "Codex code-review-graph can depend on project mise trust; run eng setup to register the direct executable"),
+            Mode::Check => audit.sync_solves(None, "Codex code-review-graph can depend on project mise trust: the direct executable is not registered"),
             Mode::Dry => audit.notice(None, Status::Planned, "Would register the direct code-review-graph executable in Codex"),
             Mode::Apply => {
                 let Some(command) = resolved.to_str() else {

@@ -73,7 +73,7 @@ Supported placeholders are `${HOME}`, `${CLAUDE_HOME}`, `${CODEX_HOME}`, `${COPI
 
 To move a linked file on every computer, change its destination in `links.txt` and commit. `eng sync shared` creates the new link and removes the old one. It removes only a link that still points to that file of the archive.
 
-To stop sharing a linked file, delete it from `shared/` and its entry from `links.txt`, then commit. On every computer that had it linked, the session start hook, `eng setup` and `eng sync` (also of a single workspace) replace the link with an independent copy of its last version, so the computer keeps working as before. After a plain `git pull`, `eng check` reports the link that points to nothing and `eng setup` keeps the copy.
+To stop sharing a linked file, delete it from `shared/` and its entry from `links.txt`, then commit. On every computer that had it linked, the session start hook, `eng setup` and `eng sync` (also of a single workspace) replace the link with an independent copy of its last version, so the computer keeps working as before. After a plain `git pull`, `eng check` reports the link that points to nothing and `eng sync shared` keeps the copy.
 
 ## Skills
 

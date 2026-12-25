@@ -309,6 +309,7 @@ remove_global_profile_on_other_computer() {
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"shell/profile: removed from engramma, ~/.profile-test points to nothing"* ]]
+	[ "$(solution "shell/profile: removed from engramma")" = "sync eng sync shared" ]
 	[ -L "$HOME/.profile-test" ]
 
 	run "$SYNC" setup --dry-run
@@ -350,6 +351,7 @@ remove_global_profile_on_other_computer() {
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"shell/profile: deleted in engramma but not committed, ~/.profile-test points to nothing"* ]]
+	[ "$(solution "deleted in engramma but not committed")" = "None None" ]
 
 	ENGRAMMA_SESSION_START=update run "$SYNC" session-start
 	[[ "$output" == *"shell/profile is deleted in engramma but not committed"* ]]
@@ -365,6 +367,8 @@ remove_global_profile_on_other_computer() {
 	run "$SYNC" check
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"points to $TEST_ROOT/deleted-clone/bin/eng, which no longer exists"* ]]
+	[ "$(solution "deleted-clone/bin/eng, which no longer exists")" = "sync eng sync shared" ]
+	[ "$(solution "deleted-clone/completions/_eng, which no longer exists")" = "sync eng sync shared" ]
 
 	run "$SYNC" setup --yes
 	[[ "$output" == *"no longer exists, now points to $SYNC"* ]]

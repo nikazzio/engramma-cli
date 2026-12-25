@@ -42,7 +42,7 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 | The default branch is wrong | Add the correct branch as the third field in `repos.txt`. |
 | A hostname is missing | Add the suggested entry to the hosts file. On WSL, this can be the Windows hosts file. |
 | mise is missing or inactive | Install and activate [mise](tools.md#set-up-mise) in your shell. |
-| A plugin or marketplace is missing | Check the declaration and run `eng setup` for the selected agent. |
+| A plugin or marketplace is missing | Check the declaration and run `eng sync shared`. |
 | A shared skill is unversioned | Move it into the archive or list it in `skills-ignore.txt`. |
 
 ### Node checks

@@ -16,7 +16,7 @@ pub(crate) fn show(name: &str) -> Result<()> {
     );
     if command == Command::Sync {
         println!(
-            "\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync shared."
+            "\nWithout a name, it syncs the workspaces present. For the shared settings of this computer use eng sync shared."
         );
         println!(
             "For structured workspace output, add --json to sync --dry-run. To apply it, use sync --json --yes."

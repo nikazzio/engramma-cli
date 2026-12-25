@@ -99,13 +99,13 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
     }
     if !conflicts.is_empty() {
         println!(
-            "engramma: settings changed both here and in engramma ({}): the user must run eng setup in a terminal to choose.",
+            "engramma: settings changed both here and in engramma ({}): the user must run eng sync shared in a terminal to choose.",
             conflicts.join(",")
         );
     }
     if !failed.is_empty() {
         println!(
-            "engramma: settings merge failed ({}). Retry with eng setup.",
+            "engramma: settings merge failed ({}). Retry with eng sync shared.",
             failed.join(",")
         );
     }

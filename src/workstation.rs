@@ -960,7 +960,7 @@ fn execute(
         .flat_map(|audit| &audit.items)
         .any(|item| item.status == Status::Problem);
     if failed && linked {
-        eprintln!("archive linked, configuration to complete. Try again with: eng setup");
+        eprintln!("archive linked, configuration to complete. Try again with: eng sync shared");
     }
     crate::report::summary_details(&audits, style, verbose, width, &mut log);
     crate::report::summary_outcome(
@@ -1158,7 +1158,7 @@ pub(crate) fn inspect(
                     None,
                     Status::Problem,
                     format!(
-                        "{source}: settings merge failed ({}). Try again with eng setup",
+                        "{source}: settings merge failed ({}). Solve the cause, then run eng sync shared",
                         error.message
                     ),
                 );
@@ -1166,71 +1166,55 @@ pub(crate) fn inspect(
             Ok(events) => {
                 for event in events {
                     if event.path.is_empty() && event.detail.starts_with("symlink → copy") {
-                        audit.notice(
-                            None,
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            if mode == Mode::Check {
-                            format!("{source} is still a symlink: Claude Code rewrites it and breaks it (eng setup switches to the 3-way merge)")
-                        } else { format!("{source}: {}", event.detail) },
-                        );
+                        match mode {
+                            Mode::Check => audit.sync_solves(
+                                None,
+                                format!("{source} is still a symlink: Claude Code rewrites it and breaks it"),
+                            ),
+                            Mode::Dry => audit.notice(
+                                None,
+                                Status::Planned,
+                                format!("{source}: {}", event.detail),
+                            ),
+                            Mode::Apply => audit.notice(
+                                None,
+                                Status::Done,
+                                format!("{source}: {}", event.detail),
+                            ),
+                        }
                         continue;
                     }
                     merge_ok &=
                         !matches!(event.kind, Kind::Conflict | Kind::Invalid | Kind::Blocked);
-                    let (status, message) = match event.kind {
-                        Kind::Applied => (
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            format!(
-                                "{source} {} ← engramma{}",
-                                event.path,
-                                if mode == Mode::Apply {
-                                    ""
-                                } else {
-                                    ", to apply"
-                                }
-                            ),
-                        ),
-                        Kind::Adopted => (
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            format!(
-                                "{source} {} → engramma{}",
-                                event.path,
-                                if mode == Mode::Apply {
-                                    ""
-                                } else {
-                                    ", to adopt"
-                                }
-                            ),
-                        ),
-                        Kind::Conflict => (
-                            Status::Problem,
-                            format!("{source} {}: conflict, changed on both sides", event.path),
-                        ),
+                    let (change, pending) = match event.kind {
+                        Kind::Applied => ("← engramma", "to apply"),
+                        Kind::Adopted => ("→ engramma", "to adopt"),
+                        Kind::Conflict => {
+                            audit.notice(
+                                None,
+                                Status::Problem,
+                                format!("{source} {}: conflict, changed on both sides", event.path),
+                            );
+                            // A sync asks only in a terminal, so it does not solve this alone.
+                            audit.suggest(format!("eng sync shared in an interactive terminal: choose a version for each conflict in {source}"));
+                            continue;
+                        }
                         Kind::Invalid | Kind::Blocked => {
-                            (Status::Problem, format!("{source}: {}", event.detail))
+                            audit.notice(
+                                None,
+                                Status::Problem,
+                                format!("{source}: {}", event.detail),
+                            );
+                            continue;
                         }
                     };
-                    audit.notice(None, status, message);
-                    if event.kind == Kind::Conflict {
-                        audit.suggest(format!("eng setup in an interactive terminal: resolve the conflicts in {source}"));
+                    let message = format!("{source} {} {change}", event.path);
+                    match mode {
+                        Mode::Check => audit.sync_solves(None, format!("{message}, {pending}")),
+                        Mode::Dry => {
+                            audit.notice(None, Status::Planned, format!("{message}, {pending}"));
+                        }
+                        Mode::Apply => audit.notice(None, Status::Done, message),
                     }
                 }
             }
