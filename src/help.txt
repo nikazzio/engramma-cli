@@ -4,7 +4,7 @@ and links them to your projects, on every computer.
 Usage: eng [--data-dir <archive>] [command] [workspace | shared] [options]
 
 Run eng for a quick local check. Run eng app to open the dashboard or current workspace.
-Use eng app sync|check|log|settings|context|search|note|help to open a screen directly.
+Use eng app sync|check|log|settings|context|search|note|update|help to open a screen directly.
 
 Daily commands
   check [ws | shared | tools]

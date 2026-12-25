@@ -1,4 +1,6 @@
 mod dashboard;
+mod update;
+mod workspace;
 use crate::{Error, Result, config::Config, picker, style::Style};
 
 // The menu and direct shortcuts share the same actions and navigation.
@@ -6,8 +8,16 @@ const TOOLS: &[(&str, &str)] = &[
     ("Logs", "log"),
     ("Settings", "settings"),
     ("Search & notes", "context"),
+    ("Update Engramma", "update"),
     ("Help", "help"),
 ];
+
+/// What follows a section.
+enum Next {
+    Continue,
+    /// The program was replaced: this process still runs the previous one.
+    Close,
+}
 
 pub(crate) fn run(args: &[&str], explicit: Option<&str>, color: Option<&str>) -> Result<()> {
     let mut session = picker::AppSession::open(explicit)?;
@@ -16,8 +26,8 @@ pub(crate) fn run(args: &[&str], explicit: Option<&str>, color: Option<&str>) ->
         // Sync and Check start from the same tree, which lists every target.
         ["sync" | "check"] => dashboard::home(&mut session, explicit, color, true),
         [section] => {
-            open(&mut session, section, explicit, color)?;
-            if session.returned_left() {
+            let next = open(&mut session, section, explicit, color)?;
+            if matches!(next, Next::Continue) && session.returned_left() {
                 dashboard::home(&mut session, explicit, color, false)?;
             }
             Ok(())
@@ -31,7 +41,7 @@ fn open(
     section: &str,
     explicit: Option<&str>,
     color: Option<&str>,
-) -> Result<()> {
+) -> Result<Next> {
     let config = Config::load()?;
     let style = Style::new(&config, false, color);
     let label = match section {
@@ -43,6 +53,9 @@ fn open(
             .ok_or_else(|| Error::usage("app", format!("Unknown app section: {name}")))?,
     };
     session.section(label);
+    if section == "update" {
+        return update::run(label, explicit, &style);
+    }
     match section {
         "log" => crate::log::browse(false, false, explicit, &config, &style),
         "settings" => Config::app(explicit, color),
@@ -63,6 +76,7 @@ fn open(
         "help" => crate::help::app(&style),
         _ => unreachable!(),
     }
+    .map(|()| Next::Continue)
 }
 
 fn report(title: &str, text: &str, tone: picker::TextStyle, style: &Style) -> Result<()> {

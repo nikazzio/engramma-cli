@@ -44,7 +44,7 @@ pub(crate) fn apply(
     current: &Path,
     next: &Path,
     staging: &Path,
-) -> Result<()> {
+) -> Result<PathBuf> {
     let git = Repository::new(root);
     clean(&git, root)?;
     let origin = output(&git, &["remote", "get-url", "origin"])?;
@@ -76,7 +76,7 @@ pub(crate) fn apply(
     let source = staging.join("source");
     fs::create_dir(&source)?;
     release_package::unpack(version, false, &source)?;
-    git.run(&[
+    git.read(&[
         "fetch",
         "--no-tags",
         "origin",
@@ -112,8 +112,7 @@ pub(crate) fn apply(
     )?;
     renameat_with(CWD, pending.path(), CWD, &path, RenameFlags::NOREPLACE)
         .map_err(io::Error::from)?;
-    finish(root, binary, &path)?;
-    Ok(())
+    finish(root, binary, &path).map(|(_, previous)| previous)
 }
 
 fn compare_source(
@@ -155,24 +154,21 @@ fn compare_source(
     Ok(())
 }
 
-pub(crate) fn resume(root: &Path, binary: &Path, style: &crate::style::Style) -> Result<bool> {
-    let path = journal(root)?;
-    if path
-        .symlink_metadata()
-        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-    {
-        return Ok(false);
+/// An earlier update stopped while it was switching to the new release.
+pub(crate) fn interrupted(root: &Path) -> Result<bool> {
+    match journal(root)?.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
     }
-    let version = finish(root, binary, &path)?;
-    crate::report::command_title("update", &version, style);
-    println!(
-        " {} Updated Engramma to {version}",
-        style.ok(style.done_icon())
-    );
-    Ok(true)
 }
 
-fn finish(root: &Path, binary: &Path, path: &Path) -> Result<String> {
+/// Returns the version now installed and where the previous executable is.
+pub(crate) fn resume(root: &Path, binary: &Path) -> Result<(String, PathBuf)> {
+    finish(root, binary, &journal(root)?)
+}
+
+fn finish(root: &Path, binary: &Path, path: &Path) -> Result<(String, PathBuf)> {
     if path.is_symlink() || !path.is_dir() || path.join("state").is_symlink() {
         return Err(Error::fail("Cannot read the interrupted update"));
     }
@@ -210,7 +206,7 @@ fn finish(root: &Path, binary: &Path, path: &Path) -> Result<String> {
         ));
     }
     if head != *commit {
-        git.run(&["merge", "--ff-only", "--no-overwrite-ignore", commit])?;
+        git.read(&["merge", "--ff-only", "--no-overwrite-ignore", commit])?;
     }
     if current != *target {
         if digest(&File::open(binary)?)? != *old {
@@ -227,9 +223,5 @@ fn finish(root: &Path, binary: &Path, path: &Path) -> Result<String> {
     let previous = backup.path().join("executable");
     renameat_with(CWD, path, CWD, &previous, RenameFlags::NOREPLACE).map_err(io::Error::from)?;
     let backup = backup.keep();
-    println!(
-        "Previous executable kept in {}",
-        backup.join("executable/eng").display()
-    );
-    Ok((*version).to_owned())
+    Ok(((*version).to_owned(), backup.join("executable/eng")))
 }

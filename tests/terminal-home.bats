@@ -21,7 +21,7 @@ teardown() {
 @test "short app menu reports the displayed range before and after scrolling" {
 	run_in_terminal 55 '\033[F\033\033' 'stty rows 11; timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"of 8"*"> Archive"*"-8 of 8"*"> Help"* ]]
+	[[ "$output" == *"of 9"*"> Archive"*"-9 of 9"*"> Help"* ]]
 }
 
 @test "bare eng and direct commands stay in the shell on a color terminal" {
@@ -418,4 +418,80 @@ run_sync_keys() {
 	[[ "$output" == *"Enlarge the terminal"* ]]
 	run "$SYNC" config get theme
 	[ "$output" = auto ]
+}
+
+@test "a new workspace explains a wrong name, keeps the draft and writes only after confirmation" {
+	local before
+	before="$(ls -A "$ENGRAMMA_DIR/workspaces")"
+	run_sync_keys 110 'nDemo\n\025sync\n\025demo\n\025studio\n../out\n\025clients/studio\n\n\033[D\033[D\033\033' 34
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"lowercase letters, digits"*"'sync' is a name reserved"*"workspace demo already exists"* ]]
+	[[ "$output" == *"Enter keeps ~/workspace/studio"*"The directory must be relative to ~/workspace"* ]]
+	[[ "$output" == *"~/workspace/clients/studio"*">[ Cancel"*"> clients/studio"*"> studio"*"Quit Engramma?"* ]]
+	[[ "$output" != *"Workspace added"* ]]
+	[ "$(ls -A "$ENGRAMMA_DIR/workspaces")" = "$before" ]
+}
+
+@test "adding a repository explains a repeated one and Esc leaves the list as it was" {
+	cp "$NOTES/repos.txt" "$TEST_ROOT/before"
+	run_sync_keys 110 '\033[B\033[B+https://example.test/alpha.git\n\025https://example.test/gamma.git\n-x\n\025\n\n\033[D\033[D\033\033' 34
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"alpha is already in"*"Invalid branch name"*"demo / gamma"*">[ Cancel"*"> demo"* ]]
+	cmp "$TEST_ROOT/before" "$NOTES/repos.txt"
+}
+
+@test "a workspace and its first repository are added in a narrow window without color" {
+	run_sync_keys 55 'nstudio\n\n\033[C\n+https://example.test/team/gamma.git\n\n\033[C\n\033\033' 12
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Enter keeps ~/workspace/studio"*">[ Create workspace"*"Workspace added. Next step: Add repository (+)"* ]]
+	[[ "$output" == *"https://example.test/team/gamma.git"*">[ Add repository"*"Repository added. Next step: Sync (s)"* ]]
+	[[ "$output" != *$'\e[38;'* && "$output" != *"Enlarge the terminal"* ]]
+	[ "$(tail -n 1 "$ENGRAMMA_DIR/workspaces/studio/repos.txt")" = "gamma https://example.test/team/gamma.git" ]
+}
+
+@test "the app contacts the release server only from Update Engramma" {
+	fake_releases
+	mkdir -p "$HOME/.local/bin"
+	printf '#!/bin/sh\ntouch "%s/contacted"\nexit 7\n' "$TEST_ROOT" >"$HOME/.local/bin/curl"
+	chmod +x "$HOME/.local/bin/curl"
+	SYNC="$PROGRAM/bin/eng"
+	run_in_terminal 110 '\033[F\033[A\033[A\033[Br\033\033' 'timeout 6 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"> Update Engramma"* ]]
+	[ ! -e "$TEST_ROOT/contacted" ]
+	run_in_terminal 110 '/Update\n\n\033\033\033' 'timeout 6 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Cannot download releases.json"*"$INSTALLED_VERSION stays installed"* ]]
+	[ -e "$TEST_ROOT/contacted" ]
+}
+
+@test "update asks before installing and does nothing when current" {
+	fake_releases
+	SYNC="$PROGRAM/bin/eng"
+	run_in_terminal 55 '/Update\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Installed"*"$INSTALLED_VERSION"*"Latest"*"$PUBLISHED_VERSION"*">[ Cancel"*"Quit Engramma?"* ]]
+	[[ "$output" != *"Enlarge the terminal"* ]]
+	[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
+	echo "$PUBLISHED_VERSION" >"$PROGRAM/VERSION"
+	run_in_terminal 55 '/Update\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Engramma is up to date"*"Quit Engramma?"* && "$output" != *"[ Install"* ]]
+}
+
+@test "a failed update shows its reason, keeps the program and returns to the dashboard" {
+	fake_releases
+	SYNC="$PROGRAM/bin/eng"
+	local package
+	package="$(echo "$TEST_ROOT/releases/v$PUBLISHED_VERSION"/*.tar.gz)"
+	echo damaged >>"$package"
+	run_in_terminal 55 '/Update\n\033[C\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Release checksum mismatch"*"$INSTALLED_VERSION stays installed"*"Quit Engramma?"* ]]
+	rm "$package"
+	run_in_terminal 110 '\033[C\n\n' 'timeout 8 "$SYNC" --color never app update'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Cannot download engramma-$PUBLISHED_VERSION"*"$INSTALLED_VERSION stays installed"* ]]
+	[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
+	"$PROGRAM/bin/eng" --version
 }
