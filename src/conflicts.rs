@@ -27,6 +27,15 @@ pub(crate) struct Conflict {
     computer: PathBuf,
 }
 
+impl Conflict {
+    fn snapshots(&self) -> Result<[Snapshot; 2]> {
+        Ok([
+            Snapshot::read(&self.archive)?,
+            Snapshot::read(&self.computer)?,
+        ])
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Keep {
     Archive,
@@ -115,7 +124,7 @@ pub(crate) fn run(
                     "{file} has no conflict in {target}. Run eng conflicts {target} to list them"
                 ))
             })?;
-        let backup = keep_version(conflict, side)?;
+        let backup = keep_version(conflict, side, conflict.snapshots()?)?;
         println!(
             " {} Kept the version {}. Both originals are in {}",
             style.ok(style.ok_icon()),
@@ -144,6 +153,7 @@ pub(crate) fn run(
                 .read(true)
                 .write(true)
                 .open("/dev/tty")?;
+            let reviewed = conflict.snapshots()?;
             show_diff(&mut tty, &conflict.archive, &conflict.computer, style)?;
             write!(
                 tty,
@@ -158,7 +168,7 @@ pub(crate) fn run(
                 "c" => Keep::Computer,
                 _ => continue,
             };
-            match keep_version(conflict, side) {
+            match keep_version(conflict, side, reviewed) {
                 Ok(backup) => {
                     left -= 1;
                     println!(
@@ -227,7 +237,19 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
                 ]
             }
         };
-        let load = |index: usize| difference(&conflicts[index]);
+        // The picker caches the current diff. Retain the same pair until confirmation.
+        let reviewed = std::cell::Cell::new(None);
+        let load = |index: usize| {
+            let conflict = &conflicts[index];
+            reviewed.set(None);
+            match conflict.snapshots() {
+                Ok(pair) => {
+                    reviewed.set(Some(pair));
+                    difference(conflict)
+                }
+                Err(error) => vec![Diff::Note(error.message)],
+            }
+        };
         let view = Review {
             title: "Conflicts",
             hint: "The same file has two versions. Compare them and choose one.",
@@ -241,6 +263,9 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
         let Some((side, index)) = changes::review(&view, &mut position, notice.take(), style)?
         else {
             return Ok(());
+        };
+        let Some(pair) = reviewed.take() else {
+            return Err(Error::fail("Cannot read both versions. Nothing replaced."));
         };
         let conflict = &conflicts[index];
         let effects = [Pane {
@@ -258,7 +283,7 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
         if !picker::plan::confirm("Choose version", &effects, &label, style)? {
             continue;
         }
-        let outcome = archive::lock(dir).and_then(|_guard| keep_version(conflict, side));
+        let outcome = archive::lock(dir).and_then(|_guard| keep_version(conflict, side, pair));
         let line: Line = match outcome {
             Ok(backup) => (
                 Style::ok,
@@ -300,7 +325,7 @@ fn difference(conflict: &Conflict) -> Vec<Diff> {
 }
 
 /// Saves both versions, then replaces the other one. Returns the backup folder.
-fn keep_version(conflict: &Conflict, side: Keep) -> Result<PathBuf> {
+fn keep_version(conflict: &Conflict, side: Keep, originals: [Snapshot; 2]) -> Result<PathBuf> {
     let changed =
         || Error::fail("The files changed meanwhile. Nothing replaced. Compare them again.");
     if !crate::checkout::personal_destination(&conflict.computer)? {
@@ -309,7 +334,9 @@ fn keep_version(conflict: &Conflict, side: Keep) -> Result<PathBuf> {
         ));
     }
     let paths = [&conflict.archive, &conflict.computer];
-    let originals = [Snapshot::read(paths[0])?, Snapshot::read(paths[1])?];
+    if conflict.snapshots()? != originals {
+        return Err(changed());
+    }
     let root = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/backup");
     fs::create_dir_all(&root)?;
     let folder = tempfile::Builder::new()
@@ -405,4 +432,26 @@ fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path, style: &Style) ->
         writeln!(tty, "{styled}")?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflicts_reject_edits_made_during_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let conflict = Conflict {
+            archive: dir.path().join("archive"),
+            computer: dir.path().join("computer"),
+        };
+        fs::write(&conflict.archive, "remote").unwrap();
+        fs::write(&conflict.computer, "local").unwrap();
+        let reviewed = conflict.snapshots().unwrap();
+        fs::write(&conflict.computer, "new edit").unwrap();
+        let error = keep_version(&conflict, Keep::Archive, reviewed).unwrap_err();
+        assert!(error.message.contains("changed meanwhile"));
+        assert_eq!(fs::read_to_string(conflict.computer).unwrap(), "new edit");
+        assert_eq!(fs::read_to_string(conflict.archive).unwrap(), "remote");
+    }
 }
