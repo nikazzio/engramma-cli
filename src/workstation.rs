@@ -783,7 +783,11 @@ fn execute(
             collected,
         );
     }
-    let changes = save_preferences(&archive, &profile, args, config, style)?;
+    let changes = save_preferences(&archive, &profile, args, config, style);
+    if changes.is_err() {
+        interrupted(cancel.as_ref(), command, &mut log)?;
+    }
+    let changes = changes?;
     crate::removed_links::report(&archive, !args.dry, false)?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     crate::report::header(

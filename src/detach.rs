@@ -1,6 +1,7 @@
 mod uninstall;
 use crate::{
     Error, Result, archive, archive_config,
+    cancellation::Cancellation,
     config::{self, Config, Workspace},
     destination,
     git::Repository,
@@ -47,6 +48,9 @@ impl Detacher<'_> {
         expected: Option<&Path>,
         repo: Option<&Path>,
     ) -> Result<()> {
+        if self.audit.stopped() {
+            return Ok(());
+        }
         let Ok(target) = fs::read_link(local) else {
             return Ok(());
         };
@@ -137,6 +141,9 @@ impl Detacher<'_> {
     }
 
     fn note(&mut self, repo: &Path, notes: &Path, name: &str) -> Result<()> {
+        if self.audit.stopped() {
+            return Ok(());
+        }
         let note = notes.join("repo-notes").join(format!("{name}.md"));
         let file = repo.join("CLAUDE.local.md");
         let Ok(copy) = storage::Snapshot::read(&file) else {
@@ -241,6 +248,9 @@ impl Detacher<'_> {
             }
             for item in &mut self.audit.items[repo_start..] {
                 item.repo = Some(repo.folder.clone());
+            }
+            if self.audit.stopped() {
+                continue;
             }
             let changes = &self.audit.items[repo_start..];
             let status = if changes.iter().any(|item| item.status == Status::Problem) {
@@ -490,6 +500,11 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
         ));
     }
     let archive = archive::select(explicit)?;
+    let cancel = if dry {
+        None
+    } else {
+        Some(Cancellation::new()?)
+    };
     let _guard = if dry {
         None
     } else {
@@ -574,6 +589,9 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
                 vec![name.into()]
             };
             for name in names {
+                if tool.audit.stopped() {
+                    break;
+                }
                 if !archive::valid_workspace(&name)
                     || !archive.join("workspaces").join(&name).is_dir()
                 {
@@ -626,7 +644,11 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
                 !items.is_empty(),
             );
             let start = tool.audit.items.len();
-            if !other && !has_problems(&tool.audit) && !audits.iter().any(has_problems) {
+            if !other
+                && !tool.audit.stopped()
+                && !has_problems(&tool.audit)
+                && !audits.iter().any(has_problems)
+            {
                 if !dry {
                     session::detach(style)?;
                 } else if session::configured() {
@@ -689,7 +711,8 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
     if !tool.audit.items.is_empty() {
         audits.push(tool.audit);
     }
-    let failed = audits.iter().any(has_problems);
+    let interruption = cancel.and_then(|cancel| cancel.check().err());
+    let failed = interruption.is_some() || audits.iter().any(has_problems);
     for audit in &audits {
         crate::report::log_audit(audit, &mut log);
     }
@@ -704,6 +727,13 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
         verbose,
         width,
     );
+    if let Some(error) = interruption {
+        const INTERRUPTED: &str = "Detach interrupted. No further changes will be started.";
+        eprintln!("{INTERRUPTED}");
+        log.line(INTERRUPTED);
+        log.line(&format!("Engramma · detach · result {}", error.code));
+        return Err(error);
+    }
     if failed { Err(Error::fail("")) } else { Ok(()) }
 }
 
@@ -921,12 +951,7 @@ pub(crate) fn profile_transition(
         change.previous_memories()?;
     }
     let mut quiet_log = RunLog::disabled();
-    if change
-        .audit
-        .items
-        .iter()
-        .any(|item| item.status == Status::Problem)
-    {
+    if change.audit.stopped() || has_problems(&change.audit) {
         crate::report::audit(&change.audit, style, &mut quiet_log, false);
         return Err(Error::fail("cannot save the agent selection"));
     }

@@ -176,3 +176,89 @@ no_staging() {
 	[ ! -e "$SELECTION" ]
 	[ -z "$(find "$records" -type f)" ]
 }
+
+# A program first on PATH that waits before its work when its arguments contain the text.
+pause_program() {
+	local real
+	real="$(command -v "$1")"
+	rm -f "$TEST_ROOT/paused"
+	mkdir -p "$TEST_ROOT/failing"
+	printf '#!/bin/bash\nif [[ "$*" == *"%s"* ]]; then touch "%s/paused"; sleep 5; fi\nexec %s "$@"\n' "$2" "$TEST_ROOT" "$real" >"$TEST_ROOT/failing/$1"
+	chmod +x "$TEST_ROOT/failing/$1"
+	export PATH="$TEST_ROOT/failing:$PATH"
+}
+
+@test "Ctrl+C during a detach stops at the current file and the retry completes it" {
+	pause_program cp "$NOTES/docs"
+	type_in_terminal '"$SYNC" detach all --plain' "$(shown '[y/N]')" 'y\n' '[ -e "$TEST_ROOT/paused" ]' '\003'
+	[ "$status" -eq 130 ]
+	[[ "$output" == *"Detach interrupted. No further changes will be started."* ]]
+	# Only the plan lists the repositories: none was reached.
+	[ "$(grep -c 'alpha  .* [~o]' "$TEST_ROOT/frame")" -eq 1 ]
+	# The shared files come first. The notes and what follows them were not started.
+	[ ! -L "$SKILLS/first" ]
+	[ "$(readlink "$WORKSPACE/docs")" = "$NOTES/docs" ]
+	[ -L "$MEMORY" ]
+	[ "$(cat "$WORKSPACE/alpha/CLAUDE.local.md")" = "@$NOTES/repo-notes/alpha.md" ]
+	still_installed
+	no_staging
+	run "$SYNC" log --plain
+	[[ "$output" == *"Detach interrupted."* ]]
+
+	repair_programs
+	run "$SYNC" detach all --yes
+	[ "$status" -eq 0 ]
+	fully_detached
+	[ ! -e "$SELECTION" ]
+}
+
+@test "an approved detach leaves no staging folder when it is interrupted" {
+	local target
+	for target in demo shared; do
+		if [ "$target" = demo ]; then pause_program cp "$NOTES/docs"; else pause_program cp "$ENGRAMMA_DIR/skills/first"; fi
+		type_in_terminal "\"\$SYNC\" detach $target --yes" '[ -e "$TEST_ROOT/paused" ]' '\003'
+		[ "$status" -eq 130 ]
+		repair_programs
+		no_staging
+	done
+	[ -L "$WORKSPACE/docs" ]
+	[ -L "$SKILLS/first" ]
+	[ -L "$MISE" ]
+}
+
+@test "Ctrl+C during an uninstall keeps the remaining files, the records and the command" {
+	# Every recorded file is moved aside before it is removed.
+	pause_program rm ".engramma-uninstall-"
+	type_in_terminal '"$SYNC" detach all --uninstall --plain' "$(shown '[y/N]')" 'y\n' '[ -e "$TEST_ROOT/paused" ]' '\003'
+	[ "$status" -eq 130 ]
+	[ -L "$WORKSPACE/docs" ]
+	[ "$(cat "$SELECTION")" = "$ENGRAMMA_DIR" ]
+	[ -n "$(find "$XDG_STATE_HOME/engramma/installation" -type f)" ]
+	no_staging
+
+	repair_programs
+	run "$SYNC" detach all --uninstall --yes
+	[ "$status" -eq 0 ]
+	fully_detached
+	[ ! -e "$SKILLS/first" ]
+	[ ! -e "$ENGRAMMA_CLAUDE_HOME/settings.json" ]
+	[ ! -e "$SELECTION" ]
+	[ -z "$(find "$XDG_STATE_HOME/engramma/installation" -type f)" ]
+}
+
+@test "Ctrl+C while setup releases an agent keeps the previous selection" {
+	local profile
+	profile="$(cat "$XDG_CONFIG_HOME"/engramma/agent-profiles/*)"
+	pause_program cp "$ENGRAMMA_DIR/skills/first"
+	type_in_terminal '"$SYNC" setup --agents none --yes' '[ -e "$TEST_ROOT/paused" ]' '\003'
+	[ "$status" -eq 130 ]
+	[ "$(cat "$XDG_CONFIG_HOME"/engramma/agent-profiles/*)" = "$profile" ]
+	[ -L "$SKILLS/first" ]
+	[ -L "$SKILLS/second" ]
+	no_staging
+
+	repair_programs
+	run "$SYNC" setup --agents none --yes
+	[ "$status" -eq 0 ]
+	[ ! -L "$SKILLS/first" ]
+}

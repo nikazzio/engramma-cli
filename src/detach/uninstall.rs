@@ -36,6 +36,9 @@ pub(super) fn uninstall_recorded(tool: &mut Detacher<'_>) -> Result<Vec<(PathBuf
     entries.sort_by_key(fs::DirEntry::file_name);
     let mut receipts = Vec::new();
     for entry in entries {
+        if tool.audit.stopped() {
+            break;
+        }
         if !entry.file_type()?.is_file() || entry.file_name().as_encoded_bytes().starts_with(b".") {
             continue;
         }
