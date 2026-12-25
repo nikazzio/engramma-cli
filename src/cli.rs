@@ -163,7 +163,6 @@ impl<'a> Options<'a> {
                 | Command::New
                 | Command::Add
                 | Command::Integrations
-                | Command::Tools
                 | Command::SessionStart
         ) {
             for &arg in args {
@@ -171,17 +170,14 @@ impl<'a> Options<'a> {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
                     "--all" if id == Command::Config => {}
                     "-p" | "--patch" if id == Command::Diff => {}
-                    "-n" | "--dry-run" if id == Command::Tools => {}
                     "--ids" | "-v" | "--verbose" if id == Command::Log => {}
                     flag if flag.starts_with('-') => {
-                        let message = if matches!(
-                            id,
-                            Command::List | Command::Changes | Command::Diff | Command::Tools
-                        ) {
-                            format!("Unknown option: {flag}")
-                        } else {
-                            format!("eng {command} does not accept options: {flag}")
-                        };
+                        let message =
+                            if matches!(id, Command::List | Command::Changes | Command::Diff) {
+                                format!("Unknown option: {flag}")
+                            } else {
+                                format!("eng {command} does not accept options: {flag}")
+                            };
                         return Err(Error::usage(command, message));
                     }
                     _ => {}

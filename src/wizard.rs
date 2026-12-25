@@ -804,9 +804,7 @@ fn next_steps(
             println!("   Choose a workspace from the list.");
         }
     }
-    println!(
-        "\nNext steps\n   eng check                    what is left to fix on this computer\n   eng tools install global     the programs of the archive, through mise"
-    );
+    println!("\nNext steps\n   eng check                    what is left to fix on this computer");
     if !names.is_empty() {
         println!(
             "   eng sync <workspace>         clone and link a workspace: {}",

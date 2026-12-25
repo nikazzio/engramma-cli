@@ -63,6 +63,7 @@ The [beta.10 candidate](https://github.com/nikazzio/engramma-cli/pull/83) puts d
 - [x] Give every command the same rules: a plan and a question for `sync`, `setup` and `detach`, `--dry-run` for single changes and JSON for agents. Merge the wizard into `eng setup`, rename `eng resolve` to `eng conflicts`, and sync this computer and choose between file versions in the app. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Choose the value of a setting beside it, for every setting with a fixed list of values. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [x] Refresh the terminal recordings after the interaction review. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Install the programs of mise as the last step of a sync, report the missing ones in `eng check` and in the app, and replace `eng tools` with the `tools` target. Report programs outside mise with their command. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [ ] Review the daily workflows with users before merging. Verify dashboard navigation, startup inside a checkout, scoped actions and return from a preview at 55×12 with color disabled. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Verify Code Review Graph startup in Codex from a repository with an untrusted mise configuration. Repair shim-based registrations while preserving user settings and report startup failures in `eng check`. [#82](https://github.com/nikazzio/engramma-cli/issues/82)
 
@@ -81,7 +82,7 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 - [ ] Provide a one-time conversion with preview and backup. Preserve originals on failure and report invalid settings in `eng check`.
 - [ ] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [ ] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
-- [ ] Add workspaces and repositories, install missing tools and update Engramma from the terminal app. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
+- [ ] Add workspaces and repositories and update Engramma from the terminal app. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [ ] Add a searchable command palette that preserves scope and confirmations. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [ ] Prepare the context panel for an optional companion while keeping targets, warnings and controls visible. Leave Tamagotchi behavior and animation for later. [#76](https://github.com/nikazzio/engramma-cli/issues/76)
 

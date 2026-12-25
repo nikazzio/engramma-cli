@@ -39,6 +39,7 @@ impl SyncRun {
                 "workspace_path_override": directory,
                 "log_id": log.id(),
                 "workspaces": self.json_workspaces,
+                "programs": self.programs,
             })
         );
     }
@@ -100,6 +101,7 @@ impl SyncRun {
                 "log": log.path(),
                 "log_id": log.id(),
                 "workspaces": self.json_workspaces,
+                "programs": self.programs,
                 "processed_repositories": processed,
                 "remaining_repositories": remaining,
                 "changes": self.changed.iter().map(|line| crate::log::sanitize(line)).collect::<Vec<_>>(),

@@ -146,6 +146,7 @@ impl Batch<'_> {
         let job = &Work {
             name: selected.name.clone(),
             directory: selected.directory.clone(),
+            programs: Vec::new(),
             repos: selected
                 .repos
                 .iter()

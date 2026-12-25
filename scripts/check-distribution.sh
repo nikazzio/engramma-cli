@@ -12,7 +12,8 @@ trap 'rm -rf -- "$staging"' EXIT
 mkdir -p "$staging/releases/v$version" "$staging/home" "$staging/bin"
 printf '[{"tag_name":"v%s","draft":false}]\n' "$version" >"$staging/releases.json"
 cp -- "$root/dist/$asset" "$root/dist/SHA256SUMS" "$staging/releases/v$version/"
-printf '#!/bin/sh\nexit 0\n' >"$staging/bin/mise"
+# shellcheck disable=SC2016 # expanded by the fake mise
+printf '#!/bin/sh\n[ "$1" = ls ] && echo "{}"\nexit 0\n' >"$staging/bin/mise"
 chmod +x "$staging/bin/mise"
 # shellcheck disable=SC2016 # Write the activation for the isolated interactive shell.
 printf 'eval "$(mise activate bash)"\n' >"$staging/home/.bashrc"

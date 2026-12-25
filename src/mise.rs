@@ -82,10 +82,9 @@ impl Mise {
         let output = self
             .command(dir)
             .args(["ls", "--current", "--json"])
-            .stderr(Stdio::inherit())
             .output()?;
         if !output.status.success() {
-            return Err(Error::invalid_status(output.status));
+            return Err(Error::fail(crate::programs::reason(&output.stderr)));
         }
         let value: Value = serde_json::from_slice(&output.stdout)
             .map_err(|error| Error::fail(error.to_string()))?;
@@ -127,12 +126,25 @@ impl Mise {
         Ok(tools)
     }
 
-    pub(crate) fn install(&self, dir: &Path, versions: &[String]) -> Result<()> {
-        let status = self.command(dir).arg("install").args(versions).status()?;
-        if status.success() {
+    /// Runs without a terminal, so mise cannot ask or draw over a screen.
+    pub(crate) fn install(
+        &self,
+        dir: &Path,
+        versions: &[String],
+    ) -> std::result::Result<(), String> {
+        let output = self
+            .command(dir)
+            .arg("install")
+            .args(versions)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| error.to_string())?;
+        if output.status.success() {
             Ok(())
         } else {
-            Err(Error::invalid_status(status))
+            Err(crate::programs::reason(
+                &[output.stdout, output.stderr].concat(),
+            ))
         }
     }
 }

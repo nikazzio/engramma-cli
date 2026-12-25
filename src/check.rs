@@ -37,6 +37,11 @@ pub(crate) fn app_report(
                 )
                 .map(|_| ())?,
                 CheckAction::Again => {}
+                CheckAction::Command(command) => crate::picker::plan::acknowledge(
+                    "Copy the command",
+                    vec![(Style::command, command)],
+                    style,
+                )?,
                 CheckAction::Conflicts(target) => {
                     crate::conflicts::app(&archive, &target, config, style)?
                 }
@@ -164,11 +169,10 @@ fn run_once(
     let dir = directory.as_path();
     let profile = ComputerProfile::load(dir, config, style)?;
     let available = archive::workspaces(dir)?;
-    if names.contains(&"global") && names.len() != 1 {
-        return Err(Error::usage(
-            "check",
-            "global must be used alone: eng check global",
-        ));
+    // Programs alone: neither the workspaces nor the rest of this computer.
+    let tools = names == ["tools"];
+    if tools {
+        names.clear();
     }
     for &name in &names {
         if name != "global"
@@ -254,7 +258,9 @@ fn run_once(
     let progress = crate::activity::Activity::new(config, style, json_output || !interactive);
     let cancel = crate::cancellation::Cancellation::new()?;
     let browser = if browse {
-        let selection = if names.is_empty() {
+        let selection = if tools {
+            "programs".into()
+        } else if names.is_empty() {
             "this computer and present workspaces".into()
         } else if let Some(repo) = repo {
             format!("{}/{}", names[0], repo)
@@ -282,7 +288,7 @@ fn run_once(
         } else {
             config::workspace_paths()?
         };
-        if names.is_empty() {
+        if names.is_empty() && !tools {
             for name in &available {
                 let manifest = dir.join("workspaces").join(name);
                 if config::Workspace::directory(&manifest, name, config, &paths)?.is_dir() {
@@ -330,7 +336,7 @@ fn run_once(
             verbose,
             width,
         };
-        if check_computer || refresh {
+        if !tools && (check_computer || refresh) {
             inspection.computer(
                 check_computer,
                 names == ["global"],
@@ -338,8 +344,11 @@ fn run_once(
                 &mut audits,
             )?;
         }
-        if names != ["global"] {
+        if !tools && names != ["global"] {
             inspection.workspaces(&names, repo, &mut audits)?;
+        }
+        if repo.is_none() {
+            inspection.programs(tools, check_computer, &names, &mut audits)?;
         }
     }
     cancel.check()?;

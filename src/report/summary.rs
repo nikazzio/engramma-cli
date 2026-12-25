@@ -43,6 +43,9 @@ fn group_notices(audits: &[Audit], status: Status) -> Vec<(String, Vec<&Notice>)
 }
 
 fn notice_place(audit: &Audit, item: &Notice) -> String {
+    if let Some(owner) = &item.program_of {
+        return owner.clone();
+    }
     let area = item.area.unwrap_or(&audit.name);
     match &item.repo {
         Some(repo) => format!("{area}/{repo}"),
@@ -99,7 +102,7 @@ fn append_diagnosis(
     );
     lines.push((tone, heading));
     lines.push((tone, style.message(&notice.message)));
-    if let Some(next_step) = &notice.suggestion {
+    if let Some(next_step) = notice.suggestion.as_ref().or(notice.by_hand.as_ref()) {
         lines.extend([
             (Style::text as TextStyle, String::new()),
             (Style::title, "Next step".into()),
@@ -404,10 +407,11 @@ pub(crate) fn check_findings(
             // A missing checkout explains the findings that follow it.
             items.sort_by_key(|item| !absent(item));
             for item in items {
-                let place = item.repo.as_ref().map_or_else(
-                    || audit.name.clone(),
-                    |repo| format!("{}/{repo}", audit.name),
-                );
+                let place = match (&item.program_of, &item.repo) {
+                    (Some(owner), _) => owner.clone(),
+                    (None, Some(repo)) => format!("{}/{repo}", audit.name),
+                    (None, None) => audit.name.clone(),
+                };
                 let message = style.message(&item.message);
                 let buttons = commands.buttons(audit, item, status);
                 let path = item.repo.as_ref().map_or_else(
@@ -428,6 +432,12 @@ pub(crate) fn check_findings(
                     panes.push(Pane {
                         title: "How to solve it".into(),
                         lines: how,
+                    });
+                }
+                if let Some(command) = &item.by_hand {
+                    panes.push(Pane {
+                        title: "Install it yourself".into(),
+                        lines: vec![(Style::command, command.clone())],
                     });
                 }
                 if let Some(step) = &item.suggestion {
@@ -612,7 +622,12 @@ pub(crate) fn computer_report(
                 label: message,
                 attention: matches!(status, Status::Problem | Status::Planned | Status::Warning),
                 panes: vec![Pane {
-                    title: item.area.unwrap_or("this computer").into(),
+                    title: item
+                        .program_of
+                        .as_deref()
+                        .or(item.area)
+                        .unwrap_or("this computer")
+                        .into(),
                     lines,
                 }],
                 buttons: Vec::new(),

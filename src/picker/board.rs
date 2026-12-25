@@ -65,12 +65,14 @@ impl State {
 pub(crate) struct Update {
     pub index: usize,
     /// Rows that add this checkout to their own totals.
-    pub parents: [usize; 2],
+    pub parents: Vec<usize>,
     pub lines: Vec<Line>,
     pub changed: usize,
     pub ahead: usize,
     pub behind: usize,
     pub attention: bool,
+    /// Suggested command for the row, when nothing else is suggested.
+    pub advice: Option<(Action, String)>,
 }
 
 #[derive(Default)]
@@ -81,6 +83,7 @@ struct Diagnostic {
     ahead: usize,
     behind: usize,
     warnings: usize,
+    advice: Option<(Action, String)>,
 }
 
 impl Diagnostic {
@@ -93,7 +96,9 @@ impl Diagnostic {
             row.behind += update.behind;
             row.warnings += usize::from(update.attention);
         }
-        rows[update.index].lines = update.lines;
+        let row = &mut rows[update.index];
+        row.lines = update.lines;
+        row.advice = update.advice;
     }
 
     fn badges(&self, kind: Kind, style: &Style) -> Vec<Line> {
@@ -117,7 +122,7 @@ impl Diagnostic {
 
     fn suggestion(&self, kind: Kind) -> Option<(Action, String)> {
         if kind != Kind::Repository {
-            None
+            self.advice.clone()
         } else if self.warnings > 0 {
             Some((Action::Check, "needs attention".into()))
         } else {

@@ -16,6 +16,8 @@ pub(crate) enum CheckAction {
     Conflicts(String),
     /// Shared configuration of this computer.
     Computer,
+    /// Command that only the user can run, shown alone to copy it.
+    Command(String),
     Again,
 }
 
@@ -77,7 +79,28 @@ impl<'a> CheckCommands<'a> {
         status: Status,
     ) -> Vec<Button<usize>> {
         let mut buttons = Vec::new();
-        let computer = audit.scope == AuditScope::Computer;
+        // A program belongs to this computer or to one workspace.
+        let owner = item.program_of.as_deref().filter(|_| item.fix.is_some());
+        let shared = owner.filter(|owner| *owner == crate::programs::SHARED);
+        if let Some(name) = owner.filter(|_| shared.is_none()) {
+            buttons.push(
+                Button::new("s", format!("Sync {name}"), self.actions.len())
+                    .suggested("sync solves this"),
+            );
+            self.actions.push(CheckAction::Preview {
+                workspace: name.to_owned(),
+                repo: None,
+            });
+        }
+        let by_hand = item
+            .by_hand
+            .as_ref()
+            .or(item.suggestion.as_ref().filter(|_| item.fix.is_none()));
+        if let Some(command) = by_hand {
+            buttons.push(Button::new("y", "Show command to copy", self.actions.len()));
+            self.actions.push(CheckAction::Command(command.clone()));
+        }
+        let computer = audit.scope == AuditScope::Computer || shared.is_some();
         let workspace = audit.scope == AuditScope::Workspace;
         if item.fix == Some(Fix::Conflicts) {
             buttons.push(

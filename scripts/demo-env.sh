@@ -28,7 +28,8 @@ export ENGRAMMA_MISE="$DEMO/mise"
 unset ENGRAMMA_DIR ENGRAMMA_DATA_DIR ENGRAMMA_UPDATED
 export SHELL=/bin/bash PATH="$HOME/.local/bin:$PATH"
 mkdir -p "$HOME/.local/bin"
-printf '#!/bin/sh\nexit 0\n' >"$ENGRAMMA_MISE"
+# shellcheck disable=SC2016 # expanded by the fake mise
+printf '#!/bin/sh\n[ "$1" = ls ] && echo "{}"\nexit 0\n' >"$ENGRAMMA_MISE"
 chmod +x "$ENGRAMMA_MISE"
 # shellcheck disable=SC2016 # written literally into the demo .bashrc
 printf '%s\n' 'eval "$(mise activate bash)"' >"$HOME/.bashrc"

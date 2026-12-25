@@ -203,6 +203,10 @@ impl Completion<'_> {
         let verbose = crate::report::verbose(config, args.verbose);
         let width = crate::report::width(config);
         for audit in &self.summaries {
+            // The coordinator has already logged the programs.
+            if audit.scope == AuditScope::Programs {
+                continue;
+            }
             if args.dry() && !self.claude_memory {
                 memory.excluded_worktree(log, archive, &audit.name, args.repo);
             }
@@ -219,8 +223,8 @@ impl Completion<'_> {
                 run.delivery.push_confirmed,
                 &run.delivery.messages,
                 self.summaries
-                    .last()
-                    .filter(|audit| audit.scope == AuditScope::Archive),
+                    .iter()
+                    .find(|audit| audit.scope == AuditScope::Archive),
             );
         }
     }
@@ -265,7 +269,7 @@ impl Completion<'_> {
                 .collect(),
             local: args.local,
             refreshed: run.references_refreshed,
-            blocked: self.summaries.is_empty() || (args.repo.is_some() && !self.blocked.is_empty()),
+            blocked: self.jobs.is_empty() || (args.repo.is_some() && !self.blocked.is_empty()),
             repair: self
                 .blocked
                 .iter()

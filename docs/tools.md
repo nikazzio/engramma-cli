@@ -24,27 +24,33 @@ The archive file is linked as `~/.config/mise/conf.d/engramma.toml`. mise reads 
 
 A file that sets only tool versions under `[tools]` can be used without `mise trust`.
 
+## Check and install
+
+`check` looks and `sync` installs, as for the rest of Engramma.
+
+| Programs | Look | Install |
+|---|---|---|
+| Of a workspace | `eng check studio` | `eng sync studio` |
+| Shared by your computers | `eng check global` | `eng sync global` |
+| All of them, alone | `eng check tools` | `eng sync tools` |
+
+The plan of a sync lists the programs to install and asks before downloading them. They come last, after the archive is saved and sent. A failed download leaves the other programs and the rest of the sync in place, and the next sync tries again. If receiving the archive changes the list, sync shows the new plan.
+
+`eng sync tools` covers the shared list and those of the workspaces on this computer. It receives the archive first and leaves repositories and settings alone. A sync of one repository with `--repo` and the Claude Code session start never install programs. Setup from a cloned archive reports the missing programs and leaves them to a sync, because its plan cannot list them before the clone.
+
+If mise cannot read a list, check reports the reason. For a file that needs your trust, it shows the `mise trust` command.
+
 ## Set up mise
 
-Engramma checks for mise and its activation in `.bashrc` or `.zshrc`. If it is missing, interactive setup can offer to run the official installer. In a non-interactive session, setup prints the installer command.
+If mise is missing, or inactive in `.bashrc` or `.zshrc`, check and setup report it. Install it with:
 
 ```bash
 curl https://mise.run | sh
 ```
 
-## Check and install
-
-```bash
-eng tools
-eng tools studio
-eng tools install studio
-```
-
-`tools` reports installed and missing programs for the workstation and present workspaces, or for the given target. It exits with status 1 when requirements are missing. `tools install` asks mise to install the missing versions from their configuration directories. If mise fails to read the configuration, Engramma reports that error before installation.
-
 ## Programs outside mise
 
-Declare commands such as Git, SSH, or Docker in `requires.txt`. Engramma checks availability. The manifest keyword `optional` marks an optional command.
+Declare commands such as Git, SSH or Docker in `requires.txt`. Engramma reports the missing ones and never installs them. The keyword `optional` marks an optional command.
 
 ```text
 # global/requires.txt
@@ -52,4 +58,4 @@ docker               # sudo apt install docker.io
 netlify optional  # npm install -g netlify-cli
 ```
 
-In `global/requires.txt` a comment is an installation hint for a missing command. Engramma can also report multiple installations. In a workspace manifest the comment describes the reason for the requirement.
+In `global/requires.txt` the comment is the command that installs the program. Check prints it to copy, and in the app `y` shows it alone. It stays out of JSON output and logs. In a workspace the comment describes why the program is needed. Engramma can also report multiple installations.

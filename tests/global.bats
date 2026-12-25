@@ -162,21 +162,15 @@ teardown() {
 	[ "$status" -eq 1 ]
 }
 
-@test "interactive diffs and installation commands stay out of the log" {
+@test "interactive diffs and install hints stay out of the log" {
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"theme":"computer-private-value"}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
-	echo 'demo-tool # printf "installer-private-value\ninstaller-private-value-long\n" && cp /bin/true ~/.local/bin/demo-tool' >"$GLOBAL/requires.txt"
-	echo 'other-tool # echo other-private-value' >>"$GLOBAL/requires.txt"
-	run_in_terminal 64 'y\ny\nn\nd\ns\n' '"$SYNC" sync global --plain'
-	grep -Eq '^[[:space:]]+installer-private-value[[:space:]]+\[' <<<"$output"
-	grep -Eq '^[[:space:]]+installer-private-value-long[[:space:]]*$' <<<"$output"
-	[[ "$output" == *"computer-private-value"* ]]
-	[ -x "$HOME/.local/bin/demo-tool" ]
+	echo 'other-tool # echo other-private-value' >"$GLOBAL/requires.txt"
+	run_in_terminal 64 'y\nd\ns\n' '"$SYNC" sync global --plain'
+	[[ "$output" == *"computer-private-value"* && "$output" == *"echo other-private-value"* ]]
 	run "$SYNC" log
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"demo-tool"*"installed"* ]]
 	[[ "$output" != *"private-value"* ]]
-	[[ "$output" != *"cp /bin/true"* ]]
 }
 
 @test "keeps the local file when copying it into engramma fails" {
@@ -1170,20 +1164,6 @@ EOF2
 	run "$SYNC" session-start
 	[ "$(json_value "$GLOBAL/claude/settings.json" '["permissions"]')" = '{"additionalDirectories": ["/home/other/archive"], "allow": ["Bash(ls:*)", "Bash(pwd)"]}' ]
 	[ "$(json_value "$ENGRAMMA_CLAUDE_HOME/settings.json" '["permissions"]["additionalDirectories"]')" = "[\"$here\", \"/tmp/here\"]" ]
-}
-
-@test "interactive setup offers the install command of requires.txt for a missing program" {
-	mkdir -p "$ENGRAMMA_DIR/global" "$HOME/.local/bin"
-	printf 'demo-tool # cp /bin/true %s/.local/bin/demo-tool\nother-tool # download it from the vendor site (version 2)\n' "$HOME" >"$ENGRAMMA_DIR/global/requires.txt"
-	run "$SYNC" setup --non-interactive
-	[[ "$output" == *"demo-tool"*"not installed"* ]]
-	[ ! -e "$HOME/.local/bin/demo-tool" ]
-
-	run_in_terminal 110 'y\ny\n' '"$SYNC" sync global'
-	[[ "$output" == *"demo-tool"*"is missing: run"*"cp /bin/true"* ]]
-	[[ "$output" == *"demo-tool"*"installed with"* ]]
-	[[ "$output" != *"other-tool is missing: run"* ]]
-	[ -x "$HOME/.local/bin/demo-tool" ]
 }
 
 @test "Codex code-review-graph bypasses project mise and verifies the MCP handshake" {

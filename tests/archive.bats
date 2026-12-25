@@ -182,8 +182,8 @@ teardown() {
 			PREFIX=-- CURRENT=3 words=("$service" setup --)
 			source "$3" | grep -q -- --dry-run || exit 1
 			source "$3" | grep -q -- --prune && exit 1
-			PREFIX="" CURRENT=4 words=("$service" tools install "")
-			source "$3" | grep -qx install && exit 1
+			PREFIX="" CURRENT=4 words=("$service" sync demo "")
+			source "$3" | grep -qx tools || exit 1
 			PREFIX=-- CURRENT=3 words=("$service" search --)
 			source "$3" | grep -q -- --scope || exit 1
 			PREFIX="" CURRENT=4 words=("$service" search --scope "")
@@ -237,7 +237,7 @@ teardown() {
 @test "commands that need the archive stop with the same screen and write nothing" {
 	rm "$XDG_CONFIG_HOME/engramma/archive"
 	unset ENGRAMMA_DIR
-	for command in "list" "save demo" "new demo" "tools" "integrations" "sync demo --repo alpha"; do
+	for command in "list" "save demo" "new demo" "integrations" "sync demo --repo alpha"; do
 		# shellcheck disable=SC2086
 		run "$SYNC" $command
 		[ "$status" -eq 1 ]

@@ -17,6 +17,7 @@ use crate::{
     git::Repository,
     log::RunLog,
     memory_report::MemoryReport,
+    programs::{Inventory, List, Program},
     storage,
     style::Style,
     workspace_checks::{self, Mode, Status},
@@ -62,6 +63,8 @@ struct Work {
     name: String,
     directory: PathBuf,
     repos: Vec<ProjectRepository>,
+    /// Programs of the workspace that mise has to install.
+    programs: Vec<Program>,
 }
 
 #[derive(Default)]
@@ -91,6 +94,7 @@ struct SyncRun {
     archive_committed: bool,
     archive_has_upstream: Option<bool>,
     archive_findings: Vec<String>,
+    programs: Vec<serde_json::Value>,
 }
 
 fn select(
@@ -139,6 +143,7 @@ fn select(
             name,
             directory: work.directory,
             repos: work.repos,
+            programs: Vec::new(),
         });
     }
     Ok(jobs)
@@ -167,10 +172,19 @@ pub(crate) fn run(
     let run = |words: &[&str], args: Arguments<'_>| {
         run_selected(explicit, None, words, args, config, style, non_interactive)
     };
-    if args.json() && args.names == ["global"] {
+    if args.json()
+        && let Some(operation) = computer_operation(&args.names)
+    {
         let apply = !args.dry() && (args.yes || unattended);
-        let (audits, outcome) =
-            crate::workstation::sync_global(explicit, !apply, args.verbose, None, config, style)?;
+        let (audits, outcome) = crate::workstation::sync_silently(
+            explicit,
+            operation,
+            !apply,
+            args.verbose,
+            None,
+            config,
+            style,
+        )?;
         crate::report::json_problems(
             &audits,
             style,
@@ -179,7 +193,7 @@ pub(crate) fn run(
         );
         let waiting = !args.dry() && !apply;
         return crate::output::report(
-            "sync-global",
+            &format!("sync-{}", args.names[0]),
             serde_json::json!({
                 "applied": apply,
                 "next_step": waiting
@@ -200,9 +214,10 @@ pub(crate) fn run(
     if args.dry() || args.yes || (unattended && !args.select) {
         return run(words, args).map(|_| ());
     }
-    if args.names == ["global"] {
-        return crate::workstation::confirm_global(
+    if let Some(operation) = computer_operation(&args.names) {
+        return crate::workstation::confirm_sync(
             explicit,
+            operation,
             &global_words(words),
             config,
             style,
@@ -241,12 +256,21 @@ pub(crate) fn run(
     }
 }
 
+/// Targets that belong to this computer instead of a workspace.
+fn computer_operation(names: &[&str]) -> Option<crate::workstation::Operation> {
+    match names {
+        ["global"] => Some(crate::workstation::Operation::SyncGlobal),
+        ["tools"] => Some(crate::workstation::Operation::SyncTools),
+        _ => None,
+    }
+}
+
 /// Options of a global sync, without its target.
 fn global_words<'a>(words: &[&'a str]) -> Vec<&'a str> {
     words
         .iter()
         .copied()
-        .filter(|&word| word != "global")
+        .filter(|&word| !matches!(word, "global" | "tools"))
         .collect()
 }
 
@@ -379,7 +403,7 @@ fn run_selected(
     if args.browse || args.select {
         args.output = Output::Screen;
     }
-    if args.names == ["global"] {
+    if let Some(operation) = computer_operation(&args.names) {
         return crate::workstation::apply(
             explicit,
             &global_words(words),
@@ -387,7 +411,7 @@ fn run_selected(
             config,
             style,
             crate::terminal_prompt::interactive(non_interactive) && !args.yes,
-            crate::workstation::Operation::SyncGlobal,
+            operation,
         )
         .map(|_| SelectionOutcome::Closed);
     }
@@ -516,6 +540,25 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
+    /// Reads the lists after receiving the archive. One repository leaves them out.
+    fn programs(&self, jobs: &mut [Work]) -> Inventory {
+        let mode = if self.args.dry() {
+            Mode::Dry
+        } else {
+            Mode::Apply
+        };
+        let lists = jobs
+            .iter()
+            .filter(|_| self.args.repo.is_none())
+            .map(|job| List::workspace(self.archive, &job.name, &job.directory))
+            .collect();
+        let inventory = Inventory::new(self.archive, lists, mode);
+        for job in jobs {
+            job.programs = inventory.of(&job.name);
+        }
+        inventory
+    }
+
     fn sync(
         &self,
         log: &mut RunLog,
@@ -551,7 +594,8 @@ impl Session<'_> {
         let fetched = self.receive(&activity, previous.as_deref(), log, memory, run, quiet)?;
         run.references_refreshed = fetched;
         cancel.check()?;
-        let jobs = select(archive, args, config, paths)?;
+        let mut jobs = select(archive, args, config, paths)?;
+        let mut programs = self.programs(&mut jobs);
         if args
             .confirmed_work
             .is_some_and(|confirmed| confirmed != jobs)
@@ -629,6 +673,46 @@ impl Session<'_> {
             }
         }
         cancel.check()?;
+        drop(guard);
+        // Downloads come last: the work is already saved and sent.
+        if !args.dry() && !programs.missing().is_empty() {
+            let scan = view
+                .browser
+                .as_ref()
+                .map(crate::picker::ScanBrowser::progress);
+            let start = Instant::now();
+            crate::activity::Activity::new(config, style, non_interactive || app)
+                .with_scan(scan.clone())
+                .during("programs", |detail| {
+                    programs.install(&|names| {
+                        detail(&format!("Installing {names}"));
+                        if let Some(scan) = &scan {
+                            scan.phase(format!("Programs · {names}"));
+                        }
+                    });
+                });
+            log_operation(
+                log,
+                "programs",
+                "install",
+                self.started,
+                start,
+                if programs.failed() { "failed" } else { "done" },
+            );
+            run.record_changes(&programs.audit);
+            cancel.check()?;
+        }
+        failures |= programs.failed();
+        run.programs = crate::report::results(std::slice::from_ref(&programs.audit), style);
+        if let Some(preview) = &mut view.preview {
+            preview.programs(&programs.audit);
+        } else if !quiet {
+            programs.print(style, width, verbose);
+        }
+        programs.log(log);
+        if !programs.audit.items.is_empty() {
+            summaries.push(programs.audit);
+        }
         let failed = failures
             || summaries.iter().any(|audit| {
                 audit
@@ -645,7 +729,6 @@ impl Session<'_> {
             run.record_outcome(log, failed, retry_stamp.as_deref());
         }
         run.finished = true;
-        drop(guard);
         Completion {
             session: self,
             view,

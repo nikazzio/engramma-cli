@@ -2,7 +2,7 @@ use super::{Options, commands::Command};
 use crate::{
     Error, Result, agents, app, archive, check, config, conflicts, detach, init, integrations, log,
     note, profile, project_sync, receive, repair, report, review, save, search, session_start,
-    status, style, terminal_prompt, tools, update, workspace_edit, workstation,
+    status, style, terminal_prompt, update, workspace_edit, workstation,
 };
 
 impl Options<'_> {
@@ -99,7 +99,6 @@ impl Options<'_> {
                 status::report(&archive::select(self.directory)?, &config, &style, mode)
             }
             Command::Init => init::run(args, &style),
-            Command::Tools => tools::run(&archive::select(self.directory)?, args, &config, &style),
             Command::New | Command::Add => self.edit_workspace(command, args, &config, &style),
             Command::Log => match args {
                 [] => log::show(&style),

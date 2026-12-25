@@ -4,13 +4,13 @@
 load helpers
 
 # Many changes at once: plan, question, --yes.
-PLANNED=("sync demo" "sync global" "setup" "detach demo" "detach all --uninstall")
+PLANNED=("sync demo" "sync global" "sync tools" "setup" "detach demo" "detach all --uninstall")
 # One change, the one requested: --dry-run shows it.
-PREVIEWED=("save demo" "save demo --no-push" "save --push-only" "receive" "repair demo alpha" "tools install" "init \$TEST_ROOT/new")
+PREVIEWED=("save demo" "save demo --no-push" "save --push-only" "receive" "repair demo alpha" "init \$TEST_ROOT/new")
 # Small additions to the archive or to local preferences.
 DIRECT=("note demo text" "new other" "add demo https://example.com/team/x.git" "config set theme light" "changes demo")
 # Nothing changes, not even the archive.
-READING=("check demo" "check" "status" "list" "search note" "diff demo" "diff demo --patch" "log" "config" "agents" "integrations" "tools" "conflicts demo" "conflicts global")
+READING=("check demo" "check" "status" "list" "search note" "diff demo" "diff demo --patch" "log" "config" "agents" "integrations" "check tools" "conflicts demo" "conflicts global")
 # Checked elsewhere: a hook, the interactive app and the program update.
 OTHER=(app session-start update)
 

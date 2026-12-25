@@ -5,10 +5,12 @@ use crate::{
     check, checkout,
     config::{self, Config, ProjectRepository, Workspace},
     git::Repository,
+    mise::Mise,
     picker::{
         AppSession, Button, Line, Pane, TextStyle,
         board::{self, Action, Kind, Row, State, fact},
     },
+    programs::List,
     project_sync, review,
     style::Style,
     workspace_picker::{CheckoutState, repo_status},
@@ -127,11 +129,19 @@ impl Row<Target> {
     }
 }
 
-struct ScanJob {
-    index: usize,
-    parent: usize,
-    path: PathBuf,
-    url: String,
+enum ScanJob {
+    Checkout {
+        index: usize,
+        parent: usize,
+        path: PathBuf,
+        url: String,
+    },
+    /// Programs of a workspace or of this computer.
+    Programs {
+        index: usize,
+        parents: Vec<usize>,
+        list: List,
+    },
 }
 
 fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
@@ -236,6 +246,8 @@ fn dashboard(
     overview: Option<&Overview>,
 ) -> (Vec<Row<Target>>, Vec<ScanJob>) {
     let mut jobs = Vec::new();
+    // After the checkouts, so their state appears first.
+    let mut programs = Vec::new();
     let mut rows = Vec::new();
     if let Some(dir) = archive {
         rows.push(overview.map_or_else(
@@ -348,9 +360,16 @@ fn dashboard(
                 })
             };
             rows.push(item.with_actions(target_actions(), advice));
+            if present {
+                programs.push(ScanJob::Programs {
+                    index: parent,
+                    parents: vec![1],
+                    list: List::workspace(dir, name, &work.directory),
+                });
+            }
             for (repo, state) in work.repos.iter().zip(states) {
                 if state == CheckoutState::Cloned {
-                    jobs.push(ScanJob {
+                    jobs.push(ScanJob::Checkout {
                         index: rows.len(),
                         parent,
                         path: work.directory.join(&repo.folder),
@@ -366,6 +385,12 @@ fn dashboard(
                 ));
             }
         }
+        programs.push(ScanJob::Programs {
+            index: rows.len(),
+            parents: Vec::new(),
+            list: List::shared(dir),
+        });
+        jobs.append(&mut programs);
         rows.push(
             tool(
                 "This computer",
@@ -645,9 +670,40 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
         return rx;
     }
     std::thread::spawn(move || {
+        let mut mise = None;
         for job in jobs {
-            let mut update = match checkout::validate(&job.path, &job.url) {
-                Ok(None) => checkout_summary(&job.path, &style),
+            let (index, parent, path, url) = match job {
+                ScanJob::Checkout {
+                    index,
+                    parent,
+                    path,
+                    url,
+                } => (index, parent, path, url),
+                ScanJob::Programs {
+                    index,
+                    parents,
+                    list,
+                } => {
+                    let mise = mise.get_or_insert_with(Mise::load);
+                    let missing = mise.as_ref().map(|mise| list.missing(mise));
+                    let Some(update) = missing_programs(missing, &style) else {
+                        continue;
+                    };
+                    if tx
+                        .send(board::Update {
+                            index,
+                            parents,
+                            ..update
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            let mut update = match checkout::validate(&path, &url) {
+                Ok(None) => checkout_summary(&path, &style),
                 Ok(Some(checkout::Problem::DifferentOrigin(_))) => {
                     unavailable("points to another repository address", &style)
                 }
@@ -656,9 +712,9 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                 }
                 _ => unavailable("not the expected checkout", &style),
             };
-            update.index = job.index;
+            update.index = index;
             // Row 1 adds up every workspace.
-            update.parents = [job.parent, 1];
+            update.parents = vec![parent, 1];
             if tx.send(update).is_err() {
                 break;
             }
@@ -667,10 +723,42 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
     rx
 }
 
+/// Nothing to add to the row when every program is installed.
+fn missing_programs(
+    missing: Option<Result<Vec<crate::programs::Program>>>,
+    style: &Style,
+) -> Option<board::Update> {
+    let (text, advice) = match missing? {
+        Ok(missing) if missing.is_empty() => return None,
+        Ok(missing) => {
+            let text = format!("{} to install", plural(missing.len(), "program"));
+            (text.clone(), (Action::Sync, text))
+        }
+        Err(_) => (
+            "program list unreadable".into(),
+            (Action::Check, "the program list cannot be read".into()),
+        ),
+    };
+    Some(board::Update {
+        index: 0,
+        parents: Vec::new(),
+        lines: vec![fact(
+            "Programs",
+            (Style::warn, format!("{} {text}", style.warning_icon())),
+        )],
+        changed: 0,
+        ahead: 0,
+        behind: 0,
+        attention: true,
+        advice: Some(advice),
+    })
+}
+
 fn unavailable(message: &str, style: &Style) -> board::Update {
     board::Update {
         index: 0,
-        parents: [0, 0],
+        parents: Vec::new(),
+        advice: None,
         lines: vec![fact(
             "Code",
             (Style::warn, format!("{} {message}", style.warning_icon())),
@@ -696,7 +784,8 @@ fn checkout_summary(path: &Path, style: &Style) -> board::Update {
     let counts = board::count_line(changed, ahead, behind, style);
     board::Update {
         index: 0,
-        parents: [0, 0],
+        parents: Vec::new(),
+        advice: None,
         lines: vec![fact(
             "Code",
             (

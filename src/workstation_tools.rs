@@ -2,9 +2,9 @@ use crate::{
     Result, config,
     mise::Mise,
     program,
+    programs::MISE_INSTALL,
     style::{shell_path, shell_quote},
-    terminal_prompt,
-    workspace_checks::{Audit, Mode, Status},
+    workspace_checks::{Audit, Status},
 };
 pub(crate) const OTHER_COMMANDS: &str = "other commands";
 use std::{
@@ -14,41 +14,25 @@ use std::{
     process::{Command, Stdio},
 };
 
-pub(crate) fn ensure_mise(audit: &mut Audit, interactive: bool) -> Result<Option<Mise>> {
-    if let Some(mise) = Mise::load() {
-        return Ok(Some(mise));
+pub(crate) fn mise(audit: &mut Audit) -> Option<Mise> {
+    let mise = Mise::load();
+    if mise.is_none() {
+        audit.notice(
+            None,
+            Status::Problem,
+            "mise not installed: it is needed for the programs and versions of each workspace",
+        );
+        audit.suggest(MISE_INSTALL);
     }
-    let install = "curl https://mise.run | sh";
-    if audit.mode == Mode::Apply && interactive
-        && matches!(terminal_prompt::read("mise is not installed. Would you like to install it now with its official installer (curl https://mise.run | sh)? [Y/n]")?.as_str(), "" | "y" | "yes")
-    {
-        let fetched = Command::new("curl").args(["-fsSL", "--max-time", "120", "https://mise.run"]).output()?;
-        if fetched.status.success() {
-            use std::io::Write;
-            let mut child = Command::new("timeout").args(["300", "sh"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-            if let Some(mut stdin) = child.stdin.take() { stdin.write_all(&fetched.stdout)?; }
-            let result = child.wait_with_output()?;
-            if result.status.success() && let Some(mise) = Mise::load() {
-                audit.notice(None, Status::Done, "mise installed");
-                return Ok(Some(mise));
-            }
-        }
-    }
-    audit.notice(
-        None,
-        Status::Problem,
-        "mise not installed: it is needed for the programs and versions of each workspace",
-    );
-    audit.suggest(install);
-    Ok(None)
+    mise
 }
 
+/// Reports the commands of requires.txt. The user installs the missing ones.
 pub(crate) fn report(
     audit: &mut Audit,
     requirements: &str,
     mise: Option<&Mise>,
     explicit: bool,
-    interactive: bool,
 ) -> Result<()> {
     let path = env::var_os("PATH");
     let mut seen = BTreeSet::new();
@@ -86,20 +70,15 @@ pub(crate) fn report(
                 Some(format!("{name} missing, optional")),
             );
         } else {
-            if interactive && audit.mode == Mode::Apply && offered(audit, name, hint)? && present()
-            {
-                audit.private(
-                    None,
-                    Status::Done,
-                    format!("{name} installed with {hint}"),
-                    Some(format!("{name} installed")),
-                );
-                continue;
-            }
             audit.private_problem(
                 format!("{name} not installed{suffix}"),
                 format!("{name} not installed"),
             );
+            if !hint.is_empty()
+                && let Some(item) = audit.items.last_mut()
+            {
+                item.by_hand = Some(hint.into());
+            }
             if let Some((_, commands)) = missing.iter_mut().find(|(key, _)| *key == hint) {
                 commands.push(name);
             } else {
@@ -125,34 +104,6 @@ pub(crate) fn report(
         }
     }
     Ok(())
-}
-
-pub(crate) fn offered(audit: &mut Audit, name: &str, hint: &str) -> Result<bool> {
-    let first = hint.split_whitespace().next();
-    let path = env::var_os("PATH");
-    if first.is_none_or(|command| program::find(command, path.as_deref()).is_none()) {
-        return Ok(false);
-    }
-    if !matches!(
-        terminal_prompt::read(&format!("{name} is missing: run {hint} ? [y/N]"))?.as_str(),
-        "y" | "yes"
-    ) {
-        return Ok(false);
-    }
-    let output = Command::new("timeout")
-        .args(["600", "bash", "-c", hint])
-        .stdin(Stdio::null())
-        .output()?;
-    let diagnostic = [output.stdout, output.stderr].concat();
-    if !diagnostic.is_empty() {
-        audit.private(
-            None,
-            Status::Info,
-            String::from_utf8_lossy(&diagnostic).trim().to_owned(),
-            None,
-        );
-    }
-    Ok(output.status.success())
 }
 
 fn duplicates(

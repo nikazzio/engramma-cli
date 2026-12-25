@@ -450,6 +450,7 @@ pub(crate) enum Operation {
     Setup,
     Preview,
     SyncGlobal,
+    SyncTools,
 }
 
 pub(crate) fn apply(
@@ -539,8 +540,9 @@ fn confirm(
     }
 }
 
-pub(crate) fn confirm_global(
+pub(crate) fn confirm_sync(
     explicit: Option<&str>,
+    operation: Operation,
     words: &[&str],
     config: &Config,
     style: &Style,
@@ -552,8 +554,12 @@ pub(crate) fn confirm_global(
         config,
         style,
         interactive,
-        Operation::SyncGlobal,
-        "Apply sync to this computer?",
+        operation,
+        if matches!(operation, Operation::SyncTools) {
+            "Install these programs?"
+        } else {
+            "Apply sync to this computer?"
+        },
     )
 }
 
@@ -574,8 +580,9 @@ pub(crate) fn linked_files(archive: &Path, profile: &ComputerProfile) -> Result<
 
 /// Plans or applies the shared configuration without printing. Used by the app
 /// and by the JSON output, which present the findings themselves.
-pub(crate) fn sync_global(
+pub(crate) fn sync_silently(
     explicit: Option<&str>,
+    operation: Operation,
     dry: bool,
     verbose: bool,
     approved: Option<&str>,
@@ -598,7 +605,7 @@ pub(crate) fn sync_global(
             config,
             style,
             false,
-            Operation::SyncGlobal,
+            operation,
             &mut audits,
         )
     };
@@ -615,7 +622,15 @@ pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Res
         let browser = open("Sync preview")?;
         crate::picker::phase("Comparing the configuration");
         let commit = planned_commit(explicit, &Arguments::default())?;
-        let (audits, outcome) = sync_global(explicit, true, false, None, config, style)?;
+        let (audits, outcome) = sync_silently(
+            explicit,
+            Operation::SyncGlobal,
+            true,
+            false,
+            None,
+            config,
+            style,
+        )?;
         crate::terminal_prompt::planned(outcome.map(|_| ()))?;
         let mut plan = crate::report::computer_report(&audits, true, style);
         if updated {
@@ -633,8 +648,15 @@ pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Res
         }
         let browser = open("Sync results")?;
         crate::picker::phase("Applying the configuration");
-        let (audits, outcome) =
-            sync_global(explicit, false, false, commit.as_deref(), config, style)?;
+        let (audits, outcome) = sync_silently(
+            explicit,
+            Operation::SyncGlobal,
+            false,
+            false,
+            commit.as_deref(),
+            config,
+            style,
+        )?;
         if matches!(outcome, Ok(Outcome::Changed)) {
             updated = true;
             continue;
@@ -656,11 +678,16 @@ fn execute(
     operation: Operation,
     collected: &mut Vec<Audit>,
 ) -> Result<Outcome> {
-    let command = if matches!(operation, Operation::SyncGlobal) {
-        "sync global"
-    } else {
-        "setup"
+    let command = match operation {
+        Operation::SyncGlobal => "sync global",
+        Operation::SyncTools => "sync tools",
+        Operation::Setup | Operation::Preview => "setup",
     };
+    // The plan of a clone cannot list its programs, so they wait for a sync.
+    let cloned = args
+        .inputs
+        .first()
+        .is_some_and(|source| !Path::new(source).is_dir());
     let start_log = || {
         if matches!(operation, Operation::Preview) {
             RunLog::disabled()
@@ -707,7 +734,7 @@ fn execute(
         };
         archive
     };
-    let _guard = if args.dry {
+    let guard = if args.dry {
         None
     } else {
         Some(archive::lock(&archive)?)
@@ -743,6 +770,11 @@ fn execute(
         }
     }
     let profile = ComputerProfile::load(&archive, config, style)?;
+    if matches!(operation, Operation::SyncTools) {
+        return tools(
+            &archive, args, &profile, config, style, guard, log, started, collected,
+        );
+    }
     let changes = save_preferences(&archive, &profile, args, config, style)?;
     crate::removed_links::report(&archive, !args.dry, false)?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
@@ -872,22 +904,115 @@ fn execute(
             item.section = Some("session start");
         }
     }
+    // Downloads can take long and need nothing else from the archive.
+    drop(guard);
+    let lists = vec![crate::programs::List::shared(&archive)];
+    let mode = if cloned { Mode::Check } else { mode };
+    let mut programs = programs(&archive, lists, mode, config, style);
+    if cloned {
+        programs.postpone();
+    }
     inspection.display(&archive_info, style, width, verbose, true);
+    programs.print(style, width, verbose);
     let audit = inspection.audit;
     crate::report::log_audit(&audit, &mut log);
-    let audits = [selection, archive_info, audit];
+    programs.log(&mut log);
+    let audits = [selection, archive_info, audit, programs.audit];
     let failed = audits
         .iter()
         .flat_map(|audit| &audit.items)
         .any(|item| item.status == Status::Problem);
-    if mode == Mode::Apply
-        && args.session.is_none()
-        && project_destinations::agent(&profile.agents, "claude")
+    if !args.dry && args.session.is_none() && project_destinations::agent(&profile.agents, "claude")
     {
         session::apply(&config.get("session_start"), style)?;
     }
     if failed && linked {
         eprintln!("archive linked, configuration to complete. Try again with: eng setup");
+    }
+    crate::report::summary_details(&audits, style, verbose, width, &mut log);
+    crate::report::summary_outcome(
+        &audits,
+        style,
+        &mut log,
+        args.dry,
+        failed,
+        Some(started.elapsed()),
+        verbose,
+        width,
+    );
+    collected.extend(audits);
+    if failed {
+        Err(Error::fail(""))
+    } else {
+        Ok(Outcome::Finished)
+    }
+}
+
+/// Reads the lists and, when applying, installs what is missing.
+fn programs(
+    archive: &Path,
+    lists: Vec<crate::programs::List>,
+    mode: Mode,
+    config: &Config,
+    style: &Style,
+) -> crate::programs::Inventory {
+    let mut inventory = crate::programs::Inventory::new(archive, lists, mode);
+    if mode == Mode::Apply {
+        crate::activity::Activity::new(config, style, crate::picker::in_app()).during(
+            "programs",
+            |detail| {
+                inventory.install(&|names| {
+                    detail(&format!("Installing {names}"));
+                    crate::picker::phase(format!("Programs · {names}"));
+                });
+            },
+        );
+    }
+    inventory
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tools(
+    archive: &Path,
+    args: &Arguments<'_>,
+    profile: &ComputerProfile,
+    config: &Config,
+    style: &Style,
+    guard: Option<fs::File>,
+    mut log: RunLog,
+    started: std::time::Instant,
+    collected: &mut Vec<Audit>,
+) -> Result<Outcome> {
+    drop(guard);
+    let verbose = crate::report::verbose(config, args.verbose);
+    let width = crate::report::width(config);
+    crate::report::header(
+        &mut log,
+        "sync tools",
+        if args.dry {
+            "--dry-run local preview"
+        } else {
+            ""
+        },
+        Some(archive),
+        Some(profile),
+        config,
+        style,
+        args.verbose,
+    );
+    let mode = if args.dry { Mode::Dry } else { Mode::Apply };
+    let lists = crate::programs::everything(archive, config)?;
+    let programs = programs(archive, lists, mode, config, style);
+    programs.print(style, width, verbose);
+    programs.log(&mut log);
+    let failed = programs.failed();
+    let audits = [programs.audit];
+    if audits[0]
+        .items
+        .iter()
+        .all(|item| item.status == Status::Fine)
+    {
+        println!(" {} Every program is installed", style.ok(style.ok_icon()));
     }
     crate::report::summary_details(&audits, style, verbose, width, &mut log);
     crate::report::summary_outcome(
@@ -961,7 +1086,7 @@ pub(crate) fn inspect(
     audit.mark_area(commands_start, "engramma");
     activity("mise and global program requirements");
     let tools_start = audit.items.len();
-    let mise = crate::workstation_tools::ensure_mise(&mut audit, interactive)?;
+    let mise = crate::workstation_tools::mise(&mut audit);
     let global = archive.join("global");
     let entries = storage::read_optional(&global.join("requires.txt"))?;
     crate::workstation_tools::report(
@@ -969,7 +1094,6 @@ pub(crate) fn inspect(
         &entries,
         mise.as_ref(),
         profile.agents.selected.is_some(),
-        interactive,
     )?;
     if let Some(tool) = &mise {
         audit.notice(

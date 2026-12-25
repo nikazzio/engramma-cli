@@ -193,6 +193,7 @@ pub(super) struct Preview {
     repos: Vec<Repo>,
     workspaces: Vec<Workspace>,
     delivery: Option<(Vec<Line>, bool)>,
+    programs: Vec<Notice>,
     totals: BTreeMap<Action, usize>,
     deleted_branches: usize,
 }
@@ -234,6 +235,7 @@ impl Preview {
             repos: Vec::new(),
             workspaces: Vec::new(),
             delivery: None,
+            programs: Vec::new(),
             totals: BTreeMap::new(),
             deleted_branches: 0,
         }
@@ -327,6 +329,40 @@ impl Preview {
             attention,
             repos,
         });
+    }
+
+    pub(super) fn programs(&mut self, audit: &Audit) {
+        self.programs = audit
+            .items
+            .iter()
+            .filter(|item| self.verbose || item.status != Status::Fine)
+            .cloned()
+            .collect();
+    }
+
+    fn program_rows<A>(&self, group: &str, style: &Style) -> impl Iterator<Item = Finding<A>> {
+        self.programs.iter().map(move |item| {
+            let mut lines = Vec::new();
+            append_notice(&mut lines, item, true);
+            let place = item.program_of.as_deref().unwrap_or("mise");
+            let (tone, attention): (TextStyle, bool) = match item.status {
+                Status::Problem => (Style::error, true),
+                Status::Planned => (Style::cyan, true),
+                _ => (Style::ok, false),
+            };
+            Finding {
+                group: group.to_owned(),
+                mark: (tone, program_icon(item.status, style).into()),
+                label: format!("{place} · {}", item.message),
+                attention,
+                panes: vec![Pane {
+                    title: place.to_owned(),
+                    lines,
+                }],
+                buttons: Vec::new(),
+                choices: Vec::new(),
+            }
+        })
     }
 
     pub(super) fn archive(
@@ -579,6 +615,9 @@ impl Preview {
             label,
             vec![(Style::text, detail.into())],
         ));
+        if !self.programs.is_empty() {
+            findings.extend(self.program_rows(&group("Install programs with mise".into()), style));
+        }
 
         let skipped = self
             .totals
@@ -723,8 +762,13 @@ impl Preview {
                 findings.push(delivery);
             }
         }
+        findings.extend(self.program_rows("Programs", style));
         let summary = notice.unwrap_or_else(|| {
-            let attention = self.totals.contains_key(&Action::Blocked)
+            let attention = self
+                .programs
+                .iter()
+                .any(|item| item.status == Status::Problem)
+                || self.totals.contains_key(&Action::Blocked)
                 || self.totals.contains_key(&Action::Skipped)
                 || self
                     .delivery
@@ -748,6 +792,14 @@ fn status_mark(attention: bool, style: &Style) -> Line {
         (Style::warn, style.warning_icon().into())
     } else {
         (Style::ok, style.ok_icon().into())
+    }
+}
+
+fn program_icon(status: Status, style: &Style) -> &'static str {
+    match status {
+        Status::Problem => style.error_icon(),
+        Status::Planned => style.done_icon(),
+        _ => style.ok_icon(),
     }
 }
 

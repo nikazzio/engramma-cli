@@ -11,6 +11,7 @@ Engramma builds with Rust 1.100.1 and the 2024 edition. Linux releases contain a
 | `src/app.rs` | Terminal menu and direct app sections |
 | `src/picker.rs`, `src/picker/` | Shared controls, header and list layout, scan progress and terminal session |
 | `src/archive_overview.rs`, `src/review.rs`, `src/review/screen.rs` | Archive state and the review with side-by-side differences |
+| `src/programs.rs`, `src/mise.rs` | Programs listed in the archive, for check, sync and the app |
 | `src/receive.rs`, `src/repair.rs` | Receive the archive and correct a checkout address, for the CLI and the app |
 | `src/workspace_picker.rs` | Workspace and repository selection for `--select` and Add note |
 | `src/project_sync.rs`, `src/project_sync/` | Sync preview, scope validation, workspace and checkout operations, delivery and results |

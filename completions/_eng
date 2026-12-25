@@ -81,7 +81,7 @@ esac
 if [[ $PREFIX == -* ]]; then
 	_describe 'option' option_list
 elif (( CURRENT == offset )); then
-	local -a command_list=('check:compare with the archive and the remotes' 'sync:show the plan, then receive, update and send' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'tools:installed and missing tools' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'search:find instructions, notes and memory' 'receive:update the archive from its remote' 'repair:use the registered address of a repo' 'conflicts:choose between two versions of a file' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:latest log and run history' 'config:settings of this computer' 'status:the archive at a glance' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
+	local -a command_list=('check:compare with the archive and the remotes' 'sync:show the plan, then receive, update and send' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'search:find instructions, notes and memory' 'receive:update the archive from its remote' 'repair:use the registered address of a repo' 'conflicts:choose between two versions of a file' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:latest log and run history' 'config:settings of this computer' 'status:the archive at a glance' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
 	command_list+=('app:open a screen in the terminal app')
 	_describe 'command' command_list
 	_describe 'workspace' workspaces
@@ -91,11 +91,9 @@ elif [[ $words[offset] == log ]]; then
 	(( CURRENT == offset + 1 )) && compadd -- browse ${(f)"$("${commands[$service]}" log browse --ids 2>/dev/null | cut -f1)"}
 elif [[ $words[offset] == detach ]]; then
 	compadd all global $workspaces
-elif [[ $words[offset] == tools ]]; then
-	local -a targets=(global $workspaces)
-	(( CURRENT == offset + 1 )) && targets=(install $targets)
-	compadd $targets
-elif [[ $words[offset] == (save|sync|check|diff|conflicts) ]]; then
+elif [[ $words[offset] == (sync|check) ]]; then
+	compadd global tools $workspaces
+elif [[ $words[offset] == (save|diff|conflicts) ]]; then
 	compadd global $workspaces
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/

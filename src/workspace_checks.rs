@@ -83,6 +83,10 @@ pub(crate) struct Notice {
     pub(crate) message: String,
     disclosure: Disclosure,
     pub(crate) suggestion: Option<String>,
+    /// Command from requires.txt. It can hold private details, so JSON and logs leave it out.
+    pub(crate) by_hand: Option<String>,
+    /// Workspace, or this computer, that lists the program.
+    pub(crate) program_of: Option<String>,
 }
 
 #[derive(Clone)]
@@ -107,6 +111,8 @@ impl Notice {
             message: message.into(),
             disclosure: Disclosure::Full,
             suggestion: None,
+            by_hand: None,
+            program_of: None,
         }
     }
 
@@ -154,6 +160,7 @@ pub(crate) enum AuditScope {
     Workspace,
     Computer,
     Archive,
+    Programs,
     Destinations,
     Detach,
 }
@@ -405,8 +412,10 @@ fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
     let path = env::var_os("PATH");
     let requires = storage::read_optional(&notes.join("requires.txt"))?;
     let mut declared = BTreeSet::new();
-    for line in std::iter::once("git").chain(manifest(&requires)) {
-        let mut words = line.split_whitespace();
+    for line in std::iter::once("git").chain(requires.lines()) {
+        let (entry, purpose) = line.split_once('#').unwrap_or((line, ""));
+        let purpose = purpose.trim();
+        let mut words = entry.split_whitespace();
         let Some(command) = words.next().filter(|command| declared.insert(*command)) else {
             continue;
         };
@@ -415,7 +424,12 @@ fn environment(audit: &mut Audit, notes: &Path) -> Result<()> {
         } else if words.next() == Some("optional") {
             audit.notice(None, Status::Fine, format!("{command} missing, optional"));
         } else {
-            audit.notice(None, Status::Problem, format!("{command} not installed"));
+            let missing = format!("{command} not installed");
+            if purpose.is_empty() {
+                audit.notice(None, Status::Problem, missing);
+            } else {
+                audit.private_problem(format!("{missing} · {purpose}"), missing);
+            }
         }
     }
     let hosts = config::variable("ENGRAMMA_HOSTS_FILE")

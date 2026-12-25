@@ -147,9 +147,6 @@ fn description(command: Command) -> &'static str {
         Command::Detach => {
             "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
         }
-        Command::Tools => {
-            "List the tools that the archive requires, installed or missing. Add install to get the missing ones through mise."
-        }
         Command::Update => "Install a verified release of Engramma.",
         Command::Init => "Create and select a private archive.",
         Command::List => {

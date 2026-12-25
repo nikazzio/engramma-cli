@@ -34,7 +34,9 @@ pub(crate) fn create(archive: &Path, args: &[&str], config: &Config, style: &Sty
             "eng new needs a workspace name (lowercase letters, digits, - . _)",
         ));
     }
-    if crate::cli::commands::lookup(name).is_some() || matches!(name, "help" | "global" | "all") {
+    if crate::cli::commands::lookup(name).is_some()
+        || matches!(name, "help" | "global" | "tools" | "all")
+    {
         return Err(Error::usage(
             "new",
             format!("'{name}' is a name reserved for eng commands: choose another"),

@@ -100,7 +100,8 @@ impl<'a> Arguments<'a> {
                 name => options.names.push(name),
             }
         }
-        let global = options.names.contains(&"global");
+        crate::programs::alone("sync", &options.names)?;
+        let global = matches!(options.names.as_slice(), ["global" | "tools"]);
         if options.local && !options.dry() {
             return Err(bad("--local requires --dry-run"));
         }
@@ -125,9 +126,6 @@ impl<'a> Arguments<'a> {
             return Err(bad(
                 "--select accepts at most one workspace and cannot be combined with --repo or --path",
             ));
-        }
-        if global && options.names.len() != 1 {
-            return Err(bad("global must be used alone: eng sync global"));
         }
         if global && (options.jobs.is_some() || options.prune) {
             return Err(bad("--jobs and --prune only work with sync"));

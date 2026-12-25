@@ -71,13 +71,15 @@ impl<'a> Arguments<'a> {
                 name => names.push(name),
             }
         }
-        if repo.is_some() && (names.len() != 1 || names == ["global"] || select) {
+        crate::programs::alone("check", &names)?;
+        let computer = matches!(names.as_slice(), ["global" | "tools"]);
+        if repo.is_some() && (names.len() != 1 || computer || select) {
             return Err(Error::usage(
                 "check",
                 "--repo requires one named workspace without --select",
             ));
         }
-        if select && (names.len() > 1 || names == ["global"]) {
+        if select && (names.len() > 1 || computer) {
             return Err(Error::usage(
                 "check",
                 "--select accepts at most one named workspace",

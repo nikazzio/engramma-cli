@@ -5,6 +5,7 @@ use crate::{
     cancellation::Cancellation,
     config::{self, Config, WorkspacePaths},
     profile::ComputerProfile,
+    programs::{self, Inventory, List},
     project_destinations::BlockedCheckouts,
     repository_sync,
     style::Style,
@@ -119,6 +120,40 @@ impl Inspection<'_> {
 
         Ok(())
     }
+    /// Programs of the checked targets. `tools` covers every list.
+    pub fn programs(
+        &self,
+        tools: bool,
+        computer: bool,
+        names: &[&str],
+        audits: &mut Vec<Audit>,
+    ) -> Result<()> {
+        let mut lists = Vec::new();
+        if tools {
+            lists = programs::everything(self.dir, self.config)?;
+        } else {
+            if computer {
+                lists.push(List::shared(self.dir));
+            }
+            for name in names.iter().filter(|name| **name != "global") {
+                let notes = self.dir.join("workspaces").join(name);
+                let directory =
+                    config::Workspace::directory(&notes, name, self.config, self.paths)?;
+                lists.push(List::workspace(self.dir, name, &directory));
+            }
+        }
+        let inventory = self.progress.during("Programs", |_| {
+            Inventory::new(self.dir, lists, workspace_checks::Mode::Check)
+        });
+        if self.show_details {
+            inventory.print(self.style, self.width, self.verbose);
+        }
+        if tools || !inventory.audit.items.is_empty() {
+            audits.push(inventory.audit);
+        }
+        Ok(())
+    }
+
     pub fn workspaces(
         &self,
         names: &[&str],

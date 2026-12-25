@@ -39,7 +39,7 @@ Setup asks for:
 6. **Confirmation.** Review the archive and workstation settings. Press `y` to apply, `e` to edit, or Enter to cancel. SSH changes you approve during the access check take effect immediately. Cancelling setup keeps any keys you created and hosts you trusted.
 7. **First workspace.** Optionally sync one right away.
 
-Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. For a required program or a selected agent that is missing, it offers to run the install command written next to it in `global/requires.txt`, when that line starts with a program of this computer. Setup ends with the next steps: `eng check`, `eng tools install global` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
+Setup then installs the `eng` command in `~/.local/bin` and configures the selected agents. It installs the shared [programs](tools.md) that its plan lists. For a required command outside mise or a selected agent that is missing, it shows the install command written next to it in `global/requires.txt`. Setup ends with the next steps: `eng check` and `eng sync <workspace>`. Run `eng app` in a terminal to open the dashboard or current workspace, or run the commands directly. If your shell cannot find `eng`, add `~/.local/bin` to your PATH.
 
 
 ## 2. Connect the archive to a private remote
@@ -70,7 +70,7 @@ Install Engramma there and choose **clone a private Git archive** in setup. Then
 
 The archive does not manage the shell, personal files outside it, or system packages. On a new computer:
 
-- **Shell.** Keep your own `~/.zshrc` or `~/.bashrc` on each computer. A file copied from another computer can call tools that arrive only after `eng tools install global`: guard each such line, so a half-installed computer still opens a working terminal.
+- **Shell.** Keep your own `~/.zshrc` or `~/.bashrc` on each computer. A file copied from another computer can call tools that arrive only after `eng sync global`: guard each such line, so a half-installed computer still opens a working terminal.
 
   ```bash
   command -v mise >/dev/null && eval "$(mise activate zsh)"
