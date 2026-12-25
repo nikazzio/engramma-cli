@@ -15,14 +15,20 @@ pub(crate) fn check(dir: &Path) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    incoming(&Repository::new(dir))
+    // Without Git nothing is known of the remote, and nothing can be sent to it.
+    match newest_known(&Repository::new(dir)) {
+        Ok(Some(bytes)) => verify(&bytes),
+        _ => Ok(()),
+    }
 }
 
 /// Checks the commits already fetched from the remote, before they are applied.
 pub(crate) fn incoming(git: &Repository<'_>) -> Result<()> {
-    let revision = format!("@{{upstream}}:{FILE}");
-    git.probe(&["show", &revision])?
-        .map_or(Ok(()), |bytes| verify(&bytes))
+    newest_known(git)?.map_or(Ok(()), |bytes| verify(&bytes))
+}
+
+fn newest_known(git: &Repository<'_>) -> Result<Option<Vec<u8>>> {
+    git.probe(&["show", &format!("@{{upstream}}:{FILE}")])
 }
 
 fn verify(bytes: &[u8]) -> Result<()> {
