@@ -437,3 +437,12 @@ export TEST_ROOT
 	"$SYNC" config set threads 4 >/dev/null
 	[ "$(cat "$CONFIG")" = $'# threads = 8 was too much for my laptop\nthreads = 4' ]
 }
+
+@test "the arrows move inside a value of the app and the cursor is on the screen" {
+	run_in_terminal 110 '/workspaces_root\t\n\033[D\033[D\033[D\033[D\033[D\033[D\033[D\033[D\033[D\033[D/my\033[Hx\033[3~\010\n\033[D\033\033' \
+		'stty rows 34; timeout 10 "$SYNC" --color never app settings'
+	[ "$status" -eq 0 ]
+	[ "$("$SYNC" config get workspaces_root)" = "/my/workspace" ]
+	# Shown while typing, hidden on the screen that follows.
+	[[ "$output" == *$'H\e[?25h'*$'\e[?25l'*"workspaces_root = /my/workspace"* ]]
+}

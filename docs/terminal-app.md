@@ -14,6 +14,7 @@ Every screen has the same parts: a list on the left, its details on the right an
 | Tab, Shift+Tab | Go to the details, the command bar and back to the list |
 | Right | Open a workspace. On other rows, go to the next part |
 | Left, Esc | Go back. On the dashboard, press Esc twice to quit |
+| While you type a text | Arrows, Home and End move the cursor. Enter confirms, Ctrl-U clears and Esc goes back |
 | Enter | Run the chosen command. In the tree, open or close a workspace |
 | `s` `c` `a` | Sync, check or review the archive for the selected row |
 | `f` | Refresh the archive state from its remote |

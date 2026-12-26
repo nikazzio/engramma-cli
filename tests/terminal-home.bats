@@ -115,8 +115,9 @@ teardown() {
 	[[ "$(terminal_text)" == *"Dashboard"*"Offline command reference"*"Dashboard"* ]]
 }
 
+# A text is left with Esc: the character after it keeps Esc apart from the next key.
 @test "app search reads the same notes as the direct command" {
-	run_in_terminal 110 '\n\nalpha note\n\033[D\033[D\033[D\033[D\033\033' 'timeout 6 "$SYNC" app search'
+	run_in_terminal 110 '\n\nalpha note\n\033[D\033.\033[D\033[D\033\033' 'timeout 6 "$SYNC" app search'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Search results"*"workspaces/demo/repo-notes/alpha.md:1"*"alpha note"* ]]
 	run "$SYNC" search "alpha note" --workspace demo --scope notes
@@ -134,7 +135,7 @@ teardown() {
 }
 
 @test "a canceled note confirmation restores the draft and Escape returns to its target" {
-	run_in_terminal 55 '\n\033[B\nNot saved\n\033[D\033[D\033[D\033' 'stty rows 12; timeout 6 "$SYNC" --color never app note'
+	run_in_terminal 55 '\n\033[B\nNot saved\n\033[D\033.\033[D\033' 'stty rows 12; timeout 6 "$SYNC" --color never app note'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Confirm note"*"Add note"*"> Not saved"*"Repository · alpha"* ]]
 	refute grep -q 'Not saved' "$ENGRAMMA_DIR/workspaces/demo/repo-notes/alpha.md"
@@ -423,7 +424,7 @@ run_sync_keys() {
 @test "a new workspace explains a wrong name, keeps the draft and writes only after confirmation" {
 	local before
 	before="$(ls -A "$ENGRAMMA_DIR/workspaces")"
-	run_sync_keys 110 'nDemo\n\025sync\n\025demo\n\025studio\n../out\n\025clients/studio\n\n\033[D\033[D\033\033' 34
+	run_sync_keys 110 'nDemo\n\025sync\n\025demo\n\025studio\n../out\n\025clients/studio\n\n\033.\033.\033\033' 34
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"lowercase letters, digits"*"'sync' is a name reserved"*"workspace demo already exists"* ]]
 	[[ "$output" == *"Enter keeps ~/workspace/studio"*"The directory must be relative to ~/workspace"* ]]
@@ -434,7 +435,7 @@ run_sync_keys() {
 
 @test "adding a repository explains a repeated one and Esc leaves the list as it was" {
 	cp "$NOTES/workspace.toml" "$TEST_ROOT/before"
-	run_sync_keys 110 '\033[B\033[B+https://example.test/alpha.git\n\025https://example.test/gamma.git\n-x\n\025\n\n\033[D\033[D\033\033' 34
+	run_sync_keys 110 '\033[B\033[B+https://example.test/alpha.git\n\025https://example.test/gamma.git\n-x\n\025\n\n\033.\033.\033\033' 34
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"alpha is already in"*"Invalid branch name"*"demo / gamma"*">[ Cancel"*"> demo"* ]]
 	cmp "$TEST_ROOT/before" "$NOTES/workspace.toml"
