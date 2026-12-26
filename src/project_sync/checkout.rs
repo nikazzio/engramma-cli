@@ -14,6 +14,9 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+
+/// Starts the detail of a stage with the slowest repository.
+pub(super) const LONGEST_ACTIVE: &str = "Longest active: ";
 pub(super) struct Prepared {
     pub(super) result: std::result::Result<bool, crate::repository_sync::RepoFailure>,
     action: &'static str,
@@ -140,7 +143,7 @@ impl Work {
                                 .join(" · ");
                             let detail =
                                 longest.map_or_else(String::new, |(seconds, action, repo)| {
-                                    format!("Longest active: {action} {repo} · {seconds}s")
+                                    format!("{LONGEST_ACTIVE}{action} {repo} · {seconds}s")
                                 });
                             stage(&active, &detail, 0);
                             previous = Some(current);

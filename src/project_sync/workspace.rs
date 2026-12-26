@@ -167,7 +167,7 @@ impl Batch<'_> {
             workspace_activity.repositories(&job.name, count, |inline| -> Result<_> {
                 let report = &|task: &str, detail: &str, done| {
                     if let Some(scan) = &scan {
-                        let detail = if detail.starts_with("Longest active:") {
+                        let detail = if detail.starts_with(super::checkout::LONGEST_ACTIVE) {
                             format!(" · {detail}")
                         } else {
                             String::new()

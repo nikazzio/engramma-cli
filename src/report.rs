@@ -678,7 +678,9 @@ pub(crate) fn log_audit(audit: &Audit, log: &mut RunLog) {
         let group = if item.repo.is_some() {
             "repo"
         } else {
-            item.section.or(item.area).unwrap_or("")
+            item.section
+                .or(item.area.map(crate::workspace_checks::Area::label))
+                .unwrap_or("")
         };
         if section != Some(group) && !group.is_empty() {
             log.line(&format!("   {group}"));

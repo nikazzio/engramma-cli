@@ -273,7 +273,7 @@ impl Preview {
         let path = config::short(&audit.directory.join(&repo.folder));
         let tone = action.tone();
         let mut lines: Vec<(TextStyle, String)> = vec![
-            (Style::file, format!("Path   {path}")),
+            (Style::file, format!("{PATH}{path}")),
             (tone, action.label().into()),
         ];
         if self.dry && clone {
@@ -308,7 +308,7 @@ impl Preview {
         self.deleted_branches += deleted_branches;
         let mut lines: Vec<(TextStyle, String)> = vec![(
             Style::file,
-            format!("Path   {}", config::short(&audit.directory)),
+            format!("{PATH}{}", config::short(&audit.directory)),
         )];
         let mut notices = audit
             .items
@@ -517,7 +517,7 @@ impl Preview {
                 let known = text.is_empty()
                     || HEADINGS.contains(&text.as_str())
                     || finding.label.ends_with(text.as_str())
-                    || (text.starts_with("Path   ") && !self.verbose);
+                    || (text.starts_with(PATH) && !self.verbose);
                 if !known {
                     for line in crate::report::wrap_words(text, width.saturating_sub(7)) {
                         println!("       {}", tone(style, &line));
@@ -933,7 +933,8 @@ fn notice_rows<A>(
         item.message = style.message(&item.message);
         let mut lines = Vec::new();
         append_notice(&mut lines, &item, true);
-        let place = item.owner.as_deref().or(item.area).unwrap_or(place);
+        let area = item.area.map(crate::workspace_checks::Area::label);
+        let place = item.owner.as_deref().or(area).unwrap_or(place);
         let (tone, attention): (TextStyle, bool) = match item.status {
             Status::Problem => (Style::error, true),
             Status::Warning | Status::Local | Status::Skipped => (Style::warn, true),
@@ -972,7 +973,10 @@ fn notice_icon(status: Status, style: &Style) -> &'static str {
     }
 }
 
-const HEADINGS: [&str; 8] = [
+/// Starts the line with the folder of a step.
+const PATH: &str = "Path   ";
+
+const HEADINGS: [&str; 9] = [
     "Planned",
     "Changed",
     "Up to date",
@@ -981,6 +985,7 @@ const HEADINGS: [&str; 8] = [
     "Warning",
     "Next step",
     "Passed",
+    "Info",
 ];
 
 fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose: bool) -> bool {
@@ -1007,4 +1012,35 @@ fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose:
         ]);
     }
     !matches!(notice.status, Status::Current | Status::Fine | Status::Info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_plan_of_the_shell_knows_every_heading_of_a_finding() {
+        for status in [
+            Status::Planned,
+            Status::Done,
+            Status::Current,
+            Status::Problem,
+            Status::Local,
+            Status::Skipped,
+            Status::Warning,
+            Status::Fine,
+            Status::Info,
+        ] {
+            let mut notice = Notice::new(None, status, "message");
+            notice.suggestion = Some("command".into());
+            let mut lines = Vec::new();
+            append_notice(&mut lines, &notice, true);
+            let shown = lines
+                .iter()
+                .map(|(_, text)| text.as_str())
+                .filter(|text| !text.is_empty() && !HEADINGS.contains(text))
+                .collect::<Vec<_>>();
+            assert_eq!(shown, ["message", "command"]);
+        }
+    }
 }

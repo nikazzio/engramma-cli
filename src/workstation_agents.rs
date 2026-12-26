@@ -128,7 +128,7 @@ pub(crate) fn run(
             &config::home().join(".claude.json"),
         )?;
     }
-    audit.mark_area(start, "claude code");
+    audit.mark_area(start, crate::workspace_checks::Area::Claude);
     let start = audit.items.len();
     program(audit, "codex", "Codex");
     if active("codex") && crate::agents::installed("codex") {
@@ -151,7 +151,7 @@ pub(crate) fn run(
         codex_config(audit, archive, profile, &codex_home.join("config.toml"))?;
         crate::agent_plugins::codex(audit, &declared.codex, &codex_home, interactive)?;
     }
-    audit.mark_area(start, "codex");
+    audit.mark_area(start, crate::workspace_checks::Area::Codex);
     let start = audit.items.len();
     program(audit, "copilot", "Copilot CLI");
     if active("copilot") && crate::agents::installed("copilot") {
@@ -180,7 +180,7 @@ pub(crate) fn run(
             " (Copilot)",
         )?;
     }
-    audit.mark_area(start, "copilot");
+    audit.mark_area(start, crate::workspace_checks::Area::Copilot);
     Ok(())
 }
 

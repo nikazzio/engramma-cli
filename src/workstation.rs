@@ -910,7 +910,9 @@ fn execute(
             }
         }
         session::inspect(&mut inspection.audit, &archive, &setting)?;
-        inspection.audit.mark_area(start, "claude code");
+        inspection
+            .audit
+            .mark_area(start, crate::workspace_checks::Area::Claude);
     }
     if inspection.adopted && !args.dry {
         inspection.audit.notice(
@@ -1111,7 +1113,7 @@ pub(crate) fn inspect(
             ),
         }
     }
-    audit.mark_area(commands_start, "engramma");
+    audit.mark_area(commands_start, crate::workspace_checks::Area::Program);
     activity("mise and shared program requirements");
     let tools_start = audit.items.len();
     let mise = crate::workstation_tools::mise(&mut audit);
@@ -1131,7 +1133,7 @@ pub(crate) fn inspect(
     activity("Shell configuration and shared links");
     let zoxide = profile.manifest.requires("zoxide");
     workstation_checks::shell(&mut audit, mise.as_ref(), zoxide)?;
-    audit.mark_area(tools_start, "tools");
+    audit.mark_area(tools_start, crate::workspace_checks::Area::Tools);
     global_links(&mut audit, archive, profile, interactive)?;
     let merge_mode = if mode == Mode::Apply {
         MergeMode::Run

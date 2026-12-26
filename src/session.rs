@@ -221,11 +221,14 @@ pub(crate) fn configured() -> bool {
 }
 
 /// Compares the hook with the setting, and applies the setting in `Mode::Apply`.
+/// Section of the findings about the session-start hook.
+pub(crate) const SECTION: &str = "session start";
+
 pub(crate) fn inspect(audit: &mut Audit, archive: &Path, setting: &str) -> Result<()> {
     let start = audit.items.len();
     compare(audit, archive, setting)?;
     for item in &mut audit.items[start..] {
-        item.section = Some("session start");
+        item.section = Some(SECTION);
     }
     Ok(())
 }

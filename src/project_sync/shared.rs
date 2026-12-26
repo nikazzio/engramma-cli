@@ -53,7 +53,9 @@ impl Session<'_> {
         if !cancel.stopped() && project_destinations::agent(&profile.agents, "claude") {
             let start = inspection.audit.items.len();
             session::inspect(&mut inspection.audit, archive, &config.get("session_start"))?;
-            inspection.audit.mark_area(start, "claude code");
+            inspection
+                .audit
+                .mark_area(start, crate::workspace_checks::Area::Claude);
         }
         run.settings_adopted = inspection.adopted;
         if let Some(preview) = &mut view.preview {

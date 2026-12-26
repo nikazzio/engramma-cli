@@ -787,6 +787,29 @@ mod tests {
     }
 
     #[test]
+    fn other_labels_leave_the_actions_and_the_advice_as_they_are() {
+        let commands = |rows: &[Row<()>]| {
+            all_commands(rows, Some(2))
+                .into_iter()
+                .map(|(_, action, index)| (action as u8, index))
+                .collect::<Vec<_>>()
+        };
+        let mut renamed = rows();
+        for row in &mut renamed {
+            row.label = "Sync".into();
+            for button in &mut row.actions {
+                button.label = "Another text".into();
+            }
+        }
+        assert_eq!(commands(&renamed), commands(&rows()));
+
+        let mut diagnostic = Diagnostic::default();
+        diagnostic.warnings.push("Up to date".into());
+        let advice = diagnostic.suggestion(Kind::Repository);
+        assert!(matches!(advice, Some((Action::Check, _))));
+    }
+
+    #[test]
     fn warnings_add_up_with_their_place_and_an_unfinished_scan_is_not_clean() {
         let style = Style::test();
         let mut diagnostics = [Diagnostic::default(), Diagnostic::default()];

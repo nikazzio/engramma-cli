@@ -187,6 +187,31 @@ mod tests {
     }
 
     #[test]
+    fn the_text_of_a_finding_never_changes_its_actions() {
+        let actions = |message: &str| {
+            let mut audit = Audit {
+                scope: AuditScope::Workspace,
+                mode: Mode::Check,
+                name: "studio".into(),
+                directory: Default::default(),
+                items: Vec::new(),
+                repos: Vec::new(),
+                memory: Vec::new(),
+            };
+            audit.sync_solves(None, message);
+            let mut commands = CheckCommands::new(CheckTargets::default());
+            let buttons = commands.buttons(&audit, &audit.items[0], Status::Problem);
+            buttons
+                .iter()
+                .map(|button| std::mem::discriminant(&commands.actions[button.action]))
+                .collect::<Vec<_>>()
+        };
+        for message in ["two versions", "push failed", "not installed", ""] {
+            assert_eq!(actions(message), actions("link missing"), "{message}");
+        }
+    }
+
+    #[test]
     fn only_a_command_that_runs_as_it_is_can_be_copied() {
         let labels = |scope, suggest: fn(&mut Audit)| {
             let mut audit = Audit {

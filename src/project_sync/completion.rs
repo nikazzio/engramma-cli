@@ -415,3 +415,30 @@ fn show_results(
         notice = Some(crate::log::retry_result(result, style)?);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_names_the_target_that_was_chosen() {
+        let heading = |words: &[&str], phase| {
+            let mut args =
+                Arguments::parse(words).unwrap_or_else(|error| panic!("{}", error.message));
+            args.phase = phase;
+            let heading = Heading::new(&args, 1, 2);
+            (heading.target().to_owned(), heading.scope)
+        };
+        let all = heading(&[], Phase::Apply);
+        assert_eq!(all.0, EVERYTHING);
+        assert!(!all.1.contains(EVERYTHING));
+        // The question says how much it covers, also without a name.
+        let confirming = heading(&[], Phase::Confirm { updated: false });
+        assert!(confirming.1.starts_with(EVERYTHING));
+        assert_eq!(heading(&["shared"], Phase::Apply).0, SHARED);
+        assert_eq!(heading(&["demo"], Phase::Apply).0, "demo");
+        let repo = heading(&["demo", "--repo", "alpha"], Phase::Apply);
+        assert_eq!(repo.0, "demo/alpha");
+        assert!(repo.1.starts_with("demo/alpha · "));
+    }
+}

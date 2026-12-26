@@ -8,6 +8,9 @@ use super::{
 use crate::style::Style;
 use unicode_width::UnicodeWidthStr;
 
+/// In place of the buttons of a row that has none.
+pub(super) const NO_COMMANDS: &str = "  No commands for this row";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Focus {
     List,
@@ -130,7 +133,7 @@ pub(super) fn bar<A>(
         });
     }
     rows.push(if buttons.is_empty() {
-        style.dim(&fit("  No commands for this row", columns))
+        style.dim(&fit(NO_COMMANDS, columns))
     } else {
         row
     });

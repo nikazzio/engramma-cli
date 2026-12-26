@@ -110,7 +110,9 @@ impl Inspection<'_> {
                             dir,
                             &config.get("session_start"),
                         )?;
-                        inspection.audit.mark_area(start, "claude code");
+                        inspection
+                            .audit
+                            .mark_area(start, crate::workspace_checks::Area::Claude);
                     }
                     crate::removed_links::check(dir, &mut inspection.audit)?;
                     for key in &profile.manifest.unknown {

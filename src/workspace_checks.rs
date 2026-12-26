@@ -79,7 +79,7 @@ pub(crate) struct Notice {
     pub(crate) conflicts: Vec<(PathBuf, PathBuf)>,
     pub(crate) missing_checkout: bool,
     pub(crate) section: Option<&'static str>,
-    pub(crate) area: Option<&'static str>,
+    pub(crate) area: Option<Area>,
     pub(crate) repo: Option<String>,
     pub(crate) status: Status,
     pub(crate) message: String,
@@ -91,6 +91,28 @@ pub(crate) struct Notice {
     pub(crate) by_hand: Option<String>,
     /// Workspace, or `shared`, that lists the program or holds the archive files.
     pub(crate) owner: Option<String>,
+}
+
+/// Part of this computer that a finding belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Area {
+    Program,
+    Tools,
+    Claude,
+    Codex,
+    Copilot,
+}
+
+impl Area {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Program => "engramma",
+            Self::Tools => "tools",
+            Self::Claude => "claude code",
+            Self::Codex => "codex",
+            Self::Copilot => "copilot",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -257,7 +279,7 @@ impl Audit {
         }
     }
 
-    pub(crate) fn mark_area(&mut self, start: usize, area: &'static str) {
+    pub(crate) fn mark_area(&mut self, start: usize, area: Area) {
         for notice in &mut self.items[start..] {
             notice.area = Some(area);
         }

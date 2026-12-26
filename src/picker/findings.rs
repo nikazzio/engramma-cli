@@ -119,7 +119,10 @@ pub(super) fn show<A: Copy>(
             bar(buttons, focus, height, columns, style)
         } else {
             let mut rows = bar::<A>(&[], focus, height, columns, style);
-            if let Some(row) = rows.iter_mut().find(|row| row.contains("No commands")) {
+            if let Some(row) = rows
+                .iter_mut()
+                .find(|row| row.contains(super::frame::NO_COMMANDS))
+            {
                 *row = style.command(&fit(
                     "  Tab moves to the values. Enter applies the selected one.",
                     columns,

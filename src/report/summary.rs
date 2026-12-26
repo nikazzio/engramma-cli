@@ -46,7 +46,7 @@ fn notice_place(audit: &Audit, item: &Notice) -> String {
     if let Some(owner) = &item.owner {
         return owner.clone();
     }
-    let area = item.area.unwrap_or(&audit.name);
+    let area = item.area.map_or(audit.name.as_str(), |area| area.label());
     match &item.repo {
         Some(repo) => format!("{area}/{repo}"),
         None => area.to_owned(),
