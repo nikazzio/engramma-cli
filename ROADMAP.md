@@ -13,7 +13,8 @@
 | Checkout and detach | Detached checkouts, stash reporting, and memory copies at moved paths |
 | Compatibility rehearsal | Switch, interruption, retry, and rollback with a fake legacy archive |
 | Sync one repository | Preview, checkout update, and an archive commit limited to that repository |
-| Configuration | `eng config` values and origins, unknown keys and invalid values reported by `eng check` |
+| Archive files | `engramma.toml` and `workspace.toml`: errors with file, line and key, one wrong workspace apart from the others, and a format version that older releases leave alone |
+| Configuration | `eng config` values and origins, values shared by every computer, unknown keys and invalid values reported by `eng check` |
 | Documentation and packaging | Runnable demo script, strict documentation build, and first-use test from the extracted package |
 | Releases | release-please versions and changelog; the package is checked before the release and the site are published |
 | Machine-readable output | Versioned JSON for check, status, list, search, diff, sync, receive, save and repair. The status in each document matches the exit code. |
@@ -64,7 +65,7 @@ Beta.10, in [#83](https://github.com/nikazzio/engramma-cli/pull/83) and [#87](ht
 - [x] Choose the value of a setting beside it, for every setting with a fixed list of values. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [x] Refresh the terminal recordings after the interaction review. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Install the programs of mise as the last step of a sync, report the missing ones in `eng check` and in the app, and replace `eng tools` with the `tools` target. Report programs outside mise with their command. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
-- [ ] Review the daily workflows with users before merging. Verify dashboard navigation, startup inside a checkout, scoped actions and return from a preview at 55×12 with color disabled. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
+- [x] Review the daily workflows with a user on sample data. Verify dashboard navigation, startup inside a checkout, scoped actions and return from a preview at 55×12 with color disabled. [#60](https://github.com/nikazzio/engramma-cli/issues/60)
 - [x] Verify Code Review Graph startup in Codex from a repository with an untrusted mise configuration. Repair shim-based registrations while preserving user settings and report startup failures in `eng check`. [#82](https://github.com/nikazzio/engramma-cli/issues/82)
 
 #### Incremental refactoring
@@ -75,8 +76,11 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 - [x] Separate Check diagnostics and action eligibility from report rendering.
 - [x] Identify report sections with types instead of their names, such as the archive and computer sections of a check.
 - [x] Move the remaining pickers, such as search scope and note target, to the shared screen structure.
+- [x] Cover the extracted code with Rust tests, and verify that changing a label leaves the behavior intact.
 
 ### Beta.11 — TOML, settings and dashboard
+
+Beta.11, in [#89](https://github.com/nikazzio/engramma-cli/pull/89), [#90](https://github.com/nikazzio/engramma-cli/pull/90) and [#91](https://github.com/nikazzio/engramma-cli/pull/91), gives sync one meaning, describes the archive in TOML and completes the terminal app.
 
 - [x] Make `eng sync` without a name cover everything, the shared files and every workspace on this computer, with one plan and one confirmation. The shared files are saved and sent like a workspace. The target and the archive folder are called `shared`.
 - [x] Make every command do what its name says. Only `--yes` applies a plan without a question. `eng check` recommends the sync that solves a finding. `session_start` accepts `off`, `check` and `update`.
@@ -86,7 +90,7 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 - [x] Describe the archive in `engramma.toml` and each workspace in `workspace.toml`. Define shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
 - [x] Report invalid settings and unknown keys of both files in `eng check`, with their line.
 - [ ] Convert the existing archive once, with a preview and a backup.
-- [x] Edit free values, such as numbers and paths, in the Settings screen and show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
+- [x] Edit free values, such as numbers and paths, in the Settings screen with a cursor that moves inside the text. Show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [x] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [x] Add workspaces and repositories and update Engramma from the terminal app. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [x] Add a searchable command palette that preserves scope and confirmations. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
@@ -107,7 +111,7 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 
 ## Terminal experience
 
-The command menu, interactive reports, scope selection and log history shipped in beta.8 via [#78](https://github.com/nikazzio/engramma-cli/issues/78). Use the same navigation for the workstation settings editor [#75](https://github.com/nikazzio/engramma-cli/issues/75) and the memory audit [#54](https://github.com/nikazzio/engramma-cli/issues/54). The mascot and scan transition are tracked in [#76](https://github.com/nikazzio/engramma-cli/issues/76).
+The command menu, interactive reports, scope selection and log history shipped in beta.8 via [#78](https://github.com/nikazzio/engramma-cli/issues/78). The settings editor [#75](https://github.com/nikazzio/engramma-cli/issues/75) uses the same navigation. Use it for the memory audit [#54](https://github.com/nikazzio/engramma-cli/issues/54). The mascot and scan transition are tracked in [#76](https://github.com/nikazzio/engramma-cli/issues/76).
 
 ## Future exploration
 

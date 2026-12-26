@@ -37,6 +37,7 @@ Run `eng` for a quick local check or `eng check` to compare with the remotes. Op
 | `c` | Check the selected target and see what sync can fix. |
 | `a` | Review archive changes, save a local commit or send saved commits. |
 | `f` | Refresh the archive’s remote state. |
+| `n` `+` | Add a workspace, or a repository to the selected workspace. |
 | `:` | List all commands and type to find one. |
 | `?` | Open offline help. |
 
@@ -64,6 +65,8 @@ eng log browse                       # Read earlier runs
 | See what is on this computer and what is pending | `eng list` and `eng status` |
 | Find, record and send notes | `eng search`, `eng note` and `eng save` |
 | Use Engramma with Claude Code, Codex or GitHub Copilot CLI | [Agent setup](docs/agents.md) and [optional MCP plugin](docs/agent-plugin.md) |
+| Describe workspaces, linked files and required programs | [Archive format](docs/archive-format.md): two TOML files, `engramma.toml` and `workspace.toml` |
+| Share settings between computers | `eng config set <key> <value> --shared` |
 | Configure the computer or diagnose a problem | [Configuration](docs/configuration.md) and [troubleshooting](docs/troubleshooting.md) |
 
 <picture>

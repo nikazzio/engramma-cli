@@ -205,7 +205,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 
 | Format | Fields |
 |---|---|
-| `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, `message`, `suggestion` (the readable remediation hint or null) and `solved_by` (`sync`, `repair`, `conflicts` or null). New commits to receive have status `planned`, and `repos` with `section`, `repo`, `status`, and `message` (null when absent) |
+| `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, `message`, `suggestion` (the readable remediation hint, or null, also when it comes from a private text of the archive) and `solved_by` (`sync`, `repair`, `conflicts` or null). New commits to receive have status `planned`, and `repos` with `section`, `repo`, `status`, and `message` (null when absent) |
 | `engramma.search` | `query`, `truncated` and `matches` with `workspace`, `scope`, `path`, `line` and `snippet` |
 | `engramma.list` | `workspaces` with `name`, `directory`, `present`, and `repos` with `directory`, `url`, `branch` (`null` for automatic), and `cloned` |
 | `engramma.status` | `archive` with `to_save` by area, `to_send`, `to_receive` and `refreshed`, and `repositories` with branch and counts, from local references |

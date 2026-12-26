@@ -76,5 +76,5 @@ In Zsh, `eng check` reports a completion that no active line of `~/.zshenv`, `~/
 ## Limits
 
 - Supported platforms are Linux and WSL.
-- Archive paths and the home directory may contain spaces. Workspace path overrides and manifest fields use space-free values.
+- Archive paths and the home directory may contain spaces. Workspace path overrides and the `location` of a workspace cannot.
 - Merge applies to JSON settings. An array is treated as one value.

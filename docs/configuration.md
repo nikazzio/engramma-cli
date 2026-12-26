@@ -29,7 +29,7 @@ A setting has the first value found in this order:
 
 A shared value reaches the other computers with `eng sync`. Each one can still have its own.
 
- `eng setup` creates the file when it is missing, with every key commented out at its default and a line on what it does.
+`eng setup` creates the file when it is missing, with every key commented out at its default and a line on what it does.
 
 ```toml
 threads = 3                      # repos cloned or updated at the same time

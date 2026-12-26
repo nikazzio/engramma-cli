@@ -26,7 +26,7 @@ Every screen has the same parts: a list on the left, its details on the right an
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
 
-Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared files and every workspace present, for both check and sync.
+Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared files and every workspace present, for both check and sync. **Shared files**, the row below it, covers only what every computer uses: rules, agent settings, skills and programs.
 
 Press `:` on the dashboard to list every command of the selected row and of the whole app, such as **Sync studio/catalog-api**, **Settings** or **Help**. Type to filter and press Enter to run one. It does the same as its button or shortcut, with the same confirmations. Esc clears the filter, then goes back to the same row. While you type in the filter of the tree, `:` is text.
 
@@ -126,9 +126,9 @@ After an update, read the release notes and close the app from the same screen. 
 
 ## Review the archive
 
-Press `a`. The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared configuration. The details show the previous text beside the current one. Narrow panels use one column.
+Press `a`. The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared files. The details show the previous text beside the current one. Narrow panels use one column.
 
-The buttons act on the area of the selected file, such as one workspace or the shared configuration:
+The buttons act on the area of the selected file, such as one workspace or the shared files:
 
 - **Save and send** commits the files here and pushes the archive branch. The branch can include earlier commits from other workspaces.
 - **Save here only** commits the files and stops there.
@@ -138,7 +138,7 @@ The buttons act on the area of the selected file, such as one workspace or the s
 
 While an operation runs, the screen lists its steps. When it ends, the **Last operation** row holds its log.
 
-Engramma saves exactly what you reviewed. If a file changes after you open the review, nothing is saved or sent, and the list shows the new text. If a file changes during the commit itself, the commit stays on this computer and is not sent. If a delivery fails, the commit also stays here and the message says so. Files outside workspaces and the shared configuration are listed, and you commit them with Git.
+Engramma saves exactly what you reviewed. If a file changes after you open the review, nothing is saved or sent, and the list shows the new text. If a file changes during the commit itself, the commit stays on this computer and is not sent. If a delivery fails, the commit also stays here and the message says so. Files outside the workspaces and the shared files are listed, and you commit them with Git.
 
 When both sides have new commits, sending is paused. The first row explains how to align the archive and lists the files changed on both sides. Saving keeps a local commit.
 
@@ -174,7 +174,7 @@ The results list one row per repository and one for the archive delivery. The la
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or select **Shared files** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
+Select a workspace or repository and press `c`, or select **Shared files** for what every computer uses. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
 
 Each finding explains the problem and how to solve it:
 

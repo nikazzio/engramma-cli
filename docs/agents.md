@@ -60,7 +60,7 @@ sample = { install = "npx sample-skill", note = "then restart Codex" }
 
 A plugin has the address of its marketplace, or `""` when the marketplace is already registered.
 
-Setup installs missing plugins. It reads the installed ones per declared marketplace; if Codex does not answer, it reports the state as unknown and installs nothing. For a missing skill or path, an interactive setup shows the command and runs it only after confirmation. Elsewhere the command is suggested. The note is shown, never run.
+Setup installs missing plugins. It reads the installed ones per declared marketplace; if Codex does not answer, it reports the state as unknown and installs nothing. For a missing skill or path, an interactive setup shows the command and runs it only after confirmation. Elsewhere the command is suggested. The note is shown, never run. Both stay out of JSON output and logs.
 
 Engramma checks instruction files against the top-level `project_doc_max_bytes` setting in Codex’s `config.toml`. The default is 32 KB. If Codex returns an incomplete marketplace or plugin list, setup reports the problem and skips plugin installation.
 
@@ -83,7 +83,7 @@ If `repo-files/<repo>/.claude` supplies the whole directory, Engramma keeps that
 
 ## Integrations
 
-List the tools in use under `[integrations]` in `engramma.toml`, each with how to install it. `eng integrations` shows their state.
+List the tools in use under `[integrations]` in `engramma.toml`, each with how to install it. That text stays out of JSON output and logs. `eng integrations` shows their state.
 
 | Integration | Checked components |
 |---|---|

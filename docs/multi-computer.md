@@ -24,7 +24,7 @@ Run `eng status -v` for the archive and project table, or `eng status --browse` 
 | Data | Command |
 |---|---|
 | Workspace notes and memory | `eng sync <ws>` or `eng save <ws>` |
-| Shared files and skills | `eng sync shared` or `eng save shared` |
+| Shared files, skills and `engramma.toml` | `eng sync shared` or `eng save shared` |
 | Other archive files | Commit and push with Git inside the archive. |
 
 Once a push is confirmed, the inventory reports the files sent. If a push fails, the existing commit remains on the computer. Rerun the same command when the connection is back. Git also sends earlier commits on the same branch. A memory file can be excluded from local linking and still be present in a commit. See [Memory inventory](commands.md#memory-inventory).

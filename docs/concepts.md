@@ -3,7 +3,7 @@
 | Term | Meaning |
 |---|---|
 | **Program** | The `eng` command, also available as `engramma`. |
-| **Archive** | Your private Git repository with `workspaces/`, `shared/`, and `skills/`. |
+| **Archive** | Your private Git repository with `engramma.toml`, `workspaces/`, `shared/`, and `skills/`. |
 | **Workspace** | A group of repositories and their shared project context. Its archive entry lives in `workspaces/<name>/`. Each computer can place the workspace in a different directory. |
 | **Repository** | A team Git checkout listed in the `workspace.toml` of a workspace. |
 | **Shared files** | Workstation settings, general agent instructions, skills, and tools that follow you on every computer. Use `shared` as a target for `check`, `sync`, and `save`. |

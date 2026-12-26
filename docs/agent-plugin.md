@@ -56,4 +56,4 @@ A client that supports local stdio MCP servers can start the same Python program
 }
 ```
 
-The server exposes the six tools above immediately. Close the client or disable its server entry to stop it.
+The server exposes the tools above immediately. Close the client or disable its server entry to stop it.
