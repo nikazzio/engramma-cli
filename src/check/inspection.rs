@@ -1,4 +1,8 @@
-use super::{CheckAction, archive_inspection, check_memory_directory};
+use super::{
+    CheckAction,
+    archive::{self, Part},
+    check_memory_directory,
+};
 use crate::{
     Result,
     activity::Activity,
@@ -31,8 +35,7 @@ pub(super) struct Inspection<'a> {
 impl Inspection<'_> {
     pub fn computer(
         &self,
-        check_computer: bool,
-        global: bool,
+        part: Part<'_>,
         actions: &mut Vec<CheckAction>,
         audits: &mut Vec<Audit>,
     ) -> Result<()> {
@@ -49,10 +52,12 @@ impl Inspection<'_> {
             verbose,
             ..
         } = *self;
+        let shared = matches!(part, Part::Named(["shared"], _));
+        let check_computer = shared || matches!(part, Part::Everything);
         if show_details && check_computer {
             crate::report::section("THIS COMPUTER", style, width);
-            if global {
-                println!(" global files");
+            if shared {
+                println!(" shared files");
             }
         }
         let archive_audit = progress.during(
@@ -63,11 +68,12 @@ impl Inspection<'_> {
             },
             |detail| {
                 detail("Comparing the saved archive and Git references");
-                archive_inspection(
+                archive::inspect(
                     dir,
                     config,
                     refresh.then_some(cancel),
-                    check_computer,
+                    part,
+                    profile.agents.claude_memory,
                     crate::picker::in_app().then_some(actions),
                 )
             },
@@ -135,7 +141,7 @@ impl Inspection<'_> {
             if computer {
                 lists.push(List::shared(self.dir));
             }
-            for name in names.iter().filter(|name| **name != "global") {
+            for name in names.iter().filter(|name| **name != "shared") {
                 let notes = self.dir.join("workspaces").join(name);
                 let directory =
                     config::Workspace::directory(&notes, name, self.config, self.paths)?;

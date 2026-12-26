@@ -34,12 +34,12 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
         Command::App,
     ),
     (
-        "check [workspace ... | global | tools] [--repo <folder> | --select] [--local] [-v] [--browse | --json]",
+        "check [workspace ... | shared | tools] [--repo <folder> | --select] [--local] [-v] [--browse | --json]",
         "eng check demo --json",
         Command::Check,
     ),
     (
-        "sync [workspace ... | global | tools] [--yes | -n [--local] [--browse]] [--json] [-v] [--path <directory> | --repo <folder> | --select] [-j <number>] [--prune]",
+        "sync [workspace ... | shared | tools] [--yes | -n [--local] [--browse]] [--json] [-v] [--path <directory> | --repo <folder> | --select] [-j <number>] [--prune]",
         "eng sync demo --dry-run --browse",
         Command::Sync,
     ),
@@ -54,7 +54,7 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
         Command::Init,
     ),
     (
-        "detach <workspace | global | all> [--yes | -n] [-v] [--uninstall with all]",
+        "detach <workspace | shared | all> [--yes | -n] [-v] [--uninstall with all]",
         "eng detach all --uninstall --dry-run",
         Command::Detach,
     ),
@@ -71,7 +71,7 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
     ("agents", "eng agents", Command::Agents),
     ("integrations", "eng integrations", Command::Integrations),
     (
-        "diff <workspace | global> [--patch] [--json]",
+        "diff <workspace | shared> [--patch] [--json]",
         "eng diff studio --patch",
         Command::Diff,
     ),
@@ -86,7 +86,7 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
         Command::Repair,
     ),
     (
-        "conflicts <workspace | global> [--keep archive|computer <file>]",
+        "conflicts <workspace | shared> [--keep archive|computer <file[:key]>]",
         "eng conflicts studio",
         Command::Conflicts,
     ),
@@ -102,7 +102,7 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
     ),
     ("update [-n]", "eng update --dry-run", Command::Update),
     (
-        "save <workspace | global> [<message>] [--require-push] [--no-push] [-n] [--json] or save --push-only [--run <id>]",
+        "save <workspace | shared> [<message>] [--require-push] [--no-push] [-n] [--json] or save --push-only [--run <id>]",
         "eng save demo \"Update the notes\"",
         Command::Save,
     ),

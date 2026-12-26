@@ -162,7 +162,7 @@ pub(crate) fn run(
             ));
         }
     };
-    let archive = archive::select(explicit)?;
+    let archive = archive::locate(explicit)?;
     let outcome = receive(&archive, config, style, refresh_only, &Cancellation::new()?)?;
     let profile = ComputerProfile::load(&archive, config, style)?;
     let overview = Overview::load(&archive, profile.agents.claude_memory)?;

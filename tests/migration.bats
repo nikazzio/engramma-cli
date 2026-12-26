@@ -15,7 +15,7 @@ teardown() {
 
 @test "legacy archive migration preserves the archive through interruption retry and rollback" {
 	local old="$ENGRAMMA_DIR/program" archive_remote="$TEST_ROOT/archive.git"
-	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json" config="$ENGRAMMA_DIR/global"
+	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json" config="$ENGRAMMA_DIR/shared"
 	local command_link="$HOME/.local/bin/eng" hook_path="$HOME/.local/bin/engramma"
 	local old_memory before_status before_head before_stash before_project_git
 	program="$TEST_PROGRAM_ROOT"
@@ -97,7 +97,7 @@ teardown() {
 	done
 
 	git init -q "$ENGRAMMA_DIR"
-	git -C "$ENGRAMMA_DIR" add .gitignore workspaces global program/bin program/completions
+	git -C "$ENGRAMMA_DIR" add .gitignore workspaces shared program/bin program/completions
 	git -C "$ENGRAMMA_DIR" commit -qm 'mixed archive'
 	git clone -q --bare "$ENGRAMMA_DIR" "$archive_remote"
 	git -C "$ENGRAMMA_DIR" remote add origin "$archive_remote"
@@ -141,16 +141,18 @@ STOP
 	for i in "${!destinations[@]}"; do
 		[ "$(readlink "${destinations[i]}")" = "${new_targets[i]}" ]
 	done
-	run "$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --non-interactive
+	run "$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --yes
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"theme: conflict"* ]]
-	cmp "$settings" "$TEST_ROOT/settings-before"
+	# The conflict stays as it was, and only the hook this computer did not ask for goes.
+	grep -q '"light"' "$settings"
+	refute grep -q session-start "$settings"
 	cp "$settings" "$config/claude/settings.json"
-	run "$SYNC" setup --non-interactive
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[ "$("$command_link" --print-data-dir)" = "$ENGRAMMA_DIR" ]
 	[ "$("$command_link" --version)" = "$("$SYNC" --version)" ]
-	run "$command_link" sync demo --non-interactive
+	run "$command_link" sync demo --yes
 	[ "$status" -eq 0 ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$before_head" ]
 	[ "$(git -C "$WORKSPACE/alpha" status --porcelain)" = "$before_status" ]

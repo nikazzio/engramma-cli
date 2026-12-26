@@ -42,6 +42,7 @@ impl SyncRun {
                 "archive_has_upstream": self.archive_has_upstream,
                 "workspace_path_override": directory,
                 "log_id": log.id(),
+                "shared": self.shared,
                 "workspaces": self.json_workspaces,
                 "programs": self.programs,
             })
@@ -113,6 +114,7 @@ impl SyncRun {
                     .map(|error| crate::log::sanitize(&error.message)),
                 "log": log.path(),
                 "log_id": log.id(),
+                "shared": self.shared,
                 "workspaces": self.json_workspaces,
                 "programs": self.programs,
                 "processed_repositories": processed,

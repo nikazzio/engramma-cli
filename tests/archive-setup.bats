@@ -23,7 +23,7 @@ teardown() {
 	run "$SYNC" init "$HOME/data"
 	[ "$status" -eq 0 ]
 	[ -d "$HOME/data/workspaces/demo" ]
-	[ -f "$HOME/data/global/links.txt" ]
+	[ -f "$HOME/data/shared/links.txt" ]
 	[ "$(git -C "$HOME/data" log --format=%s)" = "initial archive" ]
 	[ "$(git -C "$HOME/data" rev-parse --abbrev-ref HEAD)" = "main" ]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/data" ]

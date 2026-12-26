@@ -48,6 +48,7 @@ fn event(kind: Kind, detail: impl Into<String>) -> Vec<Event> {
         kind,
         path: String::new(),
         detail: detail.into(),
+        versions: None,
     }]
 }
 

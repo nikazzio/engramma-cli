@@ -60,9 +60,8 @@ pub(super) fn command_links(
             } else {
                 let previous = config::short(&old);
                 match audit.mode {
-                    Mode::Check => audit.notice(
+                    Mode::Check => audit.sync_solves(
                         None,
-                        Status::Problem,
                         format!("{label}: points to {previous}, which no longer exists"),
                     ),
                     Mode::Dry => audit.notice(
@@ -122,7 +121,7 @@ pub(super) fn command_links(
                     config::short(&old)
                 );
                 match audit.mode {
-                    Mode::Check => audit.notice(None, Status::Problem, message),
+                    Mode::Check => audit.sync_solves(None, message),
                     Mode::Dry => audit.notice(
                         None,
                         Status::Planned,
@@ -194,10 +193,10 @@ pub(super) fn global_links(
     profile: &ComputerProfile,
     interactive: bool,
 ) -> Result<()> {
-    let global = archive.join("global");
+    let shared_dir = archive.join("shared");
     let homes = Homes::load();
     let mut skipped = BTreeSet::new();
-    for line in storage::read_optional(&global.join("links.txt"))?.lines() {
+    for line in storage::read_optional(&shared_dir.join("links.txt"))?.lines() {
         let mut fields = line
             .split('#')
             .next()
@@ -228,11 +227,11 @@ pub(super) fn global_links(
             audit.notice(
                 None,
                 Status::Problem,
-                format!("{source}: invalid global source"),
+                format!("{source}: invalid shared source"),
             );
             continue;
         }
-        let file = global.join(source);
+        let file = shared_dir.join(source);
         if disabled {
             skipped.insert(file.clone());
             crate::detach::release_integration(
@@ -249,7 +248,7 @@ pub(super) fn global_links(
             audit.notice(
                 None,
                 Status::Problem,
-                format!("{source}: listed in global/links.txt but missing from global/"),
+                format!("{source}: listed in shared/links.txt but missing from shared/"),
             );
         } else if tokens.first() != Some(&"merge") {
             if target.is_file() && !target.is_symlink() && !crate::links::same_bytes(&target, &file)
@@ -263,7 +262,12 @@ pub(super) fn global_links(
         }
     }
     moved_links(audit, archive)?;
-    crate::portability::report(audit, archive, &[global, archive.join("skills")], &skipped)?;
+    crate::portability::report(
+        audit,
+        archive,
+        &[shared_dir, archive.join("skills")],
+        &skipped,
+    )?;
     Ok(())
 }
 

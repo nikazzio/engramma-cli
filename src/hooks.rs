@@ -46,21 +46,32 @@ pub(crate) fn commit_with_output(
     let mut setting = std::ffi::OsString::from("core.hooksPath=");
     setting.push(wrapper.path());
     let mut command = git.command(&["-c"]);
-    if structured {
-        command.stdout(std::process::Stdio::null());
-    }
-    let status = command
+    command
         .arg(setting)
         .args(["commit", "-q", "-m", message, "--"])
         .args(paths)
         .env(ORIGINAL, original)
-        .env(WRAPPER, wrapper.path())
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(Error::invalid_status(status))
+        .env(WRAPPER, wrapper.path());
+    if !structured {
+        let status = command.status()?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err(Error::invalid_status(status))
+        };
     }
+    // The app and JSON show the reason themselves. A hook of the archive can print
+    // private text, so only the lines of the secret check get out.
+    let output = command.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let text = crate::log::sanitize(&String::from_utf8_lossy(&output.stderr));
+    let lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with(crate::secret_scan::FOUND));
+    Err(Error::fail(lines.collect::<Vec<_>>().join(" ")))
 }
 
 pub(crate) fn invoked_hook() -> Option<Result<()>> {

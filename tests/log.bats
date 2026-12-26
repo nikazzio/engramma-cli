@@ -150,7 +150,7 @@ failed_archive_run() {
 	"$SYNC" note demo alpha "Later note kept local"
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
-	run_in_terminal 110 '\033[B\033[B\033[Bc/not pushed\t\n\033[C\n\n\033[D\033\033' 'timeout 12 "$SYNC" --color never app check'
+	run_in_terminal 110 '\033[B\033[B\033[Bc/commit to send\t\n\033[C\n\n\033[D\033\033' 'timeout 12 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Send recorded commits"*"Send the commits of run $run_id"*"Archive push confirmed"*"Check results"* ]]
 	[[ "${output##*Archive push confirmed}" != *"Send recorded commits"* ]]
@@ -175,7 +175,7 @@ failed_archive_run() {
 	"$SYNC" note demo alpha "Review only"
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
-	run_in_terminal 110 '\033[B\033[B\033[Bc/uncommitted\ta\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app check'
+	run_in_terminal 110 '\033[B\033[Bc/to save\ta\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Review archive"*"To save · demo"*"Check results"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]

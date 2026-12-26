@@ -77,16 +77,14 @@ impl<'a> Arguments<'a> {
                         {
                             options.integrations = Some(value)
                         }
-                        "--session-start"
-                            if matches!(value, "manual" | "off" | "check" | "update") =>
-                        {
+                        "--session-start" if matches!(value, "off" | "check" | "update") => {
                             options.session = Some(value)
                         }
                         _ => {
                             return Err(Error::usage(
                                 "setup",
                                 if word == "--session-start" {
-                                    "--session-start needs manual, off, check or update".into()
+                                    "--session-start needs off, check or update".into()
                                 } else {
                                     format!("Invalid value for {word}: {value}")
                                 },
@@ -221,6 +219,11 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
                 "{source} is not an Engramma archive: workspaces/ is missing at the root"
             )));
         }
+        archive::current_layout(&checkout).map_err(|_| {
+            Error::fail(format!(
+                "{source} keeps the shared settings in global/, this release in shared/. Rename the folder on the computer that uses it, then run setup again"
+            ))
+        })?;
         if !free(&archive) || fs::rename(&checkout, &archive).is_err() {
             return Err(Error::fail(format!(
                 "cannot create {}",
@@ -296,7 +299,7 @@ fn save_preferences(
         ));
     }
     if let Some(request) = args.integrations {
-        let entries = storage::read_optional(&archive.join("global/integrations.txt"))?;
+        let entries = storage::read_optional(&archive.join("shared/integrations.txt"))?;
         let known = entries
             .lines()
             .filter_map(|line| line.split('#').next()?.split_whitespace().next())
@@ -313,7 +316,7 @@ fn save_preferences(
                 .unwrap_or(request);
             return Err(Error::fail(format!(
                 "{unknown}: not in {}",
-                config::short(&archive.join("global/integrations.txt"))
+                config::short(&archive.join("shared/integrations.txt"))
             )));
         }
     }
@@ -355,7 +358,6 @@ pub(crate) fn run(
     style: &Style,
     plain: bool,
     non_interactive: bool,
-    unattended: bool,
 ) -> Result<()> {
     let args = Arguments::parse(words)?;
     let interactive = crate::terminal_prompt::interactive(non_interactive);
@@ -376,7 +378,7 @@ pub(crate) fn run(
     if args.wizard || (interactive && !direct) {
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
     }
-    if !args.dry && !args.yes && !unattended {
+    if !args.dry && !args.yes {
         return confirm(
             explicit,
             args,
@@ -434,6 +436,12 @@ pub(crate) fn unavailable(
     } else {
         audit.notice(None, Status::Problem, "git not installed");
     }
+    // Nothing can be synced without an archive.
+    for item in &mut audit.items {
+        if item.fix.take().is_some() {
+            item.suggestion = None;
+        }
+    }
     if setup && mode == Mode::Dry {
         audit.notice(None, Status::Info, "dry run finished");
     }
@@ -451,7 +459,6 @@ pub(crate) enum Outcome {
 pub(crate) enum Operation {
     Setup,
     Preview,
-    SyncGlobal,
     SyncTools,
 }
 
@@ -526,15 +533,15 @@ fn confirm(
     loop {
         let commit = planned_commit(explicit, &args)?;
         let mut planned = false;
-        // With nothing to install, the sync only receives the archive. Outside a
-        // terminal the plan is always the whole answer.
+        // With nothing to install, the sync only receives the archive. When nobody
+        // can be asked, the plan is always the whole answer.
         if !interactive
             || !matches!(operation, Operation::SyncTools)
             || programs_missing(explicit, config)?
         {
             args.dry = true;
             crate::terminal_prompt::planned(run(&args).map(|_| ()))?;
-            if !crate::terminal_prompt::approved(question)? {
+            if !crate::terminal_prompt::approved(question, interactive)? {
                 return Ok(());
             }
             planned = true;
@@ -560,27 +567,44 @@ fn programs_missing(explicit: Option<&str>, config: &Config) -> Result<bool> {
     Ok(!inventory.missing().is_empty())
 }
 
-pub(crate) fn confirm_sync(
+/// Installs the missing programs. Asks first, unless the user already approved.
+pub(crate) fn sync_tools(
     explicit: Option<&str>,
-    operation: Operation,
-    words: &[&str],
+    dry: bool,
+    approved: bool,
+    verbose: bool,
     config: &Config,
     style: &Style,
     interactive: bool,
 ) -> Result<()> {
-    confirm(
+    let args = Arguments {
+        dry,
+        verbose,
+        ..Arguments::default()
+    };
+    let operation = Operation::SyncTools;
+    if !dry && !approved {
+        let question = "Install these programs?";
+        return confirm(
+            explicit,
+            args,
+            config,
+            style,
+            interactive,
+            operation,
+            question,
+        );
+    }
+    execute(
         explicit,
-        Arguments::parse(words)?,
+        &args,
         config,
         style,
-        interactive,
+        false,
         operation,
-        if matches!(operation, Operation::SyncTools) {
-            "Install these programs?"
-        } else {
-            "Apply sync to this computer?"
-        },
+        &mut Vec::new(),
     )
+    .map(|_| ())
 }
 
 /// Findings on the files linked from the shared configuration.
@@ -598,26 +622,21 @@ pub(crate) fn linked_files(archive: &Path, profile: &ComputerProfile) -> Result<
     Ok(audit)
 }
 
-/// Plans or applies the shared configuration without printing. Used by the app
-/// and by the JSON output, which present the findings themselves.
-pub(crate) fn sync_silently(
+/// Plans or installs without printing, for the JSON output.
+pub(crate) fn sync_tools_silently(
     explicit: Option<&str>,
-    operation: Operation,
     dry: bool,
     verbose: bool,
-    approved: Option<&str>,
     config: &Config,
     style: &Style,
 ) -> Result<(Vec<Audit>, Result<Outcome>)> {
     let args = Arguments {
         dry,
         verbose,
-        approved,
         ..Arguments::default()
     };
     let mut audits = Vec::new();
     let outcome = {
-        // The app and JSON render the collected audits themselves.
         let _silence = crate::output::Silence::everything()?;
         execute(
             explicit,
@@ -625,78 +644,11 @@ pub(crate) fn sync_silently(
             config,
             style,
             false,
-            operation,
+            Operation::SyncTools,
             &mut audits,
         )
     };
     Ok((audits, outcome))
-}
-
-/// Shows the plan for this computer, asks, applies it and shows the result.
-pub(crate) fn app(explicit: Option<&str>, config: &Config, style: &Style) -> Result<bool> {
-    let _scope = crate::picker::scope("This computer", None, None);
-    let open =
-        |title| crate::picker::ScanBrowser::open(title, "Shared configuration".into(), style, true);
-    let mut updated = false;
-    loop {
-        let browser = open("Sync preview")?;
-        crate::picker::phase("Comparing the configuration");
-        let commit = planned_commit(explicit, &Arguments::default())?;
-        let (audits, outcome) = sync_silently(
-            explicit,
-            Operation::SyncGlobal,
-            true,
-            false,
-            None,
-            config,
-            style,
-        )?;
-        crate::terminal_prompt::planned(outcome.map(|_| ()))?;
-        let mut plan = crate::report::computer_report(&audits, true, style);
-        if updated {
-            plan.summary = (
-                Style::warn,
-                format!(
-                    "{} The archive changed. This is the new plan · {}",
-                    style.warning_icon(),
-                    plan.summary.1
-                ),
-            );
-        }
-        if browser.findings(&plan, &mut 0, style)? != Some(true) {
-            return Ok(false);
-        }
-        let browser = open("Sync results")?;
-        crate::picker::phase("Applying the configuration");
-        let (audits, outcome) = sync_silently(
-            explicit,
-            Operation::SyncGlobal,
-            false,
-            false,
-            commit.as_deref(),
-            config,
-            style,
-        )?;
-        if matches!(outcome, Ok(Outcome::Changed)) {
-            updated = true;
-            continue;
-        }
-        // Ctrl+C stops the sync, not the app.
-        let interrupted = matches!(&outcome, Err(error) if error.code == 130);
-        if !interrupted {
-            crate::terminal_prompt::planned(outcome.map(|_| ()))?;
-        }
-        let mut result = crate::report::computer_report(&audits, false, style);
-        result.findings.extend(crate::log::latest_finding(style));
-        if interrupted {
-            result.summary = (Style::warn, SYNC_INTERRUPTED.into());
-            drop(browser);
-            crate::picker::findings::open(&result, &mut 0, style)?;
-        } else {
-            browser.findings(&result, &mut 0, style)?;
-        }
-        return Ok(true);
-    }
 }
 
 fn execute(
@@ -709,7 +661,6 @@ fn execute(
     collected: &mut Vec<Audit>,
 ) -> Result<Outcome> {
     let command = match operation {
-        Operation::SyncGlobal => "sync global",
         Operation::SyncTools => "sync tools",
         Operation::Setup | Operation::Preview => "setup",
     };
@@ -776,11 +727,11 @@ fn execute(
     } else {
         Some(Cancellation::new()?)
     };
-    match operation {
-        Operation::SyncGlobal => log.record_scope(&["global"]),
-        Operation::SyncTools => log.record_scope(&["tools"]),
-        Operation::Setup | Operation::Preview => {}
+    if matches!(operation, Operation::SyncTools) {
+        log.record_scope(&["tools"]);
     }
+    // The remote has, or can have, newer lists than those used here.
+    let mut stale = false;
     if let Some(cancel) = &cancel {
         let mut memory = MemoryReport::default();
         let received = archive_sync::receive(
@@ -795,7 +746,9 @@ fn execute(
         if received.is_err() {
             interrupted(Some(cancel), command, &mut log)?;
         }
-        received?;
+        let fetched = received?;
+        let git = Repository::new(&archive);
+        stale = git.has_upstream()? && (!fetched || git.commit_count("HEAD..@{upstream}")? > 0);
         memory.finish(&mut log);
         if let Some(approved) = args.approved
             && archive_commit(&archive)? != approved
@@ -824,6 +777,7 @@ fn execute(
             config,
             style,
             cancel.as_ref(),
+            stale,
             log,
             started,
             collected,
@@ -906,19 +860,21 @@ fn execute(
     }
     crate::report::section("THIS COMPUTER", style, width);
 
-    let archive_info = crate::check::archive_state(&archive, config, None, true)?;
+    let archive_info = crate::check::archive::inspect(
+        &archive,
+        config,
+        None,
+        crate::check::archive::Part::Everything,
+        profile.agents.claude_memory,
+        None,
+    )?;
     crate::report::log_audit(&archive_info, &mut log);
     let mut inspection = inspect(&archive, config, &profile, mode, interactive, &|_| {})?;
 
     let stopped = || cancel.as_ref().is_some_and(Cancellation::stopped);
     if !stopped() && project_destinations::agent(&profile.agents, "claude") {
         let start = inspection.audit.items.len();
-        let setting = config.get("session_start");
-        session::inspect(
-            &mut inspection.audit,
-            &archive,
-            args.session.unwrap_or(&setting),
-        )?;
+        let mut setting = config.get("session_start");
         if let Some(value) = args.session {
             if args.dry {
                 inspection.audit.notice(
@@ -926,38 +882,30 @@ fn execute(
                     Status::Planned,
                     format!("would set session_start = {value}"),
                 );
+                setting = value.to_owned();
             } else {
-                let settings = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
-                if matches!(value, "check" | "update") {
-                    fs::create_dir_all(&settings)?;
-                }
                 let message = Config::save_session(value, style)?;
                 inspection.audit.notice(None, Status::Done, message);
-                let actual = Config::load()?.get("session_start");
-                if actual != value {
+                setting = Config::load()?.get("session_start");
+                if setting != value {
                     inspection.audit.notice(
                         None,
                         Status::Warning,
-                        format!("This shell overrides session_start with {actual}"),
-                    );
-                }
-                if settings.is_dir() && session::change(&actual)? && actual != "manual" {
-                    let action = if actual == "off" { "removed" } else { "added" };
-                    inspection.audit.notice(
-                        None,
-                        Status::Done,
-                        format!(
-                            "{action} the session-start hook in {} (session_start = {actual})",
-                            config::short(&settings.join("settings.json"))
-                        ),
+                        format!("This shell overrides session_start with {setting}"),
                     );
                 }
             }
         }
+        session::inspect(&mut inspection.audit, &archive, &setting)?;
         inspection.audit.mark_area(start, "claude code");
-        for item in &mut inspection.audit.items[start..] {
-            item.section = Some("session start");
-        }
+    }
+    if inspection.adopted && !args.dry {
+        inspection.audit.notice(
+            None,
+            Status::Local,
+            "settings of this computer added to the archive, not sent yet",
+        );
+        inspection.audit.suggest("eng sync shared");
     }
     // Downloads can take long and need nothing else from the archive.
     drop(guard);
@@ -979,15 +927,8 @@ fn execute(
         .iter()
         .flat_map(|audit| &audit.items)
         .any(|item| item.status == Status::Problem);
-    if !args.dry
-        && !stopped()
-        && args.session.is_none()
-        && project_destinations::agent(&profile.agents, "claude")
-    {
-        session::apply(&config.get("session_start"), style)?;
-    }
     if failed && linked {
-        eprintln!("archive linked, configuration to complete. Try again with: eng setup");
+        eprintln!("archive linked, configuration to complete. Try again with: eng sync shared");
     }
     crate::report::summary_details(&audits, style, verbose, width, &mut log);
     crate::report::summary_outcome(
@@ -1040,6 +981,7 @@ fn tools(
     config: &Config,
     style: &Style,
     cancel: Option<&Cancellation>,
+    stale: bool,
     mut log: RunLog,
     started: std::time::Instant,
     collected: &mut Vec<Audit>,
@@ -1063,6 +1005,14 @@ fn tools(
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     let lists = crate::programs::everything(archive, config)?;
     let mut programs = Inventory::new(archive, lists, mode, false);
+    if stale {
+        programs.audit.notice(
+            None,
+            Status::Problem,
+            "the archive was not received: these lists can be out of date",
+        );
+        programs.audit.suggest("eng check");
+    }
     if let Some(cancel) = cancel {
         install(&mut programs, cancel, config, style);
     }
@@ -1103,6 +1053,8 @@ pub(crate) struct Inspection {
     claude_memory: bool,
     codex: bool,
     copilot: bool,
+    /// The archive takes, or would take, settings changed on this computer.
+    pub(crate) adopted: bool,
 }
 
 pub(crate) fn inspect(
@@ -1148,11 +1100,11 @@ pub(crate) fn inspect(
         }
     }
     audit.mark_area(commands_start, "engramma");
-    activity("mise and global program requirements");
+    activity("mise and shared program requirements");
     let tools_start = audit.items.len();
     let mise = crate::workstation_tools::mise(&mut audit);
-    let global = archive.join("global");
-    let entries = storage::read_optional(&global.join("requires.txt"))?;
+    let shared_dir = archive.join("shared");
+    let entries = storage::read_optional(&shared_dir.join("requires.txt"))?;
     crate::workstation_tools::report(
         &mut audit,
         &entries,
@@ -1166,7 +1118,7 @@ pub(crate) fn inspect(
             format!("mise {}", config::short(tool.executable())),
         );
     }
-    activity("Shell configuration and global links");
+    activity("Shell configuration and shared links");
     workstation_checks::shell(&mut audit, mise.as_ref(), &entries)?;
     audit.mark_area(tools_start, "tools");
     global_links(&mut audit, archive, profile, interactive)?;
@@ -1176,6 +1128,7 @@ pub(crate) fn inspect(
         MergeMode::Dry
     };
     let mut merge_ok = true;
+    let mut adopted = false;
     for outcome in global_settings::reconcile(archive, profile, merge_mode, true, interactive)? {
         let source = outcome.source;
         match outcome.events {
@@ -1185,79 +1138,63 @@ pub(crate) fn inspect(
                     None,
                     Status::Problem,
                     format!(
-                        "{source}: settings merge failed ({}). Try again with eng setup",
+                        "{source}: settings merge failed ({}). Solve the cause, then run eng sync shared",
                         error.message
                     ),
                 );
             }
             Ok(events) => {
                 for event in events {
+                    adopted |= event.kind == Kind::Adopted;
                     if event.path.is_empty() && event.detail.starts_with("symlink → copy") {
-                        audit.notice(
-                            None,
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            if mode == Mode::Check {
-                            format!("{source} is still a symlink: Claude Code rewrites it and breaks it (eng setup switches to the 3-way merge)")
-                        } else { format!("{source}: {}", event.detail) },
-                        );
+                        match mode {
+                            Mode::Check => audit.sync_solves(
+                                None,
+                                format!("{source} is still a symlink: Claude Code rewrites it and breaks it"),
+                            ),
+                            Mode::Dry => audit.notice(
+                                None,
+                                Status::Planned,
+                                format!("{source}: {}", event.detail),
+                            ),
+                            Mode::Apply => audit.notice(
+                                None,
+                                Status::Done,
+                                format!("{source}: {}", event.detail),
+                            ),
+                        }
                         continue;
                     }
                     merge_ok &=
                         !matches!(event.kind, Kind::Conflict | Kind::Invalid | Kind::Blocked);
-                    let (status, message) = match event.kind {
-                        Kind::Applied => (
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            format!(
-                                "{source} {} ← engramma{}",
-                                event.path,
-                                if mode == Mode::Apply {
-                                    ""
-                                } else {
-                                    ", to apply"
-                                }
-                            ),
-                        ),
-                        Kind::Adopted => (
-                            if mode == Mode::Apply {
-                                Status::Done
-                            } else if mode == Mode::Dry {
-                                Status::Planned
-                            } else {
-                                Status::Problem
-                            },
-                            format!(
-                                "{source} {} → engramma{}",
-                                event.path,
-                                if mode == Mode::Apply {
-                                    ""
-                                } else {
-                                    ", to adopt"
-                                }
-                            ),
-                        ),
-                        Kind::Conflict => (
-                            Status::Problem,
-                            format!("{source} {}: conflict, changed on both sides", event.path),
-                        ),
+                    let (change, pending) = match event.kind {
+                        Kind::Applied => ("← engramma", "to apply"),
+                        Kind::Adopted => ("→ engramma", "to adopt"),
+                        Kind::Conflict => {
+                            // The values can be secrets, so the finding names only the key.
+                            audit.conflict(
+                                None,
+                                format!("{source} {}: conflict, changed on both sides", event.path),
+                                Vec::new(),
+                            );
+                            continue;
+                        }
                         Kind::Invalid | Kind::Blocked => {
-                            (Status::Problem, format!("{source}: {}", event.detail))
+                            audit.notice(
+                                None,
+                                Status::Problem,
+                                format!("{source}: {}", event.detail),
+                            );
+                            continue;
                         }
                     };
-                    audit.notice(None, status, message);
-                    if event.kind == Kind::Conflict {
-                        audit.suggest(format!("eng setup in an interactive terminal: resolve the conflicts in {source}"));
+                    let message = format!("{source} {} {change}", event.path);
+                    match mode {
+                        Mode::Check => audit.sync_solves(None, format!("{message}, {pending}")),
+                        Mode::Dry => {
+                            audit.notice(None, Status::Planned, format!("{message}, {pending}"));
+                        }
+                        Mode::Apply => audit.notice(None, Status::Done, message),
                     }
                 }
             }
@@ -1274,5 +1211,6 @@ pub(crate) fn inspect(
             || project_destinations::agent(&profile.agents, "codex")
             || crate::agents::implicit_codex(archive, &profile.agents)?,
         copilot: project_destinations::agent(&profile.agents, "copilot"),
+        adopted,
     })
 }

@@ -22,7 +22,7 @@ Every screen has the same parts: a list on the left, its details on the right an
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
 
-Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **All local workspaces** skips absent ones, and its check includes this computer.
+Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared settings and every workspace present, for both check and sync.
 
 ## The same commands in the shell
 
@@ -34,8 +34,9 @@ The app and the CLI run the same operations on the same files.
 | Sync, before you apply | `eng sync <ws> [--repo <repo>] --dry-run` |
 | Apply sync | `eng sync <ws> [--repo <repo>]`, then `y`, or `--yes` |
 | Use registered address | `eng repair <ws> <repo>` |
-| Sync, on This computer | `eng sync global` |
-| Choose version | `eng conflicts <ws>` or `eng conflicts global` |
+| Sync, on Everything on this computer | `eng sync` |
+| Sync, on Shared settings | `eng sync shared` |
+| Choose version | `eng conflicts <ws>` or `eng conflicts shared` |
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
 | Save here only | `eng save <ws> --no-push` |
@@ -116,10 +117,10 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
   <img loading="lazy" src="assets/engramma-demo.gif" alt="The CLI previews an archive change, retries a rejected push, and checks delivery.">
 </picture>
 
-## Sync a workspace or repository
+## Sync
 
 1. Select the target and press `s`. The app contacts the remotes to prepare the plan.
-2. Read the numbered steps in the list: receive the archive, update the code, save the archive here, send it. Select a row for its details.
+2. Read the numbered steps in the list: receive the archive, apply the shared settings, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
 A repository that points to an unexpected address is skipped, and the others go on. **Fix address** starts the repair. Confirm with **Use registered address**. When it is the only target, the sync starts after the correction.
@@ -141,15 +142,15 @@ The results list one row per repository and one for the archive delivery. The la
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or select **This computer** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
+Select a workspace or repository and press `c`, or select **Shared settings** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
 
 Each finding explains the problem and how to solve it:
 
-- **Sync solves this.** The **Sync** command handles it: new commits to receive, a missing clone, link, note, Git exclusion or program that mise installs.
+- **Sync solves this.** The **Sync** command handles it: new commits to receive, archive files to save and send, a missing clone, link, note, Git exclusion or program that mise installs.
 - **It needs a decision.** For a checkout that points to another address, **Use registered address** corrects it after verifying that both addresses hold the same project.
-- **The same file has two versions.** **Choose version** shows the archive and the computer version side by side and keeps the one you pick. Both are backed up first. If either file changes while you compare them, reopen the comparison before choosing.
+- **The same file has two versions.** **Choose version** shows the archive and the computer version side by side and keeps the one you pick. For a [merged settings file](multi-computer.md#merged-settings) it compares one key at a time. Both are backed up first. If either file changes while you compare them, reopen the comparison before choosing.
 - **It needs a change from you.** The details show the command or the file to edit. When one command solves it, press `y` to see it alone and copy it. Enter goes back.
-- **Work that exists only here.** Uncommitted files and local branches stay as they are until you save or push them.
+- **Work that exists only here.** Uncommitted files and local branches of a project stay as they are until you commit or push them.
 
 **Check again** repeats the check. The app also repeats it after an action.
 

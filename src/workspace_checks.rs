@@ -87,8 +87,8 @@ pub(crate) struct Notice {
     pub(crate) runnable: bool,
     /// Command from requires.txt. It can hold private details, so JSON and logs leave it out.
     pub(crate) by_hand: Option<String>,
-    /// Workspace, or this computer, that lists the program.
-    pub(crate) program_of: Option<String>,
+    /// Workspace, or `shared`, that lists the program or holds the archive files.
+    pub(crate) owner: Option<String>,
 }
 
 #[derive(Clone)]
@@ -115,7 +115,7 @@ impl Notice {
             suggestion: None,
             runnable: false,
             by_hand: None,
-            program_of: None,
+            owner: None,
         }
     }
 
@@ -208,7 +208,7 @@ impl Audit {
     /// Name to use after `eng sync` and `eng conflicts`.
     pub(crate) fn target(&self) -> &str {
         if self.scope == AuditScope::Computer {
-            "global"
+            "shared"
         } else {
             &self.name
         }
@@ -306,7 +306,9 @@ impl Audit {
         match links::inspect(archive, target, link) {
             Ok(state) => {
                 let replaceable = match &state {
-                    links::State::Missing | links::State::IdenticalFile => true,
+                    links::State::Missing | links::State::Orphan | links::State::IdenticalFile => {
+                        true
+                    }
                     links::State::Directory {
                         new_files,
                         different,
@@ -323,7 +325,7 @@ impl Audit {
                             Status::Done,
                             format!(
                                 "{label} → symlink created ({})",
-                                config::short(if target.starts_with(archive.join("global")) {
+                                config::short(if target.starts_with(archive.join("shared")) {
                                     link
                                 } else {
                                     target

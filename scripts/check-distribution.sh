@@ -41,7 +41,7 @@ readelf -l "$binary" >"$staging/program-headers"
 if grep -q INTERP "$staging/program-headers"; then exit 1; fi
 
 "${isolated[@]}" "$binary" init "$staging/archive"
-"${isolated[@]}" "$binary" setup --agents none --non-interactive --plain
+"${isolated[@]}" "$binary" setup --agents none --yes --non-interactive --plain
 test "$(readlink "$staging/home/.local/bin/eng")" = "$binary"
 test "$(readlink "$staging/home/.local/bin/engramma")" = "$binary"
 
@@ -56,5 +56,5 @@ echo sample >"$seed/README.md"
 "${isolated[@]}" git -C "$seed" commit -qm "test: seed compatibility workspace"
 mkdir -p "$staging/archive/workspaces/demo"
 printf 'sample %s main\n' "$seed" >"$staging/archive/workspaces/demo/repos.txt"
-"${isolated[@]}" "$binary" sync demo --non-interactive --plain
+"${isolated[@]}" "$binary" sync demo --yes --non-interactive --plain
 cmp "$seed/README.md" "$staging/home/workspace/demo/sample/README.md"

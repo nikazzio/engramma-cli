@@ -160,7 +160,7 @@ fn instruction_bytes(
 }
 
 struct Context<'a> {
-    global: PathBuf,
+    shared_dir: PathBuf,
     notes: &'a Path,
     workspace: PathBuf,
     repositories: Vec<(&'a str, PathBuf)>,
@@ -170,8 +170,8 @@ struct Context<'a> {
 
 impl Context<'_> {
     fn budgets(&self, audit: &mut Audit, enabled: &[&str], budget: u64) {
-        let shared = self.global.join("AGENTS.md");
-        let claude = self.global.join("claude/CLAUDE.md");
+        let shared = self.shared_dir.join("AGENTS.md");
+        let claude = self.shared_dir.join("claude/CLAUDE.md");
         let workspace_paths = [
             self.notes.join("AGENTS.md"),
             self.notes.join(".claude/CLAUDE.md"),
@@ -204,7 +204,7 @@ impl Context<'_> {
                 ),
             };
             let mut seen = BTreeSet::new();
-            let global = instruction_bytes(
+            let shared_bytes = instruction_bytes(
                 global_candidates
                     .into_iter()
                     .find(|file| file.is_file())
@@ -216,10 +216,10 @@ impl Context<'_> {
             );
             let workspace =
                 instruction_bytes(workspace_paths.to_vec(), agent, &self.home, &mut seen);
-            let base = global.saturating_add(workspace);
+            let base = shared_bytes.saturating_add(workspace);
             let detail = format!(
-                "global {} + workspace {}",
-                human_bytes(global),
+                "shared {} + workspace {}",
+                human_bytes(shared_bytes),
                 human_bytes(workspace)
             );
             if base > limit {
@@ -393,7 +393,7 @@ pub(crate) fn report(
         memory(audit, notes, selected);
     }
     let ctx = Context {
-        global: archive.join("global"),
+        shared_dir: archive.join("shared"),
         notes,
         workspace: audit.directory.clone(),
         repositories: repos
@@ -487,7 +487,7 @@ mod tests {
         )
         .unwrap();
         let ctx = Context {
-            global: root.join("archive/global"),
+            shared_dir: root.join("archive/shared"),
             notes: &notes,
             workspace: root.join("app"),
             repositories: vec![("api", repo)],
@@ -517,13 +517,13 @@ mod tests {
     fn instruction_budgets_sum_global_workspace_and_repository_files() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let global = root.join("archive/global");
+        let shared_dir = root.join("archive/shared");
         let notes = root.join("archive/workspaces/app");
         let workspace = root.join("app");
         let repo = workspace.join("api");
         let codex = root.join("codex");
         for (path, size) in [
-            (global.join("claude/CLAUDE.md"), 12000),
+            (shared_dir.join("claude/CLAUDE.md"), 12000),
             (notes.join("AGENTS.md"), 10000),
             (repo.join("AGENTS.md"), 15000),
         ] {
@@ -533,7 +533,7 @@ mod tests {
         fs::create_dir(&codex).unwrap();
         fs::write(codex.join("config.toml"), "project_doc_max_bytes = 65536\n").unwrap();
         let ctx = Context {
-            global,
+            shared_dir,
             notes: &notes,
             workspace,
             repositories: vec![("api", repo)],
@@ -578,7 +578,7 @@ Ping @maintainer for review.
         fs::write(repo.join("CLAUDE.md"), "Different rules").unwrap();
         fs::write(repo.join("CLAUDE.local.md"), "Local notes").unwrap();
         let ctx = Context {
-            global: root.join("archive/global"),
+            shared_dir: root.join("archive/shared"),
             notes: &notes,
             workspace,
             repositories: vec![("api", repo.clone())],

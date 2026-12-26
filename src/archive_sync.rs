@@ -102,6 +102,7 @@ pub(crate) fn receive(
 
 pub(crate) struct Selection<'a> {
     pub(crate) archive: &'a Path,
+    pub(crate) shared: bool,
     pub(crate) workspaces: &'a [&'a str],
     pub(crate) repo: Option<&'a str>,
     pub(crate) claude_memory: bool,
@@ -198,48 +199,107 @@ pub(crate) fn send(
             "Pending merge in the archive: complete it before running eng sync again",
         ));
     }
-    if !paths.is_empty() {
-        let paths = paths.iter().map(String::as_str).collect::<Vec<_>>();
-        let mut status = vec!["status", "--porcelain", "--"];
-        status.extend_from_slice(&paths);
-        if !git.read(&status)?.is_empty() {
-            let previous = git
-                .probe(&["rev-parse", "--verify", "HEAD"])?
-                .map(|bytes| String::from_utf8_lossy(&bytes).trim_end().to_owned())
-                .or_else(|| archive_push::empty_tree(&git));
-            let mut add = vec!["add", "-A", "--"];
-            add.extend_from_slice(&paths);
-            cancel.check()?;
-            let staged = if progress.structured {
-                git.read(&add).map(|_| ())
-            } else {
-                git.run(&add)
-            };
-            staged.map_err(|_| {
-                Error::fail("Cannot stage workspace context: check the archive status")
-            })?;
-            progress.staged = true;
-            cancel.check()?;
-            hooks::commit_with_output(
-                &git,
-                "Update workspace context",
-                &paths,
-                progress.structured,
-            )
-            .map_err(|_| {
-                Error::fail("Cannot commit workspace context: check the archive status")
-            })?;
-            progress.staged = false;
-            if let Some(previous) = previous {
-                memory.between(log, archive, Transfer::Saved, &[&previous, "HEAD"], "");
-            }
-            progress.message(" Context saved on this computer".into(), log);
-        }
+    // One commit each: a file that the secret check refuses in one part does not
+    // hold the other.
+    let mut refused = Vec::new();
+    if selection.shared {
+        let paths = crate::archive::shared_paths(archive)?;
+        let part = ("shared settings", "Update shared settings");
+        refused.extend(save(
+            &selection, part, &paths, log, memory, cancel, progress,
+        )?);
     }
+    let part = ("workspace context", "Update workspace context");
+    refused.extend(save(
+        &selection, part, &paths, log, memory, cancel, progress,
+    )?);
+    let sent = push(
+        &git, archive, fetched, log, memory, activity, cancel, progress,
+    );
+    refused.extend(sent.err().map(|error| error.message));
+    cancel.check()?;
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::fail(refused.join("\n")))
+    }
+}
+
+/// Commits one part of the archive. Returns why Git refused it, if it did.
+fn save(
+    selection: &Selection<'_>,
+    (name, message): (&str, &str),
+    paths: &[String],
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    cancel: &crate::cancellation::Cancellation,
+    progress: &mut SendProgress,
+) -> Result<Option<String>> {
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let archive = selection.archive;
+    let git = Repository::new(archive);
+    let paths = paths.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut status = vec!["status", "--porcelain", "--"];
+    status.extend_from_slice(&paths);
+    if git.read(&status)?.is_empty() {
+        return Ok(None);
+    }
+    let previous = git
+        .probe(&["rev-parse", "--verify", "HEAD"])?
+        .map(|bytes| String::from_utf8_lossy(&bytes).trim_end().to_owned())
+        .or_else(|| archive_push::empty_tree(&git));
+    let mut add = vec!["add", "-A", "--"];
+    add.extend_from_slice(&paths);
+    cancel.check()?;
+    let staged = if progress.structured {
+        git.read(&add).map(|_| ())
+    } else {
+        git.run(&add)
+    };
+    if staged.is_err() {
+        return Ok(Some(format!(
+            "Cannot stage {name}: check the archive status"
+        )));
+    }
+    progress.staged = true;
+    cancel.check()?;
+    if let Err(error) = hooks::commit_with_output(&git, message, &paths, progress.structured) {
+        cancel.check()?;
+        // Outside the app and JSON, Git has already printed the reason.
+        let reason = if error.message.is_empty() {
+            "check the archive status"
+        } else {
+            &error.message
+        };
+        return Ok(Some(format!("Cannot commit {name}: {reason}")));
+    }
+    progress.staged = false;
+    if let Some(previous) = previous {
+        memory.between(log, archive, Transfer::Saved, &[&previous, "HEAD"], "");
+    }
+    progress.message(format!(" Saved on this computer: {name}"), log);
+    Ok(None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push(
+    git: &Repository<'_>,
+    archive: &Path,
+    fetched: bool,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    activity: &crate::activity::Activity<'_>,
+    cancel: &crate::cancellation::Cancellation,
+    progress: &mut SendProgress,
+) -> Result<()> {
     if !git.has_upstream()? {
-        return Err(Error::fail(
-            "Local-only archive: configure the remote branch to push the context",
-        ));
+        progress.message(
+            " No remote configured: the archive stays on this computer".into(),
+            log,
+        );
+        return Ok(());
     }
     if !fetched {
         return Err(Error::fail(
@@ -247,9 +307,10 @@ pub(crate) fn send(
         ));
     }
     if git.commit_count("HEAD..@{upstream}")? > 0 {
-        return Err(Error::fail(
-            "Remote updates not applied: local context kept, push suspended",
-        ));
+        return Err(Error::fail(format!(
+            "Both sides changed: nothing was sent, your version is saved here. Align them with: {} and then sync again",
+            crate::check::archive::align(archive)
+        )));
     }
     let ahead = git.commit_count("@{upstream}..HEAD")?;
     if ahead > 0 {

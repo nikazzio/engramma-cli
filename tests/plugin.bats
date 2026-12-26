@@ -53,7 +53,7 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
     assert workspace["name"] == "demo"
     assert all("url" not in repo for repo in workspace["repos"])
     assert json.loads(call("check_workspace", workspace="demo"))["format"] == "engramma.check"
-    assert send("tools/call", {"name": "save_workspace", "arguments": {"workspace": "global"}})["error"]["code"] == -32602
+    assert send("tools/call", {"name": "save_workspace", "arguments": {"workspace": "shared"}})["error"]["code"] == -32602
     call("add_note", workspace="demo", repository="alpha", text=message)
     assert note.read_text().endswith(message + "\n")
     found = json.loads(call("search_context", query="literal $HOME", scope="notes"))
@@ -87,19 +87,19 @@ with subprocess.Popen([sys.executable, server], stdin=subprocess.PIPE, stdout=su
         assert local["isError"] and "Nothing sent" in local["content"][0]["text"], local
     assert "Local follow-up." in subprocess.check_output(["git", "-C", archive, "show", "HEAD:workspaces/demo/repo-notes/alpha.md"], text=True)
     assert "Local follow-up." not in subprocess.check_output(read_remote, text=True)
-    (archive / "global").mkdir(exist_ok=True)
-    (archive / "global/AGENTS.md").write_text("Shared team instructions")
-    assert call("read_context", path="global/AGENTS.md") == "Shared team instructions"
+    (archive / "shared").mkdir(exist_ok=True)
+    (archive / "shared/AGENTS.md").write_text("Shared team instructions")
+    assert call("read_context", path="shared/AGENTS.md") == "Shared team instructions"
     big = Path(notes) / "docs/large.md"
     big.write_text("x" * 17000)
     assert call("read_context", path="workspaces/demo/docs/large.md") == "x" * 16384 + "\n\n[truncated at 16384 bytes]"
-    for path in ("/etc/passwd", "workspaces/demo/docs/../repos.txt", "workspaces/demo/repos.txt", "global/claude/settings.json"):
+    for path in ("/etc/passwd", "workspaces/demo/docs/../repos.txt", "workspaces/demo/repos.txt", "shared/claude/settings.json"):
         assert send("tools/call", {"name": "read_context", "arguments": {"path": path}})["error"]["code"] == -32602
     # A linked directory inside the archive cannot expose files outside the allowlist.
-    (archive / "global/claude").mkdir(parents=True, exist_ok=True)
-    (archive / "global/claude/settings.json").write_text('{"token": "hidden"}')
+    (archive / "shared/claude").mkdir(parents=True, exist_ok=True)
+    (archive / "shared/claude/settings.json").write_text('{"token": "hidden"}')
     (Path(notes) / "docs").mkdir(exist_ok=True)
-    (Path(notes) / "docs/leak").symlink_to(archive / "global/claude")
+    (Path(notes) / "docs/leak").symlink_to(archive / "shared/claude")
     leaked = send("tools/call", {"name": "read_context", "arguments": {"path": "workspaces/demo/docs/leak/settings.json"}})["result"]
     assert leaked["isError"] and "hidden" not in leaked["content"][0]["text"], leaked
     process.stdin.close()

@@ -56,7 +56,8 @@ teardown() {
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	[ -z "$(git -C "$ENGRAMMA_DIR" diff --cached --name-only)" ]
 	grep -q "Keep pending" "$NOTES/repo-notes/alpha.md"
-	! git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/repo-notes/alpha.md | grep -q "Keep pending"
+	run git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/repo-notes/alpha.md
+	[[ "$output" != *"Keep pending"* ]]
 }
 
 @test "save scans only the selected commit and accepts an exact reviewed blob" {
@@ -130,8 +131,8 @@ HOOK
 	echo local >>"$NOTES/docs/guide.md"
 	run "$SYNC" setup --non-interactive --dry-run
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1 uncommitted file"*"eng save demo"* ]]
-	run "$SYNC" setup --non-interactive
+	[[ "$output" == *"demo: 1 file to save"*"eng save demo"* ]]
+	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"eng save demo"*"done with warnings"* ]]
 	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
@@ -158,7 +159,7 @@ GIT
 	[[ "$output" == *"Archive context committed on this computer"*"Archive push outcome unknown"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" -eq 1 ]
 	git -C "$ENGRAMMA_DIR" show HEAD:workspaces/demo/docs/guide.md | grep -q pending
-	! pgrep -f "$TEST_ROOT/slow/git" >/dev/null
+	refute pgrep -f "$TEST_ROOT/slow/git" >/dev/null
 }
 
 @test "note accepts literal status flags after the option delimiter" {

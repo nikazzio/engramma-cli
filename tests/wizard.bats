@@ -130,8 +130,8 @@ teardown() {
 }
 
 @test "the wizard asks which integrations of the archive stay active on this computer" {
-	mkdir -p "$SOURCE/global"
-	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/global/integrations.txt"
+	mkdir -p "$SOURCE/shared"
+	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/shared/integrations.txt"
 	run_in_terminal 110 "2\n$SOURCE\nnone\nmade-up\nboost\ny\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"5. Integrations"*"In the archive: boost tool"* ]]
@@ -141,8 +141,8 @@ teardown() {
 }
 
 @test "the wizard accepts spaces between integration names" {
-	mkdir -p "$SOURCE/global"
-	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/global/integrations.txt"
+	mkdir -p "$SOURCE/shared"
+	printf 'boost\ntool  hooks=tool-agent-state\n' >"$SOURCE/shared/integrations.txt"
 	run_in_terminal 110 "2\n$SOURCE\nnone\n boost , tool \ny\n" '"$SYNC" setup --wizard --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"Choose from boost tool, all or none."* ]]
@@ -269,17 +269,17 @@ teardown() {
 # Another computer sends a commit that this one has not received.
 publish_commit() {
 	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
-	mkdir -p "$TEST_ROOT/publisher/global"
-	echo new >"$TEST_ROOT/publisher/global/published.md"
+	mkdir -p "$TEST_ROOT/publisher/shared"
+	echo new >"$TEST_ROOT/publisher/shared/published.md"
 	# shellcheck disable=SC2016 # expanded by Engramma
-	echo 'published.md ${HOME}/published.md' >>"$TEST_ROOT/publisher/global/links.txt"
+	echo 'published.md ${HOME}/published.md' >>"$TEST_ROOT/publisher/shared/links.txt"
 	git -C "$TEST_ROOT/publisher" add .
-	git -C "$TEST_ROOT/publisher" commit -qm "Publish a global file"
+	git -C "$TEST_ROOT/publisher" commit -qm "Publish a shared file"
 	git -C "$TEST_ROOT/publisher" push -q
 }
 
 nothing_saved() {
-	[ -f "$SOURCE/global/published.md" ] && [ ! -e "$HOME/published.md" ] && [ ! -e "$ARCHIVE_CONFIG" ] &&
+	[ -f "$SOURCE/shared/published.md" ] && [ ! -e "$HOME/published.md" ] && [ ! -e "$ARCHIVE_CONFIG" ] &&
 		[ ! -e "$XDG_CONFIG_HOME/engramma/agent-profiles" ] && [ ! -L "$HOME/.local/bin/eng" ]
 }
 

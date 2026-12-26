@@ -61,7 +61,7 @@ for row in rows:
 	[[ "$output" == *"exit 130"* ]]
 	[[ "${output##*repo · }" == *$'\e[?25h'* ]]
 	sleep 0.3
-	! pgrep -f "$TEST_ROOT/slow/git" >/dev/null
+	refute pgrep -f "$TEST_ROOT/slow/git" >/dev/null
 }
 
 @test "a question about merged branches stops the zone and is shown with its block" {
@@ -83,7 +83,7 @@ for row in rows:
 	[[ "$output" == *"Delete these local branches, their commits are on the remote: alpha: issue/one · beta: issue/two?"* ]]
 	[[ "$output" == *"alpha: delete the local branches issue/one? [y/N]"*"beta: delete the local branches issue/two? [y/N]"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
-	! git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/issue/two
+	refute git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/issue/two
 }
 
 @test "every run leaves a full log without colors, with the lines hidden without -v" {
@@ -93,7 +93,7 @@ for row in rows:
 	log="$(log_files | tail -n 1)"
 	grep -q 'localhost.demo.test in the hosts file' "$log"
 	grep -q 'all in place' "$log"
-	! grep -q $'\e' "$log"
+	refute grep -q $'\e' "$log"
 
 	run "$SYNC" sync --yes demo
 	[[ "$output" != *"localhost.demo.test in the hosts file"* ]]
@@ -113,7 +113,7 @@ for row in rows:
 	[[ "$output" == *"fatal"*"missing.git"* ]]
 	grep -q "missing.git" "$(log_files | tail -n 1)"
 	grep -q "git clone failed (exit 128)" "$(log_files | tail -n 1)"
-	! grep -q "fatal" "$(log_files | tail -n 1)"
+	refute grep -q "fatal" "$(log_files | tail -n 1)"
 }
 
 @test "outcome labels end in one column on the right, long lines keep it after the text" {
@@ -182,9 +182,9 @@ for row in rows:
 	mkdir -p "$TEST_ROOT/bin" "$HOME/.codex"
 	printf '#!/bin/sh\nexit 0\n' >"$TEST_ROOT/bin/codex"
 	chmod +x "$TEST_ROOT/bin/codex"
-	mkdir -p "$ENGRAMMA_DIR/global/codex"
-	echo codex >"$ENGRAMMA_DIR/global/requires.txt"
-	echo 'skill absent  # install-the-skill' >"$ENGRAMMA_DIR/global/codex/plugins.txt"
+	mkdir -p "$ENGRAMMA_DIR/shared/codex"
+	echo codex >"$ENGRAMMA_DIR/shared/requires.txt"
+	echo 'skill absent  # install-the-skill' >"$ENGRAMMA_DIR/shared/codex/plugins.txt"
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[[ "$output" == *"skill absent missing in Codex"$'\n'*"> install-the-skill"* ]]
@@ -258,7 +258,7 @@ for row in rows:
 }
 
 @test "plain disables control codes in a terminal" {
-	run_in_terminal 90 "" '"$SYNC" sync demo --plain --non-interactive'
+	run_in_terminal 90 "" '"$SYNC" sync demo --plain --yes --non-interactive'
 	[ "$status" -eq 0 ]
 	[[ "$output" != *$'\e'* ]]
 	[[ "$output" == *"all in place"* ]]
@@ -280,12 +280,12 @@ for row in rows:
 	chmod +x "$HOME/.local/bin/"{claude,codex}
 	"$SYNC" setup --yes --agents claude --claude-memory off >/dev/null
 	run "$SYNC" check
-	[[ "$output" == *"v$(cat "$BATS_TEST_DIRNAME/../VERSION") · agents claude · Claude memory sync off · session start manual (hook off)"* ]]
+	[[ "$output" == *"v$(cat "$BATS_TEST_DIRNAME/../VERSION") · agents claude · Claude memory sync off · session start off (hook off)"* ]]
 
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	echo '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "[ ! -x ~/.local/bin/engramma ] || ~/.local/bin/engramma session-start"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	run "$SYNC" check
-	[[ "$output" == *"· session start manual (hook on)"* ]]
+	[[ "$output" == *"· session start off (hook on)"* ]]
 
 	"$SYNC" setup --yes --agents codex >/dev/null
 	run "$SYNC" check
@@ -335,9 +335,9 @@ for row in rows:
 	[[ "$output" == *"alpha  develop, already up to date"* ]]
 }
 
-@test "sync global keeps its command title" {
-	run "$SYNC" sync --yes global --plain
-	[[ "$output" == *"sync global  ·"* ]]
+@test "sync shared names its part of the work" {
+	run "$SYNC" sync --yes shared --plain
+	[[ "$output" == *"SHARED SETTINGS"* && "$output" != *"WORKSPACE"* ]]
 }
 
 @test "verbose check repeats missing links on stderr" {

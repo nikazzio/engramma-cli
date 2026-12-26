@@ -89,13 +89,13 @@ const SETTINGS: &[Setting] = &[
         key: "default_agents",
         default: "archive",
         expected: "archive, none, or claude, codex, copilot separated by commas",
-        description: "agents of a computer without its own choice; archive: global/agents-defaults.txt",
+        description: "agents of a computer without its own choice; archive: shared/agents-defaults.txt",
     },
     Setting {
         key: "session_start",
-        default: "manual",
-        expected: "manual, off, check or update",
-        description: "Claude Code hook at session start; check: fetch and report, update: also apply; manual: engramma leaves it alone",
+        default: "off",
+        expected: "off, check or update",
+        description: "Claude Code hook at session start; off: no hook, check: fetch and report, update: also apply",
     },
     Setting {
         key: "workspaces_root",
@@ -127,7 +127,7 @@ impl Setting {
             "density" => &["compact", "detailed"],
             "progress" => &["live", "plain"],
             "prune" => &["ask", "never"],
-            "session_start" => &["manual", "off", "check", "update"],
+            "session_start" => &["off", "check", "update"],
             _ => &[],
         }
     }
@@ -235,7 +235,7 @@ impl Config {
         style: &Style,
     ) -> Result<AgentProfile> {
         let profile = root().join("agent-profiles").join(archive_key);
-        let defaults = archive.join("global/agents-defaults.txt");
+        let defaults = archive.join("shared/agents-defaults.txt");
         let selected = if profile.exists() {
             &profile
         } else {
@@ -317,6 +317,14 @@ impl Config {
             .find(|s| s.key == key)
             .map(|s| self.resolve(s).0)
             .unwrap_or_default()
+    }
+
+    /// Whether this computer has its own value, different from a missing or invalid one.
+    pub(crate) fn chosen(&self, key: &str) -> bool {
+        SETTINGS
+            .iter()
+            .find(|s| s.key == key)
+            .is_some_and(|s| self.resolve(s).1 != "default")
     }
 
     pub(crate) fn problems(&self) -> Vec<String> {

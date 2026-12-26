@@ -25,10 +25,10 @@ pub(crate) fn read(prompt: &str) -> Result<String> {
     Ok(answer.trim().to_ascii_lowercase())
 }
 
-/// Asks after a plan was shown. Without a terminal, the plan is the whole answer.
+/// Asks after a plan was shown. When nobody can be asked, the plan is the whole answer.
 /// Every command that changes many things at once uses this question.
-pub(crate) fn approved(question: &str) -> Result<bool> {
-    if !interactive(false) {
+pub(crate) fn approved(question: &str, interactive: bool) -> Result<bool> {
+    if !interactive {
         println!("\n Nothing changed. Apply this plan with --yes.");
         return Err(crate::Error::fail(""));
     }

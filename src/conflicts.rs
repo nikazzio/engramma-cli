@@ -1,8 +1,11 @@
-//! Files that exist in two versions, one in the archive and one on this computer.
+//! Files, and single settings of merged files, that exist in two versions: one in the
+//! archive and one on this computer.
 //! The CLI and the app list the same files and keep a version in the same way.
 use crate::{
     Error, Result, archive,
     config::{self, Config},
+    global_settings::{self, MergedFile},
+    json_merge::{Choice, Choices, Kind, Side, Versions},
     picker::{
         self, Button, Line, Pane, TextStyle,
         changes::{self, Diff, Item, Review},
@@ -25,9 +28,43 @@ use std::{
 pub(crate) struct Conflict {
     archive: PathBuf,
     computer: PathBuf,
+    setting: Option<Setting>,
+}
+
+/// One key of a merged file, changed on both sides.
+struct Setting {
+    file: MergedFile,
+    key: String,
+    versions: Versions,
 }
 
 impl Conflict {
+    /// Name to show, and to give back after `--keep`.
+    fn name(&self) -> String {
+        let file = config::short(&self.computer);
+        match &self.setting {
+            Some(setting) if !setting.key.is_empty() => {
+                format!("{file}:{}", shown_key(&setting.key))
+            }
+            _ => file,
+        }
+    }
+
+    /// Whether `<file>` or `<file>:<key>` selects this conflict.
+    fn selected(&self, word: &str) -> bool {
+        let same_file = |file: &str| {
+            std::path::absolute(file)
+                .is_ok_and(|file| file == self.computer || file == self.archive)
+        };
+        same_file(word)
+            || self.setting.as_ref().is_some_and(|setting| {
+                [setting.key.clone(), shown_key(&setting.key)]
+                    .iter()
+                    .filter_map(|key| word.strip_suffix(key.as_str())?.strip_suffix(':'))
+                    .any(same_file)
+            })
+    }
+
     fn snapshots(&self) -> Result<[Snapshot; 2]> {
         Ok([
             Snapshot::read(&self.archive)?,
@@ -36,16 +73,10 @@ impl Conflict {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Keep {
-    Archive,
-    Computer,
-}
-
 /// Reads the same findings as a check of the workspace or of this computer.
 fn collect(dir: &Path, target: &str, config: &Config, style: &Style) -> Result<Vec<Conflict>> {
     let profile = ComputerProfile::load(dir, config, style)?;
-    let audit = if target == "global" {
+    let audit = if target == "shared" {
         crate::workstation::linked_files(dir, &profile)?
     } else {
         if !archive::valid_workspace(target) || !dir.join("workspaces").join(target).is_dir() {
@@ -77,13 +108,80 @@ fn collect(dir: &Path, target: &str, config: &Config, style: &Style) -> Result<V
         }
         .workspace(target, None)?
     };
-    Ok(audit
+    let mut conflicts = audit
         .items
         .into_iter()
         .flat_map(|item| item.conflicts)
         .filter(|(archive, computer)| archive.is_file() && computer.is_file())
-        .map(|(archive, computer)| Conflict { archive, computer })
-        .collect())
+        .map(|(archive, computer)| Conflict {
+            archive,
+            computer,
+            setting: None,
+        })
+        .collect::<Vec<_>>();
+    if target == "shared" {
+        // A check reports the files that cannot be merged at all.
+        let files = global_settings::merged_files(dir, &profile)?
+            .into_iter()
+            .filter_map(|(_, file)| file.ok());
+        for file in files {
+            for (key, versions) in file.conflicts(dir) {
+                conflicts.push(Conflict {
+                    archive: file.archive.clone(),
+                    computer: file.computer.clone(),
+                    setting: Some(Setting {
+                        file: file.clone(),
+                        key,
+                        versions,
+                    }),
+                });
+            }
+        }
+    }
+    Ok(conflicts)
+}
+
+/// Keeps one side of a file, or of the given keys of a merged file.
+/// Returns the backup folder.
+fn keep_side(
+    dir: &Path,
+    conflicts: &[&Conflict],
+    side: Side,
+    reviewed: [Snapshot; 2],
+    config: &Config,
+    style: &Style,
+) -> Result<PathBuf> {
+    let settings = conflicts
+        .iter()
+        .filter_map(|conflict| conflict.setting.as_ref())
+        .collect::<Vec<_>>();
+    let Some(first) = settings.first() else {
+        return keep_version(conflicts[0], side, reviewed);
+    };
+    let choices = settings
+        .iter()
+        .map(|setting| {
+            let reviewed = setting.versions.clone();
+            (setting.key.clone(), Choice { side, reviewed })
+        })
+        .collect::<Choices>();
+    let profile = ComputerProfile::load(dir, config, style)?;
+    let (backup, events) = first.file.resolve(dir, &profile, &choices)?;
+    let expected = match side {
+        Side::Archive => Kind::Applied,
+        Side::Computer => Kind::Adopted,
+    };
+    let kept = |key: &String| {
+        events
+            .iter()
+            .any(|event| &event.path == key && event.kind == expected)
+    };
+    if !choices.keys().all(kept) {
+        return Err(Error::fail(
+            "The settings changed meanwhile. Compare them again.",
+        ));
+    }
+    Ok(backup)
 }
 
 pub(crate) fn run(
@@ -93,13 +191,13 @@ pub(crate) fn run(
     style: &Style,
     interactive: bool,
 ) -> Result<()> {
-    let usage = "Usage: eng conflicts <workspace | global> [--keep archive|computer <file>]";
+    let usage = "Usage: eng conflicts <workspace | shared> [--keep archive|computer <file[:key]>]";
     let (target, keep) = match words {
         [target] if !target.starts_with('-') => (*target, None),
         [target, "--keep", side, file] | ["--keep", side, target, file] => {
             let side = match *side {
-                "archive" => Keep::Archive,
-                "computer" => Keep::Computer,
+                "archive" => Side::Archive,
+                "computer" => Side::Computer,
                 _ => {
                     return Err(Error::usage(
                         "conflicts",
@@ -115,16 +213,17 @@ pub(crate) fn run(
     let _guard = archive::lock(&dir)?;
     let conflicts = collect(&dir, target, config, style)?;
     if let Some((side, file)) = keep {
-        let wanted = std::path::absolute(file)?;
-        let conflict = conflicts
+        let Some(first) = conflicts.iter().find(|conflict| conflict.selected(file)) else {
+            return Err(Error::fail(format!(
+                "{file} has no conflict in {target}. Run eng conflicts {target} to list them"
+            )));
+        };
+        let selected = conflicts
             .iter()
-            .find(|conflict| conflict.computer == wanted || conflict.archive == wanted)
-            .ok_or_else(|| {
-                Error::fail(format!(
-                    "{file} has no conflict in {target}. Run eng conflicts {target} to list them"
-                ))
-            })?;
-        let backup = keep_version(conflict, side, conflict.snapshots()?)?;
+            .filter(|conflict| conflict.computer == first.computer && conflict.selected(file))
+            .collect::<Vec<_>>();
+        let reviewed = first.snapshots()?;
+        let backup = keep_side(&dir, &selected, side, reviewed, config, style)?;
         println!(
             " {} Kept the version {}. Both originals are in {}",
             style.ok(style.ok_icon()),
@@ -140,21 +239,24 @@ pub(crate) fn run(
     println!(
         " {} {} in {target}, each with a version in the archive and another on this computer",
         style.warning(),
-        crate::report::plural(conflicts.len(), "file")
+        count(&conflicts)
     );
     for conflict in &conflicts {
-        println!("   {}", style.file(&config::short(&conflict.computer)));
+        println!("   {}", style.file(&conflict.name()));
     }
     let mut left = conflicts.len();
     if interactive {
         for conflict in &conflicts {
-            println!("\n {}", style.title(&config::short(&conflict.computer)));
+            println!("\n {}", style.title(&conflict.name()));
             let mut tty = fs::OpenOptions::new()
                 .read(true)
                 .write(true)
                 .open("/dev/tty")?;
             let reviewed = conflict.snapshots()?;
-            show_diff(&mut tty, &conflict.archive, &conflict.computer, style)?;
+            match &conflict.setting {
+                Some(setting) => show_values(&mut tty, &setting.versions, style)?,
+                None => show_diff(&mut tty, &conflict.archive, &conflict.computer, style)?,
+            }
             write!(
                 tty,
                 "{} ",
@@ -164,11 +266,11 @@ pub(crate) fn run(
             let mut answer = String::new();
             io::BufReader::new(&tty).read_line(&mut answer)?;
             let side = match answer.trim().to_ascii_lowercase().as_str() {
-                "a" => Keep::Archive,
-                "c" => Keep::Computer,
+                "a" => Side::Archive,
+                "c" => Side::Computer,
                 _ => continue,
             };
-            match keep_version(conflict, side, reviewed) {
+            match keep_side(&dir, &[conflict], side, reviewed, config, style) {
                 Ok(backup) => {
                     left -= 1;
                     println!(
@@ -187,7 +289,7 @@ pub(crate) fn run(
         println!(
             "\n Choose one: {}",
             style.command(&format!(
-                "eng conflicts {target} --keep archive|computer <file>"
+                "eng conflicts {target} --keep archive|computer <file[:key]>"
             ))
         );
     }
@@ -198,10 +300,10 @@ pub(crate) fn run(
     }
 }
 
-fn describe(side: Keep) -> &'static str {
+fn describe(side: Side) -> &'static str {
     match side {
-        Keep::Archive => "from the archive",
-        Keep::Computer => "from this computer",
+        Side::Archive => "from the archive",
+        Side::Computer => "from this computer",
     }
 }
 
@@ -217,13 +319,16 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
             .map(|conflict| Item {
                 group: format!("{} Two versions · {target}", style.warning_icon()),
                 mark: (Style::warn as TextStyle, "~".into()),
-                label: conflict
-                    .computer
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
-                title: config::short(&conflict.computer),
+                label: match &conflict.setting {
+                    Some(setting) if !setting.key.is_empty() => shown_key(&setting.key),
+                    _ => conflict
+                        .computer
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                },
+                title: conflict.name(),
                 note: None,
             })
             .collect::<Vec<_>>();
@@ -232,8 +337,8 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
                 Vec::new()
             } else {
                 vec![
-                    Button::new("a", "Keep archive version", Keep::Archive),
-                    Button::new("c", "Keep this computer's version", Keep::Computer),
+                    Button::new("a", "Keep archive version", Side::Archive),
+                    Button::new("c", "Keep this computer's version", Side::Computer),
                 ]
             }
         };
@@ -252,8 +357,8 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
         };
         let view = Review {
             title: "Conflicts",
-            hint: "The same file has two versions. Compare them and choose one.",
-            empty: "No conflicts left. Sync links the files.",
+            hint: "Each row has two versions. Compare them and choose one.",
+            empty: "No conflicts left. Sync does the rest.",
             sides: ("Archive", "This computer"),
             flow: &|_| Vec::new(),
             items: &items,
@@ -271,10 +376,10 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
         let effects = [Pane {
             title: format!("Keep the version {}", describe(side)),
             lines: vec![
-                (Style::file as TextStyle, config::short(&conflict.computer)),
+                (Style::file as TextStyle, conflict.name()),
                 (
                     Style::text,
-                    "The other version is replaced. A copy of both is saved on this computer."
+                    "The other version is replaced. A copy of both files is saved on this computer."
                         .into(),
                 ),
             ],
@@ -283,7 +388,8 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
         if !picker::plan::confirm("Choose version", &effects, &label, style)? {
             continue;
         }
-        let outcome = archive::lock(dir).and_then(|_guard| keep_version(conflict, side, pair));
+        let outcome = archive::lock(dir)
+            .and_then(|_guard| keep_side(dir, &[conflict], side, pair, config, style));
         let line: Line = match outcome {
             Ok(backup) => (
                 Style::ok,
@@ -303,7 +409,67 @@ pub(crate) fn app(dir: &Path, target: &str, config: &Config, style: &Style) -> R
     }
 }
 
+fn count(conflicts: &[Conflict]) -> String {
+    let settings = conflicts
+        .iter()
+        .filter(|conflict| conflict.setting.is_some())
+        .count();
+    [(conflicts.len() - settings, "file"), (settings, "setting")]
+        .into_iter()
+        .filter(|(number, _)| *number > 0)
+        .map(|(number, noun)| crate::report::plural(number, noun))
+        .collect::<Vec<_>>()
+        .join(" and ")
+}
+
+/// Compares the two values of a setting line by line, from both ends towards the change.
+fn compare_values(versions: &Versions) -> Vec<Diff> {
+    let lines = |value: &Option<serde_json::Value>| {
+        let text = value
+            .as_ref()
+            .map_or_else(|| "(not set)".into(), |value| format!("{value:#}"));
+        text.lines().map(escape).collect::<Vec<_>>()
+    };
+    let (archive, computer) = (lines(&versions.archive), lines(&versions.computer));
+    let shortest = archive.len().min(computer.len());
+    let equal = |pair: &(&String, &String)| pair.0 == pair.1;
+    let start = archive.iter().zip(&computer).take_while(equal).count();
+    let end = archive
+        .iter()
+        .rev()
+        .zip(computer.iter().rev())
+        .take(shortest - start)
+        .take_while(equal)
+        .count();
+    let same = |from: usize, new: usize, length: usize| {
+        (0..length)
+            .map(|index| {
+                Diff::Same(
+                    from + index + 1,
+                    new + index + 1,
+                    archive[from + index].clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let numbered = |lines: &[String], change: fn(usize, String) -> Diff| {
+        (start..lines.len() - end)
+            .map(|index| change(index + 1, lines[index].clone()))
+            .collect::<Vec<_>>()
+    };
+    [
+        same(0, 0, start),
+        numbered(&archive, Diff::Removed),
+        numbered(&computer, Diff::Added),
+        same(archive.len() - end, computer.len() - end, end),
+    ]
+    .concat()
+}
+
 fn difference(conflict: &Conflict) -> Vec<Diff> {
+    if let Some(setting) = &conflict.setting {
+        return compare_values(&setting.versions);
+    }
     let output = Command::new("git")
         .args([
             "diff",
@@ -324,8 +490,24 @@ fn difference(conflict: &Conflict) -> Vec<Diff> {
     }
 }
 
+/// Copies the archive and computer files into a new backup folder.
+pub(crate) fn save_originals(originals: &[Snapshot; 2]) -> Result<PathBuf> {
+    let root = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/backup");
+    fs::create_dir_all(&root)?;
+    let folder = tempfile::Builder::new()
+        .prefix("resolved-")
+        .tempdir_in(&root)?;
+    for (name, original) in ["archive", "computer"].into_iter().zip(originals) {
+        let mut file = fs::File::create_new(folder.path().join(name))?;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(original.bytes().unwrap_or_default())?;
+        file.sync_all()?;
+    }
+    Ok(folder.keep())
+}
+
 /// Saves both versions, then replaces the other one. Returns the backup folder.
-fn keep_version(conflict: &Conflict, side: Keep, originals: [Snapshot; 2]) -> Result<PathBuf> {
+fn keep_version(conflict: &Conflict, side: Side, originals: [Snapshot; 2]) -> Result<PathBuf> {
     let changed =
         || Error::fail("The files changed meanwhile. Nothing replaced. Compare them again.");
     if !crate::checkout::personal_destination(&conflict.computer)? {
@@ -337,18 +519,7 @@ fn keep_version(conflict: &Conflict, side: Keep, originals: [Snapshot; 2]) -> Re
     if conflict.snapshots()? != originals {
         return Err(changed());
     }
-    let root = config::directory("XDG_STATE_HOME", ".local/state").join("engramma/backup");
-    fs::create_dir_all(&root)?;
-    let folder = tempfile::Builder::new()
-        .prefix("resolved-")
-        .tempdir_in(&root)?;
-    for (name, original) in ["archive", "computer"].into_iter().zip(&originals) {
-        let mut file = fs::File::create_new(folder.path().join(name))?;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(original.bytes().unwrap_or_default())?;
-        file.sync_all()?;
-    }
-    let backup = folder.keep();
+    let backup = save_originals(&originals)?;
     for (path, original) in paths.into_iter().zip(&originals) {
         if &Snapshot::read(path)? != original {
             return Err(changed());
@@ -356,8 +527,8 @@ fn keep_version(conflict: &Conflict, side: Keep, originals: [Snapshot; 2]) -> Re
     }
     let [archive_copy, computer_copy] = originals;
     let (source, destination, replaced) = match side {
-        Keep::Archive => (archive_copy, computer_copy, paths[1]),
-        Keep::Computer => (computer_copy, archive_copy, paths[0]),
+        Side::Archive => (archive_copy, computer_copy, paths[1]),
+        Side::Computer => (computer_copy, archive_copy, paths[0]),
     };
     // Retain the old inode for editors holding an open descriptor. Linking before
     // publication also leaves the destination intact if the backup cannot be made.
@@ -378,6 +549,39 @@ fn keep_version(conflict: &Conflict, side: Keep, originals: [Snapshot; 2]) -> Re
     Ok(backup)
 }
 
+fn show_values(tty: &mut fs::File, versions: &Versions, style: &Style) -> Result<()> {
+    for line in compare_values(versions) {
+        let line = match line {
+            Diff::Same(_, _, text) => format!("  {text}"),
+            Diff::Removed(_, text) => style.error(&format!("- {text}")),
+            Diff::Added(_, text) => style.ok(&format!("+ {text}")),
+            Diff::Gap | Diff::Note(_) => continue,
+        };
+        writeln!(tty, "{line}")?;
+    }
+    Ok(())
+}
+
+/// A key on one line, as a person reads it and gives it back.
+pub(crate) fn shown_key(key: &str) -> String {
+    escape(key).replace('\n', "\\n").replace('\t', "\\t")
+}
+
+/// Shows control characters as codes, so that they cannot act on the terminal.
+fn escape(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut output = String::new();
+    for ch in text.chars() {
+        if ch.is_control() && !matches!(ch, '\t' | '\n') {
+            // Control characters end at U+009F.
+            let _ = write!(output, "\\x{:02x}", u32::from(ch));
+        } else {
+            output.push(ch);
+        }
+    }
+    output
+}
+
 fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path, style: &Style) -> Result<()> {
     let result = Command::new("diff")
         .args(["-u", "--text", "--label"])
@@ -395,20 +599,7 @@ fn show_diff(tty: &mut fs::File, archive: &Path, local: &Path, style: &Style) ->
         .stdout
         .utf8_chunks()
         .map(|chunk| {
-            let mut output = String::new();
-            for ch in chunk.valid().chars() {
-                if ch.is_control() && !matches!(ch, '\t' | '\n') {
-                    use std::fmt::Write as _;
-                    let number = u32::from(ch);
-                    if number <= 255 {
-                        let _ = write!(output, "\\x{number:02x}");
-                    } else {
-                        let _ = write!(output, "\\u{number:04x}");
-                    }
-                } else {
-                    output.push(ch);
-                }
-            }
+            let mut output = escape(chunk.valid());
             for &byte in chunk.invalid() {
                 use std::fmt::Write as _;
                 let _ = write!(output, "\\x{byte:02x}");
@@ -444,14 +635,52 @@ mod tests {
         let conflict = Conflict {
             archive: dir.path().join("archive"),
             computer: dir.path().join("computer"),
+            setting: None,
         };
         fs::write(&conflict.archive, "remote").unwrap();
         fs::write(&conflict.computer, "local").unwrap();
         let reviewed = conflict.snapshots().unwrap();
         fs::write(&conflict.computer, "new edit").unwrap();
-        let error = keep_version(&conflict, Keep::Archive, reviewed).unwrap_err();
+        let error = keep_version(&conflict, Side::Archive, reviewed).unwrap_err();
         assert!(error.message.contains("changed meanwhile"));
         assert_eq!(fs::read_to_string(conflict.computer).unwrap(), "new edit");
         assert_eq!(fs::read_to_string(conflict.archive).unwrap(), "remote");
+    }
+
+    #[test]
+    fn a_key_with_control_characters_stays_on_one_harmless_line() {
+        assert_eq!(shown_key("a\u{1b}[2J\nb\tc"), "a\\x1b[2J\\nb\\tc");
+        assert_eq!(shown_key("env.EDITOR"), "env.EDITOR");
+    }
+
+    #[test]
+    fn values_are_compared_from_both_ends_and_escaped() {
+        let versions = Versions {
+            archive: Some(serde_json::json!(["a", "b", "z"])),
+            computer: Some(serde_json::json!(["a", "\u{9b}", "c", "z"])),
+        };
+        assert_eq!(
+            compare_values(&versions),
+            [
+                Diff::Same(1, 1, "[".into()),
+                Diff::Same(2, 2, "  \"a\",".into()),
+                Diff::Removed(3, "  \"b\",".into()),
+                Diff::Added(3, "  \"\\x9b\",".into()),
+                Diff::Added(4, "  \"c\",".into()),
+                Diff::Same(4, 5, "  \"z\"".into()),
+                Diff::Same(5, 6, "]".into()),
+            ]
+        );
+        let removed = Versions {
+            archive: None,
+            computer: Some(serde_json::json!("(not set)")),
+        };
+        assert_eq!(
+            compare_values(&removed),
+            [
+                Diff::Removed(1, "(not set)".into()),
+                Diff::Added(1, "\"(not set)\"".into()),
+            ]
+        );
     }
 }

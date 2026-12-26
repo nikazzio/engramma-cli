@@ -68,17 +68,11 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
                     match event.kind {
                         Kind::Applied => applied.push(event.path),
                         Kind::Adopted => adopted.push(event.path),
-                        Kind::Blocked => println!(
+                        Kind::Blocked | Kind::Invalid => println!(
                             "engramma: merge of {} suspended. {}.",
                             outcome.source, event.detail
                         ),
-                        Kind::Conflict | Kind::Invalid => {
-                            conflicts.push(if event.path.is_empty() {
-                                outcome.source.clone()
-                            } else {
-                                event.path
-                            });
-                        }
+                        Kind::Conflict => conflicts.push(event.path),
                     }
                 }
             }
@@ -99,13 +93,13 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
     }
     if !conflicts.is_empty() {
         println!(
-            "engramma: settings changed both here and in engramma ({}): the user must run eng setup in a terminal to choose.",
+            "engramma: settings changed both here and in engramma ({}): the user must run eng conflicts shared in a terminal to choose.",
             conflicts.join(",")
         );
     }
     if !failed.is_empty() {
         println!(
-            "engramma: settings merge failed ({}). Retry with eng setup.",
+            "engramma: settings merge failed ({}). Retry with eng sync shared.",
             failed.join(",")
         );
     }
@@ -113,15 +107,17 @@ fn merge_report(dir: &Path, profile: &ComputerProfile) -> Result<()> {
 }
 
 pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
+    let setting = config.get("session_start");
+    if setting == "off" {
+        return Ok(());
+    }
     let _locked = archive::lock(dir)?;
     let profile = ComputerProfile::load(dir, config, style)?;
-    let setting = config.get("session_start");
-    if setting == "off"
-        || profile
-            .agents
-            .selected
-            .as_ref()
-            .is_some_and(|agents| !agents.split(',').any(|agent| agent == "claude"))
+    if profile
+        .agents
+        .selected
+        .as_ref()
+        .is_some_and(|agents| !agents.split(',').any(|agent| agent == "claude"))
     {
         return Ok(());
     }
@@ -138,7 +134,7 @@ pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
             let incoming = count(behind, "new commit");
             if setting == "check" {
                 println!(
-                    "engramma: {incoming} on the remote, not applied (session_start = check): run eng sync global to receive them."
+                    "engramma: {incoming} on the remote, not applied (session_start = check): run eng sync to receive them."
                 );
             } else if git
                 .command(&[

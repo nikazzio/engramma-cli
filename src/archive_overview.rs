@@ -76,7 +76,7 @@ pub(crate) struct Branch {
 }
 
 pub(crate) struct Overview {
-    /// Files to save by area: a workspace name, `global`, or `other`.
+    /// Files to save by area: a workspace name, `shared`, or `other`.
     pub(crate) local: BTreeMap<String, Vec<File>>,
     pub(crate) branch: Option<Branch>,
     pub(crate) fetched: Option<String>,
@@ -91,8 +91,8 @@ pub(crate) fn area(path: &str) -> &str {
         .and_then(|path| path.split_once('/'))
     {
         name
-    } else if path.starts_with("global/") || path.starts_with("skills/") {
-        "global"
+    } else if crate::archive::shared_path(path) {
+        "shared"
     } else {
         OTHER
     }
@@ -385,8 +385,9 @@ mod tests {
     #[test]
     fn paths_map_to_the_area_that_saves_them() {
         assert_eq!(area("workspaces/studio/docs/a.md"), "studio");
-        assert_eq!(area("global/claude/CLAUDE.md"), "global");
-        assert_eq!(area("skills/review/SKILL.md"), "global");
+        assert_eq!(area("shared/claude/CLAUDE.md"), "shared");
+        assert_eq!(area("skills/review/SKILL.md"), "shared");
+        assert_eq!(area("skills-ignore.txt"), "shared");
         assert_eq!(area("README.md"), OTHER);
         assert!(in_repo(
             "workspaces/studio/repo-notes/api.md",

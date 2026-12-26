@@ -41,7 +41,7 @@ class DistributionTests(unittest.TestCase):
         return self.root / "dist/engramma-0.1.0-alpha.1.tar.gz"
 
     def test_private_data_is_excluded_even_if_tracked(self):
-        for name in ("workspaces/customer/memory.txt", "global/settings.json", "skills/private/note.md", ".env", "bin/sync.sh", "lib/legacy.py"):
+        for name in ("workspaces/customer/memory.txt", "shared/settings.json", "skills/private/note.md", ".env", "bin/sync.sh", "lib/legacy.py"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("private data")

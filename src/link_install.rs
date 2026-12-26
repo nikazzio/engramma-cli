@@ -37,6 +37,9 @@ pub(crate) fn apply(
             check_interruption()?;
             symlink(target, link)
         }
+        links::State::Orphan => publish_link(target, link, |original| {
+            original.is_symlink() && !original.exists()
+        }),
         links::State::IdenticalFile => replace_copy(target, link),
         links::State::Directory {
             new_files,

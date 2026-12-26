@@ -60,13 +60,13 @@ class ProtocolError(ValueError):
 
 
 def _is_allowed_context_path(rel_posix):
-    if rel_posix in ("global/AGENTS.md", "global/claude/CLAUDE.md"):
+    if rel_posix in ("shared/AGENTS.md", "shared/claude/CLAUDE.md"):
         return True
     parts = Path(rel_posix).parts
     if len(parts) < 3 or parts[0] != "workspaces":
         return False
     ws = parts[1]
-    if not WORKSPACE_RE.fullmatch(ws) or ws in ("global", "all"):
+    if not WORKSPACE_RE.fullmatch(ws) or ws in ("shared", "all"):
         return False
     rest = parts[2:]
     if rest in (("AGENTS.md",), ("README.md",), (".claude", "CLAUDE.md")):
@@ -133,7 +133,7 @@ def command(name, args):
         argv = ["search", "--json"]
         if "workspace" in args:
             ws = args["workspace"]
-            if not WORKSPACE_RE.fullmatch(ws) or ws in ("global", "all"):
+            if not WORKSPACE_RE.fullmatch(ws) or ws in ("shared", "all"):
                 raise ProtocolError(-32602, "Expected a named workspace")
             argv += ["--workspace", ws]
         if "scope" in args:
@@ -142,7 +142,7 @@ def command(name, args):
             argv += ["--scope", args["scope"]]
         return argv + ["--", args["query"]]
     ws = args["workspace"]
-    if not WORKSPACE_RE.fullmatch(ws) or ws in ("global", "all"):
+    if not WORKSPACE_RE.fullmatch(ws) or ws in ("shared", "all"):
         raise ProtocolError(-32602, "Expected a named workspace")
     if name == "add_note":
         repo = args.get("repository")

@@ -264,7 +264,7 @@ impl Detacher<'_> {
         Ok(())
     }
 
-    fn global(&mut self) -> Result<()> {
+    fn shared(&mut self) -> Result<()> {
         for base in [
             config::directory("ENGRAMMA_CLAUDE_HOME", ".claude").join("skills"),
             config::home().join(".agents/skills"),
@@ -279,7 +279,7 @@ impl Detacher<'_> {
         }
         let homes = Homes::load();
         for row in manifest(&storage::read_optional(
-            &self.archive.join("global/links.txt"),
+            &self.archive.join("shared/links.txt"),
         )?) {
             let mut fields = row.split_whitespace();
             if let (Some(source), Some(target)) = (fields.next(), fields.next())
@@ -426,7 +426,7 @@ pub(crate) fn run(
     words: &[&str],
     config: &Config,
     style: &Style,
-    unattended: bool,
+    interactive: bool,
 ) -> Result<()> {
     let yes = |word: &&str| matches!(*word, "-y" | "--yes");
     let dry = words.iter().any(|word| matches!(*word, "-n" | "--dry-run"));
@@ -442,7 +442,7 @@ pub(crate) fn run(
             "--yes and --dry-run cannot be combined",
         ));
     }
-    if !dry && !approved && !unattended {
+    if !dry && !approved {
         let plan = [&words[..], &["--dry-run"]].concat();
         crate::terminal_prompt::planned(detach(explicit, &plan, config, style))?;
         let question = if words.contains(&"--uninstall") {
@@ -451,7 +451,7 @@ pub(crate) fn run(
             let target = words.iter().find(|word| !word.starts_with('-'));
             format!("Detach {}?", target.copied().unwrap_or("this selection"))
         };
-        if !crate::terminal_prompt::approved(&question)? {
+        if !crate::terminal_prompt::approved(&question, interactive)? {
             return Ok(());
         }
     }
@@ -476,13 +476,13 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
             _ => {
                 return Err(Error::usage(
                     "detach",
-                    "Usage: eng detach <workspace | global | all>",
+                    "Usage: eng detach <workspace | shared | all>",
                 ));
             }
         }
     }
     let name = target
-        .ok_or_else(|| Error::usage("detach", "Usage: eng detach <workspace | global | all>"))?;
+        .ok_or_else(|| Error::usage("detach", "Usage: eng detach <workspace | shared | all>"))?;
     if uninstall && name != "all" {
         return Err(Error::usage(
             "detach",
@@ -553,12 +553,12 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
     }
     if !has_problems(&tool.audit) {
         let paths = config::workspace_paths()?;
-        if matches!(name, "all" | "global") {
+        if matches!(name, "all" | "shared") {
             let start = tool.audit.items.len();
-            tool.global()?;
+            tool.shared()?;
             let items = &tool.audit.items[start..];
             crate::report::block(
-                "global",
+                "shared",
                 "skills and configuration",
                 items,
                 style,
@@ -567,7 +567,7 @@ fn detach(explicit: Option<&str>, words: &[&str], config: &Config, style: &Style
                 !items.is_empty(),
             );
         }
-        if name != "global" {
+        if name != "shared" {
             let names = if name == "all" {
                 archive::workspaces(&archive)?
             } else {
@@ -746,12 +746,10 @@ pub(crate) fn release_integration(
             || "agent disabled on this computer".to_owned(),
             |name| format!("integration {name} off on this computer"),
         );
-        audit.notice(
+        audit.sync_solves(
             None,
-            Status::Problem,
             format!("{label}: {reason}, still linked in {}", config::short(file)),
         );
-        audit.suggest("eng setup keeps an independent copy");
     } else {
         detacher.link(file, label, Some(source), None)?;
         audit.items.extend(detacher.audit.items);
@@ -768,7 +766,7 @@ pub(crate) fn profile_transition(
     memory: bool,
     mode: Mode,
 ) -> Result<Vec<crate::workspace_checks::Notice>> {
-    let list = storage::read_optional(&archive.join("global/requires.txt"))?;
+    let list = storage::read_optional(&archive.join("shared/requires.txt"))?;
     let implicit_codex = previous.selected.is_none()
         && crate::agents::installed("codex")
         && manifest(&list).any(|line| line.split_whitespace().next() == Some("codex"));
@@ -801,7 +799,7 @@ pub(crate) fn profile_transition(
         keep: BTreeSet::new(),
     };
     let homes = Homes::load();
-    for row in manifest(&storage::read_optional(&archive.join("global/links.txt"))?) {
+    for row in manifest(&storage::read_optional(&archive.join("shared/links.txt"))?) {
         let mut fields = row.split_whitespace();
         if let (Some(source), Some(target)) = (fields.next(), fields.next())
             && let Some(local) = homes.expand(target)

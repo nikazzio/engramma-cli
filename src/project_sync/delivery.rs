@@ -118,7 +118,8 @@ impl Session<'_> {
         }
         let executable = std::env::current_exe()?;
         let installed = config::home().join(".local/bin/eng");
-        if installed.canonicalize().as_deref().ok() != Some(&executable) {
+        // A sync of the shared settings links the commands itself.
+        if !self.args.shared && installed.canonicalize().as_deref().ok() != Some(&executable) {
             log.line(&format!(
                 "   set up this computer: {} setup",
                 crate::style::shell_path(&executable)
@@ -130,18 +131,14 @@ impl Session<'_> {
                     style.command(&format!("{} setup", crate::style::shell_path(&executable)))
                 );
             }
-        } else if global_received || verbose {
-            let hint = if global_received {
-                "global updates received, to apply them:"
-            } else {
-                "update the configuration of this computer:"
-            };
-            log.line(&format!("   {hint} eng sync global"));
+        } else if global_received && !self.args.shared {
+            let hint = "shared updates received, to apply them:";
+            log.line(&format!("   {hint} eng sync shared"));
             if !quiet {
                 println!(
                     "   {} {}",
                     style.dim(hint),
-                    style.command("eng sync global")
+                    style.command("eng sync shared")
                 );
             }
         }
@@ -169,6 +166,7 @@ impl Session<'_> {
             ..
         } = *self;
         let git = Repository::new(archive);
+        let selection_memory = selection.claude_memory;
         cancel.check()?;
         let scan = browser.map(crate::picker::ScanBrowser::progress);
         if let Some(scan) = &scan {
@@ -213,7 +211,14 @@ impl Session<'_> {
         );
         cancel.check()?;
         if let Err(error) = sent {
-            let mut item = crate::check::archive_state(archive, config, None, true)?;
+            let mut item = crate::check::archive::inspect(
+                archive,
+                config,
+                None,
+                crate::check::archive::Part::Everything,
+                selection_memory,
+                None,
+            )?;
             item.name = "archive".into();
             if args.json() {
                 run.archive_findings

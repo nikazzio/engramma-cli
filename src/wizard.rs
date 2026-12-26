@@ -216,7 +216,7 @@ fn guide(
                     };
                     match answer.as_str() {
                         "" => break,
-                        "check" | "update" | "off" | "manual" => {
+                        "check" | "update" | "off" => {
                             choice.session = answer;
                             break;
                         }
@@ -229,7 +229,7 @@ fn guide(
             }
             if matches!(choice.source, Source::Local | Source::Reuse) {
                 let list =
-                    storage::read_optional(&choice.directory.join("global/integrations.txt"))?;
+                    storage::read_optional(&choice.directory.join("shared/integrations.txt"))?;
                 let names = manifest(&list)
                     .filter_map(|line| line.split_whitespace().next())
                     .collect::<Vec<_>>();
@@ -547,13 +547,11 @@ fn choose_source(
         }
         let mut memory = false;
         let mut integrations = String::new();
-        let mut configured = false;
         if matches!(source, Source::Reuse | Source::Local) {
             let key = storage::path_hash(&directory)?;
             let profile = config.agent_profile(&directory, &key, style)?;
             agents = profile.selected.unwrap_or("claude".into());
             memory = profile.claude_memory;
-            configured = config::root().join("agent-profiles").join(&key).exists();
             if config::root()
                 .join("integration-profiles")
                 .join(&key)
@@ -564,17 +562,17 @@ fn choose_source(
                     .into();
             }
         }
-        let session = config.get("session_start");
+        let session = if config.chosen("session_start") {
+            config.get("session_start")
+        } else {
+            "check".into()
+        };
         return Ok(Some(Choice {
             source,
             directory,
             agents,
             memory,
-            session: if session == "manual" && !configured {
-                "check".into()
-            } else {
-                session
-            },
+            session,
             integrations,
             ssh,
         }));
@@ -790,15 +788,7 @@ fn next_steps(
                 break;
             }
             if names.contains(&name) {
-                project_sync::run(
-                    archive.to_str(),
-                    &[&name],
-                    config,
-                    style,
-                    false,
-                    false,
-                    false,
-                )?;
+                project_sync::run(archive.to_str(), &[&name], config, style, false, false)?;
                 break;
             }
             println!("   Choose a workspace from the list.");

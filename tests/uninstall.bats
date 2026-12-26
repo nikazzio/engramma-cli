@@ -7,14 +7,14 @@ setup() {
 	mkdir -p "$HOME/.local/bin"
 	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
 	chmod +x "$HOME/.local/bin/claude"
-	GLOBAL="$ENGRAMMA_DIR/global"
-	mkdir -p "$GLOBAL/claude" "$GLOBAL/mise" "$ENGRAMMA_DIR/skills/demo"
-	cat >"$GLOBAL/links.txt" <<'LINKS'
+	SHARED="$ENGRAMMA_DIR/shared"
+	mkdir -p "$SHARED/claude" "$SHARED/mise" "$ENGRAMMA_DIR/skills/demo"
+	cat >"$SHARED/links.txt" <<'LINKS'
 claude/settings.json ${CLAUDE_HOME}/settings.json merge
 mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml
 LINKS
-	printf '{"theme":"dark"}\n' >"$GLOBAL/claude/settings.json"
-	printf '[tools]\n' >"$GLOBAL/mise/config.toml"
+	printf '{"theme":"dark"}\n' >"$SHARED/claude/settings.json"
+	printf '[tools]\n' >"$SHARED/mise/config.toml"
 	printf '# Demo skill\n' >"$ENGRAMMA_DIR/skills/demo/SKILL.md"
 	git init -q "$ENGRAMMA_DIR"
 	git -C "$ENGRAMMA_DIR" add .
@@ -30,7 +30,7 @@ teardown() {
 }
 
 install_fixture() {
-	"$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --non-interactive >/dev/null
+	"$SYNC" setup "$ENGRAMMA_DIR" --agents claude --claude-memory on --yes >/dev/null
 }
 
 @test "uninstall previews removes unchanged installation files and allows reinstall" {
@@ -66,7 +66,7 @@ install_fixture() {
 	[ ! -L "$skill" ]
 	[ ! -L "$eng" ]
 	[ ! -e "$archive_selection" ]
-	[ -f "$GLOBAL/claude/settings.json" ]
+	[ -f "$SHARED/claude/settings.json" ]
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = guide ]
 	[ ! -L "$WORKSPACE/docs" ]
 	[ "$(git -C "$project" rev-parse HEAD)" = "$head" ]
@@ -90,13 +90,13 @@ install_fixture() {
 	chmod +x "$HOME/.local/bin/copilot"
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
 	printf '{"theme":"dark","userSetting":true}\n' >"$settings"
-	"$SYNC" setup "$ENGRAMMA_DIR" --agents claude,copilot --claude-memory on --non-interactive >/dev/null
+	"$SYNC" setup "$ENGRAMMA_DIR" --agents claude,copilot --claude-memory on --yes >/dev/null
 	local instructions="$COPILOT_HOME/copilot-instructions.md"
 	[ -f "$instructions" ]
 	printf '\nmy changes\n' >>"$instructions"
 
 	# A link edited by hand can still point into the same archive.
-	ln -sfn "$GLOBAL/claude/settings.json" "$mise"
+	ln -sfn "$SHARED/claude/settings.json" "$mise"
 	local manual_command="$(realpath "$BATS_TEST_DIRNAME/../bin")"
 	ln -sfn "$manual_command" "$HOME/.local/bin/eng"
 	run "$SYNC" detach --yes all --uninstall
@@ -104,7 +104,7 @@ install_fixture() {
 	[[ "$output" == *"kept"*"copilot-instructions.md"* ]]
 	grep -q 'my changes' "$instructions"
 	grep -q 'userSetting' "$settings"
-	[ "$(readlink "$mise")" = "$GLOBAL/claude/settings.json" ]
+	[ "$(readlink "$mise")" = "$SHARED/claude/settings.json" ]
 	[ "$(readlink "$HOME/.local/bin/eng")" = "$manual_command" ]
 }
 
@@ -140,17 +140,17 @@ STUB
 	install_fixture
 	"$SYNC" sync --yes demo >/dev/null
 	local mise="$XDG_CONFIG_HOME/mise/config.toml"
-	ln -sfn "$GLOBAL/claude/settings.json" "$mise"
+	ln -sfn "$SHARED/claude/settings.json" "$mise"
 	# Detaching the workspace notes fails after the recorded files are handled.
 	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/cp"
 	chmod +x "$TEST_ROOT/cp"
 	PATH="$TEST_ROOT:$PATH" run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 1 ]
-	[ "$(readlink "$mise")" = "$GLOBAL/claude/settings.json" ]
+	[ "$(readlink "$mise")" = "$SHARED/claude/settings.json" ]
 
 	run "$SYNC" detach --yes all --uninstall
 	[ "$status" -eq 0 ]
-	[ "$(readlink "$mise")" = "$GLOBAL/claude/settings.json" ]
+	[ "$(readlink "$mise")" = "$SHARED/claude/settings.json" ]
 	[ ! -L "$WORKSPACE/docs" ]
 	[ -d "$XDG_STATE_HOME/engramma/installation" ]
 	[ -z "$(find "$XDG_STATE_HOME/engramma/installation" -type f)" ]
@@ -203,7 +203,7 @@ STUB
 	local clone="$TEST_ROOT/clone"
 	git clone -q "$(remote_path archive)" "$clone"
 
-	run "$SYNC" setup "$clone" --agents claude --claude-memory on --non-interactive
+	run "$SYNC" setup "$clone" --agents claude --claude-memory on --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"from another source"* ]]
 	grep -q dark "$ENGRAMMA_CLAUDE_HOME/settings.json"
@@ -217,7 +217,7 @@ STUB
 	local clone="$TEST_ROOT/clone"
 	git clone -q "$(remote_path archive)" "$clone"
 
-	run "$SYNC" setup "$clone" --agents claude --claude-memory on --non-interactive
+	run "$SYNC" setup "$clone" --agents claude --claude-memory on --yes
 	[[ "$output" == *"from another source"* ]]
 	grep -q userSetting "$settings"
 }

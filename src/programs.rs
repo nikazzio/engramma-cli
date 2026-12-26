@@ -15,7 +15,7 @@ use std::{
 };
 
 pub(crate) const MISE_INSTALL: &str = "curl https://mise.run | sh";
-pub(crate) const SHARED: &str = "this computer";
+pub(crate) const SHARED: &str = "shared";
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Program {
@@ -44,12 +44,12 @@ pub(crate) struct List {
 
 impl List {
     pub(crate) fn shared(archive: &Path) -> Self {
-        let file = archive.join("global/mise/config.toml");
+        let file = archive.join("shared/mise/config.toml");
         // Before its link exists mise reads the list from the archive.
         let directory = if shared_link(&file) {
             config::home()
         } else {
-            archive.join("global")
+            archive.join("shared")
         };
         Self {
             workspace: None,
@@ -188,7 +188,7 @@ impl Inventory {
     }
 
     fn push(&mut self, list: &List, mut item: Notice) {
-        item.program_of = Some(list.area().into());
+        item.owner = Some(list.area().into());
         self.audit.items.push(item);
     }
 
@@ -204,7 +204,7 @@ impl Inventory {
                     item.fix = Some(Fix::Sync);
                     item.suggestion = Some(format!(
                         "eng sync {}",
-                        list.workspace.as_deref().unwrap_or("global")
+                        list.workspace.as_deref().unwrap_or("shared")
                     ));
                     item
                 }
@@ -320,8 +320,8 @@ impl Inventory {
         crate::report::section("PROGRAMS", style, width);
         let mut area = None;
         for item in items {
-            if item.program_of != area {
-                area.clone_from(&item.program_of);
+            if item.owner != area {
+                area.clone_from(&item.owner);
                 println!("   {}", style.repo(area.as_deref().unwrap_or("mise")));
             }
             crate::report::status_line("     ", &item.message, item.status, style, width, verbose);
@@ -405,11 +405,11 @@ pub(crate) fn reason(output: &[u8]) -> String {
         .map_or_else(|| "mise failed".into(), |line| (*line).to_owned())
 }
 
-/// `global` and `tools` never mix with other targets.
+/// `shared` and `tools` never mix with other targets.
 pub(crate) fn alone(command: &str, names: &[&str]) -> Result<()> {
     match names
         .iter()
-        .find(|name| matches!(**name, "global" | "tools"))
+        .find(|name| matches!(**name, "shared" | "tools"))
     {
         Some(name) if names.len() != 1 => Err(Error::usage(
             command,

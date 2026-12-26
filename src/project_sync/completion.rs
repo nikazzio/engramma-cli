@@ -1,7 +1,7 @@
 //! Everything after the work: the plan to approve, the results and the summary.
 //! The coordinator has already released the archive lock.
 use super::{
-    SelectionOutcome, Session, SyncRun, Work,
+    Plan, SelectionOutcome, Session, SyncRun,
     arguments::{Arguments, Output, Phase},
     preview::{self, Preview},
 };
@@ -18,7 +18,8 @@ use crate::{
 };
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
-const EVERYTHING: &str = "all workspaces on this computer";
+pub(super) const EVERYTHING: &str = "everything on this computer";
+pub(super) const SHARED: &str = "the shared settings";
 
 /// Names the target of the run on the screen and in the plan.
 pub(super) struct Heading {
@@ -32,9 +33,13 @@ impl Heading {
         let target = match (args.names.as_slice(), args.repo) {
             ([workspace], Some(repo)) => Some(format!("{workspace}/{repo}")),
             ([workspace], None) => Some((*workspace).into()),
-            _ => None,
+            _ => args.only_shared.then(|| SHARED.into()),
         };
-        let details = preview::scope(workspaces, repositories);
+        let details = if args.only_shared {
+            "files, agents, plugins and programs".into()
+        } else {
+            preview::scope(workspaces, repositories)
+        };
         let confirming = matches!(args.phase, Phase::Confirm { .. });
         let scope = match target.as_deref().or(confirming.then_some(EVERYTHING)) {
             Some(target) => format!("{target} · {details}"),
@@ -105,7 +110,7 @@ pub(super) fn planning(args: &Arguments<'_>) -> bool {
 pub(super) struct Completion<'a> {
     pub(super) session: &'a Session<'a>,
     pub(super) view: View<'a>,
-    pub(super) jobs: Vec<Work>,
+    pub(super) plan: Plan,
     pub(super) blocked: &'a BTreeMap<String, Blocked>,
     pub(super) claude_memory: bool,
     pub(super) summaries: Vec<Audit>,
@@ -203,8 +208,8 @@ impl Completion<'_> {
         let verbose = crate::report::verbose(config, args.verbose);
         let width = crate::report::width(config);
         for audit in &self.summaries {
-            // The coordinator has already logged the programs.
-            if audit.scope == AuditScope::Programs {
+            // The coordinator has already reported the shared settings and the programs.
+            if matches!(audit.scope, AuditScope::Computer | AuditScope::Programs) {
                 continue;
             }
             if args.dry() && !self.claude_memory {
@@ -240,18 +245,43 @@ impl Completion<'_> {
             ..
         } = *self.session;
         let state = Overview::load(archive, self.claude_memory)?;
-        let files = self
-            .jobs
-            .iter()
-            .flat_map(|job| state.area_files(&job.name))
+        let jobs = &self.plan.jobs;
+        let mut files = args
+            .shared
+            .then_some("shared")
+            .into_iter()
+            .chain(jobs.iter().map(|job| job.name.as_str()))
+            .flat_map(|area| state.area_files(area))
             .filter(|file| {
-                args.repo.is_none_or(|repo| {
-                    archive_overview::in_repo(&file.path, &self.jobs[0].name, repo)
-                })
+                args.repo
+                    .is_none_or(|repo| archive_overview::in_repo(&file.path, &jobs[0].name, repo))
             })
-            .map(|file| (file.change.tone(), file.change.mark(), file.path.clone()))
-            .collect();
+            .map(|file| {
+                (
+                    file.change.tone(),
+                    file.change.mark(),
+                    crate::log::sanitize(&file.path),
+                )
+            })
+            .collect::<Vec<_>>();
+        if run.settings_adopted {
+            files.push((
+                Style::cyan,
+                style.preview(),
+                "settings changed on this computer".into(),
+            ));
+        }
+        let absent = if args.shared && !args.only_shared {
+            crate::archive::workspaces(archive)?
+                .into_iter()
+                .filter(|name| !jobs.iter().any(|job| job.name == *name))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let target = preview::Target {
+            archive,
+            absent,
             name: self.view.heading.target(),
             files,
             overview: &state,
@@ -269,7 +299,8 @@ impl Completion<'_> {
                 .collect(),
             local: args.local,
             refreshed: run.references_refreshed,
-            blocked: self.jobs.is_empty() || (args.repo.is_some() && !self.blocked.is_empty()),
+            blocked: (jobs.is_empty() && !args.shared)
+                || (args.repo.is_some() && !self.blocked.is_empty()),
             repair: self
                 .blocked
                 .iter()
@@ -290,7 +321,7 @@ impl Completion<'_> {
         };
         match (decision, target.repair) {
             (preview::Decision::Apply, _) => {
-                run.selection = SelectionOutcome::Confirmed(std::mem::take(&mut self.jobs));
+                run.selection = SelectionOutcome::Confirmed(std::mem::take(&mut self.plan));
             }
             (preview::Decision::Repair, Some(name)) => {
                 run.selection = SelectionOutcome::Repair(name.to_owned());

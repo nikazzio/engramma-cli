@@ -1,0 +1,404 @@
+#!/usr/bin/env bats
+# One sync: the shared settings and the workspaces follow the same steps.
+
+load helpers
+
+setup() {
+	setup_sandbox
+	export TEST_ROOT SHARED="$ENGRAMMA_DIR/shared"
+	mkdir -p "$SHARED/claude" "$ENGRAMMA_DIR/skills/review" "$HOME/.claude"
+	echo "Shared rules" >"$SHARED/claude/CLAUDE.md"
+	echo '{"theme": "dark"}' >"$SHARED/claude/settings.json"
+	echo "Review skill" >"$ENGRAMMA_DIR/skills/review/SKILL.md"
+	# shellcheck disable=SC2016 # links.txt expands it
+	printf '%s\n' 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' 'claude/settings.json ${CLAUDE_HOME}/settings.json merge' >"$SHARED/links.txt"
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	mkdir -p "$WORKSPACE"
+}
+
+teardown() {
+	teardown_sandbox
+}
+
+sent() {
+	git -C "$TEST_ROOT/archive.git" show "HEAD:$1"
+}
+
+publish() {
+	rm -rf "$TEST_ROOT/publisher"
+	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
+	(cd "$TEST_ROOT/publisher" && eval "$1" && git add -A && git commit -qm "From another computer" && git push -q)
+}
+
+json() {
+	"$PYTHON" -c "import json,sys; d=json.load(sys.stdin); print($1)"
+}
+
+@test "sync without a name applies, saves and sends the shared settings and the workspaces" {
+	run "$SYNC" sync
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Apply the shared settings to this computer"*"CLAUDE.md"*"demo/alpha · Clone"* ]]
+	[ ! -e "$HOME/.claude/CLAUDE.md" ]
+	[ ! -e "$WORKSPACE/alpha" ]
+
+	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run_in_terminal 120 'y\n' 'timeout 30 "$SYNC" sync'
+	[ "$status" -eq 0 ]
+	[ "$(grep -o 'y/N' <<<"$output" | wc -l)" -eq 1 ]
+	[[ "$output" == *"Apply sync to everything on this computer?"* ]]
+	[ -L "$HOME/.claude/CLAUDE.md" ]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
+	sent workspaces/demo/docs/guide.md | grep -q "New note"
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+
+	run "$SYNC" check --local
+	[ "$status" -eq 0 ]
+}
+
+@test "sync shared saves and sends the shared settings alone" {
+	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
+	echo tool >"$ENGRAMMA_DIR/skills-ignore.txt"
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run "$SYNC" sync shared --yes
+	[ "$status" -eq 0 ]
+	[ -L "$HOME/.claude/CLAUDE.md" ]
+	[ ! -e "$WORKSPACE/alpha" ]
+	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
+	[ "$(sent skills-ignore.txt)" = tool ]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = " M workspaces/demo/docs/guide.md" ]
+}
+
+@test "sync of a workspace leaves the shared settings alone" {
+	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
+	run "$SYNC" sync demo --yes
+	[ "$status" -eq 0 ]
+	[ ! -e "$HOME/.claude/CLAUDE.md" ]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = " M shared/claude/CLAUDE.md" ]
+}
+
+@test "a setting changed on this computer reaches the archive in the same sync" {
+	"$SYNC" sync --yes >/dev/null
+	echo '{"theme": "light"}' >"$HOME/.claude/settings.json"
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"settings changed on this computer"* ]]
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	sent shared/claude/settings.json | grep -q light
+}
+
+@test "a credential in the settings of this computer is named in the plan and never sent" {
+	"$SYNC" sync --yes >/dev/null
+	local token="ghp_$(printf 'a1B2%.0s' {1..9})"
+	echo "{\"theme\": \"dark\", \"env\": {\"GITHUB_TOKEN\": \"$token\"}}" >"$HOME/.claude/settings.json"
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"env"*"to adopt"* && "$output" != *"$token"* ]]
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	run git -C "$TEST_ROOT/archive.git" log --all -p
+	[[ "$output" != *"$token"* ]]
+}
+
+@test "a shared change that arrives with the archive needs a new approval" {
+	"$SYNC" sync --yes >/dev/null
+	publish 'echo "echo extra" >shared/extra.sh; echo "extra.sh \${HOME}/extra.sh" >>shared/links.txt'
+	run_in_terminal 120 'y\nn\n' 'timeout 30 "$SYNC" sync'
+	[[ "$output" == *"[y/N]"*"The archive changed after the plan"*"extra.sh"*"[y/N]"*"Nothing changed"* ]]
+	[ ! -e "$HOME/extra.sh" ]
+	run "$SYNC" sync --yes
+	[ -L "$HOME/extra.sh" ]
+}
+
+@test "the JSON of a sync describes the shared settings" {
+	run bash -c '"$SYNC" sync --json 2>/dev/null'
+	[ "$status" -eq 1 ]
+	[ "$(json 'd["format"], d["applied"], [w["name"] for w in d["workspaces"]], any("CLAUDE.md" in r["message"] for r in d["shared"])' <<<"$output")" = "engramma.sync-preview False ['demo'] True" ]
+	run bash -c '"$SYNC" sync shared --yes --json 2>/dev/null'
+	[ "$status" -eq 0 ]
+	[ "$(json 'd["format"], d["ok"], d["workspaces"], any(r["status"] == "done" for r in d["shared"])' <<<"$output")" = "engramma.sync True [] True" ]
+}
+
+@test "a plan of the shared settings can stay local and open in a terminal" {
+	run "$SYNC" sync shared --dry-run --local
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"not contacted"*"Apply the shared settings"* ]]
+	run_in_terminal 110 '\033' 'timeout 10 "$SYNC" sync shared --dry-run --browse'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Shared settings"* ]]
+}
+
+@test "the app syncs everything with the same result as the command" {
+	cp -a "$ENGRAMMA_DIR" "$TEST_ROOT/start"
+	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
+	run_in_terminal 130 '\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Everything on this computer"*"Apply the shared settings"*"Apply sync to everything on this computer"*"Sync results"* ]]
+	[ -L "$HOME/.claude/CLAUDE.md" ]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
+	run "$SYNC" sync --yes --json
+	[ "$(json '[r for r in d["shared"] if r["status"] == "done"], d["changes"]' <<<"$output")" = "[] []" ]
+}
+
+@test "a computer follows an archive whose shared folder was renamed" {
+	"$SYNC" sync --yes >/dev/null
+	echo '{"theme": "dark", "local": true}' >"$HOME/.claude/settings.json"
+	# The computer as an earlier release left it: links into global/.
+	git -C "$ENGRAMMA_DIR" mv shared global
+	git -C "$ENGRAMMA_DIR" commit -qm "Earlier layout"
+	git -C "$ENGRAMMA_DIR" push -q
+	ln -sfn "$ENGRAMMA_DIR/global/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+	publish 'git mv global shared'
+
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"eng receive"* ]]
+	"$SYNC" receive
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[ "$(readlink "$HOME/.claude/CLAUDE.md")" = "$SHARED/claude/CLAUDE.md" ]
+	[ -L "$HOME/.claude/skills/review" ]
+	grep -q '"local": true' "$HOME/.claude/settings.json"
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	run "$SYNC" check --local
+	[ "$status" -eq 0 ]
+}
+
+# Findings of a check with their solution, one per line.
+findings() {
+	bash -c '"$SYNC" check "$@" --local --json 2>/dev/null' _ "$@" |
+		"$PYTHON" -c 'import json,sys; print("read"); [print(r["solved_by"], "|", r["suggestion"], "|", r["message"]) for r in json.load(sys.stdin)["results"] if r["status"] in ("problem", "planned")]'
+}
+
+@test "everything that check gives to sync is solved by the sync it names" {
+	"$SYNC" sync --yes >/dev/null
+	local broken
+	broken() {
+		rm "$HOME/.claude/CLAUDE.md" "$HOME/.claude/skills/review" "$HOME/.local/bin/eng" "$WORKSPACE/docs" "$WORKSPACE/alpha/CLAUDE.local.md"
+		echo '{"theme": "light"}' >"$HOME/.claude/settings.json"
+		"$SYNC" config set session_start check >/dev/null
+		echo '{"theme": "light"}' >"$HOME/.claude/settings.json"
+	}
+	broken
+	run findings
+	[ "$(grep -c '^sync |' <<<"$output")" -ge 6 ]
+	[[ "$output" == *"eng sync shared"* && "$output" == *"eng sync demo"* && "$output" != *"eng setup"* ]]
+
+	# The complete sync solves all of them.
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[ "$(findings)" = read ]
+
+	# Each part solves its own.
+	"$SYNC" config set session_start off >/dev/null
+	broken
+	"$SYNC" sync shared --yes >/dev/null
+	run findings
+	[[ "$output" == *"eng sync demo"* && "$output" != *"eng sync shared"* ]]
+	"$SYNC" sync demo --yes >/dev/null
+	[ "$(findings)" = read ]
+}
+
+@test "an empty shared folder does not stop a sync" {
+	rm -r "$ENGRAMMA_DIR/skills"
+	git -C "$ENGRAMMA_DIR" commit -qam "No skills"
+	mkdir "$ENGRAMMA_DIR/skills"
+	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
+}
+
+@test "shared files changed while the question is open need a new approval" {
+	export SHARED
+	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+		{ for ((i = 0; i < 100; i++)); do
+			if grep -q "y/N" "$TEST_ROOT/frame" 2>/dev/null; then
+				echo extra >"$SHARED/extra"
+				echo "extra \${HOME}/extra" >>"$SHARED/links.txt"
+				break
+			fi
+			sleep 0.1
+		done; printf "y\n"; sleep 4; printf "n\n"; } | timeout 30 script -qefc "\"$SYNC\" sync shared" "$TEST_ROOT/frame"'
+	[[ "$output" == *"[y/N]"*"The archive changed after the plan"*"extra"*"[y/N]"*"Nothing changed"* ]]
+	[ ! -e "$HOME/extra" ]
+}
+
+@test "a refused shared setting does not hold the notes of a workspace" {
+	"$SYNC" sync --yes >/dev/null
+	echo "{\"theme\": \"dark\", \"token\": \"ghp_$(printf 'a1B2%.0s' {1..9})\"}" >"$HOME/.claude/settings.json"
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Cannot commit shared settings"* ]]
+	sent workspaces/demo/docs/guide.md | grep -q "New note"
+}
+
+@test "a renamed shared folder keeps what happened to its links before" {
+	mkdir -p "$SHARED/mise"
+	echo '[tools]' >"$SHARED/mise/config.toml"
+	echo 'echo old' >"$SHARED/old.sh"
+	# shellcheck disable=SC2016 # links.txt expands it
+	printf '%s\n' 'mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml' 'old.sh ${HOME}/old.sh' >>"$SHARED/links.txt"
+	"$SYNC" sync --yes >/dev/null
+	# The history and the links of an earlier release name the folder global.
+	git -C "$ENGRAMMA_DIR" mv shared global
+	git -C "$ENGRAMMA_DIR" commit -qm "Earlier layout"
+	git -C "$ENGRAMMA_DIR" push -q
+	ln -sfn "$ENGRAMMA_DIR/global/mise/config.toml" "$XDG_CONFIG_HOME/mise/config.toml"
+	ln -sfn "$ENGRAMMA_DIR/global/old.sh" "$HOME/old.sh"
+	ln -sfn "$ENGRAMMA_DIR/global/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+	# Another computer moves one link, removes one file and renames the folder.
+	publish 'git rm -q global/old.sh; sed -i "/old.sh/d; s#/mise/config.toml#/mise/conf.d/engramma.toml#" global/links.txt; git commit -qam "Change links"; git mv global shared'
+
+	"$SYNC" receive
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[ "$(readlink "$XDG_CONFIG_HOME/mise/conf.d/engramma.toml")" = "$SHARED/mise/config.toml" ]
+	[ ! -L "$XDG_CONFIG_HOME/mise/config.toml" ]
+	[ ! -L "$HOME/old.sh" ]
+	[ "$(cat "$HOME/old.sh")" = "echo old" ]
+	[ "$(findings)" = read ]
+}
+
+@test "setup refuses to clone an archive in the earlier layout and says when settings wait to be sent" {
+	git -C "$ENGRAMMA_DIR" mv shared global
+	git -C "$ENGRAMMA_DIR" commit -qm "Earlier layout"
+	git -C "$ENGRAMMA_DIR" push -q
+	run env -u ENGRAMMA_DIR "$SYNC" setup --yes "file://$TEST_ROOT/archive.git" "$HOME/clone"
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Rename the folder on the computer that uses it"* ]]
+	[ ! -e "$HOME/clone" ]
+
+	git -C "$ENGRAMMA_DIR" mv global shared
+	git -C "$ENGRAMMA_DIR" commit -qm "Current layout"
+	"$SYNC" setup --yes >/dev/null
+	echo '{"theme": "light"}' >"$HOME/.claude/settings.json"
+	run "$SYNC" setup --yes
+	[[ "$output" == *"added to the archive, not sent yet"*"eng sync shared"* ]]
+}
+
+@test "check and sync name the same archive work for every part" {
+	"$SYNC" sync --yes >/dev/null
+	echo "New note" >>"$NOTES/docs/guide.md"
+	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away"
+	echo "# Away" >"$ENGRAMMA_DIR/workspaces/away/README.md"
+
+	run findings
+	[[ "$output" == *"sync | eng sync demo | demo: 1 file to save and send"* ]]
+	[[ "$output" == *"sync | eng sync shared | shared: 1 file to save and send"* ]]
+	run findings demo
+	[[ "$output" == *"demo: 1 file"* && "$output" != *"shared: 1 file"* ]]
+	run findings shared
+	[[ "$output" == *"shared: 1 file"* && "$output" != *"demo: 1 file"* ]]
+	run "$SYNC" check --local
+	[[ "$output" == *"away: 1 file to save and send"*"eng save away"* ]]
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"Not on this computer, left out: away"* ]]
+
+	"$SYNC" save demo --no-push >/dev/null
+	for part in "" demo shared; do
+		# shellcheck disable=SC2086 # the empty part covers everything
+		run findings $part
+		[[ "$output" == *"1 commit to send"* ]]
+	done
+	"$SYNC" sync demo --yes >/dev/null
+	[ "$(findings demo)" = read ]
+	"$SYNC" sync --yes >/dev/null
+	[ "$(findings)" = read ]
+}
+
+@test "the plan names what arrives and warns when both sides changed a file" {
+	"$SYNC" sync --yes >/dev/null
+	publish 'echo "From there" | cat - shared/claude/CLAUDE.md >t; mv t shared/claude/CLAUDE.md; mkdir -p skills/new; echo new >skills/new/SKILL.md'
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"skills/new/SKILL.md"*"New shared files arrive with the archive"* && "$output" != *"Changed on both sides"* ]]
+
+	printf '\n\n\n\nFrom here\n' >>"$SHARED/claude/CLAUDE.md"
+	run "$SYNC" sync --dry-run
+	[[ "$output" == *"Changed on both sides"*"shared/claude/CLAUDE.md"*"pull --rebase --autostash"*"Paused"* ]]
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Both sides changed: nothing was sent"* ]]
+	run "$SYNC" check
+	[ "$status" -eq 1 ]
+	local command
+	command="$(grep -o 'git -C .* pull --rebase --autostash' <<<"$output" | head -1)"
+	[ -n "$command" ]
+	eval "$command"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[ "$(sent shared/claude/CLAUDE.md | grep -c 'From')" -eq 2 ]
+}
+
+@test "without a remote check and sync agree that all is in place" {
+	git -C "$ENGRAMMA_DIR" remote remove origin
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run "$SYNC" sync --yes
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"No remote configured: the archive stays on this computer"* ]]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	run "$SYNC" check
+	[ "$status" -eq 0 ]
+}
+
+@test "programs alone never look complete when the archive did not arrive" {
+	"$SYNC" sync --yes >/dev/null
+	publish 'echo more >>shared/claude/CLAUDE.md'
+	run "$SYNC" check tools
+	[[ "$output" == *"1 commit to receive"* ]]
+	mv "$TEST_ROOT/archive.git" "$TEST_ROOT/away.git"
+	run "$SYNC" sync tools --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"the archive was not received"* ]]
+}
+
+@test "a refused file is named in JSON without its value" {
+	"$SYNC" sync --yes >/dev/null
+	local token
+	token="ghp_$(printf 'a1B2%.0s' {1..9})"
+	echo "$token" >>"$NOTES/docs/guide.md"
+	run bash -c '"$SYNC" sync demo --yes --json 2>/dev/null'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Cannot commit workspace context"*"guide.md"* && "$output" != *"$token"* ]]
+}
+
+@test "the output of a hook of the archive stays out of JSON and logs" {
+	"$SYNC" sync --yes >/dev/null
+	echo "New note" >>"$NOTES/docs/guide.md"
+	printf '#!/bin/sh\necho private-hook-text >&2\nexit 1\n' >"$ENGRAMMA_DIR/.git/hooks/pre-commit"
+	chmod +x "$ENGRAMMA_DIR/.git/hooks/pre-commit"
+	run bash -c '"$SYNC" sync demo --yes --json 2>/dev/null'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Cannot commit workspace context"* && "$output" != *"private-hook-text"* ]]
+	refute grep -rq private-hook-text "$XDG_STATE_HOME"
+}
+
+@test "a workspace folder with shell characters never enters a command" {
+	mkdir "$ENGRAMMA_DIR/workspaces/x;touch pwned"
+	echo note >"$ENGRAMMA_DIR/workspaces/x;touch pwned/README.md"
+	run findings
+	[[ "$output" == *"None | None | 1 file in a workspace with an invalid name"* ]]
+	[[ "$output" != *"eng save x;"* && "$output" != *"eng sync x;"* ]]
+}
+
+@test "without an archive check sends nobody to sync" {
+	run env -u ENGRAMMA_DIR "$SYNC" check
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"eng init"* && "$output" != *"eng sync"* ]]
+}
+
+@test "the app offers the sync of the checked part and it solves the finding" {
+	"$SYNC" sync --yes >/dev/null
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run_in_terminal 130 '/demo\tcs\033[C\n\033[D\033\033\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
+	[[ "$output" == *"demo: 1 file to save and send"*"Sync solves this"*"[ Sync demo  s ]"*"Sync results"* ]]
+	sent workspaces/demo/docs/guide.md | grep -q "New note"
+}

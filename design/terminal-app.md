@@ -11,10 +11,10 @@ Build typed checkout states once per dashboard visit. Run local Git validation a
 ## Dashboard
 
     Archive                      Review, save, send, refresh
-    All local workspaces         Sync or check everything here
+    Everything on this computer  Sync or check the shared settings and every workspace
     studio                       Workspace scope
       catalog-api                Single repository scope
-    This computer                Sync or check the shared configuration
+    Shared settings              Sync or check what every computer shares
     Logs, Settings, Search & notes, Help
 
 The tall header names this computer, the archive folder, the remote and the counts between them. It is shared by every screen and needs 24 rows and 76 columns. A panel never repeats facts already in the header.

@@ -4,13 +4,13 @@
 load helpers
 
 # Many changes at once: plan, question, --yes.
-PLANNED=("sync demo" "sync global" "sync tools" "setup" "detach demo" "detach all --uninstall")
+PLANNED=("sync demo" "sync shared" "sync tools" "setup" "detach demo" "detach all --uninstall")
 # One change, the one requested: --dry-run shows it.
 PREVIEWED=("save demo" "save demo --no-push" "save --push-only" "receive" "repair demo alpha" "init \$TEST_ROOT/new")
 # Small additions to the archive or to local preferences.
 DIRECT=("note demo text" "new other" "add demo https://example.com/team/x.git" "config set theme light" "changes demo")
 # Nothing changes, not even the archive.
-READING=("check demo" "check" "status" "list" "search note" "diff demo" "diff demo --patch" "log" "config" "agents" "integrations" "check tools" "conflicts demo" "conflicts global")
+READING=("check demo" "check" "status" "list" "search note" "diff demo" "diff demo --patch" "log" "config" "agents" "integrations" "check tools" "conflicts demo" "conflicts shared")
 # Checked elsewhere: a hook, the interactive app and the program update.
 OTHER=(app session-start update)
 
@@ -85,11 +85,44 @@ command_words() {
 @test "in a terminal a refused plan changes nothing" {
 	local entry before
 	before="$(everything)"
-	for entry in "detach demo" "setup --agents none" "sync global"; do
+	for entry in "detach demo" "setup --agents none" "sync shared"; do
 		export entry
 		run_in_terminal 110 'n\n' 'timeout 10 "$SYNC" $entry'
 		[[ "$output" == *"[y/N]"*"Nothing changed"* ]] || { echo "$entry: $output"; return 1; }
 		[ "$(everything)" = "$before" ] || { echo "Changed by: $entry"; return 1; }
+	done
+}
+
+@test "--non-interactive alone approves no plan, with or without a terminal" {
+	local entry before words
+	before="$(everything)"
+	for entry in "${PLANNED[@]}"; do
+		command_words "$entry"
+		run "$SYNC" "${words[@]}" --non-interactive
+		[ "$status" -eq 1 ] || { echo "$entry: $output"; return 1; }
+		[[ "$output" == *"Nothing changed. Apply this plan with --yes."* ]] || { echo "$entry: $output"; return 1; }
+		[ "$(everything)" = "$before" ] || { echo "Changed by: $entry"; return 1; }
+		export entry
+		run_in_terminal 110 '' 'timeout 10 "$SYNC" $entry --non-interactive'
+		[ "$status" -eq 1 ] || { echo "$entry in a terminal: $output"; return 1; }
+		[[ "$output" == *"Nothing changed. Apply this plan with --yes."* ]] || { echo "$entry: $output"; return 1; }
+		[[ "$output" != *"[y/N]"* ]] || { echo "$entry asked: $output"; return 1; }
+		[ "$(everything)" = "$before" ] || { echo "Changed in a terminal by: $entry"; return 1; }
+	done
+}
+
+@test "--yes with --non-interactive applies a plan without asking" {
+	local entry before
+	for entry in "${PLANNED[@]}"; do
+		before="$(everything)"
+		# The shared sync before it left a plain setup nothing to do.
+		[[ "$entry" != setup ]] || entry="setup --agents none"
+		export entry
+		run_in_terminal 110 '' 'timeout 20 "$SYNC" $entry --yes --non-interactive'
+		[ "$status" -eq 0 ] || { echo "$entry: $output"; return 1; }
+		[[ "$output" != *"[y/N]"* && "$output" != *"Nothing changed. Apply"* ]] || { echo "$entry: $output"; return 1; }
+		# The shared settings of this archive hold no program to install.
+		[[ "$entry" == "sync tools" ]] || [ "$(everything)" != "$before" ] || { echo "Not applied: $entry"; return 1; }
 	done
 }
 
@@ -119,7 +152,7 @@ command_words() {
 
 @test "JSON output is one document whose status matches the exit code" {
 	local entry words code
-	for entry in "check demo" "status" "list" "search note" "diff demo --patch" "receive --dry-run" "receive" "repair demo alpha" "sync demo" "sync demo --yes" "sync global" "sync global --yes" "save demo --dry-run" "save demo" "save --push-only"; do
+	for entry in "check demo" "status" "list" "search note" "diff demo --patch" "receive --dry-run" "receive" "repair demo alpha" "sync demo" "sync demo --yes" "sync shared" "sync shared --yes" "save demo --dry-run" "save demo" "save --push-only"; do
 		command_words "$entry"
 		code=0
 		"$SYNC" "${words[@]}" --json >"$TEST_ROOT/out" 2>/dev/null || code=$?
@@ -161,41 +194,41 @@ PY
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = "archive version" ]
 }
 
-@test "the app syncs this computer after showing the plan" {
+@test "the app syncs the shared settings after showing the plan" {
 	[ ! -L "$HOME/.local/bin/eng" ]
 	run_in_terminal 140 '\033[B\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Will change"*"Apply sync to this computer"* ]]
+	[[ "$output" == *"Sync preview"*"Apply the shared settings to this computer"*"Apply sync to the shared settings"* ]]
 	[ ! -L "$HOME/.local/bin/eng" ]
 	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync results"*"Changed"* ]]
+	[[ "$output" == *"Sync results"*"changed"* ]]
 	[ -L "$HOME/.local/bin/eng" ]
 }
 
-# Another computer sends a new global file after the plan was computed.
-publish_global_file() {
+# Another computer sends a new shared file after the plan was computed.
+publish_shared_file() {
 	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/publisher"
-	mkdir -p "$TEST_ROOT/publisher/global"
-	echo new >"$TEST_ROOT/publisher/global/published.md"
-	echo 'published.md ${HOME}/published.md' >>"$TEST_ROOT/publisher/global/links.txt"
+	mkdir -p "$TEST_ROOT/publisher/shared"
+	echo new >"$TEST_ROOT/publisher/shared/published.md"
+	echo 'published.md ${HOME}/published.md' >>"$TEST_ROOT/publisher/shared/links.txt"
 	git -C "$TEST_ROOT/publisher" add .
-	git -C "$TEST_ROOT/publisher" commit -qm "Publish a global file"
+	git -C "$TEST_ROOT/publisher" commit -qm "Publish a shared file"
 	git -C "$TEST_ROOT/publisher" push -q
 	git -C "$ENGRAMMA_DIR" reset -q --hard '@{upstream}'
 }
 
-@test "sync global asks again when receiving changes the approved plan" {
-	publish_global_file
-	run_in_terminal 140 'y\nn\n' 'timeout 15 "$SYNC" sync global'
+@test "sync shared asks again when receiving changes the approved plan" {
+	publish_shared_file
+	run_in_terminal 140 'y\nn\n' 'timeout 15 "$SYNC" sync shared'
 	[[ "$output" == *"[y/N]"*"The archive changed after the plan"*"published.md"*"[y/N]"*"Nothing changed"* ]]
-	[ -f "$ENGRAMMA_DIR/global/published.md" ]
+	[ -f "$ENGRAMMA_DIR/shared/published.md" ]
 	[ ! -e "$HOME/published.md" ]
 	[ ! -L "$HOME/.local/bin/eng" ]
 }
 
 @test "the app shows a new plan when receiving changes the approved one" {
-	publish_global_file
+	publish_shared_file
 	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"The archive changed. This is the new plan"* ]]
@@ -204,12 +237,12 @@ publish_global_file() {
 }
 
 @test "conflicts never replaces a file inside a Git directory" {
-	mkdir -p "$ENGRAMMA_DIR/global"
+	mkdir -p "$ENGRAMMA_DIR/shared"
 	git init -q "$HOME/project"
-	echo "archive version" >"$ENGRAMMA_DIR/global/exclude"
+	echo "archive version" >"$ENGRAMMA_DIR/shared/exclude"
 	echo "computer version" >"$HOME/project/.git/info/exclude"
-	echo 'exclude ${HOME}/project/.git/info/exclude' >>"$ENGRAMMA_DIR/global/links.txt"
-	run "$SYNC" conflicts global --keep archive "$HOME/project/.git/info/exclude"
+	echo 'exclude ${HOME}/project/.git/info/exclude' >>"$ENGRAMMA_DIR/shared/links.txt"
+	run "$SYNC" conflicts shared --keep archive "$HOME/project/.git/info/exclude"
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"belongs to the project or to Git"* ]]
 	[ "$(cat "$HOME/project/.git/info/exclude")" = "computer version" ]

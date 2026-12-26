@@ -22,7 +22,7 @@ enum Target {
     Local,
     Workspace(String),
     Repo(String, String),
-    Computer,
+    Shared,
     Section(&'static str),
     Setup,
     Problem(String),
@@ -36,7 +36,7 @@ fn catalog(dir: &Path, config: &Config) -> Result<(Catalog, Vec<Row<Target>>)> {
     let mut problems = Vec::new();
     for name in archive::workspaces(dir)? {
         let read = || {
-            if !archive::valid_workspace(&name) || name == "global" {
+            if !archive::valid_workspace(&name) || name == "shared" {
                 return Err(Error::fail("Invalid workspace name"));
             }
             let work = Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)?;
@@ -276,17 +276,17 @@ fn dashboard(
         ));
         let present = catalog.iter().filter(|(_, w)| w.directory.is_dir()).count();
         let mut local = row(
-            "All local workspaces",
+            "Everything on this computer",
             Target::Local,
             Kind::Local,
-            "All local workspaces",
+            "Everything on this computer",
             vec![
                 (
                     Style::text,
                     format!("{present} of {} workspaces on this computer", catalog.len()),
                 ),
-                (Style::dim, "Check includes this computer.".into()),
-                (Style::dim, "Sync skips absent workspaces.".into()),
+                (Style::dim, "Includes the shared settings.".into()),
+                (Style::dim, "Leaves out absent workspaces.".into()),
             ],
         );
         local = local.with_actions(
@@ -395,8 +395,8 @@ fn dashboard(
         jobs.append(&mut programs);
         rows.push(
             tool(
-                "This computer",
-                Target::Computer,
+                "Shared settings",
+                Target::Shared,
                 "Commands, agents, tools and the files linked from the shared configuration.",
             )
             .with_actions(
@@ -585,36 +585,11 @@ pub(super) fn home(
             (Action::Help, _) => super::open(session, "help", explicit, color),
             (_, Target::Section(section)) => super::open(session, section, explicit, color),
             (_, Target::Setup) => session.suspend(|| {
-                crate::workstation::run(
-                    explicit,
-                    &["--wizard"],
-                    &config,
-                    &style,
-                    false,
-                    false,
-                    false,
-                )
+                crate::workstation::run(explicit, &["--wizard"], &config, &style, false, false)
             }),
             (_, Target::Problem(message)) => {
                 super::report("Workspace", message, Style::error, &style)
             }
-            (Action::Sync, Target::Computer) => crate::workstation::app(explicit, &config, &style)
-                .and_then(|applied| {
-                    if applied {
-                        home.notice = Some(check::after_sync(
-                            explicit,
-                            Some("global"),
-                            None,
-                            &config,
-                            &style,
-                        )?);
-                    }
-                    Ok(())
-                }),
-            (_, Target::Computer) => {
-                check::app_report(explicit, &["global", "--browse"], &config, &style)
-            }
-
             (Action::Review, target) => {
                 let focus = match target {
                     Target::Workspace(name) => Some((name.as_str(), None)),
@@ -626,6 +601,7 @@ pub(super) fn home(
             (action, scope) => {
                 let (name, repo) = match scope {
                     Target::Local => (None, None),
+                    Target::Shared => (Some("shared"), None),
                     Target::Workspace(n) => (Some(n.as_str()), None),
                     Target::Repo(n, r) => (Some(n.as_str()), Some(r.as_str())),
                     _ => unreachable!(),

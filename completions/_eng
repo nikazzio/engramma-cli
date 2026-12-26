@@ -1,7 +1,7 @@
 #compdef eng engramma
 # Completion of eng and engramma for zsh: commands, workspaces, options.
 # Linked by eng into ~/.local/share/zsh/site-functions, which must be in fpath
-# before compinit (global/shell/zprofile adds it).
+# before compinit (shared/shell/zprofile adds it).
 
 local dir offset=2
 local -a archive_args
@@ -40,7 +40,7 @@ else
 	if [[ $words[offset] == check ]]; then
 		option_list+=('--select:choose a workspace or repository' '--repo:check a single repository')
 	fi
-	if [[ $words[offset] == (check|global) ]]; then
+	if [[ $words[offset] == (check|shared) ]]; then
 		option_list+=('--local:do not contact the remotes' '--browse:inspect check results' '--json:result as JSON')
 	elif [[ $words[offset] == list ]]; then
 		option_list+=('--json:result as JSON')
@@ -72,8 +72,8 @@ case $words[CURRENT-1] in
 	--limit) _message 'maximum number of matches'; return ;;
 	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;
-	--session-start) compadd manual off check update; return ;;
-	--integrations) compadd all none ${(f)"$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/global/integrations.txt" 2>/dev/null)"}; return ;;
+	--session-start) compadd off check update; return ;;
+	--integrations) compadd all none ${(f)"$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/shared/integrations.txt" 2>/dev/null)"}; return ;;
 	-j | --jobs) _message 'number of repos at once'; return ;;
 	--color) compadd auto always never; return ;;
 esac
@@ -81,7 +81,7 @@ esac
 if [[ $PREFIX == -* ]]; then
 	_describe 'option' option_list
 elif (( CURRENT == offset )); then
-	local -a command_list=('check:compare with the archive and the remotes' 'sync:show the plan, then receive, update and send' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'search:find instructions, notes and memory' 'receive:update the archive from its remote' 'repair:use the registered address of a repo' 'conflicts:choose between two versions of a file' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:latest log and run history' 'config:settings of this computer' 'status:the archive at a glance' 'detach:links into copies' 'help:help' 'global:configuration of the computer')
+	local -a command_list=('check:compare with the archive and the remotes' 'sync:show the plan, then receive, update and send' 'setup:first run of the computer, or link an archive' 'init:create a new archive' 'list:workspaces and repos' 'integrations:agent integrations' 'agents:selected agents and memory' 'diff:preview transfers' 'note:append a note' 'changes:changes since last review' 'search:find instructions, notes and memory' 'receive:update the archive from its remote' 'repair:use the registered address of a repo' 'conflicts:choose between two versions of a file' 'update:upgrade Engramma' 'save:save and push a workspace' 'new:new workspace' 'add:add a repo' 'log:latest log and run history' 'config:settings of this computer' 'status:the archive at a glance' 'detach:links into copies' 'help:help' 'shared:configuration of the computer')
 	command_list+=('app:open a screen in the terminal app')
 	_describe 'command' command_list
 	_describe 'workspace' workspaces
@@ -90,11 +90,11 @@ elif [[ $words[offset] == app ]]; then
 elif [[ $words[offset] == log ]]; then
 	(( CURRENT == offset + 1 )) && compadd -- browse ${(f)"$("${commands[$service]}" log browse --ids 2>/dev/null | cut -f1)"}
 elif [[ $words[offset] == detach ]]; then
-	compadd all global $workspaces
+	compadd all shared $workspaces
 elif [[ $words[offset] == (sync|check) ]]; then
-	compadd global tools $workspaces
+	compadd shared tools $workspaces
 elif [[ $words[offset] == (save|diff|conflicts) ]]; then
-	compadd global $workspaces
+	compadd shared $workspaces
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/
 elif [[ $words[offset] == config ]]; then

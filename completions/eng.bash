@@ -46,11 +46,11 @@ _eng() {
 			return 0
 			;;
 		--session-start)
-			mapfile -t COMPREPLY < <(compgen -W 'manual off check update' -- "$current")
+			mapfile -t COMPREPLY < <(compgen -W 'off check update' -- "$current")
 			return 0
 			;;
 		--integrations)
-			mapfile -t COMPREPLY < <(compgen -W "all none $(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/global/integrations.txt" 2>/dev/null)" -- "$current")
+			mapfile -t COMPREPLY < <(compgen -W "all none $(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/shared/integrations.txt" 2>/dev/null)" -- "$current")
 			return 0
 			;;
 		-j | --jobs) return 0 ;;
@@ -98,7 +98,7 @@ _eng() {
 					;;
 				init) words+=" -n --dry-run" ;;
 				check) words+=" -v --verbose --local --browse --select --repo --json" ;;
-				global) words+=" -v --verbose --local --browse --json" ;;
+				shared) words+=" -v --verbose --local --browse --json" ;;
 				list) words+=" --json" ;;
 				diff) words+=" --patch --json" ;;
 				receive | repair) words+=" -n --dry-run --json" ;;
@@ -110,15 +110,15 @@ _eng() {
 			esac
 		fi
 	elif ((COMP_CWORD == offset)); then
-		words="app check sync setup init detach list integrations agents save note changes search diff receive repair conflicts update new add log config status help global $workspaces"
+		words="app check sync setup init detach list integrations agents save note changes search diff receive repair conflicts update new add log config status help shared $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" == app ]]; then
 		((COMP_CWORD == offset + 1)) && words="sync check log settings context search note help"
 	elif [[ "${COMP_WORDS[offset]}" == log ]]; then
 		((COMP_CWORD == offset + 1)) && words="browse $("$command" log browse --ids 2>/dev/null | cut -f1)"
 	elif [[ "${COMP_WORDS[offset]}" == detach ]]; then
-		words="all global $workspaces"
+		words="all shared $workspaces"
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(save|sync|check|diff|conflicts)$ ]]; then
-		words="global $workspaces"
+		words="shared $workspaces"
 		[[ "${COMP_WORDS[offset]}" =~ ^(sync|check)$ ]] && words+=" tools"
 	elif [[ "${COMP_WORDS[offset]}" =~ ^(init|setup)$ ]]; then
 		mapfile -t COMPREPLY < <(compgen -d -- "$current")

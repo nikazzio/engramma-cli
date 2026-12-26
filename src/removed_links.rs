@@ -16,9 +16,20 @@ struct Removed {
     committed: bool,
 }
 
+/// Folders that have held the shared files. Links and commits remember both names.
+const FOLDERS: [&str; 2] = ["shared", "global"];
+
 /// Every source and destination that links.txt has ever listed in a commit.
 fn history(git: &Repository<'_>) -> Result<BTreeSet<(String, String)>> {
-    let Some(history) = git.probe(&["log", "--format=", "-p", "--", "global/links.txt"])? else {
+    let Some(history) = git.probe(&[
+        "log",
+        "--format=",
+        "-p",
+        "--",
+        "shared/links.txt",
+        "global/links.txt",
+    ])?
+    else {
         return Ok(BTreeSet::new());
     };
     let history = String::from_utf8_lossy(&history);
@@ -51,7 +62,7 @@ pub(crate) struct Moved {
 
 pub(crate) fn moved(dir: &Path) -> Result<Vec<Moved>> {
     let homes = Homes::load();
-    let listed = crate::storage::read_optional(&dir.join("global/links.txt"))?
+    let listed = crate::storage::read_optional(&dir.join("shared/links.txt"))?
         .lines()
         .filter_map(entry)
         .filter_map(|(source, target)| Some((source, homes.expand(&target)?)))
@@ -61,7 +72,13 @@ pub(crate) fn moved(dir: &Path) -> Result<Vec<Moved>> {
         let Some(link) = homes.expand(&target) else {
             continue;
         };
-        let file = dir.join("global").join(&source);
+        let Some(file) = fs::read_link(&link).ok().filter(|target| {
+            FOLDERS
+                .iter()
+                .any(|folder| *target == dir.join(folder).join(&source))
+        }) else {
+            continue;
+        };
         let mut destinations = listed
             .iter()
             .filter(|(name, _)| *name == source)
@@ -69,8 +86,7 @@ pub(crate) fn moved(dir: &Path) -> Result<Vec<Moved>> {
             .peekable();
         if destinations.peek().is_none()
             || listed.iter().any(|(_, path)| *path == link)
-            || !link.exists()
-            || !fs::read_link(&link).is_ok_and(|path| path == file)
+            || !dir.join("shared").join(&source).exists()
         {
             continue;
         }
@@ -93,11 +109,18 @@ fn list(dir: &Path) -> Result<Vec<Removed>> {
         let Some(link) = homes.expand(&target) else {
             continue;
         };
-        let relative = format!("global/{source}");
-        let expected = dir.join(&relative);
-        if link.exists() || !fs::read_link(&link).is_ok_and(|path| path == expected) {
+        // A file still in the archive only needs a new link.
+        if link.exists() || dir.join("shared").join(&source).exists() {
             continue;
         }
+        let Some(relative) = FOLDERS
+            .iter()
+            .map(|folder| format!("{folder}/{source}"))
+            .find(|path| fs::read_link(&link).is_ok_and(|target| target == dir.join(path)))
+        else {
+            continue;
+        };
+        let expected = dir.join(&relative);
         let committed = git
             .probe(&["cat-file", "-e", &format!("HEAD:{relative}")])?
             .is_none();
@@ -121,14 +144,20 @@ pub(crate) fn check(dir: &Path, audit: &mut crate::workspace_checks::Audit) -> R
     } in list(dir)?
     {
         let path = config::short(&link);
-        let message = if committed {
-            format!(
-                "{source}: removed from engramma, {path} points to nothing (eng setup keeps the last version)"
-            )
+        if committed {
+            audit.sync_solves(
+                None,
+                format!("{source}: removed from engramma, {path} points to nothing"),
+            );
         } else {
-            format!("{source}: deleted in engramma but not committed, {path} points to nothing")
-        };
-        audit.notice(None, Status::Problem, message);
+            audit.notice(
+                None,
+                Status::Problem,
+                format!(
+                    "{source}: deleted in engramma but not committed, {path} points to nothing"
+                ),
+            );
+        }
     }
     Ok(())
 }
@@ -179,7 +208,7 @@ pub(crate) fn report_to(
             }
         } else {
             emit(&format!(
-                "{source}: removed from engramma and its last version could not be restored in {path}. Retry with eng setup."
+                "{source}: removed from engramma and its last version could not be restored in {path}. Retry with eng sync shared."
             ));
         }
     }

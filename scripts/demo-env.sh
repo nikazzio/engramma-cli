@@ -49,7 +49,7 @@ DEMO_PROJECT_URL=https://example.com/team/catalog-api.git
 git config --file "$GIT_CONFIG_GLOBAL" url."$DEMO/catalog-api.git".insteadOf "$DEMO_PROJECT_URL"
 
 eng init "$HOME/engramma-data" >/dev/null
-eng setup "$HOME/engramma-data" --agents none --non-interactive --plain >/dev/null
+eng setup "$HOME/engramma-data" --agents none --yes --non-interactive --plain >/dev/null
 eng new studio >/dev/null
 eng add studio "$DEMO_PROJECT_URL" >/dev/null
 git -C "$HOME/engramma-data" add -A

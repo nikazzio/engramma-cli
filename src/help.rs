@@ -16,10 +16,10 @@ pub(crate) fn show(name: &str) -> Result<()> {
     );
     if command == Command::Sync {
         println!(
-            "\nWithout a name, it syncs the workspaces present. For this computer use eng setup or eng sync global."
+            "\nWithout a name, it covers the shared settings and the workspaces present, as eng check does."
         );
         println!(
-            "For structured workspace output, add --json to sync --dry-run. To apply it, use sync --json --yes."
+            "For structured output, add --json to sync --dry-run. To apply it, use sync --json --yes."
         );
     }
     Ok(())
@@ -117,7 +117,7 @@ fn description(command: Command) -> &'static str {
             "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive or f to refresh it. Press Esc twice on the dashboard to quit."
         }
         Command::Sync => {
-            "Review the plan before receiving the archive, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Workspace previews fetch Git references unless you add --local. Without a terminal, use --yes or --non-interactive to apply."
+            "Review the plan before receiving the archive, applying the shared settings, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Previews fetch Git references unless you add --local. Without a terminal, use --yes to apply."
         }
         Command::Check => {
             "Compare this computer, a workspace or a repository with the archive and the remotes. Fetching updates Git references and leaves working files alone. Use --local to skip the remotes or --browse to inspect findings in a terminal."
@@ -129,7 +129,7 @@ fn description(command: Command) -> &'static str {
             "Read effective local settings and where they come from. Change one value with set or remove a local override with unset. Environment variables take precedence."
         }
         Command::Save => {
-            "Commit workspace or global changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."
+            "Commit workspace or shared changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."
         }
         Command::Search => {
             "Find matching lines in archived instructions, notes and memory. Narrow the search with --workspace or --scope."
@@ -142,10 +142,10 @@ fn description(command: Command) -> &'static str {
             "Register a Git repository inside an existing workspace. Sync downloads its checkout."
         }
         Command::Setup => {
-            "Connect or create an archive and choose agents, memory and integrations for this computer. In a terminal it asks one question at a time, starting from your current choices. With options it shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
+            "Connect or create an archive and choose agents, memory and integrations for this computer. In a terminal it asks one question at a time, starting from your current choices. With options it shows the plan and asks before applying it. Use --yes to apply without asking."
         }
         Command::Detach => {
-            "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes or --non-interactive to apply without asking."
+            "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes to apply without asking."
         }
         Command::Update => "Install a verified release of Engramma.",
         Command::Init => "Create and select a private archive.",
@@ -169,7 +169,7 @@ fn description(command: Command) -> &'static str {
             "Show the files that changed since the last time you ran this command, then mark them as seen."
         }
         Command::Conflicts => {
-            "List the files that have one version in the archive and another on this computer. In a terminal, compare them and choose one. Both versions are saved first."
+            "List the files, and the settings of merged files, that have one version in the archive and another on this computer. In a terminal, compare them and choose one. With --keep, a merged file means all its conflicting settings and <file>:<key> means one. Both versions are saved first."
         }
         Command::Status => {
             "Show archive and checkout status using the last known Git references. Use --browse for project details or eng check to contact the remotes."

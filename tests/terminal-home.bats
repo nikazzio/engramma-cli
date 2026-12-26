@@ -13,7 +13,7 @@ teardown() {
 @test "eng app opens the dashboard and Escape restores the terminal" {
 	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All local workspaces"*"demo"*"Not here"*"This computer"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
+	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"Everything on this computer"*"demo"*"Not here"*"Shared settings"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
 	[[ "$output" != *"Inspect workspace status"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
@@ -99,7 +99,7 @@ teardown() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Reset to default (auto)"*"theme = auto"* ]]
 	mkdir -p "$ENGRAMMA_CLAUDE_HOME"
-	run_in_terminal 110 '/session\t\033[B\033[B\n\033[D\033\033' 'timeout 6 "$SYNC" app settings'
+	run_in_terminal 110 '/session\t\033[B\n\033[D\033\033' 'timeout 6 "$SYNC" app settings'
 	[ "$status" -eq 0 ]
 	run "$SYNC" config get session_start
 	[ "$output" = check ]
@@ -137,7 +137,7 @@ teardown() {
 	run_in_terminal 55 '\n\033[B\nNot saved\n\033[D\033[D\033[D\033' 'stty rows 12; timeout 6 "$SYNC" --color never app note'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Confirm note"*"Add note"*"> Not saved"*"Repository · alpha"* ]]
-	! grep -q 'Not saved' "$ENGRAMMA_DIR/workspaces/demo/repo-notes/alpha.md"
+	refute grep -q 'Not saved' "$ENGRAMMA_DIR/workspaces/demo/repo-notes/alpha.md"
 }
 
 @test "leaving the values of a setting without Enter changes nothing" {
@@ -240,7 +240,7 @@ teardown() {
 	'
 	[ "$status" -eq 0 ]
 	# The workspace panel appears on highlight, before expanding the branch.
-	[[ "$output" == *"All local workspaces"*"2 of 2 repos cloned"*"[ Sync  s ]"* ]]
+	[[ "$output" == *"Everything on this computer"*"2 of 2 repos cloned"*"[ Sync  s ]"* ]]
 	[[ "$output" == *"Dashboard › demo"*"develop · ● 1 local change"*"Notes · Memory"*">[ Sync  s ]"* ]]
 	[[ "$output" != *"local-file"* ]]
 }
@@ -355,7 +355,7 @@ run_sync_keys() {
 	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
 	run_in_terminal 120 'a\033[D\033\033' 'stty rows 35; ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"'
 	[ "$status" -eq 0 ]
-	[[ "$(terminal_text)" == *"3 to save"*"1 to send"*"GitHub"*"example/notes · main"*"To save · global"*"To save · studio"*"To send · 1"*"+ Run focused tests first."* ]]
+	[[ "$(terminal_text)" == *"3 to save"*"1 to send"*"GitHub"*"example/notes · main"*"To save · shared"*"To save · studio"*"To send · 1"*"+ Run focused tests first."* ]]
 }
 
 @test "f refreshes the archive state and a failed refresh keeps the previous age" {

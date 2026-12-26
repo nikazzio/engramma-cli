@@ -191,15 +191,15 @@ json() {
 	[[ "$output" == *"1 to fix · 1 warning"*"[ WARN ]"* ]]
 }
 
-@test "check and global sync JSON omit private installation instructions" {
-	mkdir -p "$ENGRAMMA_DIR/global"
-	echo 'example-missing-tool # echo example-private-marker' >"$ENGRAMMA_DIR/global/requires.txt"
-	run_json check global --local --json
+@test "check and shared sync JSON omit private installation instructions" {
+	mkdir -p "$ENGRAMMA_DIR/shared"
+	echo 'example-missing-tool # echo example-private-marker' >"$ENGRAMMA_DIR/shared/requires.txt"
+	run_json check shared --local --json
 	[[ "$output" == *"example-missing-tool not installed"* && "$output" != *example-private-marker* ]]
 	if grep -q example-private-marker "$TEST_ROOT/stderr"; then return 1; fi
-	run_json sync global --dry-run --json
+	run_json sync shared --dry-run --json
 	[[ "$output" == *"example-missing-tool not installed"* && "$output" != *example-private-marker* ]]
-	! grep -q example-private-marker "$TEST_ROOT/stderr"
+	refute grep -q example-private-marker "$TEST_ROOT/stderr"
 }
 
 @test "workspace names matching computer sections keep their own sync suggestions" {
@@ -207,6 +207,6 @@ json() {
 		cp -r "$NOTES" "$ENGRAMMA_DIR/workspaces/$name"
 		mkdir -p "$HOME/workspace/$name"
 		run_json check "$name" --local --json
-		[[ "$output" == *"eng sync $name"* && "$output" != *"eng sync global"* ]]
+		[[ "$output" == *"eng sync $name"* && "$output" != *"eng sync shared"* ]]
 	done
 }

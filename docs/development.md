@@ -115,7 +115,7 @@ Log agent and version, workstation, launch directory, checkout type, loaded file
 
 ## Optional native Codex and Copilot checks
 
-On both test profiles, verify that a new session reads a team rule, a personal note, and a shared skill. In Copilot, also run `copilot instruction list --json` and `copilot skill list --json`. Send a general rule change from B with `eng save global` and receive it with `eng sync global` on A. Record the native version actually tested.
+On both test profiles, verify that a new session reads a team rule, a personal note, and a shared skill. In Copilot, also run `copilot instruction list --json` and `copilot skill list --json`. Send a general rule change from B with `eng save shared` and receive it with `eng sync shared` on A. Record the native version actually tested.
 
 ## CI and releases
 

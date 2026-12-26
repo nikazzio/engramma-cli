@@ -10,6 +10,8 @@ pub(crate) enum State {
     Linked,
     Missing,
     ForeignLink(PathBuf),
+    /// Link into the archive, to a file that moved or is gone.
+    Orphan,
     IdenticalFile,
     Divergent,
     Checkout(Option<String>),
@@ -124,6 +126,8 @@ pub(crate) fn inspect(archive: &Path, target: &Path, link: &Path) -> Result<Stat
         let existing = fs::read_link(link)?;
         return Ok(if existing == target {
             State::Linked
+        } else if existing.starts_with(archive) && !existing.exists() {
+            State::Orphan
         } else {
             State::ForeignLink(existing)
         });
@@ -147,6 +151,10 @@ pub(crate) fn describe(state: State, label: &str, link: &Path, adopt: bool) -> (
     let (ok, detail) = match state {
         State::Linked => (true, "→ symlink ok".into()),
         State::Missing => (false, ": symlink missing".into()),
+        State::Orphan => (
+            false,
+            ": symlink to a file that moved in the archive".into(),
+        ),
         State::ForeignLink(path) => (
             false,
             format!(

@@ -169,12 +169,12 @@ pub(crate) fn archive_changes(
     let workspace_path = format!("workspaces/{workspace}");
     let excluded_memory = format!(":(exclude,literal){workspace_path}/memory");
     let mut args = vec!["status", "--porcelain", "--untracked-files=all", "--"];
-    if workspace == "global" {
-        args.extend(["global", "skills"]);
+    if workspace == "shared" {
+        args.extend(crate::archive::SHARED_PATHS);
     } else {
         args.push(&workspace_path);
     }
-    if workspace != "global" && !agents.claude_memory {
+    if workspace != "shared" && !agents.claude_memory {
         args.push(&excluded_memory);
     }
     let git = Repository::new(dir);
@@ -211,13 +211,21 @@ pub(crate) fn archive_changes(
 /// stays the same when a modified file is edited again.
 pub(crate) fn snapshot(dir: &Path, area: &str, agents: &AgentProfile) -> Result<ArchiveChanges> {
     let mut changes = archive_changes(dir, area, agents)?;
-    changes.contents = Some(contents(dir, area, agents)?);
+    changes.contents = Some(contents(dir, area, agents.claude_memory)?);
     Ok(changes)
 }
 
+/// The shared files as a sync would save them now. Empty without a Git archive.
+pub(crate) fn shared_contents(dir: &Path) -> Result<Vec<u8>> {
+    if Repository::new(dir).root()?.as_deref() != Some(dir) {
+        return Ok(Vec::new());
+    }
+    contents(dir, "shared", true)
+}
+
 fn area_paths(area: &str) -> Vec<String> {
-    if area == "global" {
-        vec!["global".into(), "skills".into()]
+    if area == "shared" {
+        crate::archive::SHARED_PATHS.map(str::to_owned).to_vec()
     } else {
         vec![format!("workspaces/{area}")]
     }
@@ -225,7 +233,7 @@ fn area_paths(area: &str) -> Vec<String> {
 
 /// Stages the area in a temporary index and lists the resulting files. Git
 /// applies the same filters as a real save. The archive repository stays as it is.
-fn contents(dir: &Path, area: &str, agents: &AgentProfile) -> Result<Vec<u8>> {
+fn contents(dir: &Path, area: &str, claude_memory: bool) -> Result<Vec<u8>> {
     let git = Repository::new(dir);
     let git_path = |name: &str| -> Result<std::path::PathBuf> {
         use std::os::unix::ffi::OsStrExt;
@@ -275,22 +283,19 @@ fn contents(dir: &Path, area: &str, agents: &AgentProfile) -> Result<Vec<u8>> {
             continue;
         }
         let mut args = vec!["add", "-A", "--", &path];
-        if area != "global" && !agents.claude_memory {
+        if area != "shared" && !claude_memory {
             args.push(&excluded);
         }
         run(&args)?;
     }
     let tree = run(&["write-tree"])?;
     let files = run(&["ls-tree", "-r", "-z", String::from_utf8_lossy(&tree).trim()])?;
-    Ok(area_entries(&files, area, agents))
+    Ok(area_entries(&files, area, claude_memory))
 }
 
-fn area_entries(listing: &[u8], area: &str, agents: &AgentProfile) -> Vec<u8> {
+fn area_entries(listing: &[u8], area: &str, claude_memory: bool) -> Vec<u8> {
     let memory = format!("workspaces/{area}/memory/");
-    let roots = area_paths(area)
-        .into_iter()
-        .map(|path| format!("{path}/"))
-        .collect::<Vec<_>>();
+    let roots = area_paths(area);
     listing
         .split_inclusive(|byte| *byte == 0)
         .filter(|record| {
@@ -298,8 +303,10 @@ fn area_entries(listing: &[u8], area: &str, agents: &AgentProfile) -> Vec<u8> {
                 .iter()
                 .position(|byte| *byte == b'\t')
                 .map_or(&[][..], |tab| &record[tab + 1..]);
-            roots.iter().any(|root| path.starts_with(root.as_bytes()))
-                && (agents.claude_memory || !path.starts_with(memory.as_bytes()))
+            roots.iter().any(|root| {
+                path.strip_prefix(root.as_bytes())
+                    .is_some_and(|rest| matches!(rest.first(), None | Some(b'/' | 0)))
+            }) && (claude_memory || !path.starts_with(memory.as_bytes()))
         })
         .flatten()
         .copied()
@@ -314,7 +321,8 @@ pub(crate) fn committed_as_reviewed(
     changes: &ArchiveChanges,
 ) -> Result<bool> {
     let listing = Repository::new(dir).read(&["ls-tree", "-r", "-z", "HEAD"])?;
-    Ok(changes.contents.as_deref() == Some(area_entries(&listing, area, agents).as_slice()))
+    Ok(changes.contents.as_deref()
+        == Some(area_entries(&listing, area, agents.claude_memory).as_slice()))
 }
 
 pub(crate) fn diff(
@@ -598,7 +606,7 @@ pub(crate) fn app(
                 .unwrap_or_default()
         });
 
-        let branch_snapshot = archive_changes(archive, "global", &profile.agents)?;
+        let branch_snapshot = archive_changes(archive, "shared", &profile.agents)?;
         let host = overview.host();
         let buttons = |index: usize| {
             let entry = entries.get(index);
@@ -713,7 +721,7 @@ pub(crate) fn app(
                     archive,
                     config,
                     style,
-                    Some(("global", &branch_snapshot)),
+                    Some(("shared", &branch_snapshot)),
                 );
                 drop(screen);
                 outcome

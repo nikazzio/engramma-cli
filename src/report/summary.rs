@@ -43,7 +43,7 @@ fn group_notices(audits: &[Audit], status: Status) -> Vec<(String, Vec<&Notice>)
 }
 
 fn notice_place(audit: &Audit, item: &Notice) -> String {
-    if let Some(owner) = &item.program_of {
+    if let Some(owner) = &item.owner {
         return owner.clone();
     }
     let area = item.area.unwrap_or(&audit.name);
@@ -349,7 +349,7 @@ fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {
                     ],
                     (None, Status::Local) => vec![(
                         Style::text,
-                        "Work that exists only here. Sync leaves it alone. Save, commit or push it when you are ready.".into(),
+                        "Work that exists only here. Sync leaves it alone. Commit or push it when you are ready.".into(),
                     )],
                     (None, Status::Problem) => vec![(
                         Style::warn,
@@ -407,7 +407,7 @@ pub(crate) fn check_findings(
             // A missing checkout explains the findings that follow it.
             items.sort_by_key(|item| !absent(item));
             for item in items {
-                let place = match (&item.program_of, &item.repo) {
+                let place = match (&item.owner, &item.repo) {
                     (Some(owner), _) => owner.clone(),
                     (None, Some(repo)) => format!("{}/{repo}", audit.name),
                     (None, None) => audit.name.clone(),
@@ -460,13 +460,13 @@ pub(crate) fn check_findings(
     }
     for name in missing {
         let mut buttons = Vec::new();
-        if crate::archive::valid_workspace(name) && *name != "global" {
+        if crate::archive::valid_workspace(name) && *name != "shared" {
             buttons.push(
                 Button::new("s", format!("Sync {name}"), commands.actions.len())
                     .suggested("creates it here"),
             );
-            commands.actions.push(CheckAction::Preview {
-                workspace: (*name).to_owned(),
+            commands.actions.push(CheckAction::Sync {
+                names: vec![(*name).to_owned()],
                 repo: None,
             });
         }
@@ -565,101 +565,6 @@ pub(crate) fn check_findings(
     };
     let choice = browser.findings(&report, &mut 0, style)?;
     Ok(choice.map(|index| commands.actions.swap_remove(index)))
-}
-
-/// Plan or result of the shared configuration, grouped by what happens.
-pub(crate) fn computer_report(
-    audits: &[Audit],
-    dry: bool,
-    style: &Style,
-) -> crate::picker::findings::Report<'static, bool> {
-    use crate::picker::{Button, Finding, Pane};
-    let groups: [(Status, &str, TextStyle, &str); 5] = [
-        (Status::Problem, "To fix", Style::error, style.error_icon()),
-        (
-            Status::Planned,
-            "Will change",
-            Style::cyan,
-            style.done_icon(),
-        ),
-        (Status::Done, "Changed", Style::ok, style.done_icon()),
-        (
-            Status::Warning,
-            "Warnings",
-            Style::warn,
-            style.warning_icon(),
-        ),
-        (Status::Fine, "Already in place", Style::ok, style.ok_icon()),
-    ];
-    let mut findings = Vec::new();
-    let mut totals = Vec::new();
-    for (status, heading, tone, icon) in groups {
-        let count = audits
-            .iter()
-            .flat_map(|audit| &audit.items)
-            .filter(|item| item.status == status)
-            .count();
-        if count == 0 {
-            continue;
-        }
-        totals.push(format!("{icon} {count} {}", heading.to_lowercase()));
-        for item in audits
-            .iter()
-            .flat_map(|audit| &audit.items)
-            .filter(|item| item.status == status)
-        {
-            let message = style.message(&item.message);
-            let mut lines: Vec<(TextStyle, String)> = vec![(tone, message.clone())];
-            if let Some(step) = &item.suggestion {
-                lines.extend([
-                    (Style::text as TextStyle, String::new()),
-                    (Style::command, step.clone()),
-                ]);
-            }
-            findings.push(Finding {
-                group: format!("{icon} {heading} · {count}"),
-                mark: (tone, icon.into()),
-                label: message,
-                attention: matches!(status, Status::Problem | Status::Planned | Status::Warning),
-                panes: vec![Pane {
-                    title: item
-                        .program_of
-                        .as_deref()
-                        .or(item.area)
-                        .unwrap_or("this computer")
-                        .into(),
-                    lines,
-                }],
-                buttons: Vec::new(),
-                choices: Vec::new(),
-            });
-        }
-    }
-    crate::picker::findings::Report {
-        title: if dry { "Sync preview" } else { "Sync results" },
-        summary: (
-            Style::text,
-            format!(
-                "{}{}",
-                if dry {
-                    "Nothing changes until you apply. "
-                } else {
-                    ""
-                },
-                totals.join("   ")
-            ),
-        ),
-        findings,
-        decision: if dry {
-            vec![
-                Button::new("Esc", "Cancel", false),
-                Button::new("", "Apply sync to this computer", true),
-            ]
-        } else {
-            Vec::new()
-        },
-        choosing: false,
-    }
 }
 
 /// Findings as JSON rows, the same for every command that reports them.

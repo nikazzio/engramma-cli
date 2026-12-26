@@ -28,7 +28,7 @@ commit "$DEMO/seed" "Add readme"
 	project platform worker
 	project labs prototype
 	project travel booking
-	eng sync studio platform --non-interactive --plain
+	eng sync studio platform --yes --non-interactive --plain
 } >/dev/null 2>&1 || true
 rm -f "$DEMO/remote.git/hooks/rejected-once"
 
@@ -36,9 +36,9 @@ git config --file "$GIT_CONFIG_GLOBAL" url."$DEMO/remote.git".insteadOf https://
 git -C "$archive" remote set-url origin https://github.com/example/notes.git
 
 notes="$archive/workspaces/studio/repo-notes"
-mkdir -p "$notes" "$archive/global/claude"
+mkdir -p "$notes" "$archive/shared/claude"
 printf '# Storefront\n\nStaging uses port 8080.\nDeploy on Friday.\nAsk the design team before changing the checkout page.\n' >"$notes/storefront.md"
-printf '# Shared rules\n\nKeep answers short.\n' >"$archive/global/claude/CLAUDE.md"
+printf '# Shared rules\n\nKeep answers short.\n' >"$archive/shared/claude/CLAUDE.md"
 commit "$archive" "Describe storefront"
 git -C "$archive" push -q 2>/dev/null || git -C "$archive" push -q
 rm -f "$DEMO/remote.git/hooks/rejected-once"
@@ -49,7 +49,7 @@ printf '# Gateway\n\nRestart it after a certificate change.\n' >"$archive/worksp
 commit "$archive" "Add gateway note"
 printf '# Storefront\n\nStaging uses port 9090.\nDeploy on Friday.\nAsk the design team before changing the checkout page.\nThe payment sandbox resets every night.\n' >"$notes/storefront.md"
 printf '# Catalog API\n\nThe search index needs a rebuild after a schema change.\n' >"$notes/catalog-api.md"
-printf '# Shared rules\n\nKeep answers short.\nRun focused tests first.\n' >"$archive/global/claude/CLAUDE.md"
+printf '# Shared rules\n\nKeep answers short.\nRun focused tests first.\n' >"$archive/shared/claude/CLAUDE.md"
 
 # One checkout for each state of the tree.
 printf 'Local edit\n' >>"$HOME/workspace/studio/storefront/README.md"

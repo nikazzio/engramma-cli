@@ -15,7 +15,9 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 |---|---|
 | `Archive not configured` | Run `eng init` for a new archive or pass its path or URL to `eng setup`. |
 | `Invalid archive` | The selected directory must be a Git root containing `workspaces/`. |
-| `Local-only archive` | Set an upstream with `git -C <archive> push -u origin main` after adding a private remote. |
+| `No remote configured` | The archive stays on this computer. To share it, add a private remote and set an upstream with `git -C <archive> push -u origin main`. |
+| `keeps the shared settings in global/` | The folder has to be called `shared`. Run `eng receive` if another computer has already renamed it. Otherwise run the command in the message. |
+| `Both sides changed` | Your version is saved on this computer and nothing was sent. Run the Git command in the message, then sync again. |
 | `a rebase is needed` | Local and remote archive commits have diverged. Review and reconcile them with Git before retrying. |
 | `Pending merge in the archive` | Resolve the pending Git merge or abort it before retrying. |
 | `push failed` | The commit stays local. Use **Send recorded commits** in the app or `eng save --push-only` to retry delivery. If it still fails, check access to the configured push destination. |
@@ -42,7 +44,7 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 | The default branch is wrong | Add the correct branch as the third field in `repos.txt`. |
 | A hostname is missing | Add the suggested entry to the hosts file. On WSL, this can be the Windows hosts file. |
 | mise is missing or inactive | Install and activate [mise](tools.md#set-up-mise) in your shell. |
-| A plugin or marketplace is missing | Check the declaration and run `eng setup` for the selected agent. |
+| A plugin or marketplace is missing | Check the declaration and run `eng sync shared`. |
 | A shared skill is unversioned | Move it into the archive or list it in `skills-ignore.txt`. |
 
 ### Node checks

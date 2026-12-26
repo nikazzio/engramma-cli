@@ -4,18 +4,18 @@ use crate::{
 };
 
 pub(crate) enum CheckAction {
-    Preview {
-        workspace: String,
+    /// The same names as `eng sync`: none for everything.
+    Sync {
+        names: Vec<String>,
         repo: Option<String>,
     },
+    /// Archive area to open, empty for all of them.
     Review(String),
     Retry(crate::log::RecordedRetry),
     /// Workspace and repository whose address does not match the archive.
     Repair(String, String),
-    /// Files with two versions, in a workspace or in the shared configuration.
+    /// Files with two versions, in a workspace or in the shared settings.
     Conflicts(String),
-    /// Shared configuration of this computer.
-    Computer,
     /// Command that only the user can run, shown alone to copy it.
     Command(String),
     Again,
@@ -24,7 +24,8 @@ pub(crate) enum CheckAction {
 #[derive(Default)]
 pub(crate) struct CheckTargets<'a> {
     pub missing: &'a [&'a str],
-    pub include_computer: bool,
+    /// Checked names. None for a check of everything.
+    pub names: &'a [&'a str],
     /// Keeps the actions inside a check of one repository.
     pub repo: Option<&'a str>,
     pub actions: Vec<CheckAction>,
@@ -34,44 +35,59 @@ pub(crate) struct CheckTargets<'a> {
 pub(crate) struct CheckCommands<'a> {
     pub(crate) actions: Vec<CheckAction>,
     pub(crate) again: usize,
-    checked: Option<&'a str>,
-    include_computer: bool,
-    review: usize,
+    names: &'a [&'a str],
+    repo: Option<&'a str>,
     retry: Option<usize>,
 }
+
+/// Names and repository of the sync that covers a finding.
+type Target = (Vec<String>, Option<String>);
 
 impl<'a> CheckCommands<'a> {
     pub(crate) fn new(targets: CheckTargets<'a>) -> Self {
         let CheckTargets {
             mut actions,
-            repo: checked,
-            include_computer,
+            names,
+            repo,
             ..
         } = targets;
-        actions.push(CheckAction::Again);
-        let again = actions.len() - 1;
-        let review = actions
-            .iter()
-            .position(|action| matches!(action, CheckAction::Review(_)))
-            .unwrap_or_else(|| {
-                // Incoming commits need the archive screen even with nothing to save.
-                actions.push(CheckAction::Review(String::new()));
-                actions.len() - 1
-            });
         let retry = actions
             .iter()
             .position(|action| matches!(action, CheckAction::Retry(_)));
-
+        actions.push(CheckAction::Again);
         Self {
+            again: actions.len() - 1,
             actions,
-            again,
-            checked,
-            include_computer,
-            review,
+            names,
+            repo,
             retry,
         }
     }
 
+    fn button(&mut self, key: &'static str, label: String, action: CheckAction) -> Button<usize> {
+        self.actions.push(action);
+        Button::new(key, label, self.actions.len() - 1)
+    }
+
+    fn target(&self, audit: &Audit, item: &Notice) -> Option<Target> {
+        let named =
+            |name: &str, repo: Option<&str>| Some((vec![name.to_owned()], repo.map(str::to_owned)));
+        let solved = item.fix == Some(Fix::Sync);
+        match (item.owner.as_deref(), audit.scope) {
+            (Some(crate::programs::SHARED), _) | (None, AuditScope::Computer) => {
+                named("shared", None)
+            }
+            (Some(workspace), _) if solved => named(workspace, self.repo),
+            (None, AuditScope::Workspace) => named(&audit.name, item.repo.as_deref().or(self.repo)),
+            (None, AuditScope::Archive) if solved => {
+                let names = self.names.iter().map(|name| (*name).to_owned()).collect();
+                Some((names, self.repo.map(str::to_owned)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The first button is the one to press. Its reason says why.
     pub(crate) fn buttons(
         &mut self,
         audit: &Audit,
@@ -79,85 +95,59 @@ impl<'a> CheckCommands<'a> {
         status: Status,
     ) -> Vec<Button<usize>> {
         let mut buttons = Vec::new();
-        // A program belongs to this computer or to one workspace.
-        let owner = item.program_of.as_deref().filter(|_| item.fix.is_some());
-        let shared = owner.filter(|owner| *owner == crate::programs::SHARED);
-        if let Some(name) = owner.filter(|_| shared.is_none()) {
-            buttons.push(
-                Button::new("s", format!("Sync {name}"), self.actions.len())
-                    .suggested("sync solves this"),
-            );
-            self.actions.push(CheckAction::Preview {
-                workspace: name.to_owned(),
-                repo: None,
-            });
-        }
-        let by_hand = item
-            .by_hand
-            .as_ref()
-            .or(item.suggestion.as_ref().filter(|_| item.runnable));
-        if let Some(command) = by_hand {
-            buttons.push(Button::new("y", "Show command to copy", self.actions.len()));
-            self.actions.push(CheckAction::Command(command.clone()));
-        }
-        let computer = audit.scope == AuditScope::Computer || shared.is_some();
-        let workspace = audit.scope == AuditScope::Workspace;
+        let archive = audit.scope == AuditScope::Archive && status != Status::Warning;
         if item.fix == Some(Fix::Conflicts) {
+            let action = CheckAction::Conflicts(audit.target().to_owned());
             buttons.push(
-                Button::new("v", "Choose version", self.actions.len())
+                self.button("v", "Choose version".into(), action)
                     .suggested("the same file has two versions"),
             );
-            self.actions
-                .push(CheckAction::Conflicts(audit.target().to_owned()));
         }
-        if computer {
-            let button = Button::new("s", "Sync this computer", self.actions.len());
+        if archive && let Some(retry) = self.retry {
+            buttons.push(
+                Button::new("p", "Send recorded commits", retry).suggested("the push failed"),
+            );
+        }
+        let command = item
+            .by_hand
+            .as_ref()
+            .or(item.suggestion.as_ref().filter(|_| item.runnable))
+            .map(|command| CheckAction::Command(command.clone()));
+        let copy = command.map(|action| self.button("y", "Show command to copy".into(), action));
+        let (copy, copy_last) = if archive { (None, copy) } else { (copy, None) };
+        buttons.extend(copy);
+        let wrong_address = item.fix == Some(Fix::Repair);
+        if wrong_address && let Some(repo) = item.repo.as_deref().or(self.repo) {
+            let action = CheckAction::Repair(audit.name.clone(), repo.to_owned());
+            buttons.push(
+                self.button("o", "Use registered address".into(), action)
+                    .suggested("then sync can update this repo"),
+            );
+        } else if let Some((names, repo)) = self.target(audit, item) {
+            let label = match (names.as_slice(), &repo) {
+                ([name], Some(repo)) => format!("Sync {name}/{repo}"),
+                ([name], None) if name == "shared" => "Sync shared settings".into(),
+                ([], _) => "Sync everything".into(),
+                (names, _) => format!("Sync {}", names.join(", ")),
+            };
+            let button = self.button("s", label, CheckAction::Sync { names, repo });
             buttons.push(if item.fix == Some(Fix::Sync) {
                 button.suggested("sync solves this")
             } else {
                 button
             });
-            self.actions.push(CheckAction::Computer);
         }
-        if workspace {
-            let repo = item.repo.as_deref().or(self.checked);
-            let target = repo.map_or_else(
-                || audit.name.clone(),
-                |repo| format!("{}/{repo}", audit.name),
-            );
-            if let (Some(Fix::Repair), Some(repo)) = (item.fix, repo) {
-                buttons.push(
-                    Button::new("o", "Use registered address", self.actions.len())
-                        .suggested("then sync can update this repo"),
-                );
-                self.actions
-                    .push(CheckAction::Repair(audit.name.clone(), repo.to_owned()));
-            } else {
-                let button = Button::new("s", format!("Sync {target}"), self.actions.len());
-                buttons.push(if item.fix == Some(Fix::Sync) {
-                    button.suggested("sync solves this")
-                } else {
-                    button
-                });
-                self.actions.push(CheckAction::Preview {
-                    workspace: audit.name.clone(),
-                    repo: repo.map(str::to_owned),
-                });
-            }
-        } else if audit.scope == AuditScope::Archive
-            && self.include_computer
-            && status != Status::Warning
-        {
-            if let Some(retry) = self.retry {
-                buttons.push(Button::new("p", "Send recorded commits", retry));
-            }
-            buttons.push(Button::new("a", "Review archive", self.review));
-            if let Some(first) = buttons.first_mut() {
+        if archive {
+            let area = item.owner.clone().unwrap_or_default();
+            buttons.push(self.button("a", "Review archive".into(), CheckAction::Review(area)));
+            buttons.extend(copy_last);
+            if let Some(first) = buttons.first_mut()
+                && first.reason.is_none()
+            {
                 first.reason = Some("next step".into());
             }
         }
         buttons.push(Button::new("c", "Check again", self.again));
-
         buttons
     }
 }
@@ -181,7 +171,7 @@ mod tests {
             };
             audit.conflict(None, "two versions", Vec::new());
             let mut commands = CheckCommands::new(CheckTargets {
-                include_computer: true,
+                names: &["studio"],
                 repo: Some("alpha"),
                 ..Default::default()
             });
@@ -190,7 +180,7 @@ mod tests {
             assert_eq!(buttons.len(), 3);
             assert!(matches!(action(0), CheckAction::Conflicts(target) if target == name));
             assert!(
-                matches!(action(1), CheckAction::Preview { workspace, repo: Some(repo) } if workspace == name && repo == "alpha")
+                matches!(action(1), CheckAction::Sync { names, repo: Some(repo) } if names == &[name] && repo == "alpha")
             );
             assert!(matches!(action(2), CheckAction::Again));
         }
@@ -210,14 +200,11 @@ mod tests {
             };
             audit.notice(None, Status::Problem, "finding");
             suggest(&mut audit);
-            CheckCommands::new(CheckTargets {
-                include_computer: true,
-                ..Default::default()
-            })
-            .buttons(&audit, &audit.items[0], Status::Problem)
-            .into_iter()
-            .map(|button| button.label)
-            .collect::<Vec<_>>()
+            CheckCommands::new(CheckTargets::default())
+                .buttons(&audit, &audit.items[0], Status::Problem)
+                .into_iter()
+                .map(|button| button.label)
+                .collect::<Vec<_>>()
         };
         let sentence: fn(&mut Audit) = |audit| audit.suggest("eng save demo · eng save other");
         assert_eq!(
@@ -233,5 +220,33 @@ mod tests {
                 .suggest_command("mise trust list.toml")),
             ["Show command to copy", "Check again"]
         );
+    }
+
+    #[test]
+    fn a_finding_of_the_archive_offers_the_sync_of_the_checked_part() {
+        let label = |names, owner: Option<&str>| {
+            let mut audit = Audit {
+                scope: AuditScope::Archive,
+                mode: Mode::Check,
+                name: "archive".into(),
+                directory: Default::default(),
+                items: Vec::new(),
+                repos: Vec::new(),
+                memory: Vec::new(),
+            };
+            audit.sync_updates(None, "2 commits to receive");
+            audit.items[0].owner = owner.map(str::to_owned);
+            CheckCommands::new(CheckTargets {
+                names,
+                ..Default::default()
+            })
+            .buttons(&audit, &audit.items[0], Status::Sync)
+            .swap_remove(0)
+            .label
+        };
+        assert_eq!(label(&[], None), "Sync everything");
+        assert_eq!(label(&["studio"], None), "Sync studio");
+        assert_eq!(label(&[], Some("studio")), "Sync studio");
+        assert_eq!(label(&[], Some("shared")), "Sync shared settings");
     }
 }

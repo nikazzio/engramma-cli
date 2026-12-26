@@ -98,7 +98,7 @@ teardown() {
 	cp "$SYNC" "$program/bin/eng"
 	cp -a "$root/completions" "$root/VERSION" "$program/"
 	[ ! -e "$program/workspaces" ]
-	[ ! -e "$program/global" ]
+	[ ! -e "$program/shared" ]
 	run "$program/bin/eng" sync --yes demo
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"set up this computer: "* ]]
@@ -132,7 +132,7 @@ teardown() {
 		source "$2"
 	' _ "$ENGRAMMA_DIR" "$BATS_TEST_DIRNAME/../completions/_eng"
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"global"*"explicit-only"* ]]
+	[[ "$output" == *"shared"*"explicit-only"* ]]
 	[ "$(cat "$XDG_CONFIG_HOME/engramma/archive")" = "$ARCHIVE" ]
 }
 

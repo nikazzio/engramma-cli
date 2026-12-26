@@ -181,15 +181,7 @@ pub(crate) fn sanitize(line: &str) -> String {
 }
 
 const COMMANDS: &[&str] = &[
-    "sync global",
-    "check",
-    "sync",
-    "setup",
-    "save",
-    "detach",
-    "resolve",
-    "receive",
-    "repair",
+    "check", "sync", "setup", "save", "detach", "resolve", "receive", "repair",
 ];
 const SCOPE_PREFIX: &str = "Workspace scope · ";
 
@@ -267,10 +259,6 @@ fn metadata(body: &str) -> LogMetadata<'_> {
 /// Text of the most recent run, for the screen that started it.
 pub(crate) fn latest() -> Option<String> {
     file_body(recent(&directory()).first()?).ok()
-}
-
-pub(crate) fn latest_finding<A>(style: &Style) -> Option<Finding<A>> {
-    finding(recent(&directory()).first()?, style)
 }
 
 /// Latest recorded check and sync for a workspace or one of its repositories.

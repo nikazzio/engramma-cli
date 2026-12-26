@@ -78,13 +78,13 @@ pub(crate) fn run(
     interactive: bool,
     activity: &dyn Fn(&str),
 ) -> Result<()> {
-    let global = archive.join("global");
-    let entries = storage::read_optional(&global.join("links.txt"))?;
+    let shared_dir = archive.join("shared");
+    let entries = storage::read_optional(&shared_dir.join("links.txt"))?;
     let claude_home = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
     let codex_home = config::directory("CODEX_HOME", ".codex");
     let copilot_home = config::directory("COPILOT_HOME", ".copilot");
     let explicit = profile.agents.selected.is_some();
-    let requirements = storage::read_optional(&global.join("requires.txt"))?;
+    let requirements = storage::read_optional(&shared_dir.join("requires.txt"))?;
     let required = manifest(&requirements)
         .filter_map(|line| line.split_whitespace().next())
         .collect::<BTreeSet<_>>();
@@ -105,11 +105,11 @@ pub(crate) fn run(
         let mut fields = line.split_whitespace();
         let source = fields.next()?;
         let target = fields.next()?;
-        let path = global.join(source);
+        let path = shared_dir.join(source);
         (target == "${CLAUDE_HOME}/CLAUDE.md" && path.is_file()).then_some(path)
     });
-    let shared = if global.join("AGENTS.md").is_file() {
-        Some(global.join("AGENTS.md"))
+    let shared = if shared_dir.join("AGENTS.md").is_file() {
+        Some(shared_dir.join("AGENTS.md"))
     } else {
         rules_for_claude.clone()
     };
@@ -157,7 +157,7 @@ pub(crate) fn run(
         codex_config(audit, archive, profile, &codex_home.join("config.toml"))?;
         crate::agent_plugins::codex(
             audit,
-            &global.join("codex/plugins.txt"),
+            &shared_dir.join("codex/plugins.txt"),
             &codex_home,
             interactive,
         )?;
@@ -242,13 +242,30 @@ pub(crate) fn skills(
             if target.starts_with(&source) && !target.exists() {
                 let label = format!("skill {name}{suffix}");
                 match audit.mode {
-                    Mode::Check => audit.notice(None, Status::Problem, format!("{label}: is no longer in engramma, symlink left behind (eng sync removes it)")),
-                    Mode::Dry => audit.notice(None, Status::Planned, format!("{label}: is no longer in engramma → would remove the symlink")),
+                    Mode::Check => audit.sync_solves(
+                        None,
+                        format!("{label}: is no longer in engramma, symlink left behind"),
+                    ),
+                    Mode::Dry => audit.notice(
+                        None,
+                        Status::Planned,
+                        format!("{label}: is no longer in engramma → would remove the symlink"),
+                    ),
                     Mode::Apply => {
-                        if fs::read_link(&local).is_ok_and(|current| current == target) && fs::remove_file(&local).is_ok() {
-                            audit.notice(None, Status::Done, format!("{label}: is no longer in engramma, symlink removed"));
+                        if fs::read_link(&local).is_ok_and(|current| current == target)
+                            && fs::remove_file(&local).is_ok()
+                        {
+                            audit.notice(
+                                None,
+                                Status::Done,
+                                format!("{label}: is no longer in engramma, symlink removed"),
+                            );
                         } else {
-                            audit.notice(None, Status::Problem, format!("{label}: cannot remove the symlink"));
+                            audit.notice(
+                                None,
+                                Status::Problem,
+                                format!("{label}: cannot remove the symlink"),
+                            );
                         }
                     }
                 }
@@ -308,11 +325,9 @@ fn generated(
         }
     }
     match audit.mode {
-        Mode::Check => audit.notice(
-            None,
-            Status::Problem,
-            format!("{label} out of date with the global rules (eng setup regenerates it)"),
-        ),
+        Mode::Check => {
+            audit.sync_solves(None, format!("{label} out of date with the shared rules"))
+        }
         Mode::Dry => audit.notice(
             None,
             Status::Planned,
@@ -402,7 +417,7 @@ fn codex_instructions(
         archive,
         profile,
         &path,
-        "global AGENTS.md",
+        "shared AGENTS.md",
         &content,
         |old| {
             let mut lines = old.lines().filter(|line| !line.trim().is_empty());
@@ -422,7 +437,7 @@ fn codex_instructions(
                 || old == boost_text
         },
     )?;
-    CodexLimit::load(&profile.agents).report(audit, None, &path, "global AGENTS.md");
+    CodexLimit::load(&profile.agents).report(audit, None, &path, "shared AGENTS.md");
     Ok(())
 }
 
@@ -445,7 +460,7 @@ fn codex_config(
         audit.notice(None, Status::Fine, "features.shell_snapshot = false");
     } else {
         match audit.mode {
-            Mode::Check => audit.notice(None, Status::Problem, "shell_snapshot is on: Codex freezes the environment at startup and uses the same node everywhere"),
+            Mode::Check => audit.sync_solves(None, "shell_snapshot is on: Codex freezes the environment at startup and uses the same node everywhere"),
             Mode::Dry => audit.notice(None, Status::Planned, "codex features disable shell_snapshot"),
             Mode::Apply => {
                 if process("60", "codex", &["features", "disable", "shell_snapshot"]).is_some_and(|output| output.status.success()) {
@@ -478,7 +493,7 @@ fn codex_config(
     } else {
         let declaration = "project_doc_fallback_filenames = [\"CLAUDE.md\"]";
         match audit.mode {
-            Mode::Check => audit.notice(None, Status::Problem, "project_doc_fallback_filenames is missing: Codex ignores the CLAUDE.md of repos without AGENTS.md"),
+            Mode::Check => audit.sync_solves(None, "project_doc_fallback_filenames is missing: Codex ignores the CLAUDE.md of repos without AGENTS.md"),
             Mode::Dry => audit.notice(None, Status::Planned, format!("{declaration} in {}", config::short(file))),
             Mode::Apply => {
                 let mut next = String::new();
@@ -550,22 +565,12 @@ fn code_graph(
     } else {
         match audit.mode {
             Mode::Check => {
-                audit.notice(
-                    None,
-                    Status::Problem,
-                    format!(
-                        "MCP code-review-graph not registered in {label} (eng setup registers it)"
-                    ),
-                );
-                let scope = if program == "claude" { " -s user" } else { "" };
-                let executable = if program == "claude" {
-                    "~/.local/share/mise/shims/code-review-graph".into()
+                let message = format!("MCP code-review-graph not registered in {label}");
+                if crate::agents::installed(program) {
+                    audit.sync_solves(None, message);
                 } else {
-                    crate::style::shell_path(&executable)
-                };
-                audit.suggest_command(format!(
-                    "{program} mcp add{scope} code-review-graph -- {executable} serve --auto-watch"
-                ));
+                    audit.notice(None, Status::Problem, message);
+                }
             }
             Mode::Dry => audit.notice(
                 None,

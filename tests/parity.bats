@@ -153,11 +153,11 @@ incoming() {
 	[[ "$output" != *$'\033[31mred'* ]]
 	app 'a\033[D\033\033'
 	[[ "$output" == *"2 + New line"* ]]
-	mkdir -p "$ENGRAMMA_DIR/global"
-	echo rule >"$ENGRAMMA_DIR/global/rules.md"
-	run "$SYNC" diff global --patch
+	mkdir -p "$ENGRAMMA_DIR/shared"
+	echo rule >"$ENGRAMMA_DIR/shared/rules.md"
+	run "$SYNC" diff shared --patch
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"global/rules.md"*"1 + rule"* ]]
+	[[ "$output" == *"shared/rules.md"*"1 + rule"* ]]
 }
 
 @test "sync skips a wrong checkout and updates the others from the CLI and from the app" {
@@ -189,4 +189,33 @@ incoming() {
 	wrong_origin
 	run "$SYNC" check demo --json
 	[[ "$output" == *'"solved_by": "repair"'* ]]
+}
+
+settings_theme() {
+	"$PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["theme"])' "$1"
+}
+
+@test "a setting changed on both sides is chosen with the same effect from the CLI and from the app" {
+	local archived="$ENGRAMMA_DIR/shared/claude/settings.json" local_file="$ENGRAMMA_CLAUDE_HOME/settings.json"
+	mkdir -p "${archived%/*}"
+	echo 'claude/settings.json ${CLAUDE_HOME}/settings.json merge' >"$ENGRAMMA_DIR/shared/links.txt"
+	echo '{"theme": "dark"}' >"$archived"
+	"$SYNC" sync shared --yes >/dev/null
+
+	echo '{"theme": "blue"}' >"$archived"
+	echo '{"theme": "light"}' >"$local_file"
+	[ "$(solution "theme: conflict")" = "conflicts eng conflicts shared" ]
+	"$SYNC" conflicts shared --keep computer "$local_file:theme"
+	[ "$(settings_theme "$archived") $(settings_theme "$local_file")" = "light light" ]
+	[ -z "$(solution "theme")" ]
+	"$SYNC" sync shared --yes >/dev/null
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain shared)" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
+
+	echo '{"theme": "blue"}' >"$archived"
+	echo '{"theme": "night"}' >"$local_file"
+	app '\033[B\033[B\033[Bc/theme\tvc\033[C\n\033[D\033[D\033\033'
+	[[ "$output" == *"Choose version"*"Archive"*"This computer"*'- "blue"'*'+ "night"'*"Kept the version from this computer"*"No conflicts left"* ]]
+	[ "$(settings_theme "$archived") $(settings_theme "$local_file")" = "night night" ]
+	[ -z "$(solution "theme")" ]
 }
