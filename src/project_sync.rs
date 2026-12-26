@@ -76,11 +76,19 @@ struct Plan {
     shared: Option<Vec<u8>>,
 }
 
+/// The plan as the app shows it.
+struct PlanScreen {
+    report: crate::picker::findings::Report<'static, preview::Decision>,
+    /// `workspace/repo` whose address the screen offers to correct.
+    repair: Option<String>,
+}
+
 #[derive(Default)]
 enum SelectionOutcome {
     #[default]
     Closed,
-    Confirmed(Plan),
+    /// The plan, with its screen for who asks for the details in the shell.
+    Confirmed(Plan, Option<Box<PlanScreen>>),
     /// Correct the address of this `workspace/repo` before syncing.
     Repair(String),
     Changed,
@@ -103,6 +111,8 @@ struct SyncRun {
     settings_adopted: bool,
     references_refreshed: bool,
     archive_updated: bool,
+    /// Shared files arrived, and this sync does not cover them.
+    shared_waiting: bool,
     archive_committed: bool,
     archive_has_upstream: Option<bool>,
     archive_findings: Vec<String>,
@@ -194,6 +204,14 @@ pub(crate) fn run(
         // JSON cannot ask, so it answers with the plan.
         args.phase = Phase::Plan;
     }
+    // Totals first, for a person in front of a terminal. `-v`, `--plain`, a pipe and
+    // JSON keep the complete text.
+    args.brief = crate::terminal_prompt::interactive(non_interactive)
+        && !args.json()
+        && !style.plain
+        && !crate::report::verbose(config, args.verbose)
+        && config.get("progress") == "live"
+        && config::variable("TERM").is_some_and(|term| term != "dumb");
     if args.dry() || args.yes {
         return run(args).map(|_| ());
     }
@@ -207,8 +225,9 @@ pub(crate) fn run(
             phase: Phase::Plan,
             ..args.clone()
         };
-        let SelectionOutcome::Confirmed(plan) = run(plan)? else {
-            return Ok(());
+        let (plan, screen) = match run(plan)? {
+            SelectionOutcome::Confirmed(plan, screen) => (plan, screen),
+            _ => return Ok(()),
         };
         let scope = match (args.names.as_slice(), args.repo) {
             ([name], Some(repo)) => format!("{name}/{repo}"),
@@ -217,8 +236,30 @@ pub(crate) fn run(
             (names, _) => names.join(", "),
         };
         let interactive = crate::terminal_prompt::interactive(non_interactive);
-        if !crate::terminal_prompt::approved(&format!("Apply sync to {scope}?"), interactive)? {
-            return Ok(());
+        let question = format!("Apply sync to {scope}?");
+        let answer = match &screen {
+            Some(screen) => approve(&question, screen, style)?,
+            None if crate::terminal_prompt::approved(&question, interactive)? => {
+                preview::Decision::Apply
+            }
+            None => preview::Decision::Cancel,
+        };
+        match answer {
+            preview::Decision::Apply => {}
+            preview::Decision::Cancel => return Ok(()),
+            preview::Decision::Repair => {
+                if let Some(name) = screen.and_then(|screen| screen.repair)
+                    && let Some((workspace, repo)) = name.split_once('/')
+                {
+                    let archive = archive::select(explicit)?;
+                    if let Some((tone, line)) =
+                        crate::repair::app(&archive, workspace, repo, config, style)?
+                    {
+                        println!(" {}", tone(style, &line));
+                    }
+                }
+                continue;
+            }
         }
         let apply = Arguments {
             approved: Some(&plan),
@@ -228,6 +269,38 @@ pub(crate) fn run(
             return Ok(());
         }
         println!("\n The archive changed after the plan. This is the new plan.");
+    }
+}
+
+/// The question after a short plan. The details are the screen of the app, with the
+/// same buttons.
+fn approve(question: &str, screen: &PlanScreen, style: &Style) -> Result<preview::Decision> {
+    let mut cursor = 0;
+    loop {
+        println!();
+        let prompt = format!(
+            "{}  {} yes · {} no · {} details",
+            style.title(question),
+            style.command("[y]"),
+            style.command("[n]"),
+            style.command("[d]")
+        );
+        match crate::terminal_prompt::read(&prompt)?.as_str() {
+            "y" | "yes" => return Ok(preview::Decision::Apply),
+            "d" => {
+                let choice = crate::picker::findings::open(&screen.report, &mut cursor, style)?;
+                // Cancel closes the details: the question is still there.
+                if let Some(decision) = choice
+                    && decision != preview::Decision::Cancel
+                {
+                    return Ok(decision);
+                }
+            }
+            _ => {
+                println!(" Nothing changed.");
+                return Ok(preview::Decision::Cancel);
+            }
+        }
     }
 }
 
@@ -354,7 +427,7 @@ fn preview_and_apply(
             false,
         )?;
         let plan = match selection {
-            SelectionOutcome::Confirmed(plan) => plan,
+            SelectionOutcome::Confirmed(plan, _) => plan,
             SelectionOutcome::Repair(name) => {
                 // Read the plan again: the repaired checkout can take part now.
                 if let Some((workspace, repo)) = name.split_once('/')
@@ -471,6 +544,7 @@ fn run_selected(
     let started = Instant::now();
     let mut log = RunLog::start(config);
     let mut memory = MemoryReport::default();
+    memory.silent = args.brief;
     memory.verbose(!args.json() && !args.screen() && crate::report::verbose(config, args.verbose));
     let session = Session {
         archive: &archive,
@@ -537,7 +611,7 @@ fn run_selected(
     match outcome {
         Err(error)
             if (crate::picker::in_app()
-                || matches!(run.selection, SelectionOutcome::Confirmed(_)))
+                || matches!(run.selection, SelectionOutcome::Confirmed(..)))
                 && run.finished
                 && error.code == 1
                 && error.message.is_empty() =>
@@ -600,7 +674,7 @@ impl Session<'_> {
         } = *self;
         let app = crate::picker::in_app();
         let planning = completion::planning(args);
-        let quiet = app || args.json() || planning;
+        let quiet = app || args.json() || planning || args.brief;
         let activity = crate::activity::Activity::new(config, style, non_interactive || app);
         let progress =
             crate::project_progress::Progress::start(activity.enabled() && !args.screen());
@@ -667,7 +741,8 @@ impl Session<'_> {
         let mut view = View::open(&heading, args, style, activity.enabled(), verbose)?;
         let shared = args
             .shared
-            .then(|| self.shared(&profile, &mut view, log, run, quiet))
+            // A question of the shared files needs the terminal also in a short sync.
+            .then(|| self.shared(&profile, &mut view, log, run, quiet && !args.brief))
             .transpose()?;
         cancel.check()?;
         if !jobs.is_empty() {

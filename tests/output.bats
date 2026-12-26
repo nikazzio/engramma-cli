@@ -131,11 +131,11 @@ for row in rows:
 	run_in_terminal 100 '\033[C\033[D\033' 'stty rows 40; timeout 6 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
 	[[ ! "$output" =~ $'\e['[0-9]+";"[0-9]+"r" ]]
-	[ "$(grep -o 'WORKSPACE' <<<"$output" | wc -l)" -eq 1 ]
-	[ "$(grep -o 'set up this computer' <<<"$output" | wc -l)" -eq 1 ]
+	[ "$(grep -o 'Sync results' <<<"$output" | wc -l)" -eq 1 ]
+	[[ "$output" != *"WORKSPACE"* ]]
 	local opening=$'\e[?1049h'
 	[[ "$output" != *"$opening"* ]]
-	[[ "$output" == *"archive"*"demo"*"alpha"*"all in place"* ]]
+	[[ "$output" == *"cloned"*"2 repos"*"demo/alpha · demo/beta"*"all in place"* ]]
 }
 
 @test "in a short terminal sync keeps the summary and restores the terminal" {

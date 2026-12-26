@@ -17,6 +17,8 @@ pub(crate) struct MemoryReport {
     blocked_receive: usize,
     computer: std::collections::BTreeMap<&'static str, usize>,
     verbose: bool,
+    /// Only the log gets the inventory.
+    pub(crate) silent: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -300,7 +302,7 @@ impl MemoryReport {
                 lines.push(format!("   {action} · {}", totals.join(" · ")));
             }
         }
-        if crate::picker::in_app() {
+        if self.silent || crate::picker::in_app() {
             if !lines.is_empty() {
                 log.line(" Claude memory · inventory");
             }

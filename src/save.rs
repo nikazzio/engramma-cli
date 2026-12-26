@@ -1,6 +1,6 @@
 use crate::{
     Error, Result, archive,
-    archive_overview::{Change, OTHER, Overview},
+    archive_overview::{Change, Overview},
     archive_push,
     config::{self, Config},
     git::Repository,
@@ -562,9 +562,11 @@ fn save(
             style.ok(style.ok_icon())
         );
     }
-    let areas = match args.area {
-        Some(area) => vec![area.to_owned()],
-        None => everything(dir, profile, style, log)?,
+    let areas = match (args.area, reviewed) {
+        (Some(area), _) => vec![area.to_owned()],
+        // Only what was read, also when another part changes in the meantime.
+        (None, Some(reviewed)) => reviewed.keys().map(|area| (*area).to_owned()).collect(),
+        (None, None) => everything(dir, profile, style, log)?,
     };
     let mut previous = None;
     let mut changed = 0;
@@ -709,7 +711,7 @@ fn everything(
 }
 
 fn left_out(overview: &Overview, style: &Style) {
-    let count = overview.area_files(OTHER).len();
+    let count = overview.left_out();
     if count > 0 {
         println!(
             " {} {} outside the workspaces and the shared files: commit them with Git",

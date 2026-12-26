@@ -475,3 +475,82 @@ findings() {
 	[[ "$output" == *"demo: alpha: local branch issue/one deleted"* && "$output" != *"issue/open"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/open
 }
+
+# The rows of the short summary, without colors, from the title to the first blank line.
+glance() {
+	"$PYTHON" - "$1" <<'PY'
+import re, sys
+text = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "\n", open(sys.argv[1]).read())
+words = r"(received?|apply|applied|cloned?|updated?|switch(?:ed)?|link(?:ed)?|saved?|sen[dt]|installe?d?|deleted|skip(?:ped)?|to fix|warnings|no change|not here|nothing)"
+rows = []
+for line in re.split(r"[\r\n]+", text):
+    line = line.split("│")[-1]
+    found = re.search(r"[^\w\s] " + words + r"  +(.*?)\s*$", line)
+    if found:
+        row = re.sub(r"\s+", " ", found[0]).strip()
+        if row not in rows:
+            rows.append(row)
+print("\n".join(rows))
+PY
+}
+
+@test "the short plan and the first item of the app have the same rows" {
+	unset ENGRAMMA_VERBOSE
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	git -C "$ENGRAMMA_DIR" add -A && git -C "$ENGRAMMA_DIR" commit -qm away && git -C "$ENGRAMMA_DIR" push -q
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" switch -qc issue/done develop
+	rm -rf "$WORKSPACE/beta"
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run_in_terminal 140 'n\n' 'stty rows 40; timeout 12 "$SYNC" --color never sync'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync plan"*"clone"*"1 repo"*"demo/beta"*"switch"*"1 branch"*"demo/alpha to develop"*"save"*"1 file"*"demo 1"*"send"*"1 commit"*"not here"*"away"*"[y] yes · [n] no · [d] details"*"Nothing changed"* ]]
+	[[ "$output" != *"3. Update code"* ]]
+	printf '%s' "$output" >"$TEST_ROOT/shell"
+	run_in_terminal 140 '\033[Bs\033[D\033[D\033\033' 'stty rows 40; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	printf '%s' "${output##*Sync preview}" >"$TEST_ROOT/app"
+	glance "$TEST_ROOT/shell" >"$TEST_ROOT/shell.rows"
+	glance "$TEST_ROOT/app" >"$TEST_ROOT/app.rows"
+	[ -s "$TEST_ROOT/shell.rows" ]
+	local row
+	while IFS= read -r row; do
+		grep -qxF -- "$row" "$TEST_ROOT/app.rows" || { echo "Missing in the app: $row"; cat "$TEST_ROOT/app.rows"; return 1; }
+	done <"$TEST_ROOT/shell.rows"
+}
+
+@test "the details of the shell open the screen of the app, and Apply there starts the sync" {
+	unset ENGRAMMA_VERBOSE
+	run_in_terminal 140 'd\n\033[D\033[Dn\n' 'stty rows 40; timeout 12 "$SYNC" --color never sync demo'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"[d] details"*"Sync preview"*"At a glance"*"Apply sync to demo"*"[d] details"*"Nothing changed"* ]]
+	[ ! -e "$WORKSPACE/alpha" ]
+	export TEST_ROOT
+	run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 150; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && sleep 0.2 && return; sleep 0.1; done; }
+		{
+			wait_for "no · "; printf "d\n"
+			wait_for "At a glance"; printf "\033[C\n"
+			wait_for "close"; printf "d\n"
+			wait_for "demo/alpha · Changed"; printf "\033"
+		} | timeout 25 script -qefc "stty rows 40 cols 140; \"$SYNC\" --color never sync demo" "$TEST_ROOT/frame"'
+	[ "$status" -eq 0 ]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	[[ "$output" == *"Sync results"*"cloned"*"2 repos"*"[d] details · [Enter] close"*"At a glance"*"demo/alpha · Changed"* ]]
+}
+
+@test "a short sync names every problem with its next step and never waits after --yes" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" remote set-url origin "$(remote_path beta)"
+	echo draft >"$WORKSPACE/beta/draft.txt"
+	run_in_terminal 110 '' 'timeout 12 "$SYNC" --color never sync demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"1 problem"*"demo/alpha"*"different origin"*"> eng repair demo alpha"*"1 problem to solve"*"Every detail: eng log"* ]]
+	[[ "$output" != *"[Enter] close"* ]]
+	run "$SYNC" sync demo --yes
+	[[ "$output" == *"WORKSPACE"* && "$output" != *"Every detail"* ]]
+	run_in_terminal 110 '' 'timeout 12 "$SYNC" sync demo --dry-run --plain'
+	[[ "$output" == *"1. Receive the archive"* ]]
+}

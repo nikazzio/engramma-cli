@@ -37,6 +37,8 @@ pub(super) struct Arguments<'a> {
     pub(super) select: bool,
 
     pub(super) verbose: bool,
+    /// In a terminal: totals first, details on request.
+    pub(super) brief: bool,
     pub(super) output: Output,
     /// Keeps the last known state of the remotes.
     pub(super) local: bool,

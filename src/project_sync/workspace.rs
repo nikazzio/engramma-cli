@@ -286,20 +286,19 @@ impl Batch<'_> {
                 updates.branches,
                 stage,
             )?;
+            let cloned = job_result.is_some_and(|job| matches!(job.result, Ok(true)));
             if let Some(preview) = updates.preview.as_mut() {
                 preview.repository(audit, repo, result.would_clone, git_start);
+                if cloned {
+                    preview.cloned();
+                }
             }
             if args.json() && !cancel.stopped() {
                 let notices = &audit.items[git_start..];
                 updates.planned_repositories.push(if args.dry() {
                     preview::repository_json(repo, &path, result.would_clone, notices)
                 } else {
-                    preview::repository_result_json(
-                        repo,
-                        &path,
-                        job_result.is_some_and(|job| matches!(job.result, Ok(true))),
-                        notices,
-                    )
+                    preview::repository_result_json(repo, &path, cloned, notices)
                 });
             }
             let outcome = if cancel.stopped() && !result.complete {

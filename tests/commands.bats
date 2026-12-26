@@ -88,7 +88,7 @@ command_words() {
 	for entry in "detach demo" "setup --agents none" "sync shared"; do
 		export entry
 		run_in_terminal 110 'n\n' 'timeout 10 "$SYNC" $entry'
-		[[ "$output" == *"[y/N]"*"Nothing changed"* ]] || { echo "$entry: $output"; return 1; }
+		[[ "$output" == *"[y"*"Nothing changed"* ]] || { echo "$entry: $output"; return 1; }
 		[ "$(everything)" = "$before" ] || { echo "Changed by: $entry"; return 1; }
 	done
 }
@@ -221,7 +221,7 @@ publish_shared_file() {
 @test "sync shared asks again when receiving changes the approved plan" {
 	publish_shared_file
 	run_in_terminal 140 'y\nn\n' 'timeout 15 "$SYNC" sync shared'
-	[[ "$output" == *"[y/N]"*"The archive changed after the plan"*"published.md"*"[y/N]"*"Nothing changed"* ]]
+	[[ "$(terminal_text)" == *"[d] details"*"The archive changed after the plan"*"shared files"*"[d] details"*"Nothing changed"* ]]
 	[ -f "$ENGRAMMA_DIR/shared/published.md" ]
 	[ ! -e "$HOME/published.md" ]
 	[ ! -L "$HOME/.local/bin/eng" ]

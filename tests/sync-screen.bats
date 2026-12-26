@@ -225,7 +225,7 @@ prepare_rejected_push() {
 @test "sync report counts deleted branches separately from checkout changes" {
 	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
-	run_in_terminal 120 '\n\033[C\n\033[D\033' 'timeout 6 "$SYNC" sync demo --select --prune'
+	run_in_terminal 120 '\n\033[C\n\033[B\033[B\033[B\033[D\033' 'timeout 6 "$SYNC" sync demo --select --prune'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"0 changed repos"*"1 local branch deleted"* ]]
 	[[ "$output" == *"issue/finished"*"deleted"* ]]

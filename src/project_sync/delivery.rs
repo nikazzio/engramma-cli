@@ -136,6 +136,7 @@ impl Session<'_> {
         } else if global_received && !self.args.shared {
             let hint = "shared updates received, to apply them:";
             log.line(&format!("   {hint} eng sync shared"));
+            run.shared_waiting = true;
             if !quiet {
                 println!(
                     "   {} {}",
@@ -227,7 +228,7 @@ impl Session<'_> {
                     .push(crate::log::sanitize(&error.message));
             }
             item.notice(None, Status::Problem, error.message);
-            if args.json() || args.screen() {
+            if args.json() || args.screen() || args.brief {
                 crate::report::log_audit(&item, log);
             } else {
                 crate::report::audit(&item, style, log, args.verbose);

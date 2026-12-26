@@ -1,7 +1,7 @@
 mod screen;
 use crate::{
     Error, Result,
-    archive_overview::{self, Change, File, OTHER, Overview},
+    archive_overview::{self, Change, File, Overview},
     config::{self, AgentProfile},
     git::Repository,
     picker::{
@@ -587,12 +587,9 @@ pub(crate) fn app(
         // Take the snapshots before listing the files. Whatever changes from here
         // on makes the save stop, so nothing unseen can be committed.
         let snapshots = Overview::load(archive, profile.agents.claude_memory)?
-            .local
-            .iter()
-            .filter(|(area, files)| {
-                area.as_str() != OTHER && files.iter().all(|file| file.change != Change::Unmerged)
-            })
-            .map(|(area, _)| Ok((area.clone(), snapshot(archive, area, &profile.agents)?)))
+            .savable()
+            .filter(|(_, files)| files.iter().all(|file| file.change != Change::Unmerged))
+            .map(|(area, _)| Ok((area.to_owned(), snapshot(archive, area, &profile.agents)?)))
             .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
         let overview = Overview::load(archive, profile.agents.claude_memory)?;
         let (items, entries) = screen::rows(&overview, last.as_ref(), style);

@@ -89,6 +89,8 @@ pub(crate) struct Notice {
     pub(crate) runnable: bool,
     /// Command from `[requires]`. It can hold private details, so JSON and logs leave it out.
     pub(crate) by_hand: Option<String>,
+    /// Branch that a checkout moves to, or has moved to.
+    pub(crate) switched: Option<String>,
     /// Workspace, or `shared`, that lists the program or holds the archive files.
     pub(crate) owner: Option<String>,
 }
@@ -139,6 +141,7 @@ impl Notice {
             suggestion: None,
             runnable: false,
             by_hand: None,
+            switched: None,
             owner: None,
         }
     }
@@ -227,6 +230,19 @@ impl Audit {
         message: impl Into<String>,
     ) {
         self.items.push(Notice::new(repo, status, message));
+    }
+
+    /// A checkout that goes to another branch.
+    pub(crate) fn switched(
+        &mut self,
+        repo: Option<&str>,
+        status: Status,
+        message: String,
+        branch: &str,
+    ) {
+        let mut item = Notice::new(repo, status, message);
+        item.switched = Some(branch.into());
+        self.items.push(item);
     }
 
     pub(crate) fn blocked_checkout(&mut self, repo: &str, blocked: &crate::checkout::Blocked) {
