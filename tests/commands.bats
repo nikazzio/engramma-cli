@@ -121,7 +121,7 @@ command_words() {
 		run_in_terminal 110 '' 'timeout 20 "$SYNC" $entry --yes --non-interactive'
 		[ "$status" -eq 0 ] || { echo "$entry: $output"; return 1; }
 		[[ "$output" != *"[y/N]"* && "$output" != *"Nothing changed. Apply"* ]] || { echo "$entry: $output"; return 1; }
-		# The shared settings of this archive hold no program to install.
+		# The shared files of this archive hold no program to install.
 		[[ "$entry" == "sync tools" ]] || [ "$(everything)" != "$before" ] || { echo "Not applied: $entry"; return 1; }
 	done
 }
@@ -188,19 +188,19 @@ PY
 	[[ "$output" == *"No conflicts in demo"* ]]
 
 	echo "archive version" >"$NOTES/docs/guide.md"
-	run_in_terminal 140 '\033[B\033[Bc/docs\tv\t\n\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[B\033[B\033[Bc/docs\tv\t\n\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Choose version"*"Archive"*"This computer"*"- archive version"*"+ computer version"*"Kept the version from the archive"* ]]
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = "archive version" ]
 }
 
-@test "the app syncs the shared settings after showing the plan" {
+@test "the app syncs the shared files after showing the plan" {
 	[ ! -L "$HOME/.local/bin/eng" ]
-	run_in_terminal 140 '\033[B\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Apply the shared settings to this computer"*"Apply sync to the shared settings"* ]]
+	[[ "$output" == *"Sync preview"*"Apply the shared files to this computer"*"Apply sync to the shared files"* ]]
 	[ ! -L "$HOME/.local/bin/eng" ]
-	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync results"*"changed"* ]]
 	[ -L "$HOME/.local/bin/eng" ]
@@ -229,7 +229,7 @@ publish_shared_file() {
 
 @test "the app shows a new plan when receiving changes the approved one" {
 	publish_shared_file
-	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"The archive changed. This is the new plan"* ]]
 	[ ! -e "$HOME/published.md" ]

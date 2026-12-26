@@ -72,7 +72,7 @@ struct Work {
 #[derive(Default, PartialEq, Eq)]
 struct Plan {
     jobs: Vec<Work>,
-    /// Files of the shared settings, saved or not, when they are part of the sync.
+    /// Files of the shared files, saved or not, when they are part of the sync.
     shared: Option<Vec<u8>>,
 }
 

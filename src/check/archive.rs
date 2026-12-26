@@ -16,7 +16,7 @@ use std::path::Path;
 #[derive(Clone, Copy)]
 pub(crate) enum Part<'a> {
     Everything,
-    /// Workspaces, or the shared settings alone.
+    /// Workspaces, or the shared files alone.
     Named(&'a [&'a str], Option<&'a str>),
     /// Programs install from the lists: only what arrives matters.
     Tools,
@@ -151,7 +151,7 @@ pub(crate) fn inspect(
             audit.notice(
                 None,
                 Status::Local,
-                format!("{files} outside the workspaces and the shared settings: sync leaves them, commit them with Git"),
+                format!("{files} outside the workspaces and the shared files: sync leaves them, commit them with Git"),
             );
             audit.suggest_command(format!("git -C {} status", shell_path(dir)));
             continue;

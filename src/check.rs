@@ -319,7 +319,7 @@ fn run_once(
         crate::report::block("destinations", "", &[], style, width, verbose, false);
     }
     if !select && check_computer && names != ["shared"] {
-        // Like a sync of everything, it covers the shared settings too.
+        // Like a sync of everything, it covers the shared files too.
         let scope = names.iter().copied().chain(["shared"]);
         log.record_scope(&scope.collect::<Vec<_>>());
     }

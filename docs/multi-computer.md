@@ -24,7 +24,7 @@ Run `eng status -v` for the archive and project table, or `eng status --browse` 
 | Data | Command |
 |---|---|
 | Workspace notes and memory | `eng sync <ws>` or `eng save <ws>` |
-| Shared settings and skills | `eng sync shared` or `eng save shared` |
+| Shared files and skills | `eng sync shared` or `eng save shared` |
 | Other archive files | Commit and push with Git inside the archive. |
 
 Once a push is confirmed, the inventory reports the files sent. If a push fails, the existing commit remains on the computer. Rerun the same command when the connection is back. Git also sends earlier commits on the same branch. A memory file can be excluded from local linking and still be present in a commit. See [Memory inventory](commands.md#memory-inventory).
@@ -35,7 +35,7 @@ When Claude first creates memory for a new repository, sync the workspace on tha
 
 Sync fast-forwards the archive when possible. If both the local and remote branches have unique commits, Engramma reports the divergence. Review and reconcile the archive with Git before retrying sync.
 
-Run `eng sync` to bring everything on this computer in line: the shared settings and the workspaces present. Name a workspace, or `shared`, to cover that part alone. Files already linked to the archive can reflect changes as soon as sync receives them.
+Run `eng sync` to bring everything on this computer in line: the shared files and the workspaces present. Name a workspace, or `shared`, to cover that part alone. Files already linked to the archive can reflect changes as soon as sync receives them.
 
 Before switching computers, run `eng check`. It compares the archive and the repositories with their remotes and reports commits to receive, uncommitted work, stashes, and branches or commits that appear local. A detached project checkout stays on its commit.
 
@@ -47,7 +47,7 @@ Engramma can add a Claude Code hook that runs `eng session-start` each time a se
 |---|---|
 | `off` | The default. There is no Engramma hook on this computer: setup and `eng sync` remove one they find. |
 | `check` | Fetches the archive and reports new commits on the remote, files not saved and commits not pushed. It changes no file: run `eng sync` to receive the commits. |
-| `update` | Reports the same, then fast-forwards the archive and merges the shared settings. It never pushes, and it gives up after 8 seconds without a reply from the remote. |
+| `update` | Reports the same, then fast-forwards the archive and merges the shared files. It never pushes, and it gives up after 8 seconds without a reply from the remote. |
 
 Setup asks for the value and proposes `check`. To choose it directly:
 

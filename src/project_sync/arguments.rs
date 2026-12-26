@@ -24,9 +24,9 @@ pub(super) enum Output {
 #[derive(Clone, Default)]
 pub(super) struct Arguments<'a> {
     pub(super) names: Vec<&'a str>,
-    /// Includes the shared settings of this computer.
+    /// Includes the shared files of this computer.
     pub(super) shared: bool,
-    /// The shared settings alone, without any workspace.
+    /// The shared files alone, without any workspace.
     pub(super) only_shared: bool,
     pub(super) directory: Option<&'a str>,
     pub(super) repo: Option<&'a str>,
@@ -56,7 +56,7 @@ impl<'a> Arguments<'a> {
         self.output == Output::Screen
     }
 
-    /// Without a name a sync covers the shared settings and every workspace present.
+    /// Without a name a sync covers the shared files and every workspace present.
     pub(super) fn target(mut self) -> Self {
         self.only_shared = self.names == ["shared"];
         if self.only_shared {

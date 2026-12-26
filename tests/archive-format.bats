@@ -101,7 +101,7 @@ publish_newer() {
 	[ ! -e "$TEST_ROOT/other/clone" ]
 }
 
-@test "an unreadable format is reported and the file is saved with the shared settings" {
+@test "an unreadable format is reported and the file is saved with the shared files" {
 	echo 'format = "one"' >"$ENGRAMMA_DIR/engramma.toml"
 	run "$SYNC" check
 	[ "$status" -eq 1 ]

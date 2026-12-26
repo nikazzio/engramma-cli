@@ -336,7 +336,7 @@ for row in rows:
 
 @test "sync shared names its part of the work" {
 	run "$SYNC" sync --yes shared --plain
-	[[ "$output" == *"SHARED SETTINGS"* && "$output" != *"WORKSPACE"* ]]
+	[[ "$output" == *"SHARED FILES"* && "$output" != *"WORKSPACE"* ]]
 }
 
 @test "verbose check repeats missing links on stderr" {

@@ -19,7 +19,7 @@ use crate::{
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
 pub(super) const EVERYTHING: &str = "everything on this computer";
-pub(super) const SHARED: &str = "the shared settings";
+pub(super) const SHARED: &str = "the shared files";
 
 /// Names the target of the run on the screen and in the plan.
 pub(super) struct Heading {
@@ -208,7 +208,7 @@ impl Completion<'_> {
         let verbose = crate::report::verbose(config, args.verbose);
         let width = crate::report::width(config);
         for audit in &self.summaries {
-            // The coordinator has already reported the shared settings and the programs.
+            // The coordinator has already reported the shared files and the programs.
             if matches!(audit.scope, AuditScope::Computer | AuditScope::Programs) {
                 continue;
             }

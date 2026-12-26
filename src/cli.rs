@@ -133,7 +133,7 @@ impl<'a> Options<'a> {
         {
             return Err(Error::usage(
                 command,
-                "Unknown target: global. The shared settings are called shared.",
+                "Unknown target: global. The shared files are called shared.",
             ));
         }
         if id != Command::Status

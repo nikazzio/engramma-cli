@@ -23,7 +23,7 @@ Use `eng app log`, `eng app settings`, `eng app context`, `eng app update`, or `
 | `eng` | Quick check of the workstation and present workspaces, without contacting the remotes. |
 | `eng check` | Complete check of everything on this computer: the same, plus new commits in the archive and in every repository. |
 | `eng <ws>`, `eng check <ws>` | Quick or complete check of one workspace. |
-| `eng shared`, `eng check shared` | Check the shared settings on this computer. |
+| `eng shared`, `eng check shared` | Check the shared files on this computer. |
 | `eng check <ws> --repo <folder>` | Check one registered checkout and its context. |
 | `eng check [ws] --select` | Choose a workspace or repository before running the check. |
 | `eng check --local` | Leave the remotes alone, for example when you are offline. |
@@ -42,19 +42,19 @@ Use `eng app log`, `eng app settings`, `eng app context`, `eng app update`, or `
 | `eng status --browse` | Open project details in a terminal. Press `/` to filter projects, use arrows and Enter to inspect branches, local changes and the latest 20 commits absent from known remote branches. Home/End jump to the first/last match, Page Up/Down move a page and Esc clears the filter or closes the list. |
 | `eng status --short` | Print one line for a status line or prompt: archive files to save and commits to push, nothing when everything is sent. See [Status line](multi-computer.md#status-line). |
 
-Check covers the same parts as sync: everything without a name, one workspace, or the shared settings. For each part it lists what a sync would receive, save, send and repair, with the command that does it. It also reports uncommitted files, stashes and branches of the project repositories, which a sync leaves alone.
+Check covers the same parts as sync: everything without a name, one workspace, or the shared files. For each part it lists what a sync would receive, save, send and repair, with the command that does it. It also reports uncommitted files, stashes and branches of the project repositories, which a sync leaves alone.
 
 ## Apply changes
 
 | Command | Result |
 |---|---|
-| `eng sync` | Sync everything on this computer: the shared settings and the workspaces present. Show the plan and ask once. Then receive the archive, apply the shared settings, clone or update the repositories, link workspace context, commit the archive changes, push the archive branch and install the missing programs. |
-| `eng sync <ws...>` | The same steps for the named workspaces, without the shared settings. |
+| `eng sync` | Sync everything on this computer: the shared files and the workspaces present. Show the plan and ask once. Then receive the archive, apply the shared files, clone or update the repositories, link workspace context, commit the archive changes, push the archive branch and install the missing programs. |
+| `eng sync <ws...>` | The same steps for the named workspaces, without the shared files. |
 | `eng sync <ws> --repo <folder>` | Sync one registered project checkout and its own context. |
 | `eng sync [ws] --select` | Choose a workspace or repository. Review the selected scope before applying. Add `--dry-run` to preview it. |
 | `eng receive [-n]` | Update the archive from its remote without touching projects. With `-n`, refresh the remote state and list what would arrive. |
 | `eng repair <ws> <repo> [-n]` | Point a checkout at the address registered in the archive, after verifying that both hold the same project. Files, branches and commits stay as they are. |
-| `eng sync shared` | The same steps for the shared settings alone: linked files, agent settings, plugins, skills, commands and shared programs. |
+| `eng sync shared` | The same steps for the shared files alone: linked files, agent settings, plugins, skills, commands and shared programs. |
 | `eng sync tools` | Receive the archive and install every missing program, without touching repositories and settings. |
 | `eng session-start` | Run the configured Claude Code session action. With `off` it does nothing. In `check` mode it reports incoming commits. In `update` mode it attempts a fast-forward. |
 | `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-data`. |
@@ -98,7 +98,7 @@ Use the repository’s folder from `workspace.toml`. Sync can receive the shared
 | `eng`, `check --local` | None | Log | None |
 | `check` | Archive and repositories, references only | Git references and log | None |
 | Setup | Archive and installation services as needed | Workstation and merged archive settings | None |
-| Sync of the shared settings | Archive and installation services as needed | Workstation and merged archive settings | Shared settings commit and archive branch push |
+| Sync of the shared files | Archive and installation services as needed | Workstation and merged archive settings | Shared files commit and archive branch push |
 | Workspace sync | Archive and selected repositories | Project checkouts and references, workspace links and memory | Workspace commit and archive branch push |
 | Save | Archive push | Archive index and branch | Scoped commit and push, including earlier pending commits |
 | Init, new, add | None | Archive or `workspace.toml` | Init creates the first commit |
@@ -171,9 +171,9 @@ Run `eng check studio --browse` in an interactive terminal to scan and review di
 
 ### Follow a sync
 
-Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, apply the shared settings when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it. The plan names the files that arrive, and the workspaces of the archive left out because they are not on this computer. When both sides changed the same file, it says so and gives the Git command that aligns them: the sync then saves your version here and sends nothing. Without a remote, the archive stays on this computer.
+Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, apply the shared files when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it. The plan names the files that arrive, and the workspaces of the archive left out because they are not on this computer. When both sides changed the same file, it says so and gives the Git command that aligns them: the sync then saves your version here and sends nothing. Without a remote, the archive stays on this computer.
 
-Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` asks nothing and applies nothing by itself; with `--yes` it applies without any question. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories or the shared settings, an interactive sync shows a new plan and asks again. For `eng setup`, any new archive commit triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
+Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` asks nothing and applies nothing by itself; with `--yes` it applies without any question. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories or the shared files, an interactive sync shows a new plan and asks again. For `eng setup`, any new archive commit triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
 
 Use `--dry-run` to read the plan alone. Choose a repository with `--repo <folder>` or open the scope chooser with `--select`.
 
@@ -214,7 +214,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 | `engramma.save`, `engramma.save-preview` | The new `commit`, or null, and the commits left `to_send`. With `--dry-run`, the `files` to commit |
 | `engramma.repair` | `current` and `registered` address, a separate `push` address, and `changed` |
 | `engramma.sync-tools` | `applied`, `interrupted`, `next_step` and `results` with the same rows as `engramma.check` |
-| `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local` or `refreshed`), `archive_has_upstream`, optional `workspace_path_override`, `shared` with the findings of the shared settings, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. `programs` lists what mise would install, with the same rows as `engramma.check`. |
+| `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local` or `refreshed`), `archive_has_upstream`, optional `workspace_path_override`, `shared` with the findings of the shared files, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. `programs` lists what mise would install, with the same rows as `engramma.check`. |
 | `engramma.sync`, with `--yes` | `ok`, `exit_status`, `interrupted`, `error`, `log`, `log_id`, the `shared` findings, completed workspace reports, processed and remaining repository names, archive delivery state, and `programs` with what mise installed. |
 
 `eng sync studio --repo catalog-api --dry-run --json` previews a single checkout. `reference_state` is `refreshed` when the archive remote was contacted, otherwise `local`. The possible checkout actions are `clone`, `update_checkout`, `skip_checkout`, `blocked` and `check_remote`. Workspace findings include planned context changes and diagnostics. The preview can write a log. This format applies to workspace previews. It leaves stdout empty when a usage or preflight error prevents the preview.

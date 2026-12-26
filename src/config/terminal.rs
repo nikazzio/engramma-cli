@@ -260,10 +260,10 @@ impl Config {
                     };
                     match (change, source) {
                         (Change::Share, _) => ok(format!(
-                            "{key} = {in_use} for every computer. Sync shared settings sends it."
+                            "{key} = {in_use} for every computer. Sync shared files sends it."
                         )),
                         (Change::Unshare, _) => ok(format!(
-                            "{key} no longer shared. Sync shared settings sends the change."
+                            "{key} no longer shared. Sync shared files sends the change."
                         )),
                         (_, Source::Variable(name)) => (
                             Style::warn,

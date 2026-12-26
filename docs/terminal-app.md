@@ -26,7 +26,7 @@ Every screen has the same parts: a list on the left, its details on the right an
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
 
-Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared settings and every workspace present, for both check and sync.
+Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared files and every workspace present, for both check and sync.
 
 Press `:` on the dashboard to list every command of the selected row and of the whole app, such as **Sync studio/catalog-api**, **Settings** or **Help**. Type to filter and press Enter to run one. It does the same as its button or shortcut, with the same confirmations. Esc clears the filter, then goes back to the same row. While you type in the filter of the tree, `:` is text.
 
@@ -41,7 +41,7 @@ The app and the CLI run the same operations on the same files.
 | Apply sync | `eng sync <ws> [--repo <repo>]`, then `y`, or `--yes` |
 | Use registered address | `eng repair <ws> <repo>` |
 | Sync, on Everything on this computer | `eng sync` |
-| Sync, on Shared settings | `eng sync shared` |
+| Sync, on Shared files | `eng sync shared` |
 | Choose version | `eng conflicts <ws>` or `eng conflicts shared` |
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
@@ -78,7 +78,7 @@ Select **Everything on this computer** for the sum:
 - **Last runs** shows the outcome and the age of the latest check and sync. When a run did not cover everything, its target follows.
 - **Run history** counts how many recorded runs ended well, without warnings, failures or something left to solve. Previews stay out. It appears when the window has room for it.
 
-A workspace, a repository and **Shared settings** show their own last check and sync. A run that is no longer recorded, or never was, reads `not in the run history`. The `logs_keep` setting decides how many runs stay.
+A workspace, a repository and **Shared files** show their own last check and sync. A run that is no longer recorded, or never was, reads `not in the run history`. The `logs_keep` setting decides how many runs stay.
 
 ## Save, send and sync
 
@@ -152,7 +152,7 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 ## Sync
 
 1. Select the target and press `s`. The app contacts the remotes to prepare the plan.
-2. Read the numbered steps in the list: receive the archive, apply the shared settings, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
+2. Read the numbered steps in the list: receive the archive, apply the shared files, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
 A repository that points to an unexpected address is skipped, and the others go on. **Fix address** starts the repair. Confirm with **Use registered address**. When it is the only target, the sync starts after the correction.
@@ -174,7 +174,7 @@ The results list one row per repository and one for the archive delivery. The la
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or select **Shared settings** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
+Select a workspace or repository and press `c`, or select **Shared files** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
 
 Each finding explains the problem and how to solve it:
 

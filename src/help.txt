@@ -14,12 +14,12 @@ Daily commands
                            Use check tools for the programs alone.
   sync [ws | shared | tools]
                            show the plan, ask, then receive the archive, apply the
-                           shared settings, update repos, link workspace context, send
+                           shared files, update repos, link workspace context, send
                            the archive and install the programs that mise manages.
                            Without a name it covers everything on this computer.
                            Use --yes to apply without asking. A preview fetches
                            references unless you add --local.
-                           Use sync shared for the shared settings alone and
+                           Use sync shared for the shared files alone and
                            sync tools to install programs alone.
   save <ws | shared>       save and push archive changes without updating repos
                            Use save --push-only to retry the current archive branch.

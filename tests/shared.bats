@@ -1358,7 +1358,7 @@ CONFIG
 	for command in check sync save diff detach conflicts; do
 		run "$SYNC" "$command" global
 		[ "$status" -eq 2 ]
-		[[ "$output" == *"The shared settings are called shared"* ]]
+		[[ "$output" == *"The shared files are called shared"* ]]
 	done
 	mkdir -p "$SHARED"
 	echo rules >"$SHARED/AGENTS.md"

@@ -139,7 +139,7 @@ enum ScanJob {
     Known(String),
 }
 
-/// Row that adds up every workspace and the shared settings.
+/// Row that adds up every workspace and the shared files.
 const EVERYTHING: usize = 1;
 
 fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
@@ -295,7 +295,7 @@ fn dashboard(
             "Everything on this computer",
             vec![(
                 Style::dim,
-                "The shared settings and the workspaces present.".into(),
+                "The shared files and the workspaces present.".into(),
             )],
         );
         local.panes.push(Pane {
@@ -327,6 +327,27 @@ fn dashboard(
             }),
         );
         rows.push(local);
+        let shared_row = rows.len();
+        let mut shared = row(
+            "Shared files",
+            Target::Shared,
+            Kind::Shared,
+            "Shared files",
+            vec![(
+                Style::text,
+                "Rules, agent settings, skills and programs of every computer.".into(),
+            )],
+        );
+        shared.panes[0].lines.extend(
+            RUNS.map(|(label, command)| fact(label, runs.line(command, "shared", None, style))),
+        );
+        rows.push(shared.with_actions(
+            vec![
+                Button::new("s", "Sync", Action::Sync),
+                Button::new("c", "Check", Action::Check),
+            ],
+            None,
+        ));
         for (name, work) in catalog {
             let parent = rows.len();
             let files = overview.map_or(&[][..], |overview| overview.area_files(name));
@@ -421,26 +442,11 @@ fn dashboard(
         }
         rows.extend(problems);
         programs.push(ScanJob::Programs {
-            index: rows.len(),
+            index: shared_row,
             parents: vec![EVERYTHING],
             list: List::shared(dir),
         });
         jobs.append(&mut programs);
-        let mut shared = tool(
-            "Shared settings",
-            Target::Shared,
-            "Commands, agents, tools and the files linked from the shared configuration.",
-        );
-        shared.panes[0].lines.extend(
-            RUNS.map(|(label, command)| fact(label, runs.line(command, "shared", None, style))),
-        );
-        rows.push(shared.with_actions(
-            vec![
-                Button::new("s", "Sync", Action::Sync),
-                Button::new("c", "Check", Action::Check),
-            ],
-            None,
-        ));
     } else if !problems.is_empty() {
         rows.extend(problems);
     } else {

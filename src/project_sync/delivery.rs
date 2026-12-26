@@ -120,7 +120,7 @@ impl Session<'_> {
         }
         let executable = std::env::current_exe()?;
         let installed = config::home().join(".local/bin/eng");
-        // A sync of the shared settings links the commands itself.
+        // A sync of the shared files links the commands itself.
         if !self.args.shared && installed.canonicalize().as_deref().ok() != Some(&executable) {
             log.line(&format!(
                 "   set up this computer: {} setup",

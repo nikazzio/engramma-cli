@@ -14,7 +14,7 @@ pub(crate) enum CheckAction {
     Retry(crate::log::RecordedRetry),
     /// Workspace and repository whose address does not match the archive.
     Repair(String, String),
-    /// Files with two versions, in a workspace or in the shared settings.
+    /// Files with two versions, in a workspace or in the shared files.
     Conflicts(String),
     /// Command that only the user can run, shown alone to copy it.
     Command(String),
@@ -126,7 +126,7 @@ impl<'a> CheckCommands<'a> {
         } else if let Some((names, repo)) = self.target(audit, item) {
             let label = match (names.as_slice(), &repo) {
                 ([name], Some(repo)) => format!("Sync {name}/{repo}"),
-                ([name], None) if name == "shared" => "Sync shared settings".into(),
+                ([name], None) if name == "shared" => "Sync shared files".into(),
                 ([], _) => "Sync everything".into(),
                 (names, _) => format!("Sync {}", names.join(", ")),
             };
@@ -272,6 +272,6 @@ mod tests {
         assert_eq!(label(&[], None), "Sync everything");
         assert_eq!(label(&["studio"], None), "Sync studio");
         assert_eq!(label(&[], Some("studio")), "Sync studio");
-        assert_eq!(label(&[], Some("shared")), "Sync shared settings");
+        assert_eq!(label(&[], Some("shared")), "Sync shared files");
     }
 }

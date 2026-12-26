@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# One sync: the shared settings and the workspaces follow the same steps.
+# One sync: the shared files and the workspaces follow the same steps.
 
 load helpers
 
@@ -39,10 +39,10 @@ json() {
 	"$PYTHON" -c "import json,sys; d=json.load(sys.stdin); print($1)"
 }
 
-@test "sync without a name applies, saves and sends the shared settings and the workspaces" {
+@test "sync without a name applies, saves and sends the shared files and the workspaces" {
 	run "$SYNC" sync
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Apply the shared settings to this computer"*"CLAUDE.md"*"demo/alpha · Clone"* ]]
+	[[ "$output" == *"Apply the shared files to this computer"*"CLAUDE.md"*"demo/alpha · Clone"* ]]
 	[ ! -e "$HOME/.claude/CLAUDE.md" ]
 	[ ! -e "$WORKSPACE/alpha" ]
 
@@ -62,7 +62,7 @@ json() {
 	[ "$status" -eq 0 ]
 }
 
-@test "sync shared saves and sends the shared settings alone" {
+@test "sync shared saves and sends the shared files alone" {
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	sed -i '1a ignored_skills = ["tool"]' "$ENGRAMMA_DIR/engramma.toml"
 	echo "New note" >>"$NOTES/docs/guide.md"
@@ -75,7 +75,7 @@ json() {
 	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = " M workspaces/demo/docs/guide.md" ]
 }
 
-@test "sync of a workspace leaves the shared settings alone" {
+@test "sync of a workspace leaves the shared files alone" {
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	run "$SYNC" sync demo --yes
 	[ "$status" -eq 0 ]
@@ -115,7 +115,7 @@ json() {
 	[ -L "$HOME/extra.sh" ]
 }
 
-@test "the JSON of a sync describes the shared settings" {
+@test "the JSON of a sync describes the shared files" {
 	run bash -c '"$SYNC" sync --json 2>/dev/null'
 	[ "$status" -eq 1 ]
 	[ "$(json 'd["format"], d["applied"], [w["name"] for w in d["workspaces"]], any("CLAUDE.md" in r["message"] for r in d["shared"])' <<<"$output")" = "engramma.sync-preview False ['demo'] True" ]
@@ -124,13 +124,13 @@ json() {
 	[ "$(json 'd["format"], d["ok"], d["workspaces"], any(r["status"] == "done" for r in d["shared"])' <<<"$output")" = "engramma.sync True [] True" ]
 }
 
-@test "a plan of the shared settings can stay local and open in a terminal" {
+@test "a plan of the shared files can stay local and open in a terminal" {
 	run "$SYNC" sync shared --dry-run --local
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"not contacted"*"Apply the shared settings"* ]]
+	[[ "$output" == *"not contacted"*"Apply the shared files"* ]]
 	run_in_terminal 110 '\033' 'timeout 10 "$SYNC" sync shared --dry-run --browse'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Shared settings"* ]]
+	[[ "$output" == *"Shared files"* ]]
 }
 
 @test "the app syncs everything with the same result as the command" {
@@ -138,7 +138,7 @@ json() {
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	run_in_terminal 130 '\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Everything on this computer"*"Apply the shared settings"*"Apply sync to everything on this computer"*"Sync results"* ]]
+	[[ "$output" == *"Everything on this computer"*"Apply the shared files"*"Apply sync to everything on this computer"*"Sync results"* ]]
 	[ -L "$HOME/.claude/CLAUDE.md" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
@@ -237,7 +237,7 @@ findings() {
 	echo "New note" >>"$NOTES/docs/guide.md"
 	run "$SYNC" sync --yes
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Cannot commit shared settings"* ]]
+	[[ "$output" == *"Cannot commit shared files"* ]]
 	sent workspaces/demo/docs/guide.md | grep -q "New note"
 }
 

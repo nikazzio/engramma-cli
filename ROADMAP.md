@@ -4,7 +4,7 @@
 
 | Capability | Automated coverage |
 |---|---|
-| One sync and one check | Everything on the computer, one workspace, or the shared settings, with the same steps in the shell and in the app. Each finding that a check gives to sync is solved by the sync it names. |
+| One sync and one check | Everything on the computer, one workspace, or the shared files, with the same steps in the shell and in the app. Each finding that a check gives to sync is solved by the sync it names. |
 | Guided setup | Preview, confirmation, cancellation, and repeat setup on an isolated workstation |
 | Destination checks | Wrong remotes, contested paths, worktrees, and manifests received from the archive |
 | Safe writes | Failed exclusions and settings writes, team note protection, and retry |
@@ -78,7 +78,7 @@ Track the [code review](design/code-review-beta10.md) in [#85](https://github.co
 
 ### Beta.11 — TOML, settings and dashboard
 
-- [x] Make `eng sync` without a name cover everything, the shared settings and every workspace on this computer, with one plan and one confirmation. The shared settings are saved and sent like a workspace. The target and the archive folder are called `shared`.
+- [x] Make `eng sync` without a name cover everything, the shared files and every workspace on this computer, with one plan and one confirmation. The shared files are saved and sent like a workspace. The target and the archive folder are called `shared`.
 - [x] Make every command do what its name says. Only `--yes` applies a plan without a question. `eng check` recommends the sync that solves a finding. `session_start` accepts `off`, `check` and `update`.
 - [x] Declare a format version in the archive. A release that does not know the version leaves the archive as it is and asks for `eng update`, also in the session-start hook.
 - [x] Simplify the setup wizard, with cancellation, partial failure and retry covered by tests. [#85](https://github.com/nikazzio/engramma-cli/issues/85)

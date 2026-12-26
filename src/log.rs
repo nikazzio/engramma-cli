@@ -366,7 +366,7 @@ impl LastRuns {
     }
 
     /// Most recent run of a command on any target. It names what the run covered,
-    /// unless that is the shared settings and every workspace present.
+    /// unless that is the shared files and every workspace present.
     pub(crate) fn latest_line(
         &self,
         command: &str,

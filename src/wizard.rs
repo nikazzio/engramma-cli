@@ -242,7 +242,7 @@ impl Guide<'_> {
 
     fn choose_session(&mut self, choice: &mut Choice) -> Result<Step<()>> {
         println!(
-            "\n  4. Session start\n  Choose what Engramma does when a Claude Code session starts on this computer.\n\n   check   fetch the archive and tell Claude what is new or unsaved, without changing files\n   update  also download the archive and apply the shared settings\n   off     nothing: eng sync receives the archive when you run it\n   Only this computer: eng config set session_start <mode> changes it later."
+            "\n  4. Session start\n  Choose what Engramma does when a Claude Code session starts on this computer.\n\n   check   fetch the archive and tell Claude what is new or unsaved, without changing files\n   update  also download the archive and apply the shared files\n   off     nothing: eng sync receives the archive when you run it\n   Only this computer: eng config set session_start <mode> changes it later."
         );
         let question = format!(
             "Session start [check/update/off, enter={}, b back, q cancel]",

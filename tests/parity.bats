@@ -51,7 +51,7 @@ incoming() {
 	[[ "$output" == *"already uses the registered address"* ]]
 
 	git -C "$WORKSPACE/alpha" remote set-url origin "$TEST_ROOT/fork.git"
-	app '\033[B\033[B\033[C\033[Bco\033[C\n\n\033[D\033\033'
+	app '\033[B\033[B\033[B\033[C\033[Bco\033[C\n\n\033[D\033\033'
 	[[ "$output" == *"different origin"*"How to solve it"*"uses the registered address"* ]]
 	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$(remote_path alpha)" ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$head" ]
@@ -171,7 +171,7 @@ incoming() {
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
 
 	rm -rf "$WORKSPACE/beta"
-	app '\033[B\033[Bs\033[C\n\033[D\033\033'
+	app '\033[B\033[B\033[Bs\033[C\n\033[D\033\033'
 	[[ "$output" == *"1 repo skipped, the rest goes on"*"Sync results"* ]]
 	[ -d "$WORKSPACE/beta/.git" ]
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
@@ -214,7 +214,7 @@ settings_theme() {
 
 	echo '{"theme": "blue"}' >"$archived"
 	echo '{"theme": "night"}' >"$local_file"
-	app '\033[B\033[B\033[Bc/theme\tvc\033[C\n\033[D\033[D\033\033'
+	app '\033[B\033[Bc/theme\tvc\033[C\n\033[D\033[D\033\033'
 	[[ "$output" == *"Choose version"*"Archive"*"This computer"*'- "blue"'*'+ "night"'*"Kept the version from this computer"*"No conflicts left"* ]]
 	[ "$(settings_theme "$archived") $(settings_theme "$local_file")" = "night night" ]
 	[ -z "$(solution "theme")" ]
@@ -244,7 +244,7 @@ settings_theme() {
 		[ "$status" -eq 0 ]
 		cp "$NOTES/workspace.toml" "$TEST_ROOT/from-cli"
 		cp "$TEST_ROOT/before" "$NOTES/workspace.toml"
-		app "\033[B\033[B+$url\n$branch\n\033[C\n\033\033"
+		app "\033[B\033[B\033[B+$url\n$branch\n\033[C\n\033\033"
 		[[ "$output" == *"demo › Add repository"*"[ Add repository"*"Dashboard › demo › gamma"*"Repository added. Next step: Sync"* ]]
 		cmp "$TEST_ROOT/from-cli" "$NOTES/workspace.toml"
 	done
@@ -270,7 +270,7 @@ settings_theme() {
 	local keys
 	for keys in s ':sync demo/alpha\n'; do
 		rm -rf "$WORKSPACE"
-		app "\033[B\033[B\033[C\033[B$keys\033[C\n\033[D\033\033"
+		app "\033[B\033[B\033[B\033[C\033[B$keys\033[C\n\033[D\033\033"
 		[[ "$output" == *"Sync preview"*"[ Apply sync to demo/alpha"*"Sync results"* ]]
 		[ -d "$WORKSPACE/alpha/.git" ]
 		[ ! -e "$WORKSPACE/beta" ]

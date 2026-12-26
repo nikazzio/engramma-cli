@@ -193,7 +193,7 @@ pub(super) struct Preview {
     repos: Vec<Repo>,
     workspaces: Vec<Workspace>,
     delivery: Option<(Vec<Line>, bool)>,
-    /// Findings of the shared settings, when they are part of the sync.
+    /// Findings of the shared files, when they are part of the sync.
     shared: Option<Vec<Notice>>,
     programs: Vec<Notice>,
     totals: BTreeMap<Action, usize>,
@@ -370,7 +370,7 @@ impl Preview {
             let text = if self.dry {
                 "Nothing to change"
             } else {
-                "Shared settings up to date"
+                "Shared files up to date"
             };
             rows.push(Finding {
                 group: group.to_owned(),
@@ -378,7 +378,7 @@ impl Preview {
                 label: text.into(),
                 attention: false,
                 panes: vec![Pane {
-                    title: "Shared settings".into(),
+                    title: "Shared files".into(),
                     lines: vec![(
                         Style::text,
                         "Files, agents, plugins and commands match.".into(),
@@ -436,7 +436,7 @@ impl Preview {
                 0 => String::new(),
                 problems => format!(" · {problems} to fix"),
             };
-            format!("shared settings: {changed} {word}{problems}")
+            format!("shared files: {changed} {word}{problems}")
         });
         match shared {
             Some(shared) if self.workspaces.is_empty() => shared,
@@ -630,7 +630,7 @@ impl Preview {
             }
         }
         if self.shared.is_some() {
-            let place = group("Apply the shared settings to this computer".into());
+            let place = group("Apply the shared files to this computer".into());
             findings.extend(self.shared_rows(&place, style));
             let arriving = target
                 .overview
@@ -874,7 +874,7 @@ impl Preview {
                 Vec::new()
             }
         };
-        let mut findings = self.shared_rows("Shared settings", style);
+        let mut findings = self.shared_rows("Shared files", style);
         findings.extend(self.rows(&buttons, style));
         if let Some((lines, attention)) = &self.delivery {
             let delivery = Finding {

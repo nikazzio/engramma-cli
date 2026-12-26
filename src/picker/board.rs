@@ -13,6 +13,8 @@ use unicode_width::UnicodeWidthStr;
 pub(crate) enum Kind {
     Archive,
     Local,
+    /// The part of the archive that every computer uses, beside the workspaces.
+    Shared,
     Workspace,
     Repository,
     Tool,
@@ -437,6 +439,8 @@ pub(crate) fn select<'a, T>(
                         "  └ "
                     }
                     Some(_) => "  ├ ",
+                    // In line with the workspaces, without a branch to open.
+                    None if row.kind == Kind::Shared => "  ",
                     None => "",
                 };
                 let mut badges = row.badges.clone();
@@ -748,8 +752,8 @@ mod tests {
             ),
             repo,
             row(
-                Kind::Tool,
-                "Shared settings",
+                Kind::Shared,
+                "Shared files",
                 vec![button("c", "Check", Action::Check)],
             ),
             row(Kind::Tool, "Logs", Vec::new()),
@@ -767,7 +771,7 @@ mod tests {
         let whole = [
             ("Refresh state · archive", 0),
             ("Sync all", 1),
-            ("Check shared settings", 3),
+            ("Check shared files", 3),
             ("Logs", 4),
         ]
         .map(|(label, index)| (label.to_owned(), index));
