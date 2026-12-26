@@ -248,6 +248,9 @@ break_other_workspace() {
 }
 
 @test "install texts of Codex and of the integrations stay on the screen" {
+	mkdir -p "$HOME/.local/bin" "$HOME/.codex"
+	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/codex"
+	chmod +x "$HOME/.local/bin/codex"
 	cat >>"$ENGRAMMA_DIR/engramma.toml" <<'TOML'
 [agents]
 default = ["claude", "codex"]
@@ -262,7 +265,7 @@ TOML
 	echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"~/.claude/hooks/boost-hook.sh"}]}]}}' >"$ENGRAMMA_CLAUDE_HOME/settings.json"
 	run "$SYNC" check --local
 	[[ "$output" == *PRIVATE-hook* && "$output" == *PRIVATE-skill*PRIVATE-note* && "$output" == *PRIVATE-path* ]]
-	run bash -c '"$SYNC" check --local --json 2>/dev/null'
+	run bash -c '"$SYNC" check --local --json 2>&1'
 	[[ "$output" == *"boost-hook"* && "$output" == *"sample"* && "$output" != *PRIVATE* ]]
 	refute grep -r PRIVATE "$XDG_STATE_HOME/engramma"
 }

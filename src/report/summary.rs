@@ -633,6 +633,14 @@ fn write_group(
             &item.message
         })
     };
+    let suggestion = |item: &Notice| {
+        let hint = if json {
+            item.public_suggestion()
+        } else {
+            item.suggestion.as_deref()
+        };
+        hint.map(str::to_owned)
+    };
     let problem = places
         .iter()
         .flat_map(|(_, items)| items)
@@ -681,11 +689,11 @@ fn write_group(
                     style.repo(&name),
                     message(item)
                 ));
-                if let Some(hint) = &item.suggestion {
+                if let Some(hint) = suggestion(item) {
                     write(&format!(
                         "       {} {}",
                         style.dim(style.suggestion()),
-                        style.command(hint)
+                        style.command(&hint)
                     ));
                 }
             }
@@ -698,8 +706,8 @@ fn write_group(
             for line in wrap_words(&message(item), width.saturating_sub(5)) {
                 write(&format!("     {}", style.text(&line)));
             }
-            if let Some(suggestion) = &item.suggestion {
-                write_suggestion(suggestion, width, style, write);
+            if let Some(suggestion) = suggestion(item) {
+                write_suggestion(&suggestion, width, style, write);
             }
         }
     }
