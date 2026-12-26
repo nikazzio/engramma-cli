@@ -626,3 +626,35 @@ short_sync() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"deleted"*"1 branch"* && "$output" != *"linked"* ]]
 }
+
+@test "sending the commits after a sync does not hide a refused note" {
+	unset ENGRAMMA_VERBOSE
+	export TEST_ROOT
+	"$SYNC" sync --yes >/dev/null
+	"$SYNC" sync demo --yes >/dev/null
+	printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' >"$NOTES/docs/key.md"
+	echo "New rule" >>"$SHARED/claude/CLAUDE.md"
+	printf '#!/bin/sh\n[ -e "%s/open" ]\n' "$TEST_ROOT" >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+	run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 150; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && sleep 0.3 && return; sleep 0.1; done; }
+		{
+			wait_for "no · "; printf "y\n"
+			wait_for "close"; touch "$TEST_ROOT/open"; printf "d\n"
+			wait_for "Send recorded commits"; printf "p"
+			wait_for "Send the commits of run"; printf "\033[C\n"
+			wait_for "push confirmed"; sleep 0.5; printf "\033"
+		} | timeout 30 script -qefc "stty rows 40 cols 150; \"$SYNC\" --color never sync" "$TEST_ROOT/frame"'
+	[[ "$output" == *"not sent"*"Cannot commit workspace context"* ]]
+	local after="${output##*Send the commits of run}"
+	[[ "$after" == *"sent"*"to fix"*"1 problem"*"Cannot commit workspace context"* && "$after" != *"not sent"* ]]
+}
+
+@test "the plan says that a pending merge blocks the archive" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	echo more >>"$NOTES/docs/guide.md"
+	git -C "$ENGRAMMA_DIR" rev-parse HEAD >"$ENGRAMMA_DIR/.git/MERGE_HEAD"
+	short_sync 'demo --dry-run'
+	[[ "$output" == *"archive"*"blocked"*"unfinished merge"* && "$output" != *"send "* ]]
+}

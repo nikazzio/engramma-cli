@@ -285,7 +285,11 @@ impl Completion<'_> {
                 failed: run.delivery.push_started && !run.delivery.push_confirmed,
                 shared_waiting: run.shared_waiting,
             };
-            preview.outcome(delivered, &run.archive_findings);
+            preview.outcome(
+                delivered,
+                &run.archive_findings,
+                run.delivery.unsent.as_ref(),
+            );
         }
     }
 
@@ -334,6 +338,7 @@ impl Completion<'_> {
         } else {
             Vec::new()
         };
+        let git = crate::git::Repository::new(archive);
         let target = preview::Target {
             archive,
             absent,
@@ -362,6 +367,7 @@ impl Completion<'_> {
                 .find(|(_, checkout)| checkout.repairable())
                 .map(|(name, _)| name.as_str()),
             changed: matches!(args.phase, Phase::Confirm { updated: true }),
+            merging: git.root()?.is_some() && crate::archive_sync::merging(&git)?,
         };
         let scope = &self.view.heading.scope;
         let mut screen = None;

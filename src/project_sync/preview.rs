@@ -213,12 +213,16 @@ pub(super) struct Preview {
     /// What happened to links and workspaces outside the other rows.
     archive_notes: Vec<String>,
     archive_problems: Vec<Notice>,
+    /// The one of them that sending the commits solves.
+    unsent: Option<String>,
     unreadable: Vec<Unreadable>,
     context: Vec<Notice>,
     delivered: Delivered,
     totals: BTreeMap<Action, usize>,
     deleted_branches: usize,
 }
+
+const MERGING: &str = "unfinished merge: complete it with Git, or nothing is saved and sent";
 
 /// Incoming files named in the plan.
 const INCOMING: usize = 12;
@@ -241,6 +245,8 @@ pub(super) struct Target<'a> {
     /// First checkout whose address can be corrected from here.
     pub(super) repair: Option<&'a str>,
     pub(super) changed: bool,
+    /// Git waits for a merge of the archive: nothing can be saved or sent.
+    pub(super) merging: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -286,6 +292,7 @@ impl Preview {
             branches: Vec::new(),
             archive_notes: Vec::new(),
             archive_problems: Vec::new(),
+            unsent: None,
             unreadable: Vec::new(),
             context: Vec::new(),
             delivered: Delivered::default(),
@@ -419,12 +426,28 @@ impl Preview {
     pub(super) fn sent(&mut self) {
         self.delivered.failed = false;
         self.delivered.sent = true;
-        self.archive_problems.clear();
+        // What was refused is still to save.
+        let unsent = self.unsent.take();
+        self.archive_problems
+            .retain(|item| Some(&item.message) != unsent.as_ref());
+        let mut lines: Vec<(TextStyle, String)> =
+            vec![(Style::text, "Archive push confirmed.".into())];
+        let mut attention = false;
+        for item in &self.archive_problems {
+            attention |= append_notice(&mut lines, item, self.verbose);
+        }
+        self.delivery = Some((lines, attention));
     }
 
     /// What the archive did in a real sync, for the rows and the summary.
-    pub(super) fn outcome(&mut self, delivered: Delivered, notes: &[String]) {
+    pub(super) fn outcome(
+        &mut self,
+        delivered: Delivered,
+        notes: &[String],
+        unsent: Option<&String>,
+    ) {
         self.delivered = delivered;
+        self.unsent = unsent.cloned();
         self.archive_notes = notes.to_vec();
     }
 
@@ -804,6 +827,16 @@ impl Preview {
                 format!("commit {}", plural(save, "file"))
             }
         ));
+        if target.merging {
+            let mut item = row(
+                archive.clone(),
+                (Style::error, style.error_icon().into()),
+                MERGING.into(),
+                Vec::new(),
+            );
+            item.attention = true;
+            findings.push(item);
+        }
         for (tone, mark, path) in &target.files {
             findings.push(row(
                 archive.clone(),

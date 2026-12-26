@@ -354,7 +354,7 @@ settings_theme() {
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
 	edit two
 	app 'ae\033[C\n\033[D\033\033'
-	[[ "$output" == *"commit of demo failed. The other parts are saved and sent"* && "$output" != *"not sent to"* ]]
+	[[ "$output" == *"commit of demo failed: "*"key.md"* && "$output" != *"not sent to"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "A  workspaces/demo/docs/key.md" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
 }
@@ -398,4 +398,29 @@ settings_theme() {
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
 	[[ "$output" != *"commit of"* && "$output" != *"pushed"* ]]
+}
+
+@test "a refused part does not hold the commits that were waiting, nor a folder removed with Git" {
+	mkdir -p "$ENGRAMMA_DIR/skills/old"
+	echo skill >"$ENGRAMMA_DIR/skills/old/SKILL.md"
+	"$SYNC" save >/dev/null
+	echo waiting >>"$NOTES/docs/guide.md"
+	"$SYNC" save --no-push >/dev/null
+	printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' >"$NOTES/docs/key.md"
+	run "$SYNC" save
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"commit of demo failed. The commits that were waiting are sent"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
+	git -C "$ENGRAMMA_DIR" rm -q --cached workspaces/demo/docs/key.md
+	rm "$NOTES/docs/key.md"
+	local command
+	for command in "save" "sync shared --yes"; do
+		git -C "$ENGRAMMA_DIR" rm -rq skills
+		# shellcheck disable=SC2086 # command and options
+		"$SYNC" $command >/dev/null
+		[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+		mkdir -p "$ENGRAMMA_DIR/skills/old"
+		echo skill >"$ENGRAMMA_DIR/skills/old/SKILL.md"
+		"$SYNC" save >/dev/null
+	done
 }

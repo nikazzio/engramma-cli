@@ -91,11 +91,45 @@ pub(crate) fn shared_paths(dir: &Path) -> Result<Vec<String>> {
             "--",
             path,
         ])?;
-        if known.is_some_and(|files| !files.is_empty()) {
+        // Git can have already forgotten a folder that the last commit still has.
+        let removed = || git.probe(&["ls-tree", "HEAD", "--", path]);
+        if known.is_some_and(|files| !files.is_empty())
+            || removed()?.is_some_and(|files| !files.is_empty())
+        {
             paths.push(path.to_owned());
         }
     }
     Ok(paths)
+}
+
+/// Stages the paths. Git refuses one that is neither on disk nor in its index, but
+/// then its removal is already staged. With `structured` Git prints nothing.
+pub(crate) fn stage(git: &Repository<'_>, paths: &[&str], structured: bool) -> Result<()> {
+    let (excluded, wanted): (Vec<&str>, Vec<&str>) =
+        paths.iter().partition(|path| path.starts_with(":(exclude"));
+    let mut add = vec!["add", "-A", "--"];
+    for path in wanted {
+        let known = [
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            path,
+        ];
+        if !git.read(&known)?.is_empty() {
+            add.push(path);
+        }
+    }
+    if add.len() == 3 {
+        return Ok(());
+    }
+    add.extend(excluded);
+    if structured {
+        git.read(&add).map(|_| ())
+    } else {
+        git.run(&add)
+    }
 }
 
 pub(crate) fn workspaces(dir: &Path) -> Result<Vec<String>> {

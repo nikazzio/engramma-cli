@@ -501,6 +501,16 @@ fn receive(target: &Target<'_>, style: &Style, add: &mut Add<'_>) {
 }
 
 fn send(target: &Target<'_>, style: &Style, add: &mut Add<'_>) {
+    if target.merging {
+        add(
+            Style::error,
+            style.error_icon(),
+            "archive",
+            "blocked".into(),
+            super::MERGING.into(),
+        );
+        return;
+    }
     let mut areas = BTreeMap::<&str, usize>::new();
     for (_, _, path) in &target.files {
         let area = match area(path) {

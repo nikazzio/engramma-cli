@@ -580,7 +580,7 @@ fn save(
     let mut refused = Vec::new();
     for area in &areas {
         // A part that Git or the secret check refuses does not hold the others.
-        let Some((files, base)) = commit(
+        let outcome = commit(
             dir,
             area,
             args.message,
@@ -589,17 +589,20 @@ fn save(
             log,
             memory,
             reviewed.and_then(|reviewed| reviewed.get(area.as_str()).copied()),
-        )?
-        else {
-            cancel.check()?;
-            refused.push(area.as_str());
-            continue;
-        };
+        )?;
         cancel.check()?;
+        let (files, base) = match outcome {
+            Ok(saved) => saved,
+            Err(reason) => {
+                refused.push(reason);
+                continue;
+            }
+        };
         changed += files;
         // The first commit starts from the oldest state.
         previous = previous.or(base);
     }
+    let waiting = git.has_upstream()? && git.commit_count("@{upstream}..HEAD")? > 0;
     let sent = deliver(
         dir,
         args,
@@ -616,9 +619,12 @@ fn save(
         return sent;
     }
     // One message for what was refused and for what happened to the rest.
-    let refused = format!("commit of {} failed", refused.join(", "));
+    let refused = refused.join(". ");
     let rest = match sent {
         Err(error) => error.message.trim().trim_start_matches("✗ ").to_owned(),
+        Ok(()) if changed == 0 && waiting && !args.commit_only => {
+            "The commits that were waiting are sent.".into()
+        }
         Ok(()) if changed == 0 => String::new(),
         Ok(()) if args.commit_only || !git.has_upstream()? => {
             "The other parts are saved on this computer.".into()
@@ -647,11 +653,8 @@ fn deliver(
 ) -> Result<()> {
     let app = crate::picker::in_app();
     let git = Repository::new(dir);
-    if changed == 0 && !complete {
-        return Ok(());
-    }
     if changed == 0 {
-        if !app {
+        if !app && complete {
             let place = args.area.map_or("the archive", |area| area);
             println!(" {}", style.dim(&format!("nothing to save in {place}")));
         }
@@ -786,7 +789,7 @@ fn left_out(overview: &Overview, style: &Style) {
 }
 
 /// Commits one part. Returns its changed files and the commit it started from, or
-/// nothing when Git refused it and has already said why.
+/// why Git refused it.
 #[allow(clippy::too_many_arguments)]
 fn commit(
     dir: &Path,
@@ -797,7 +800,7 @@ fn commit(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     reviewed: Option<&crate::review::ArchiveChanges>,
-) -> Result<Option<(usize, Option<String>)>> {
+) -> Result<std::result::Result<(usize, Option<String>), String>> {
     let app = crate::picker::in_app();
     let git = Repository::new(dir);
     let (paths, default_message) = if area == "shared" {
@@ -835,21 +838,17 @@ fn commit(
             .map(|value| String::from_utf8_lossy(&value).trim_end().to_owned())
             .or_else(|| archive_push::empty_tree(&git));
         crate::picker::phase(format!("Saving {area} on this computer"));
-        let mut add = vec!["add", "-A", "--"];
-        add.extend_from_slice(&paths);
-        // Git refuses to stage a folder that is already gone from its index too.
-        let mut known = vec![
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "--",
-        ];
-        known.extend_from_slice(&paths);
-        let staged = git.read(&known)?.is_empty() || git.run(&add).is_ok();
-        if !staged || hooks::commit(&git, message, &paths).is_err() {
+        // The app has no place for what Git prints: the reason goes in the message.
+        let saved = archive::stage(&git, &paths, app)
+            .and_then(|()| hooks::commit(&git, message, &paths, app));
+        if let Err(error) = saved {
             log.line(&format!("   Git · local archive save of {area} failed"));
-            return Ok(None);
+            let reason = crate::log::sanitize(error.message.trim());
+            return Ok(Err(if app && !reason.is_empty() {
+                format!("commit of {area} failed: {reason}")
+            } else {
+                format!("commit of {area} failed")
+            }));
         }
         if let Some(base) = &previous {
             memory.between(log, dir, Transfer::Saved, &[base, "HEAD"], "");
@@ -876,5 +875,5 @@ fn commit(
             "A file changed while saving. Review the new commit before sending it.",
         ));
     }
-    Ok(Some((changed, previous)))
+    Ok(Ok((changed, previous)))
 }

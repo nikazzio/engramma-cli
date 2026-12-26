@@ -227,7 +227,15 @@ impl Session<'_> {
                 run.archive_findings
                     .push(crate::log::sanitize(&error.message));
             }
-            item.notice(None, Status::Problem, error.message);
+            // Each reason alone: sending the commits later solves only its own.
+            let reasons = run.delivery.refused.iter().chain(&run.delivery.unsent);
+            let reasons = reasons.cloned().collect::<Vec<_>>();
+            if reasons.is_empty() {
+                item.notice(None, Status::Problem, error.message);
+            }
+            for reason in reasons {
+                item.notice(None, Status::Problem, reason);
+            }
             if args.json() || args.screen() || args.brief {
                 crate::report::log_audit(&item, log);
             } else {
