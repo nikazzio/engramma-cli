@@ -219,6 +219,7 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
                 "{source} is not an Engramma archive: workspaces/ is missing at the root"
             )));
         }
+        crate::archive_format::check(&checkout)?;
         archive::current_layout(&checkout).map_err(|_| {
             Error::fail(format!(
                 "{source} keeps the shared settings in global/, this release in shared/. Rename the folder on the computer that uses it, then run setup again"
@@ -376,6 +377,9 @@ pub(crate) fn run(
     // straight to the plan. --wizard stays valid for the installer.
     let direct = requested || args.yes || args.dry || explicit.is_some();
     if args.wizard || (interactive && !direct) {
+        if archive::locate(explicit).is_ok() {
+            archive::select(explicit)?;
+        }
         return crate::wizard::run(explicit, config, style, plain, args.dry, args.wizard);
     }
     if !args.dry && !args.yes {

@@ -93,6 +93,7 @@ fn receive(
         if !git.fetch_archive(config.get("fetch_timeout").parse().unwrap_or(30), cancel)? {
             return Ok(Outcome::Unreachable);
         }
+        crate::archive_format::incoming(&git)?;
         return Ok(match git.commit_count("HEAD..@{upstream}")? {
             0 => Outcome::Current,
             count => Outcome::Waiting(count),
@@ -163,6 +164,7 @@ pub(crate) fn run(
         }
     };
     let archive = archive::locate(explicit)?;
+    crate::archive_format::check(&archive)?;
     let outcome = receive(&archive, config, style, refresh_only, &Cancellation::new()?)?;
     let profile = ComputerProfile::load(&archive, config, style)?;
     let overview = Overview::load(&archive, profile.agents.claude_memory)?;

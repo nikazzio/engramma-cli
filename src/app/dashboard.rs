@@ -407,6 +407,8 @@ fn dashboard(
                 None,
             ),
         );
+    } else if !problems.is_empty() {
+        rows.extend(problems);
     } else {
         rows.push(tool(
             "Setup",
@@ -527,8 +529,21 @@ pub(super) fn home(
         session.section("");
         let config = Config::load()?;
         let style = Style::new(&config, false, color);
-        let archive = archive::select(explicit).ok();
-        let (catalog, problems) = archive
+        let selected = archive::select(explicit);
+        // An archive that this release cannot use is not an absent one.
+        let unusable = selected
+            .as_ref()
+            .err()
+            .filter(|_| archive::locate(explicit).is_ok())
+            .map(|error| {
+                tool(
+                    "Archive · Needs attention",
+                    Target::Problem(error.message.clone()),
+                    &error.message,
+                )
+            });
+        let archive = selected.ok();
+        let (catalog, mut problems) = archive
             .as_deref()
             .map(|dir| catalog(dir, &config))
             .transpose()?
@@ -537,6 +552,7 @@ pub(super) fn home(
             let profile = crate::profile::ComputerProfile::load(dir, &config, &style).ok()?;
             Overview::load(dir, profile.agents.claude_memory).ok()
         });
+        problems.extend(unusable);
         let broken = !problems.is_empty();
         let (mut items, jobs) = dashboard(
             &style,

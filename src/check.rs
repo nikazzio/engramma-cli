@@ -155,7 +155,13 @@ fn run_once(
     let check_computer = !select && (names.is_empty() || names == ["shared"]);
     let directory = match crate::archive::select(explicit) {
         Ok(directory) => directory,
-        Err(error) => return unavailable(error, config, style, verbose, browse, json_output),
+        // The archive is there, but this release cannot use it.
+        Err(error) if crate::archive::locate(explicit).is_ok() && !json_output => {
+            return Err(error);
+        }
+        Err(error) => {
+            return unavailable(explicit, error, config, style, verbose, browse, json_output);
+        }
     };
     let dir = directory.as_path();
     let profile = ComputerProfile::load(dir, config, style)?;
@@ -452,6 +458,7 @@ fn run_once(
 }
 
 fn unavailable(
+    explicit: Option<&str>,
     error: Error,
     config: &Config,
     style: &Style,
@@ -462,7 +469,9 @@ fn unavailable(
     let mut log = RunLog::start(config);
     log.line("Engramma · check · archive unavailable");
     if json_output {
-        let suggestion = "eng init creates a new archive; eng setup <address or directory> links an existing one";
+        let suggestion = crate::archive::locate(explicit).is_err().then_some(
+            "eng init creates a new archive; eng setup <address or directory> links an existing one",
+        );
         println!(
             "{:#}",
             json!({

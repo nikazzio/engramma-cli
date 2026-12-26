@@ -105,6 +105,9 @@ impl Header {
                             "Archive status unavailable. Open Check for details.".into()
                         }),
                     ),
+                    Err(error) if crate::archive::locate(context.directory.as_deref()).is_ok() => {
+                        ("Archive needs attention".into(), error.message)
+                    }
                     Err(_) => (
                         "No archive configured".into(),
                         "Open Setup Wizard to connect or create an archive.".into(),
