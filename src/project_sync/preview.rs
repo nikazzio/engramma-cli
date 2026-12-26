@@ -1,5 +1,6 @@
 mod brief;
 
+use super::Unreadable;
 use crate::report::plural;
 use crate::{
     Result,
@@ -211,6 +212,8 @@ pub(super) struct Preview {
     branches: Vec<Notice>,
     /// What happened to links and workspaces outside the other rows.
     archive_notes: Vec<String>,
+    archive_problems: Vec<Notice>,
+    unreadable: Vec<Unreadable>,
     context: Vec<Notice>,
     delivered: Delivered,
     totals: BTreeMap<Action, usize>,
@@ -282,6 +285,8 @@ impl Preview {
             programs: Vec::new(),
             branches: Vec::new(),
             archive_notes: Vec::new(),
+            archive_problems: Vec::new(),
+            unreadable: Vec::new(),
             context: Vec::new(),
             delivered: Delivered::default(),
             totals: BTreeMap::new(),
@@ -406,6 +411,17 @@ impl Preview {
         });
     }
 
+    pub(super) fn unreadable(&mut self, workspaces: &[Unreadable]) {
+        self.unreadable = workspaces.to_vec();
+    }
+
+    /// The recorded commits have reached the remote after the sync.
+    pub(super) fn sent(&mut self) {
+        self.delivered.failed = false;
+        self.delivered.sent = true;
+        self.archive_problems.clear();
+    }
+
     /// What the archive did in a real sync, for the rows and the summary.
     pub(super) fn outcome(&mut self, delivered: Delivered, notes: &[String]) {
         self.delivered = delivered;
@@ -506,6 +522,9 @@ impl Preview {
             for item in &audit.items {
                 attention |= append_notice(&mut lines, item, self.verbose);
             }
+            let problems = audit.items.iter();
+            let problems = problems.filter(|item| item.status == Status::Problem);
+            self.archive_problems = problems.cloned().collect();
         }
         self.delivery = Some((lines, attention));
     }

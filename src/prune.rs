@@ -327,6 +327,9 @@ fn choose<'a>(branches: &'a [Branch], style: &Style) -> Result<Vec<&'a Branch>> 
     }
 }
 
+/// Section of the findings about the branches that a sync deletes.
+pub(crate) const SECTION: &str = "finished branches";
+
 /// Deletes only what is still on the remote at this moment.
 pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
     // The findings of a workspace already carry its name.
@@ -338,6 +341,7 @@ pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
             branch.place.clone()
         }
     };
+    let start = audit.items.len();
     let mut deleted = 0;
     for choice in branches {
         if audit.stopped() {
@@ -382,6 +386,9 @@ pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
                 ),
             );
         }
+    }
+    for item in &mut audit.items[start..] {
+        item.section = Some(SECTION);
     }
     Ok(deleted)
 }

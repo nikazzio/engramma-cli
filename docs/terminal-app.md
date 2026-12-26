@@ -46,7 +46,8 @@ The app and the CLI run the same operations on the same files.
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
 | Save here only | `eng save <ws> --no-push` |
-| Save everything and send | `eng save` |
+| Save everything and send | `eng save --require-push` |
+| Save everything here only | `eng save --no-push` |
 | Send saved commits | `eng save --push-only` |
 | Refresh state | `eng receive --dry-run` |
 | Receive | `eng receive` |
@@ -133,7 +134,7 @@ The buttons act on the area of the selected file, such as one workspace or the s
 
 - **Save and send** commits the files here and pushes the archive branch. The branch can include earlier commits from other workspaces.
 - **Save here only** commits the files and stops there.
-- **Save everything and send** appears when more than one part has files to save. It makes one commit for each part and one push.
+- **Save everything and send** appears when more than one part has files to save. It makes one commit for each part and one push. Without a remote, or with new commits on both sides, it is **Save everything here only**.
 - **Send saved commits** pushes what you committed earlier.
 - **Receive** updates the whole archive on this computer without touching project code. It is available when the remote has new commits and this computer has none to send.
 - **Refresh state** updates the remote counts.

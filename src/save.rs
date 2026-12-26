@@ -1,6 +1,6 @@
 use crate::{
     Error, Result, archive,
-    archive_overview::{Change, Overview},
+    archive_overview::Overview,
     archive_push,
     config::{self, Config},
     git::Repository,
@@ -150,6 +150,9 @@ fn preview(
         && area != "shared"
     {
         crate::review::validate_workspace(&dir, "save", area)?;
+    }
+    if args.is_some() {
+        no_merge(&Repository::new(&dir), style)?;
     }
     let profile = ComputerProfile::load(&dir, config, style)?;
     let overview = Overview::load(&dir, profile.agents.claude_memory)?;
@@ -562,6 +565,7 @@ fn save(
             style.ok(style.ok_icon())
         );
     }
+    no_merge(&git, style)?;
     let areas = match (args.area, reviewed) {
         (Some(area), _) => vec![area.to_owned()],
         // Only what was read, also when another part changes in the meantime.
@@ -570,8 +574,10 @@ fn save(
     };
     let mut previous = None;
     let mut changed = 0;
+    let mut refused = Vec::new();
     for area in &areas {
-        let (files, base) = commit(
+        // A part that Git or the secret check refuses does not hold the others.
+        let Some((files, base)) = commit(
             dir,
             area,
             args.message,
@@ -580,10 +586,62 @@ fn save(
             log,
             memory,
             reviewed.and_then(|reviewed| reviewed.get(area.as_str()).copied()),
-        )?;
+        )?
+        else {
+            refused.push(area.as_str());
+            continue;
+        };
         changed += files;
         // The first commit starts from the oldest state.
         previous = previous.or(base);
+    }
+    let sent = deliver(
+        dir,
+        args,
+        style,
+        log,
+        memory,
+        courier,
+        changed,
+        previous,
+        refused.is_empty(),
+    );
+    if refused.is_empty() {
+        return sent;
+    }
+    // One message for what was refused and for what happened to the rest.
+    let refused = format!("commit of {} failed", refused.join(", "));
+    let rest = match sent {
+        Err(error) => error.message.trim().trim_start_matches("✗ ").to_owned(),
+        Ok(()) if changed == 0 => String::new(),
+        Ok(()) if args.commit_only || !git.has_upstream()? => {
+            "The other parts are saved on this computer.".into()
+        }
+        Ok(()) => "The other parts are saved and sent.".into(),
+    };
+    Err(failure(
+        style,
+        format!("{refused}. {rest}").trim().trim_end_matches('.'),
+    ))
+}
+
+/// Sends the commits of a save, and the earlier ones of the same branch.
+#[allow(clippy::too_many_arguments)]
+fn deliver(
+    dir: &Path,
+    args: &Arguments<'_>,
+    style: &Style,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    courier: bool,
+    changed: usize,
+    previous: Option<String>,
+    complete: bool,
+) -> Result<()> {
+    let app = crate::picker::in_app();
+    let git = Repository::new(dir);
+    if changed == 0 && !complete {
+        return Ok(());
     }
     if changed == 0 {
         if !app {
@@ -679,6 +737,16 @@ fn save(
     ))
 }
 
+fn no_merge(git: &Repository<'_>, style: &Style) -> Result<()> {
+    if crate::archive_sync::merging(git)? {
+        return Err(failure(
+            style,
+            "The archive has an unfinished merge. Complete it with Git before saving.",
+        ));
+    }
+    Ok(())
+}
+
 /// Parts of the archive with something to save. The files outside them are named,
 /// and stay as they are.
 fn everything(
@@ -688,17 +756,6 @@ fn everything(
     log: &mut RunLog,
 ) -> Result<Vec<String>> {
     let overview = Overview::load(dir, profile.agents.claude_memory)?;
-    if overview
-        .local
-        .values()
-        .flatten()
-        .any(|file| file.change == Change::Unmerged)
-    {
-        return Err(failure(
-            style,
-            "The archive has an unfinished merge. Complete it with Git before saving.",
-        ));
-    }
     let areas = overview
         .savable()
         .map(|(area, _)| area.to_owned())
@@ -721,7 +778,8 @@ fn left_out(overview: &Overview, style: &Style) {
     }
 }
 
-/// Commits one part. Returns its changed files and the commit it started from.
+/// Commits one part. Returns its changed files and the commit it started from, or
+/// nothing when Git refused it and has already said why.
 #[allow(clippy::too_many_arguments)]
 fn commit(
     dir: &Path,
@@ -732,7 +790,7 @@ fn commit(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     reviewed: Option<&crate::review::ArchiveChanges>,
-) -> Result<(usize, Option<String>)> {
+) -> Result<Option<(usize, Option<String>)>> {
     let app = crate::picker::in_app();
     let git = Repository::new(dir);
     let (paths, default_message) = if area == "shared" {
@@ -772,9 +830,19 @@ fn commit(
         crate::picker::phase(format!("Saving {area} on this computer"));
         let mut add = vec!["add", "-A", "--"];
         add.extend_from_slice(&paths);
-        if git.run(&add).is_err() || hooks::commit(&git, message, &paths).is_err() {
-            log.line("   Git · local archive save failed");
-            return Err(failure(style, &format!("commit of {area} failed")));
+        // Git refuses to stage a folder that is already gone from its index too.
+        let mut known = vec![
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+        ];
+        known.extend_from_slice(&paths);
+        let staged = git.read(&known)?.is_empty() || git.run(&add).is_ok();
+        if !staged || hooks::commit(&git, message, &paths).is_err() {
+            log.line(&format!("   Git · local archive save of {area} failed"));
+            return Ok(None);
         }
         if let Some(base) = &previous {
             memory.between(log, dir, Transfer::Saved, &[base, "HEAD"], "");
@@ -801,5 +869,5 @@ fn commit(
             "A file changed while saving. Review the new commit before sending it.",
         ));
     }
-    Ok((changed, previous))
+    Ok(Some((changed, previous)))
 }

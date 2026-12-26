@@ -214,7 +214,8 @@ pub(super) fn result(
             let reason = reason.trim().trim_start_matches("✗ ");
             (
                 Style::warn,
-                if committed {
+                // The complete save says by itself what is saved, sent and refused.
+                if committed && !matches!(action, Action::SaveEverything) {
                     format!(
                         "{} Saved on this computer, not sent to {host}. {reason}",
                         style.warning_icon()

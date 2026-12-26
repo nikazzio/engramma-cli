@@ -81,6 +81,8 @@ struct PlanScreen {
     report: crate::picker::findings::Report<'static, preview::Decision>,
     /// `workspace/repo` whose address the screen offers to correct.
     repair: Option<String>,
+    /// Nothing can be applied: the screen only explains why, and can repair.
+    blocked: bool,
 }
 
 #[derive(Default)]
@@ -119,11 +121,18 @@ struct SyncRun {
     programs: Vec<serde_json::Value>,
 }
 
+/// A workspace whose file cannot be read, and why.
+#[derive(Clone)]
+struct Unreadable {
+    name: String,
+    reason: String,
+}
+
 #[derive(Default)]
 struct Selected {
     jobs: Vec<Work>,
     /// Why the other workspaces of the selection cannot be read.
-    unreadable: Vec<String>,
+    unreadable: Vec<Unreadable>,
 }
 
 fn select(
@@ -158,7 +167,10 @@ fn select(
         let mut work = match Workspace::read(&notes, &name, config, paths) {
             Ok(work) => work,
             Err(error) => {
-                selected.unreadable.push(error.message);
+                selected.unreadable.push(Unreadable {
+                    name,
+                    reason: error.message,
+                });
                 continue;
             }
         };
@@ -278,6 +290,21 @@ fn approve(question: &str, screen: &PlanScreen, style: &Style) -> Result<preview
     let mut cursor = 0;
     loop {
         println!();
+        if screen.blocked {
+            let prompt = format!(
+                "{}  {} details · {} close",
+                style.title("Sync cannot start."),
+                style.command("[d]"),
+                style.command("[Enter]")
+            );
+            if crate::terminal_prompt::read(&prompt)? == "d"
+                && let Some(preview::Decision::Repair) =
+                    crate::picker::findings::open(&screen.report, &mut cursor, style)?
+            {
+                return Ok(preview::Decision::Repair);
+            }
+            return Err(Error::fail(""));
+        }
         let prompt = format!(
             "{}  {} yes · {} no · {} details",
             style.title(question),
@@ -695,7 +722,8 @@ impl Session<'_> {
             unreadable,
         } = select(archive, args, config, paths)?;
         if !args.names.is_empty() && !unreadable.is_empty() {
-            return Err(Error::fail(unreadable.join("\n")));
+            let reasons = unreadable.into_iter().map(|workspace| workspace.reason);
+            return Err(Error::fail(reasons.collect::<Vec<_>>().join("\n")));
         }
         let mut programs = self.programs(&mut jobs);
         let plan = Plan {
@@ -794,9 +822,13 @@ impl Session<'_> {
                 repos: Vec::new(),
                 memory: Vec::new(),
             };
-            for message in unreadable {
-                run.archive_findings.push(crate::log::sanitize(&message));
-                skipped.notice(None, Status::Problem, message);
+            if let Some(preview) = &mut view.preview {
+                preview.unreadable(&unreadable);
+            }
+            for workspace in unreadable {
+                run.archive_findings
+                    .push(crate::log::sanitize(&workspace.reason));
+                skipped.notice(None, Status::Problem, workspace.reason);
             }
             failures = true;
             summaries.push(skipped);

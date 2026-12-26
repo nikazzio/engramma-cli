@@ -133,6 +133,14 @@ impl SendProgress {
     }
 }
 
+/// A merge that Git still waits for, with or without files to correct.
+pub(crate) fn merging(git: &Repository<'_>) -> Result<bool> {
+    Ok(!git.read(&["ls-files", "-u"])?.is_empty()
+        || git
+            .probe(&["rev-parse", "-q", "--verify", "MERGE_HEAD"])?
+            .is_some())
+}
+
 pub(crate) fn send(
     selection: Selection<'_>,
     fetched: bool,
@@ -191,11 +199,7 @@ pub(crate) fn send(
             }
         }
     }
-    if !git.read(&["ls-files", "-u"])?.is_empty()
-        || git
-            .probe(&["rev-parse", "-q", "--verify", "MERGE_HEAD"])?
-            .is_some()
-    {
+    if merging(&git)? {
         return Err(Error::fail(
             "Pending merge in the archive: complete it before running eng sync again",
         ));

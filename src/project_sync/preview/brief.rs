@@ -259,7 +259,12 @@ impl Preview {
         let linked = self
             .workspaces
             .iter()
-            .filter(|workspace| changes(&workspace.notices) > 0)
+            .filter(|workspace| {
+                // The branches deleted by --prune have their own row.
+                workspace.notices.iter().any(|item| {
+                    item.status == changed && item.section != Some(crate::prune::SECTION)
+                })
+            })
             .map(|workspace| workspace.name.as_str())
             .collect::<Vec<_>>();
         if !linked.is_empty() {
@@ -274,13 +279,12 @@ impl Preview {
         if let Some(target) = target {
             send(target, style, &mut add);
         } else if delivered.failed {
-            let detail = "Your commits are safe here: eng save --push-only";
             add(
                 Style::error,
                 style.error_icon(),
                 "not sent",
                 "archive".into(),
-                detail.into(),
+                "the commits are safe on this computer".into(),
             );
         } else if delivered.sent {
             add(
@@ -358,6 +362,16 @@ impl Preview {
                 step: item.suggestion.clone().or_else(|| item.by_hand.clone()),
             })
             .collect::<Vec<_>>();
+        issues.extend(self.unreadable.iter().map(|workspace| Issue {
+            place: workspace.name.clone(),
+            message: workspace.reason.clone(),
+            step: None,
+        }));
+        issues.extend(self.archive_problems.iter().map(|item| Issue {
+            place: "archive".into(),
+            message: item.message.trim().to_owned(),
+            step: item.suggestion.clone(),
+        }));
         if !issues.is_empty() {
             let found = issues.iter().map(|issue| issue.place.as_str());
             let mut found = found.collect::<Vec<_>>();
@@ -372,7 +386,12 @@ impl Preview {
         }
         // Notes of the archive have no other row.
         let problems = issues.len();
-        issues.extend(self.archive_notes.iter().map(|note| Issue {
+        let notes = target.map_or(&self.archive_notes, |target| &target.notes);
+        let known = |note: &&String| {
+            let mut reasons = self.unreadable.iter();
+            !reasons.any(|workspace| crate::log::sanitize(&workspace.reason) == **note)
+        };
+        issues.extend(notes.iter().filter(known).map(|note| Issue {
             place: "archive".into(),
             message: note.trim().to_owned(),
             step: None,
@@ -421,19 +440,23 @@ impl Preview {
                 detail: String::new(),
             });
         }
-        if let Some(target) = target
-            && !target.absent.is_empty()
-        {
-            let absent = target.absent.iter().map(String::as_str).collect::<Vec<_>>();
-            rest.push(Row {
-                tone: Style::dim,
-                icon: style.absent(),
-                word: "not here",
-                count: plural(absent.len(), "workspace"),
-                detail: names(&absent),
-            });
+        if let Some(target) = target {
+            let absent = target.absent.iter().map(String::as_str);
+            // One that cannot be read has its place among the problems.
+            let absent = absent
+                .filter(|name| !self.unreadable.iter().any(|item| item.name == *name))
+                .collect::<Vec<_>>();
+            if !absent.is_empty() {
+                rest.push(Row {
+                    tone: Style::dim,
+                    icon: style.absent(),
+                    word: "not here",
+                    count: plural(absent.len(), "workspace"),
+                    detail: names(&absent),
+                });
+            }
         }
-        if !notable_changes {
+        if !notable_changes && problems == 0 {
             rows.push(Row {
                 tone: Style::ok,
                 icon: style.ok_icon(),

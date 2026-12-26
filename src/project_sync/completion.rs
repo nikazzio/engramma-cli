@@ -130,11 +130,11 @@ impl Completion<'_> {
         if self.session.args.json() {
             return self.json(log, run);
         }
-        let (screen, results) = self.present(log, memory, run);
+        let (screen, mut results) = self.present(log, memory, run);
         self.summary(log, memory, run);
         screen?;
-        if let Some(results) = results {
-            self.details(&results, log)?;
+        if let Some(results) = &mut results {
+            self.details(results, log)?;
         }
         self.result()
     }
@@ -186,7 +186,7 @@ impl Completion<'_> {
                 screen = self.view.reopen();
             }
         }
-        let Some(preview) = self.view.preview.take() else {
+        let Some(mut preview) = self.view.preview.take() else {
             return (screen, None);
         };
         let brief = args.brief && !args.dry();
@@ -196,7 +196,7 @@ impl Completion<'_> {
         } else if let Some(browser) = self.view.browser.take() {
             screen = show_results(
                 Some(browser),
-                &preview,
+                &mut preview,
                 &self.view.heading.scope,
                 (!args.dry()).then_some(&*log),
                 self.retry_stamp.as_deref(),
@@ -233,7 +233,7 @@ impl Completion<'_> {
     }
 
     /// The same screen that the app opens after a sync, for who asks for it.
-    fn details(&self, preview: &Preview, log: &RunLog) -> Result<()> {
+    fn details(&self, preview: &mut Preview, log: &RunLog) -> Result<()> {
         let Session {
             archive,
             args,
@@ -241,7 +241,7 @@ impl Completion<'_> {
             style,
             ..
         } = *self.session;
-        if !preview.results(style).notable {
+        if !preview.results(style).notable && !self.failures {
             return Ok(());
         }
         // Without a question before, nobody may be there to answer one now.
@@ -379,11 +379,12 @@ impl Completion<'_> {
                 screen = Some(Box::new(super::PlanScreen {
                     report: preview.steps(scope, &target, style),
                     repair: target.repair.map(str::to_owned),
+                    blocked: target.blocked,
                 }));
             } else {
                 preview.print(scope, &target, style, width);
             }
-            if args.phase == Phase::Plan && !target.blocked {
+            if args.phase == Phase::Plan && (!target.blocked || screen.is_some()) {
                 preview::Decision::Apply
             } else {
                 preview::Decision::Cancel
@@ -461,7 +462,7 @@ fn print_brief(brief: &preview::Brief, style: &Style, width: usize) {
 /// Keeps the results open after a retry.
 fn show_results(
     mut browser: Option<crate::picker::ScanBrowser>,
-    preview: &preview::Preview,
+    preview: &mut preview::Preview,
     scope: &str,
     log: Option<&RunLog>,
     mut retry: Option<&str>,
@@ -491,6 +492,7 @@ fn show_results(
         drop(screen);
         if result.is_ok() {
             log.clear_retry();
+            preview.sent();
             retry = None;
         }
         notice = Some(crate::log::retry_result(result, style)?);

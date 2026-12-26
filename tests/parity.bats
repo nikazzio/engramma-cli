@@ -336,3 +336,44 @@ settings_theme() {
 	run bash -c 'echo more >>"$1/docs/guide.md"; "$SYNC" save --json' _ "$NOTES"
 	[ "$("$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print(d["commits"] == [d["commit"]], d["to_send"])' <<<"$output")" = "True 0" ]
 }
+
+@test "a part that is refused does not hold the others, from the CLI and from the app" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away" "$ENGRAMMA_DIR/shared"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	"$SYNC" save >/dev/null
+	edit() {
+		echo "$1" >>"$ENGRAMMA_DIR/workspaces/away/README.md"
+		echo "$1" >>"$ENGRAMMA_DIR/shared/notes.md"
+	}
+	printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' >"$NOTES/docs/key.md"
+	edit one
+	run "$SYNC" save
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"commit of demo failed. The other parts are saved and sent"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "A  workspaces/demo/docs/key.md" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
+	edit two
+	app 'ae\033[C\n\033[D\033\033'
+	[[ "$output" == *"commit of demo failed. The other parts are saved and sent"* && "$output" != *"not sent to"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "A  workspaces/demo/docs/key.md" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
+}
+
+@test "the complete save covers a workspace removed with Git and refuses a pending merge" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	"$SYNC" save >/dev/null
+	git -C "$ENGRAMMA_DIR" rm -rq workspaces/away
+	echo more >>"$NOTES/docs/guide.md"
+	run "$SYNC" save
+	[ "$status" -eq 0 ]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	git -C "$ENGRAMMA_DIR" rev-parse HEAD >"$ENGRAMMA_DIR/.git/MERGE_HEAD"
+	echo again >>"$NOTES/docs/guide.md"
+	for option in "" -n; do
+		# shellcheck disable=SC2086 # no option at all the first time
+		run "$SYNC" save $option
+		[ "$status" -eq 1 ]
+		[[ "$output" == *"unfinished merge"* && "$output" != *fatal* ]]
+	done
+}

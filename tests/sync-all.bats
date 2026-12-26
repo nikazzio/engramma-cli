@@ -554,3 +554,75 @@ PY
 	run_in_terminal 110 '' 'timeout 12 "$SYNC" sync demo --dry-run --plain'
 	[[ "$output" == *"1. Receive the archive"* ]]
 }
+
+short_sync() {
+	run_in_terminal 110 "${2:-}" "stty rows 40; timeout 15 \"\$SYNC\" --color never sync $1"
+	output="${output//$'\r'/}"
+}
+
+@test "a short sync always says why the archive was not saved or sent" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	# A secret in a note.
+	printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' >"$NOTES/docs/key.md"
+	short_sync 'demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"archive"*"Cannot commit workspace context"*"key.md"* && "$output" != *"nothing"* ]]
+	rm "$NOTES/docs/key.md"
+	git -C "$ENGRAMMA_DIR" reset -q
+	# New commits on both sides.
+	publish 'echo theirs >>workspaces/demo/docs/other.md'
+	git -C "$ENGRAMMA_DIR" commit -q --allow-empty -m ours
+	short_sync 'demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"Both sides changed: nothing was sent"*"Align them with"* && "$output" != *"nothing    changed"* ]]
+	short_sync demo 'y\nd\n'
+	[[ "$output" == *"[d] details · [Enter] close"* ]]
+	# The remote does not answer.
+	git -C "$ENGRAMMA_DIR" reset -q --hard '@{upstream}'
+	git -C "$ENGRAMMA_DIR" commit -q --allow-empty -m waiting
+	mv "$TEST_ROOT/archive.git" "$TEST_ROOT/away.git"
+	short_sync 'demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"receive and push not confirmed"* ]]
+	mv "$TEST_ROOT/away.git" "$TEST_ROOT/archive.git"
+	# A merge that Git still waits for.
+	git -C "$ENGRAMMA_DIR" rev-parse HEAD >"$ENGRAMMA_DIR/.git/MERGE_HEAD"
+	short_sync 'demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"Pending merge in the archive"* ]]
+}
+
+@test "the short plan names an unreadable workspace and the other changes of this computer" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	mkdir -p "$ENGRAMMA_DIR/workspaces/broken"
+	echo 'location = 3' >"$ENGRAMMA_DIR/workspaces/broken/workspace.toml"
+	short_sync '--dry-run'
+	[[ "$output" == *"to fix"*"1 problem"*"broken"*"workspace.toml, line 1"* && "$output" != *"not here"*"broken"*"to fix"* && "$output" != *"to read"* ]]
+	short_sync '--yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"1 problem"*"broken"*"workspace.toml, line 1"* && "$output" != *"to read"* ]]
+	short_sync "demo --path $TEST_ROOT/elsewhere --dry-run"
+	[[ "$output" == *"to read"*"remember"*"elsewhere for this workspace"* ]]
+}
+
+@test "a sync that cannot start offers the repair of the app" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" remote set-url origin "$(remote_path beta)"
+	short_sync 'demo --repo alpha' '\n'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"different origin"*"Sync cannot start."*"[d] details · [Enter] close"* ]]
+	short_sync 'demo --repo alpha' 'd\n\033[D\033[D'
+	[[ "$output" == *"Fix address of demo/alpha"* ]]
+}
+
+@test "the branches deleted by --prune are not counted as links" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/one
+	short_sync 'demo --yes --prune'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"deleted"*"1 branch"* && "$output" != *"linked"* ]]
+}

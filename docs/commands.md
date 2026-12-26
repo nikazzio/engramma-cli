@@ -62,7 +62,7 @@ Check covers the same parts as sync: everything without a name, one workspace, o
 | `eng setup --agents claude` | Set the options directly. Shows the plan and asks. |
 | `eng setup <directory>` | Validate and attach an existing archive, then configure the workstation. |
 | `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
-| `eng save` | Commit every changed part of the archive, one commit for each workspace and one for the shared files, then push the archive branch once. Files outside them are named and left to Git. |
+| `eng save` | Commit every changed part of the archive, one commit for each workspace and one for the shared files, then push the archive branch once. A part that Git or the secret check refuses is named and does not hold the others. Files outside them are named and left to Git. |
 | `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
 | `eng save shared [message]` | Commit changes under `shared/` and `skills/` and to `engramma.toml`, then push the archive branch. |
 | `eng save --push-only` | Retry delivery of existing commits from the current archive branch to its configured Git push destination. Leaves uncommitted files and the Git index untouched. |
