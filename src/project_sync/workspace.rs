@@ -421,8 +421,11 @@ impl Session<'_> {
         drop(view.browser.take());
         let width = crate::report::width(config);
         let screen = args.screen() || crate::picker::in_app();
-        let chosen = crate::prune::ask(branches, screen, style, width)?;
-        cancel.check()?;
+        let chosen = match crate::prune::ask(branches, screen, style, width) {
+            // Ended by a signal: nobody has agreed to delete anything.
+            Err(error) if error.code > 128 => Vec::new(),
+            answer => answer?,
+        };
         let mut audit = Audit {
             scope: AuditScope::Branches,
             mode: Mode::Apply,

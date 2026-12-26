@@ -416,18 +416,19 @@ findings() {
 
 @test "finished branches of every workspace are one question after the work is sent" {
 	mkdir -p "$ENGRAMMA_DIR/workspaces/other"
-	printf '[repos]\ngamma = "%s"\n' "$(remote_path beta)" >"$ENGRAMMA_DIR/workspaces/other/workspace.toml"
+	# The folder has the same name in both workspaces.
+	printf '[repos]\nalpha = "%s"\n' "$(remote_path beta)" >"$ENGRAMMA_DIR/workspaces/other/workspace.toml"
 	"$SYNC" sync demo other --yes >/dev/null
-	local gamma="$HOME/workspace/other/gamma"
+	local second="$HOME/workspace/other/alpha"
 	git -C "$WORKSPACE/alpha" branch issue/one
-	git -C "$gamma" branch issue/two
+	git -C "$second" branch issue/two
 	echo "New note" >>"$NOTES/docs/guide.md"
 	run_in_terminal 110 'y\n' 'timeout 12 "$SYNC" sync --yes --plain'
 	[ "$status" -eq 0 ]
 	[ "$(grep -c 'Delete these 2 branches?' <<<"$output")" -eq 1 ]
-	[[ "$output" == *"commit pushed"*"FINISHED BRANCHES"*"demo/alpha"*"issue/one"*"other/gamma"*"issue/two"*"Delete these 2 branches?"* ]]
+	[[ "$output" == *"commit pushed"*"FINISHED BRANCHES"*"demo/alpha"*"issue/one"*"other/alpha"*"issue/two"*"Delete these 2 branches?"* ]]
 	refute git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
-	refute git -C "$gamma" rev-parse --verify --quiet refs/heads/issue/two
+	refute git -C "$second" rev-parse --verify --quiet refs/heads/issue/two
 }
 
 @test "a sync with JSON never asks about the finished branches" {
@@ -437,4 +438,40 @@ findings() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 branch left"* && "$output" != *"FINISHED BRANCHES"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
+}
+
+@test "Ctrl+C at the finished branches keeps them and the outcome of the sync" {
+	"$SYNC" sync --yes >/dev/null
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/one
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+	export TEST_ROOT
+	local answer
+	for answer in '\003' 'c' ; do
+		echo "Note $answer" >>"$NOTES/docs/guide.md"
+		rm -f "$TEST_ROOT/frame"
+		ANSWER="$answer" run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+			wait_for() { for ((i = 0; i < 150; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && return; sleep 0.1; done; }
+			{
+				wait_for "choose"; printf "$ANSWER"
+				[ "$ANSWER" != c ] || { wait_for "1 selected"; printf "\003"; }
+				sleep 1
+			} | timeout 20 script -qefc "stty rows 34 cols 110; \"$SYNC\" sync demo --yes --plain" "$TEST_ROOT/frame"'
+		[ "$status" -eq 1 ]
+		[[ "$output" == *"FINISHED BRANCHES"*"problem to solve"* && "$output" != *"Sync interrupted"* ]]
+		run "$SYNC" log --plain
+		[[ "$output" == *"Archive push failed"* && "$output" != *nterrupted* ]]
+		git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
+	done
+}
+
+@test "a finished branch open in another worktree is not offered" {
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" worktree add -q -b issue/open "$TEST_ROOT/open" develop
+	git -C "$WORKSPACE/alpha" branch issue/one
+	run "$SYNC" sync demo --yes --prune --json
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"demo: alpha: local branch issue/one deleted"* && "$output" != *"issue/open"* ]]
+	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/open
 }

@@ -4,7 +4,7 @@ use crate::{
     git::Repository,
     repository_sync::{finished, git_text},
     style::{Style, shell_path, shell_quote},
-    workspace_checks::{Audit, Status},
+    workspace_checks::{Audit, AuditScope, Status},
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
@@ -45,13 +45,14 @@ pub(crate) fn collect(
         &git,
         &[
             "for-each-ref",
-            "--format=%(refname:lstrip=2)",
+            // Git never deletes a branch that is open in a folder.
+            "--format=%(if)%(worktreepath)%(then)%(else)%(refname:lstrip=2)%(end)",
             "refs/heads/",
         ],
     )?
     .unwrap_or_default();
     let mut list = Vec::new();
-    for branch in names.lines() {
+    for branch in names.lines().filter(|name| !name.is_empty()) {
         if matches!(branch, "main" | "master" | "develop")
             || branch == default
             || remote_head
@@ -211,10 +212,11 @@ pub(crate) fn ask<'a>(
     } else {
         format!("these {}", count(branches.len()))
     };
-    let question = format!("Delete {these}?");
+    let question = style.title(&format!("Delete {these}?"));
+    // A narrow window has no room for the question and its answers.
+    let gap = if width < 64 { "\n   " } else { "  " };
     let prompt = format!(
-        "{}  {} yes · {} no · {} choose",
-        style.title(&question),
+        "{question}{gap}{} yes · {} no · {} choose",
         style.command("[y]"),
         style.command("[n]"),
         style.command("[c]")
@@ -272,9 +274,10 @@ fn listed(branches: &[Branch], style: &Style) -> Vec<String> {
     lines
 }
 
+/// Column of the names. One very long name does not push the others away.
 fn longest_name(branches: &[Branch]) -> usize {
     let lengths = branches.iter().map(|branch| branch.name.chars().count());
-    lengths.max().unwrap_or_default()
+    lengths.max().unwrap_or_default().min(32)
 }
 
 /// Every branch starts selected. Nothing goes away before the confirmation, and
@@ -326,6 +329,15 @@ fn choose<'a>(branches: &'a [Branch], style: &Style) -> Result<Vec<&'a Branch>> 
 
 /// Deletes only what is still on the remote at this moment.
 pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
+    // The findings of a workspace already carry its name.
+    let whole = audit.scope == AuditScope::Workspace;
+    let place = |branch: &Branch| {
+        if whole {
+            branch.repo.clone()
+        } else {
+            branch.place.clone()
+        }
+    };
     let mut deleted = 0;
     for choice in branches {
         if audit.stopped() {
@@ -339,7 +351,8 @@ pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
                 Status::Warning,
                 format!(
                     "{}: branch {} left, its commits are not on the remote",
-                    choice.place, choice.name
+                    place(choice),
+                    choice.name
                 ),
             );
         } else if audit.stopped() {
@@ -356,7 +369,7 @@ pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
             audit.notice(
                 None,
                 Status::Done,
-                format!("{}: local branch {} deleted", choice.place, choice.name),
+                format!("{}: local branch {} deleted", place(choice), choice.name),
             );
         } else {
             audit.notice(
@@ -364,7 +377,8 @@ pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
                 Status::Warning,
                 format!(
                     "{} git branch -D {} failed (checked out in another worktree?)",
-                    choice.place, choice.name
+                    place(choice),
+                    choice.name
                 ),
             );
         }
@@ -377,6 +391,7 @@ fn answer(tty: &mut io::BufReader<fs::File>, prompt: &str) -> io::Result<String>
     tty.get_mut().flush()?;
     while tty.buffer().is_empty() {
         if crate::cancellation::interrupted() {
+            writeln!(tty.get_mut())?;
             return Ok(String::new());
         }
         let mut fds = [PollFd::new(tty.get_ref(), PollFlags::IN)];

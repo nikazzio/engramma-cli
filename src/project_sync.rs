@@ -782,11 +782,14 @@ impl Session<'_> {
         if !programs.audit.items.is_empty() {
             summaries.push(programs.audit);
         }
+        // The work is done and sent. Ctrl+C at the question keeps the branches and
+        // leaves the outcome as it is.
+        cancel.check()?;
+        run.finished = true;
         if let Some(branches) = self.finished_branches(&finished, &mut view, log)? {
             run.record_changes(&branches);
             summaries.push(branches);
         }
-        cancel.check()?;
         let failed = failures
             || summaries.iter().any(|audit| {
                 audit
@@ -798,7 +801,6 @@ impl Session<'_> {
         if !args.dry() {
             run.record_outcome(log, failed, retry_stamp.as_deref());
         }
-        run.finished = true;
         Completion {
             session: self,
             view,

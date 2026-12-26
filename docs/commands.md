@@ -177,7 +177,7 @@ Without a terminal, as with an agent or a scheduled job, the command prints the 
 
 Use `--dry-run` to read the plan alone. Choose a repository with `--repo <folder>` or open the scope chooser with `--select`.
 
-During a real workspace sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. Use `eng app sync` or `eng sync --select` for an interactive report. After the run, open a workspace and repository to review checkout results and branch cleanup. Add `-v` for the checks that passed. Esc closes the report and leaves a compact summary. Use `--plain`, `--non-interactive` or the `progress = plain` setting for a static report.
+During a real workspace sync, the terminal shows the number of repositories that have reached a checkout outcome, the active operations and the longest active fetch or clone. Use `eng app sync` or `eng sync --select` for an interactive report. After the run, open a workspace and repository to review checkout results. **Finished branches** lists the branches deleted at the end. Add `-v` for the checks that passed. Esc closes the report and leaves a compact summary. Use `--plain`, `--non-interactive` or the `progress = plain` setting for a static report.
 
 Press Ctrl+C to stop starting new sync changes. A program download stops at once. Engramma reports changes that already happened, pending repository work and any unconfirmed archive push. An unconfirmed push may have reached the remote. Run `eng check` to compare with the remotes before deciding what to retry.
 
