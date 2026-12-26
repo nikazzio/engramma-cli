@@ -99,8 +99,8 @@ Beta.11, in [#89](https://github.com/nikazzio/engramma-cli/pull/89), [#90](https
 ### Beta.12 — Readable syncs, cross-workspace context and memory
 
 - [x] Ask once about the finished branches of every repository, at the end of a sync, with the same list and the same effect in the shell and in the app.
-- [ ] Start the plan and the results of a sync with a short summary: totals by action, branch switches, skipped repositories and problems. Open the details on request, with the same content in the shell and in the app. `-v`, scripts and agents keep the complete text.
-- [ ] Save every changed part of the archive with one `eng save`.
+- [x] Start the plan and the results of a sync with a short summary: totals by action, branch switches, skipped repositories and problems. Open the details on request, with the same content in the shell and in the app. `-v`, scripts and agents keep the complete text.
+- [x] Save every changed part of the archive with one `eng save`, also from the app.
 - [ ] Use TOML metadata for explicit workspace relationships and note references. Generate a short index and per-workspace summaries. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
 - [ ] Extend search to follow those relationships and preview context for existing workspaces with `eng prepare --dry-run`.
 - [ ] Introduce a read-only `eng memory audit` for stale, duplicate or unlinked memories and broken references. [#54](https://github.com/nikazzio/engramma-cli/issues/54)

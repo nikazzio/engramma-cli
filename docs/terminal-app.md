@@ -46,6 +46,7 @@ The app and the CLI run the same operations on the same files.
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
 | Save here only | `eng save <ws> --no-push` |
+| Save everything and send | `eng save` |
 | Send saved commits | `eng save --push-only` |
 | Refresh state | `eng receive --dry-run` |
 | Receive | `eng receive` |
@@ -132,6 +133,7 @@ The buttons act on the area of the selected file, such as one workspace or the s
 
 - **Save and send** commits the files here and pushes the archive branch. The branch can include earlier commits from other workspaces.
 - **Save here only** commits the files and stops there.
+- **Save everything and send** appears when more than one part has files to save. It makes one commit for each part and one push.
 - **Send saved commits** pushes what you committed earlier.
 - **Receive** updates the whole archive on this computer without touching project code. It is available when the remote has new commits and this computer has none to send.
 - **Refresh state** updates the remote counts.
@@ -152,14 +154,14 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 ## Sync
 
 1. Select the target and press `s`. The app contacts the remotes to prepare the plan.
-2. Read the numbered steps in the list: receive the archive, apply the shared files, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
+2. Read **At a glance**, the first item: the totals by kind of work, the branch switches, the skipped repositories and the problems. `eng sync` prints the same rows in the shell. The numbered steps follow: receive the archive, apply the shared files, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
 A repository that points to an unexpected address is skipped, and the others go on. **Fix address** starts the repair. Confirm with **Use registered address**. When it is the only target, the sync starts after the correction.
 
 If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. After you close the results, the app checks the same target again and shows both outcomes on the dashboard.
 
-The results list one row per repository and one for the archive delivery. The last row holds the log. After a rejected push, `p` sends the recorded commits again. When repositories have finished branches, sync asks about all of them once, after the archive is sent. Every branch of the list starts selected: Space keeps one, Enter opens the confirmation and Esc keeps them all. In the shell, `eng sync` prints the same list: `y` deletes the branches, `n` keeps them and `c` opens this selection.
+The results start from the same totals, then list one row per repository and one for the archive delivery. The last row holds the log. After a rejected push, `p` sends the recorded commits again. When repositories have finished branches, sync asks about all of them once, after the archive is sent. Every branch of the list starts selected: Space keeps one, Enter opens the confirmation and Esc keeps them all. In the shell, `eng sync` prints the same list: `y` deletes the branches, `n` keeps them and `c` opens this selection.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-app.png">

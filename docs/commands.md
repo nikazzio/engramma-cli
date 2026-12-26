@@ -62,6 +62,7 @@ Check covers the same parts as sync: everything without a name, one workspace, o
 | `eng setup --agents claude` | Set the options directly. Shows the plan and asks. |
 | `eng setup <directory>` | Validate and attach an existing archive, then configure the workstation. |
 | `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
+| `eng save` | Commit every changed part of the archive, one commit for each workspace and one for the shared files, then push the archive branch once. Files outside them are named and left to Git. |
 | `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
 | `eng save shared [message]` | Commit changes under `shared/` and `skills/` and to `engramma.toml`, then push the archive branch. |
 | `eng save --push-only` | Retry delivery of existing commits from the current archive branch to its configured Git push destination. Leaves uncommitted files and the Git index untouched. |
@@ -171,7 +172,21 @@ Run `eng check studio --browse` in an interactive terminal to scan and review di
 
 ### Follow a sync
 
-Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, apply the shared files when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it. The plan names the files that arrive, and the workspaces of the archive left out because they are not on this computer. When both sides changed the same file, it says so and gives the Git command that aligns them: the sync then saves your version here and sends nothing. Without a remote, the archive stays on this computer.
+Run `eng sync studio`. Engramma contacts the remotes and starts from the plan at a glance: one row for each kind of work, with its total and its places. Branch switches, skipped repositories and every problem with its next step are always there.
+
+```text
+ Sync plan
+   ✚ update     2 repos     studio/catalog-api · studio/storefront
+   ▲ switch     1 branch    studio/storefront to main
+   ↑ send       2 commits   to GitHub
+   ▲ skip       1 repo      studio/web
+
+ Apply sync to studio?  [y] yes · [n] no · [d] details
+```
+
+Answer `y` to apply it, or `d` to open the details: the same screen as in the terminal app, where you can also apply the sync. When it ends, the results have the same form, and `d` opens their details. With `--yes` nothing waits for an answer at the end.
+
+Add `-v`, or set `density = "detailed"`, for the complete text. `--plain`, `progress = "plain"`, a pipe and JSON always have it. It follows the order of execution: receive the archive, apply the shared files when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. The plan names the files that arrive, and the workspaces of the archive left out because they are not on this computer. When both sides changed the same file, it says so and gives the Git command that aligns them: the sync then saves your version here and sends nothing. Without a remote, the archive stays on this computer.
 
 Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` asks nothing and applies nothing by itself; with `--yes` it applies without any question. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories or the shared files, an interactive sync shows a new plan and asks again. For `eng setup`, any new archive commit triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
 
@@ -211,7 +226,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 | `engramma.status` | `archive` with `to_save` by area, `to_send`, `to_receive` and `refreshed`, and `repositories` with branch and counts, from local references |
 | `engramma.diff` | `files` with `action` (`save`, `send` or `receive`), `path` and `change`. With `--patch`, also their `lines` |
 | `engramma.receive` | `outcome` (`current`, `waiting`, `received`, `diverged`, `kept_local_edits`, `unreachable` or `no_remote`), `commits` and `files` |
-| `engramma.save`, `engramma.save-preview` | The new `commit`, or null, and the commits left `to_send`. With `--dry-run`, the `files` to commit |
+| `engramma.save`, `engramma.save-preview` | The last new `commit`, or null, every new one in `commits`, and the commits left `to_send`. With `--dry-run`, the `files` to commit |
 | `engramma.repair` | `current` and `registered` address, a separate `push` address, and `changed` |
 | `engramma.sync-tools` | `applied`, `interrupted`, `next_step` and `results` with the same rows as `engramma.check` |
 | `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local` or `refreshed`), `archive_has_upstream`, optional `workspace_path_override`, `shared` with the findings of the shared files, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. `programs` lists what mise would install, with the same rows as `engramma.check`. |
