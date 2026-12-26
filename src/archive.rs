@@ -2,7 +2,7 @@ use crate::{
     Error, Result, archive_config,
     config::{self, Config, short, variable},
     git::Repository,
-    storage,
+    manifest, storage,
     style::Style,
 };
 use serde_json::json;
@@ -32,19 +32,8 @@ pub(crate) fn valid_workspace(name: &str) -> bool {
 
 pub(crate) fn select(explicit: Option<&str>) -> Result<PathBuf> {
     let dir = locate(explicit)?;
-    current_layout(&dir)?;
+    crate::archive_format::check(&dir)?;
     Ok(dir)
-}
-
-/// Without this stop the shared settings would look absent, and everything in place.
-pub(crate) fn current_layout(dir: &Path) -> Result<()> {
-    if !dir.join("global").is_dir() || dir.join("shared").is_dir() {
-        return crate::archive_format::check(dir);
-    }
-    let path = crate::style::shell_path(dir);
-    Err(Error::fail(format!(
-        "This archive keeps the shared settings in global/, this release in shared/. If another computer has already renamed the folder, run: eng receive. Otherwise run: git -C {path} mv global shared && git -C {path} commit -m 'Rename global to shared' && eng sync"
-    )))
 }
 
 /// The archive in any layout, for the command that can bring the current one.
@@ -79,12 +68,7 @@ pub(crate) fn locate(explicit: Option<&str>) -> Result<PathBuf> {
 }
 
 /// Files that every computer shares, outside the workspaces.
-pub(crate) const SHARED_PATHS: [&str; 4] = [
-    "shared",
-    "skills",
-    "skills-ignore.txt",
-    crate::archive_format::FILE,
-];
+pub(crate) const SHARED_PATHS: [&str; 3] = ["shared", "skills", manifest::ARCHIVE];
 
 pub(crate) fn shared_path(path: &str) -> bool {
     SHARED_PATHS.iter().any(|shared| {
@@ -125,6 +109,30 @@ pub(crate) fn workspaces(dir: &Path) -> Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
+}
+
+/// Names for the shell completions, one per line.
+pub(crate) fn completion_candidates(explicit: Option<&str>, words: &[&str]) -> Result<()> {
+    let names: Vec<String> = match words {
+        ["repos", name] if valid_workspace(name) => {
+            let notes = select(explicit)?.join("workspaces").join(name);
+            let repos = manifest::Workspace::load(&notes)?.repos.into_iter();
+            repos.map(|repo| repo.folder).collect()
+        }
+        ["integrations"] => {
+            let integrations = manifest::Archive::load(&select(explicit)?)?.integrations;
+            integrations.into_iter().map(|entry| entry.name).collect()
+        }
+        _ => {
+            return Err(Error::invalid(
+                "Usage: eng --manifest-candidates repos <workspace> | integrations",
+            ));
+        }
+    };
+    for name in names {
+        println!("{name}");
+    }
+    Ok(())
 }
 
 pub(crate) fn status_short(dir: &Path) -> Result<()> {
@@ -199,8 +207,24 @@ pub(crate) fn list(
     }
     let paths = config::workspace_paths()?;
     let mut workspaces = Vec::new();
+    let mut unreadable = Vec::new();
     for name in selected {
-        let ws = config::Workspace::read(&dir.join("workspaces").join(name), name, config, &paths)?;
+        let notes = dir.join("workspaces").join(name);
+        let ws = match config::Workspace::read(&notes, name, config, &paths) {
+            Ok(workspace) => workspace,
+            // The others stay in the list.
+            Err(error) => {
+                if !json_output {
+                    println!(
+                        "\n {}  {}",
+                        style.repo(&crate::conflicts::shown_key(name)),
+                        style.warn("needs attention")
+                    );
+                }
+                unreadable.push(error.message);
+                continue;
+            }
+        };
         let present = ws.directory.is_dir();
         if json_output {
             let repos = ws
@@ -271,5 +295,9 @@ pub(crate) fn list(
             ))
         );
     }
-    Ok(())
+    if unreadable.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::fail(unreadable.join("\n")))
+    }
 }

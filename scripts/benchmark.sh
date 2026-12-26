@@ -9,12 +9,15 @@ unset CI ENGRAMMA_VERBOSE
 export LC_ALL=C
 export NO_COLOR=1
 printf '%-6s %-6s %10s %10s\n' Repos Action Seconds 'Git calls'
-manifest="$HOME/engramma-data/workspaces/studio/repos.txt"
+manifest="$HOME/engramma-data/workspaces/studio/workspace.toml"
 for count in 2 20; do
-	for ((i=1; i<=count; i++)); do
-		printf 'project-%02d %s\n' "$i" "$DEMO_PROJECT_URL"
-	done >"$manifest"
-	git -C "$HOME/engramma-data" add -- workspaces/studio/repos.txt
+	{
+		echo '[repos]'
+		for ((i=1; i<=count; i++)); do
+			printf 'project-%02d = "%s"\n' "$i" "$DEMO_PROJECT_URL"
+		done
+	} >"$manifest"
+	git -C "$HOME/engramma-data" add -- workspaces/studio/workspace.toml
 	git -C "$HOME/engramma-data" commit -qm 'Prepare benchmark'
 	touch "$DEMO/remote.git/hooks/rejected-once"
 	git -C "$HOME/engramma-data" push -q

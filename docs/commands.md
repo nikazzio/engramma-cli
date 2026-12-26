@@ -8,11 +8,11 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 
 ## Terminal home
 
-Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Right opens a workspace. Tab moves to the command bar and Enter runs a command. Each command also has a shortcut: `s` syncs, `c` checks, `a` reviews the archive and `f` refreshes its remote state. Press Esc twice to quit.
+Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Right opens a workspace. Tab moves to the command bar and Enter runs a command. Each command also has a shortcut: `s` syncs, `c` checks, `a` reviews the archive and `f` refreshes its remote state. `:` lists all commands. Press Esc twice to quit.
 
 `eng app sync` and `eng app check` open the same tree. A sync shows its effects on code and archive first. Nothing changes until you choose **Apply sync**.
 
-Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
+Use `eng app log`, `eng app settings`, `eng app context`, `eng app update`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
 
 `eng` runs a quick check with local data only. `eng check` also contacts the remotes. Direct check, sync and log commands print in the shell. Use `--plain` for static output without color. **Only `--yes` approves sync, setup and detach without a question.** Use `--dry-run` for previews. To check a workspace named `app`, use `eng check app`.
 
@@ -23,7 +23,7 @@ Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to o
 | `eng` | Quick check of the workstation and present workspaces, without contacting the remotes. |
 | `eng check` | Complete check of everything on this computer: the same, plus new commits in the archive and in every repository. |
 | `eng <ws>`, `eng check <ws>` | Quick or complete check of one workspace. |
-| `eng shared`, `eng check shared` | Check the shared settings on this computer. |
+| `eng shared`, `eng check shared` | Check the shared files on this computer. |
 | `eng check <ws> --repo <folder>` | Check one registered checkout and its context. |
 | `eng check [ws] --select` | Choose a workspace or repository before running the check. |
 | `eng check --local` | Leave the remotes alone, for example when you are offline. |
@@ -42,19 +42,19 @@ Use `eng app log`, `eng app settings`, `eng app context`, or `eng app help` to o
 | `eng status --browse` | Open project details in a terminal. Press `/` to filter projects, use arrows and Enter to inspect branches, local changes and the latest 20 commits absent from known remote branches. Home/End jump to the first/last match, Page Up/Down move a page and Esc clears the filter or closes the list. |
 | `eng status --short` | Print one line for a status line or prompt: archive files to save and commits to push, nothing when everything is sent. See [Status line](multi-computer.md#status-line). |
 
-Check covers the same parts as sync: everything without a name, one workspace, or the shared settings. For each part it lists what a sync would receive, save, send and repair, with the command that does it. It also reports uncommitted files, stashes and branches of the project repositories, which a sync leaves alone.
+Check covers the same parts as sync: everything without a name, one workspace, or the shared files. For each part it lists what a sync would receive, save, send and repair, with the command that does it. It also reports uncommitted files, stashes and branches of the project repositories, which a sync leaves alone.
 
 ## Apply changes
 
 | Command | Result |
 |---|---|
-| `eng sync` | Sync everything on this computer: the shared settings and the workspaces present. Show the plan and ask once. Then receive the archive, apply the shared settings, clone or update the repositories, link workspace context, commit the archive changes, push the archive branch and install the missing programs. |
-| `eng sync <ws...>` | The same steps for the named workspaces, without the shared settings. |
+| `eng sync` | Sync everything on this computer: the shared files and the workspaces present. Show the plan and ask once. Then receive the archive, apply the shared files, clone or update the repositories, link workspace context, commit the archive changes, push the archive branch and install the missing programs. |
+| `eng sync <ws...>` | The same steps for the named workspaces, without the shared files. |
 | `eng sync <ws> --repo <folder>` | Sync one registered project checkout and its own context. |
 | `eng sync [ws] --select` | Choose a workspace or repository. Review the selected scope before applying. Add `--dry-run` to preview it. |
 | `eng receive [-n]` | Update the archive from its remote without touching projects. With `-n`, refresh the remote state and list what would arrive. |
 | `eng repair <ws> <repo> [-n]` | Point a checkout at the address registered in the archive, after verifying that both hold the same project. Files, branches and commits stay as they are. |
-| `eng sync shared` | The same steps for the shared settings alone: linked files, agent settings, plugins, skills, commands and shared programs. |
+| `eng sync shared` | The same steps for the shared files alone: linked files, agent settings, plugins, skills, commands and shared programs. |
 | `eng sync tools` | Receive the archive and install every missing program, without touching repositories and settings. |
 | `eng session-start` | Run the configured Claude Code session action. With `off` it does nothing. In `check` mode it reports incoming commits. In `update` mode it attempts a fast-forward. |
 | `eng init [directory]` | Create an archive and its first commit, then save the selection. The default is `~/engramma-data`. |
@@ -63,7 +63,7 @@ Check covers the same parts as sync: everything without a name, one workspace, o
 | `eng setup <directory>` | Validate and attach an existing archive, then configure the workstation. |
 | `eng setup <git-url> [directory]` | Clone and attach a private archive, then configure the workstation. A valid clone stays attached if a later setup step needs attention. |
 | `eng save <ws> [message]` | Commit workspace changes and push the archive branch. Retry any pending push from previous runs. |
-| `eng save shared [message]` | Commit changes under `shared/` and `skills/` and to `skills-ignore.txt`, then push the archive branch. |
+| `eng save shared [message]` | Commit changes under `shared/` and `skills/` and to `engramma.toml`, then push the archive branch. |
 | `eng save --push-only` | Retry delivery of existing commits from the current archive branch to its configured Git push destination. Leaves uncommitted files and the Git index untouched. |
 | `eng save --push-only --run <id>` | Retry delivery for a failed run. Requires the same archive, committed state and push destination recorded by that run. |
 | `eng new <ws> [location]` | Create a workspace definition. The project directory appears on its first sync. |
@@ -85,7 +85,7 @@ eng sync studio --repo catalog-api --dry-run
 eng sync studio --repo catalog-api
 ```
 
-Use the repository’s folder from the workspace manifest. Sync can receive the shared archive, then updates the selected checkout and links its repository notes, files, skills, and memory. The local commit is limited to that repository’s archive data. A push can still carry earlier commits on the same archive branch. Use a workspace sync to apply shared workspace links and context.
+Use the repository’s folder from `workspace.toml`. Sync can receive the shared archive, then updates the selected checkout and links its repository notes, files, skills, and memory. The local commit is limited to that repository’s archive data. A push can still carry earlier commits on the same archive branch. Use a workspace sync to apply shared workspace links and context.
 
 ## Operation effects
 
@@ -98,10 +98,10 @@ Use the repository’s folder from the workspace manifest. Sync can receive the 
 | `eng`, `check --local` | None | Log | None |
 | `check` | Archive and repositories, references only | Git references and log | None |
 | Setup | Archive and installation services as needed | Workstation and merged archive settings | None |
-| Sync of the shared settings | Archive and installation services as needed | Workstation and merged archive settings | Shared settings commit and archive branch push |
+| Sync of the shared files | Archive and installation services as needed | Workstation and merged archive settings | Shared files commit and archive branch push |
 | Workspace sync | Archive and selected repositories | Project checkouts and references, workspace links and memory | Workspace commit and archive branch push |
 | Save | Archive push | Archive index and branch | Scoped commit and push, including earlier pending commits |
-| Init, new, add | None | Archive or manifest | Init creates the first commit |
+| Init, new, add | None | Archive or `workspace.toml` | Init creates the first commit |
 | Uninstall | None | Independent project copies and removal of unchanged, recorded workstation files and command links | None |
 | Detach | None | Independent copies and, on successful `all`, selection and command removal | None |
 | Session start | Archive fetch | With `update`, archive fast-forward and settings merge; with `check` or `off`, none | None |
@@ -131,7 +131,7 @@ Commands that change many things at once, `sync`, `setup` and `detach`, show a p
 | `--path <dir>` | Sync of one workspace | Set and remember its local directory. |
 | `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
 | `--require-push` | Save | Keep the local commit and return a failure if the remote push cannot be confirmed, including when no upstream branch is configured. |
-| `--prune` | Sync | Delete completed branches only when their commits are present on origin. The main branches (`main`, `master`, `develop`, the branch in `repos.txt` and the default branch of origin) are never deleted. |
+| `--prune` | Sync | Delete completed branches only when their commits are present on origin. The main branches (`main`, `master`, `develop`, the `branch` in `workspace.toml` and the default branch of origin) are never deleted. |
 | `--plain` | All | Disable colors and animation. |
 | `--color auto\|always\|never` | All | Choose colors for this run, over `color` in the settings and the `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` variables. |
 | `--local` | Check, workspace sync `--dry-run` | Use the last known state of the remotes without contacting them. |
@@ -146,7 +146,7 @@ Commands that change many things at once, `sync`, `setup` and `detach`, show a p
 
 ## Configuration
 
-Settings of this computer live in `~/.config/engramma/config`. `eng config` shows the value in use for each key. See [Configuration](configuration.md) for the keys and for what lives in the archive instead.
+Settings of this computer live in `~/.config/engramma/config.toml`. `eng config` shows the value in use for each key. See [Configuration](configuration.md) for the keys and for what lives in the archive instead.
 
 ## Reserved names
 
@@ -171,9 +171,9 @@ Run `eng check studio --browse` in an interactive terminal to scan and review di
 
 ### Follow a sync
 
-Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, apply the shared settings when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it. The plan names the files that arrive, and the workspaces of the archive left out because they are not on this computer. When both sides changed the same file, it says so and gives the Git command that aligns them: the sync then saves your version here and sends nothing. Without a remote, the archive stays on this computer.
+Run `eng sync studio`. Engramma contacts the remotes and prints the plan in the order of execution: receive the archive, apply the shared files when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. In a terminal, answer `y` to apply it. The plan names the files that arrive, and the workspaces of the archive left out because they are not on this computer. When both sides changed the same file, it says so and gives the Git command that aligns them: the sync then saves your version here and sends nothing. Without a remote, the archive stays on this computer.
 
-Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` asks nothing and applies nothing by itself; with `--yes` it applies without any question. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories or the shared settings, an interactive sync shows a new plan and asks again. For `eng setup`, any new archive commit triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
+Without a terminal, as with an agent or a scheduled job, the command prints the plan, changes nothing and exits with 1. Add `--yes` to apply it. `--non-interactive` asks nothing and applies nothing by itself; with `--yes` it applies without any question. `--json` follows the same rule: alone it returns the plan with `applied` set to `false` and exits with 1, and with `--yes` it applies and returns the result. If receiving the archive changes the selected repositories or the shared files, an interactive sync shows a new plan and asks again. For `eng setup`, any new archive commit triggers a fresh plan. Setup saves your choices only after you approve the final plan. Cancelling at this point leaves the received archive in place.
 
 Use `--dry-run` to read the plan alone. Choose a repository with `--repo <folder>` or open the scope chooser with `--select`.
 
@@ -205,7 +205,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 
 | Format | Fields |
 |---|---|
-| `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, `message`, `suggestion` (the readable remediation hint or null) and `solved_by` (`sync`, `repair`, `conflicts` or null). New commits to receive have status `planned`, and `repos` with `section`, `repo`, `status`, and `message` (null when absent) |
+| `engramma.check` | `ok` and `exit_status` as for the exit code, `problems`, `results` with `section`, `detail`, `repo`, `status`, `message`, `suggestion` (the readable remediation hint, or null, also when it comes from a private text of the archive) and `solved_by` (`sync`, `repair`, `conflicts` or null). New commits to receive have status `planned`, and `repos` with `section`, `repo`, `status`, and `message` (null when absent) |
 | `engramma.search` | `query`, `truncated` and `matches` with `workspace`, `scope`, `path`, `line` and `snippet` |
 | `engramma.list` | `workspaces` with `name`, `directory`, `present`, and `repos` with `directory`, `url`, `branch` (`null` for automatic), and `cloned` |
 | `engramma.status` | `archive` with `to_save` by area, `to_send`, `to_receive` and `refreshed`, and `repositories` with branch and counts, from local references |
@@ -214,7 +214,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 | `engramma.save`, `engramma.save-preview` | The new `commit`, or null, and the commits left `to_send`. With `--dry-run`, the `files` to commit |
 | `engramma.repair` | `current` and `registered` address, a separate `push` address, and `changed` |
 | `engramma.sync-tools` | `applied`, `interrupted`, `next_step` and `results` with the same rows as `engramma.check` |
-| `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local` or `refreshed`), `archive_has_upstream`, optional `workspace_path_override`, `shared` with the findings of the shared settings, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. `programs` lists what mise would install, with the same rows as `engramma.check`. |
+| `engramma.sync-preview` | `ok`, `exit_status`, `reference_state` (`local` or `refreshed`), `archive_has_upstream`, optional `workspace_path_override`, `shared` with the findings of the shared files, and `workspaces` with `name`, `directory`, `repos` and `findings`. Each repository contains its `name`, `directory` and `checkout_action`. `programs` lists what mise would install, with the same rows as `engramma.check`. |
 | `engramma.sync`, with `--yes` | `ok`, `exit_status`, `interrupted`, `error`, `log`, `log_id`, the `shared` findings, completed workspace reports, processed and remaining repository names, archive delivery state, and `programs` with what mise installed. |
 
 `eng sync studio --repo catalog-api --dry-run --json` previews a single checkout. `reference_state` is `refreshed` when the archive remote was contacted, otherwise `local`. The possible checkout actions are `clone`, `update_checkout`, `skip_checkout`, `blocked` and `check_remote`. Workspace findings include planned context changes and diagnostics. The preview can write a log. This format applies to workspace previews. It leaves stdout empty when a usage or preflight error prevents the preview.

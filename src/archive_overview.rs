@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(area("workspaces/studio/docs/a.md"), "studio");
         assert_eq!(area("shared/claude/CLAUDE.md"), "shared");
         assert_eq!(area("skills/review/SKILL.md"), "shared");
-        assert_eq!(area("skills-ignore.txt"), "shared");
+        assert_eq!(area("engramma.toml"), "shared");
         assert_eq!(area("README.md"), OTHER);
         assert!(in_repo(
             "workspaces/studio/repo-notes/api.md",

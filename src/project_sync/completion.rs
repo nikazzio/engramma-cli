@@ -19,7 +19,7 @@ use crate::{
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
 pub(super) const EVERYTHING: &str = "everything on this computer";
-pub(super) const SHARED: &str = "the shared settings";
+pub(super) const SHARED: &str = "the shared files";
 
 /// Names the target of the run on the screen and in the plan.
 pub(super) struct Heading {
@@ -208,7 +208,7 @@ impl Completion<'_> {
         let verbose = crate::report::verbose(config, args.verbose);
         let width = crate::report::width(config);
         for audit in &self.summaries {
-            // The coordinator has already reported the shared settings and the programs.
+            // The coordinator has already reported the shared files and the programs.
             if matches!(audit.scope, AuditScope::Computer | AuditScope::Programs) {
                 continue;
             }
@@ -413,5 +413,32 @@ fn show_results(
             retry = None;
         }
         notice = Some(crate::log::retry_result(result, style)?);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_names_the_target_that_was_chosen() {
+        let heading = |words: &[&str], phase| {
+            let mut args =
+                Arguments::parse(words).unwrap_or_else(|error| panic!("{}", error.message));
+            args.phase = phase;
+            let heading = Heading::new(&args, 1, 2);
+            (heading.target().to_owned(), heading.scope)
+        };
+        let all = heading(&[], Phase::Apply);
+        assert_eq!(all.0, EVERYTHING);
+        assert!(!all.1.contains(EVERYTHING));
+        // The question says how much it covers, also without a name.
+        let confirming = heading(&[], Phase::Confirm { updated: false });
+        assert!(confirming.1.starts_with(EVERYTHING));
+        assert_eq!(heading(&["shared"], Phase::Apply).0, SHARED);
+        assert_eq!(heading(&["demo"], Phase::Apply).0, "demo");
+        let repo = heading(&["demo", "--repo", "alpha"], Phase::Apply);
+        assert_eq!(repo.0, "demo/alpha");
+        assert!(repo.1.starts_with("demo/alpha · "));
     }
 }

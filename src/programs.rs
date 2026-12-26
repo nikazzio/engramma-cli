@@ -111,20 +111,6 @@ fn shared_link(file: &Path) -> bool {
         .any(|link| same_file(&link, file))
 }
 
-/// The shared list and those of the workspaces with a folder on this computer.
-pub(crate) fn everything(archive: &Path, config: &Config) -> Result<Vec<List>> {
-    let paths = config::workspace_paths()?;
-    let mut lists = vec![List::shared(archive)];
-    for name in archive::workspaces(archive)? {
-        let notes = archive.join("workspaces").join(&name);
-        let directory = Workspace::directory(&notes, &name, config, &paths)?;
-        if directory.is_dir() {
-            lists.push(List::workspace(archive, &name, &directory));
-        }
-    }
-    Ok(lists)
-}
-
 /// Findings of the lists and the programs that a sync would install.
 pub(crate) struct Inventory {
     pub(crate) audit: Audit,
@@ -132,6 +118,28 @@ pub(crate) struct Inventory {
 }
 
 impl Inventory {
+    /// The shared list and those of the workspaces with a folder on this computer.
+    pub(crate) fn everything(archive: &Path, config: &Config, mode: Mode) -> Result<Self> {
+        let paths = config::workspace_paths()?;
+        let mut lists = vec![List::shared(archive)];
+        let mut unreadable = Vec::new();
+        for name in archive::workspaces(archive)? {
+            let notes = archive.join("workspaces").join(&name);
+            match Workspace::directory(&notes, &name, config, &paths) {
+                Ok(directory) if directory.is_dir() => {
+                    lists.push(List::workspace(archive, &name, &directory));
+                }
+                Ok(_) => {}
+                Err(error) => unreadable.push(error.message),
+            }
+        }
+        let mut inventory = Self::new(archive, lists, mode, false);
+        for message in unreadable {
+            inventory.audit.notice(None, Status::Problem, message);
+        }
+        Ok(inventory)
+    }
+
     /// `computer` says that the findings of this computer already cover mise.
     pub(crate) fn new(archive: &Path, lists: Vec<List>, mode: Mode, computer: bool) -> Self {
         let mut inventory = Self {

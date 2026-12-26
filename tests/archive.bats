@@ -45,7 +45,7 @@ teardown() {
 @test "an archive path with spaces supports writes and command installation" {
 	run "$SYNC" new saved-project
 	[ "$status" -eq 0 ]
-	[ -f "$ARCHIVE/workspaces/saved-project/repos.txt" ]
+	[ -f "$ARCHIVE/workspaces/saved-project/workspace.toml" ]
 	[ ! -e "$ENGRAMMA_DIR/workspaces/saved-project" ]
 	run "$SYNC" setup --yes
 	[ "$status" -eq 0 ]

@@ -16,7 +16,7 @@ Set Theme "Catppuccin Mocha"
 Set TypingSpeed 38ms
 
 Hide
-Type "source scripts/demo-env.sh && eng sync studio --yes --plain >/dev/null && eng note studio 'Staging uses port 8080' >/dev/null && echo 'courier = true' >> $XDG_CONFIG_HOME/engramma/config && unset NO_COLOR CI && export TERM=xterm-256color COLORTERM=truecolor PROMPT_COMMAND= PS1='$ ' && clear"
+Type "source scripts/demo-env.sh && eng sync studio --yes --plain >/dev/null && eng note studio 'Staging uses port 8080' >/dev/null && eng config set courier true >/dev/null && unset NO_COLOR CI && export TERM=xterm-256color COLORTERM=truecolor PROMPT_COMMAND= PS1='$ ' && clear"
 Enter
 Wait+Line@60s /\$\s*$/
 Show

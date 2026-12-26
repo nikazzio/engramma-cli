@@ -2,11 +2,11 @@ use crate::{
     Result,
     config::{self, AgentProfile},
     git::Repository,
-    links,
+    links, manifest,
     project_destinations::{agent, enabled_file},
     repo_state::repo_details,
     storage,
-    workspace_checks::{Audit, Mode, Notice, Status, files, manifest, report_lock},
+    workspace_checks::{Audit, Mode, Notice, Status, files, report_lock},
     workspace_environment,
 };
 use std::{
@@ -685,13 +685,13 @@ pub(crate) fn inspect(
             }
         }
     }
-    let exclude_manifest = storage::read_optional(&notes.join("excludes.txt"))?;
-    for line in manifest(&exclude_manifest) {
-        if let Some((owner, pattern)) = line.split_once(char::is_whitespace)
-            && owner == name
-        {
-            excluded(audit, name, pattern.trim_start(), exclusions);
-        }
+    let repos = manifest::Workspace::load(notes)?.repos;
+    for pattern in repos
+        .iter()
+        .filter(|entry| entry.folder == name)
+        .flat_map(|entry| &entry.exclude)
+    {
+        excluded(audit, name, pattern, exclusions);
     }
     if audit.stopped() {
         return Ok(());

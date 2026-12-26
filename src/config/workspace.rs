@@ -1,5 +1,6 @@
 use super::{Config, root};
-use crate::{Result, storage};
+pub(crate) use crate::manifest::Repository;
+use crate::{Result, manifest, storage};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -11,16 +12,9 @@ pub(crate) struct Workspace {
     pub(crate) repos: Vec<Repository>,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Repository {
-    pub(crate) folder: String,
-    pub(crate) url: String,
-    pub(crate) branch: Option<String>,
-}
-
 impl Repository {
     pub(crate) fn checkout_present(&self, workspace: &Path) -> bool {
-        checkout_present(&workspace.join(self.folder.trim_start_matches('/')))
+        checkout_present(&workspace.join(&self.folder))
     }
 }
 pub(crate) type WorkspacePaths = BTreeMap<String, PathBuf>;
@@ -36,12 +30,6 @@ pub(crate) fn workspace_paths() -> Result<WorkspacePaths> {
         }
     }
     Ok(paths)
-}
-
-fn entries(text: &str) -> impl Iterator<Item = &str> {
-    text.lines()
-        .map(|line| line.split_once('#').map_or(line, |(value, _)| value).trim())
-        .filter(|s| !s.is_empty())
 }
 
 fn checkout_present(path: &Path) -> bool {
@@ -67,9 +55,24 @@ impl Workspace {
         config: &Config,
         paths: &WorkspacePaths,
     ) -> Result<Self> {
-        let directory = Self::directory(dir, name, config, paths)?;
-        let repos = Self::repositories(dir)?;
-        Ok(Self { directory, repos })
+        let manifest = manifest::Workspace::load(dir)?;
+        Ok(Self {
+            directory: Self::place(&manifest, name, config, paths),
+            repos: manifest.repos,
+        })
+    }
+
+    /// The path saved on this computer, or the one of the archive.
+    pub(crate) fn place(
+        manifest: &manifest::Workspace,
+        name: &str,
+        config: &Config,
+        paths: &WorkspacePaths,
+    ) -> PathBuf {
+        paths.get(name).cloned().unwrap_or_else(|| {
+            let location = manifest.location.as_deref().unwrap_or(name);
+            config.workspaces_root().join(location)
+        })
     }
 
     pub(crate) fn directory(
@@ -78,39 +81,13 @@ impl Workspace {
         config: &Config,
         paths: &WorkspacePaths,
     ) -> Result<PathBuf> {
-        Ok(if let Some(path) = paths.get(name) {
-            path.clone()
-        } else {
-            let file = dir.join("location.txt");
-            let location = if !file.is_symlink() && file.is_file() {
-                storage::read_optional(&file)?
-            } else {
-                String::new()
-            };
-            config.workspaces_root().join(
-                entries(&location)
-                    .next()
-                    .unwrap_or(name)
-                    .trim_start_matches('/'),
-            )
+        Ok(match paths.get(name) {
+            Some(path) => path.clone(),
+            None => Self::read(dir, name, config, paths)?.directory,
         })
     }
 
     pub(crate) fn repositories(dir: &Path) -> Result<Vec<Repository>> {
-        let mut repos = Vec::new();
-        let file = dir.join("repos.txt");
-        if file.is_file() {
-            for line in entries(&storage::read_optional(&file)?) {
-                let (folder, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-                let rest = rest.trim_start();
-                let (url, branch) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-                repos.push(Repository {
-                    folder: folder.to_owned(),
-                    url: url.to_owned(),
-                    branch: (!branch.is_empty()).then(|| branch.trim_start().to_owned()),
-                });
-            }
-        }
-        Ok(repos)
+        Ok(manifest::Workspace::load(dir)?.repos)
     }
 }

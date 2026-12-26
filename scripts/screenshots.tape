@@ -22,7 +22,7 @@ Sleep 2500ms
 Screenshot docs/assets/engramma-app.png
 
 # Open the workspace and move to the commands of one repository.
-Down@350ms 5
+Down@350ms 6
 Sleep 800ms
 Right
 Sleep 800ms

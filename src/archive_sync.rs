@@ -205,7 +205,7 @@ pub(crate) fn send(
     let mut refused = Vec::new();
     if selection.shared {
         let paths = crate::archive::shared_paths(archive)?;
-        let part = ("shared settings", "Update shared settings");
+        let part = ("shared files", "Update shared files");
         refused.extend(save(
             &selection, part, &paths, log, memory, cancel, progress,
         )?);

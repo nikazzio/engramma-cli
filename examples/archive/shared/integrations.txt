@@ -1,2 +1,0 @@
-# Active agent integrations: <name>  # how to install it
-# Available: boost, caveman, code-review-graph, repomix (see docs/agents.md)

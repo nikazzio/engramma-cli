@@ -22,13 +22,12 @@ pub(crate) fn acknowledge(title: &str, lines: Vec<super::Line>, style: &Style) -
         title: title.into(),
         lines,
     }];
-    show(
-        title,
-        &panes,
-        &[Button::new("Esc", "Continue", false)],
-        style,
-    )
-    .map(|_| ())
+    outcome(title, &panes, "Continue", style)
+}
+
+/// An outcome with its own panels. The button names what comes next.
+pub(crate) fn outcome(title: &str, panes: &[Pane], next: &str, style: &Style) -> Result<()> {
+    show(title, panes, &[Button::new("Esc", next, false)], style).map(|_| ())
 }
 
 fn show(title: &str, panes: &[Pane], buttons: &[Button<bool>], style: &Style) -> Result<bool> {

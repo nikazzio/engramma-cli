@@ -1,4 +1,4 @@
-use crate::{Result, config::AgentProfile, program, storage};
+use crate::{Result, config::AgentProfile, manifest, program};
 use std::{env, path::Path};
 
 const KNOWN: &[&str] = &["claude", "codex", "copilot"];
@@ -8,15 +8,9 @@ pub(crate) fn installed(program: &str) -> bool {
 }
 
 pub(crate) fn implicit_codex(dir: &Path, profile: &AgentProfile) -> Result<bool> {
-    Ok(if profile.selected.is_none() && installed("codex") {
-        let requirements = storage::read_optional(&dir.join("shared/requires.txt"))?;
-        requirements.lines().any(|line| {
-            let entry = line.split_once('#').map_or(line, |(entry, _)| entry);
-            entry.split_whitespace().next() == Some("codex")
-        })
-    } else {
-        false
-    })
+    Ok(profile.selected.is_none()
+        && installed("codex")
+        && manifest::Archive::load(dir)?.requires("codex"))
 }
 
 pub(crate) fn report(

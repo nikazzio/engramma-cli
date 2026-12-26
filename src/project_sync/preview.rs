@@ -162,7 +162,7 @@ pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
                 "repo": item.repo,
                 "status": item.status.as_str(),
                 "message": message,
-                "suggestion": item.suggestion.as_deref().map(crate::log::sanitize),
+                "suggestion": item.public_suggestion().map(crate::log::sanitize),
             }))
         })
         .collect::<Vec<_>>();
@@ -193,7 +193,7 @@ pub(super) struct Preview {
     repos: Vec<Repo>,
     workspaces: Vec<Workspace>,
     delivery: Option<(Vec<Line>, bool)>,
-    /// Findings of the shared settings, when they are part of the sync.
+    /// Findings of the shared files, when they are part of the sync.
     shared: Option<Vec<Notice>>,
     programs: Vec<Notice>,
     totals: BTreeMap<Action, usize>,
@@ -273,7 +273,7 @@ impl Preview {
         let path = config::short(&audit.directory.join(&repo.folder));
         let tone = action.tone();
         let mut lines: Vec<(TextStyle, String)> = vec![
-            (Style::file, format!("Path   {path}")),
+            (Style::file, format!("{PATH}{path}")),
             (tone, action.label().into()),
         ];
         if self.dry && clone {
@@ -308,7 +308,7 @@ impl Preview {
         self.deleted_branches += deleted_branches;
         let mut lines: Vec<(TextStyle, String)> = vec![(
             Style::file,
-            format!("Path   {}", config::short(&audit.directory)),
+            format!("{PATH}{}", config::short(&audit.directory)),
         )];
         let mut notices = audit
             .items
@@ -370,7 +370,7 @@ impl Preview {
             let text = if self.dry {
                 "Nothing to change"
             } else {
-                "Shared settings up to date"
+                "Shared files up to date"
             };
             rows.push(Finding {
                 group: group.to_owned(),
@@ -378,7 +378,7 @@ impl Preview {
                 label: text.into(),
                 attention: false,
                 panes: vec![Pane {
-                    title: "Shared settings".into(),
+                    title: "Shared files".into(),
                     lines: vec![(
                         Style::text,
                         "Files, agents, plugins and commands match.".into(),
@@ -436,7 +436,7 @@ impl Preview {
                 0 => String::new(),
                 problems => format!(" · {problems} to fix"),
             };
-            format!("shared settings: {changed} {word}{problems}")
+            format!("shared files: {changed} {word}{problems}")
         });
         match shared {
             Some(shared) if self.workspaces.is_empty() => shared,
@@ -517,7 +517,7 @@ impl Preview {
                 let known = text.is_empty()
                     || HEADINGS.contains(&text.as_str())
                     || finding.label.ends_with(text.as_str())
-                    || (text.starts_with("Path   ") && !self.verbose);
+                    || (text.starts_with(PATH) && !self.verbose);
                 if !known {
                     for line in crate::report::wrap_words(text, width.saturating_sub(7)) {
                         println!("       {}", tone(style, &line));
@@ -630,7 +630,7 @@ impl Preview {
             }
         }
         if self.shared.is_some() {
-            let place = group("Apply the shared settings to this computer".into());
+            let place = group("Apply the shared files to this computer".into());
             findings.extend(self.shared_rows(&place, style));
             let arriving = target
                 .overview
@@ -874,7 +874,7 @@ impl Preview {
                 Vec::new()
             }
         };
-        let mut findings = self.shared_rows("Shared settings", style);
+        let mut findings = self.shared_rows("Shared files", style);
         findings.extend(self.rows(&buttons, style));
         if let Some((lines, attention)) = &self.delivery {
             let delivery = Finding {
@@ -933,7 +933,8 @@ fn notice_rows<A>(
         item.message = style.message(&item.message);
         let mut lines = Vec::new();
         append_notice(&mut lines, &item, true);
-        let place = item.owner.as_deref().or(item.area).unwrap_or(place);
+        let area = item.area.map(crate::workspace_checks::Area::label);
+        let place = item.owner.as_deref().or(area).unwrap_or(place);
         let (tone, attention): (TextStyle, bool) = match item.status {
             Status::Problem => (Style::error, true),
             Status::Warning | Status::Local | Status::Skipped => (Style::warn, true),
@@ -972,7 +973,10 @@ fn notice_icon(status: Status, style: &Style) -> &'static str {
     }
 }
 
-const HEADINGS: [&str; 8] = [
+/// Starts the line with the folder of a step.
+const PATH: &str = "Path   ";
+
+const HEADINGS: [&str; 9] = [
     "Planned",
     "Changed",
     "Up to date",
@@ -981,6 +985,7 @@ const HEADINGS: [&str; 8] = [
     "Warning",
     "Next step",
     "Passed",
+    "Info",
 ];
 
 fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose: bool) -> bool {
@@ -1007,4 +1012,35 @@ fn append_notice(lines: &mut Vec<(TextStyle, String)>, notice: &Notice, verbose:
         ]);
     }
     !matches!(notice.status, Status::Current | Status::Fine | Status::Info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_plan_of_the_shell_knows_every_heading_of_a_finding() {
+        for status in [
+            Status::Planned,
+            Status::Done,
+            Status::Current,
+            Status::Problem,
+            Status::Local,
+            Status::Skipped,
+            Status::Warning,
+            Status::Fine,
+            Status::Info,
+        ] {
+            let mut notice = Notice::new(None, status, "message");
+            notice.suggestion = Some("command".into());
+            let mut lines = Vec::new();
+            append_notice(&mut lines, &notice, true);
+            let shown = lines
+                .iter()
+                .map(|(_, text)| text.as_str())
+                .filter(|text| !text.is_empty() && !HEADINGS.contains(text))
+                .collect::<Vec<_>>();
+            assert_eq!(shown, ["message", "command"]);
+        }
+    }
 }

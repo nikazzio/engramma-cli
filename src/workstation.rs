@@ -9,6 +9,7 @@ use crate::{
     global_settings,
     json_merge::{Kind, Mode as MergeMode},
     log::RunLog,
+    manifest,
     memory_report::MemoryReport,
     mise::Mise,
     profile::ComputerProfile,
@@ -209,7 +210,10 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
         if let Some(socket) = archive_push::agent_socket() {
             git.env("SSH_AUTH_SOCK", socket);
         }
-        if !git.status()?.success() {
+        let cancel = Cancellation::new()?;
+        let cloned = cancel.run(&mut git);
+        cancel.check()?;
+        if !cloned?.success() {
             return Err(Error::fail(format!(
                 "clone of {source} failed (right address? SSH key in the agent?)"
             )));
@@ -219,12 +223,13 @@ fn attach(args: &Arguments<'_>, style: &Style) -> Result<Option<PathBuf>> {
                 "{source} is not an Engramma archive: workspaces/ is missing at the root"
             )));
         }
+        if !checkout.join(manifest::ARCHIVE).exists() {
+            return Err(Error::fail(format!(
+                "{source} has an earlier archive format, without {}. Convert it on the computer that uses it, then run setup again",
+                manifest::ARCHIVE
+            )));
+        }
         crate::archive_format::check(&checkout)?;
-        archive::current_layout(&checkout).map_err(|_| {
-            Error::fail(format!(
-                "{source} keeps the shared settings in global/, this release in shared/. Rename the folder on the computer that uses it, then run setup again"
-            ))
-        })?;
         if !free(&archive) || fs::rename(&checkout, &archive).is_err() {
             return Err(Error::fail(format!(
                 "cannot create {}",
@@ -300,10 +305,11 @@ fn save_preferences(
         ));
     }
     if let Some(request) = args.integrations {
-        let entries = storage::read_optional(&archive.join("shared/integrations.txt"))?;
-        let known = entries
-            .lines()
-            .filter_map(|line| line.split('#').next()?.split_whitespace().next())
+        let known = profile
+            .manifest
+            .integrations
+            .iter()
+            .map(|integration| integration.name.as_str())
             .collect::<BTreeSet<_>>();
         let mut seen = BTreeSet::new();
         if !matches!(request, "all" | "none")
@@ -317,7 +323,7 @@ fn save_preferences(
                 .unwrap_or(request);
             return Err(Error::fail(format!(
                 "{unknown}: not in {}",
-                config::short(&archive.join("shared/integrations.txt"))
+                config::short(&archive.join(manifest::ARCHIVE))
             )));
         }
     }
@@ -566,8 +572,7 @@ fn confirm(
 
 fn programs_missing(explicit: Option<&str>, config: &Config) -> Result<bool> {
     let archive = archive::select(explicit)?;
-    let lists = crate::programs::everything(&archive, config)?;
-    let inventory = Inventory::new(&archive, lists, Mode::Dry, false);
+    let inventory = Inventory::everything(&archive, config, Mode::Dry)?;
     Ok(!inventory.missing().is_empty())
 }
 
@@ -787,7 +792,11 @@ fn execute(
             collected,
         );
     }
-    let changes = save_preferences(&archive, &profile, args, config, style)?;
+    let changes = save_preferences(&archive, &profile, args, config, style);
+    if changes.is_err() {
+        interrupted(cancel.as_ref(), command, &mut log)?;
+    }
+    let changes = changes?;
     crate::removed_links::report(&archive, !args.dry, false)?;
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
     crate::report::header(
@@ -890,7 +899,7 @@ fn execute(
             } else {
                 let message = Config::save_session(value, style)?;
                 inspection.audit.notice(None, Status::Done, message);
-                setting = Config::load()?.get("session_start");
+                setting = Config::load(None)?.get("session_start");
                 if setting != value {
                     inspection.audit.notice(
                         None,
@@ -901,7 +910,9 @@ fn execute(
             }
         }
         session::inspect(&mut inspection.audit, &archive, &setting)?;
-        inspection.audit.mark_area(start, "claude code");
+        inspection
+            .audit
+            .mark_area(start, crate::workspace_checks::Area::Claude);
     }
     if inspection.adopted && !args.dry {
         inspection.audit.notice(
@@ -1007,8 +1018,7 @@ fn tools(
         args.verbose,
     );
     let mode = if args.dry { Mode::Dry } else { Mode::Apply };
-    let lists = crate::programs::everything(archive, config)?;
-    let mut programs = Inventory::new(archive, lists, mode, false);
+    let mut programs = Inventory::everything(archive, config, mode)?;
     if stale {
         programs.audit.notice(
             None,
@@ -1082,7 +1092,7 @@ pub(crate) fn inspect(
     activity("Engramma commands and completions");
     command_links(&mut audit, archive, Some(profile))?;
     workstation_checks::commands(&mut audit, config)?;
-    let settings = config::root().join("config");
+    let settings = config::root().join("config.toml");
     if mode == Mode::Apply && !settings.exists() {
         match storage::create_if_missing(&settings, config::template().as_bytes()) {
             Ok(()) => audit.notice(
@@ -1103,15 +1113,13 @@ pub(crate) fn inspect(
             ),
         }
     }
-    audit.mark_area(commands_start, "engramma");
+    audit.mark_area(commands_start, crate::workspace_checks::Area::Program);
     activity("mise and shared program requirements");
     let tools_start = audit.items.len();
     let mise = crate::workstation_tools::mise(&mut audit);
-    let shared_dir = archive.join("shared");
-    let entries = storage::read_optional(&shared_dir.join("requires.txt"))?;
     crate::workstation_tools::report(
         &mut audit,
-        &entries,
+        &profile.manifest.requires,
         mise.as_ref(),
         profile.agents.selected.is_some(),
     )?;
@@ -1123,8 +1131,9 @@ pub(crate) fn inspect(
         );
     }
     activity("Shell configuration and shared links");
-    workstation_checks::shell(&mut audit, mise.as_ref(), &entries)?;
-    audit.mark_area(tools_start, "tools");
+    let zoxide = profile.manifest.requires("zoxide");
+    workstation_checks::shell(&mut audit, mise.as_ref(), zoxide)?;
+    audit.mark_area(tools_start, crate::workspace_checks::Area::Tools);
     global_links(&mut audit, archive, profile, interactive)?;
     let merge_mode = if mode == Mode::Apply {
         MergeMode::Run

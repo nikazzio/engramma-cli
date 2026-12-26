@@ -51,7 +51,7 @@ incoming() {
 	[[ "$output" == *"already uses the registered address"* ]]
 
 	git -C "$WORKSPACE/alpha" remote set-url origin "$TEST_ROOT/fork.git"
-	app '\033[B\033[B\033[C\033[Bco\033[C\n\n\033[D\033\033'
+	app '\033[B\033[B\033[B\033[C\033[Bco\033[C\n\n\033[D\033\033'
 	[[ "$output" == *"different origin"*"How to solve it"*"uses the registered address"* ]]
 	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$(remote_path alpha)" ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$head" ]
@@ -81,11 +81,11 @@ incoming() {
 	[ "$(git -C "$WORKSPACE/alpha" remote get-url --push origin)" = "$TEST_ROOT/fork.git" ]
 
 	git init -q "$HOME/workspace/outside"
-	printf '../outside %s\n' "$(remote_path alpha)" >>"$NOTES/repos.txt"
+	printf '"../outside" = "%s"\n' "$(remote_path alpha)" >>"$NOTES/workspace.toml"
 	run "$SYNC" repair demo ../outside
 	[ "$status" -ne 0 ]
 	[ -z "$(git -C "$HOME/workspace/outside" remote)" ]
-	printf 'alpha https://example.com/\033[31mred.git\n' >"$NOTES/repos.txt"
+	printf '[repos]\nalpha = "https://example.com/\\u001b[31mred.git"\n' >"$NOTES/workspace.toml"
 	run "$SYNC" repair demo alpha
 	[ "$status" -ne 0 ]
 	[[ "$output" != *$'\033[31m'* ]]
@@ -171,7 +171,7 @@ incoming() {
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
 
 	rm -rf "$WORKSPACE/beta"
-	app '\033[B\033[Bs\033[C\n\033[D\033\033'
+	app '\033[B\033[B\033[Bs\033[C\n\033[D\033\033'
 	[[ "$output" == *"1 repo skipped, the rest goes on"*"Sync results"* ]]
 	[ -d "$WORKSPACE/beta/.git" ]
 	[ ! -e "$WORKSPACE/alpha/CLAUDE.local.md" ]
@@ -198,7 +198,7 @@ settings_theme() {
 @test "a setting changed on both sides is chosen with the same effect from the CLI and from the app" {
 	local archived="$ENGRAMMA_DIR/shared/claude/settings.json" local_file="$ENGRAMMA_CLAUDE_HOME/settings.json"
 	mkdir -p "${archived%/*}"
-	echo 'claude/settings.json ${CLAUDE_HOME}/settings.json merge' >"$ENGRAMMA_DIR/shared/links.txt"
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json merge'
 	echo '{"theme": "dark"}' >"$archived"
 	"$SYNC" sync shared --yes >/dev/null
 
@@ -214,8 +214,70 @@ settings_theme() {
 
 	echo '{"theme": "blue"}' >"$archived"
 	echo '{"theme": "night"}' >"$local_file"
-	app '\033[B\033[B\033[Bc/theme\tvc\033[C\n\033[D\033[D\033\033'
+	app '\033[B\033[Bc/theme\tvc\033[C\n\033[D\033[D\033\033'
 	[[ "$output" == *"Choose version"*"Archive"*"This computer"*'- "blue"'*'+ "night"'*"Kept the version from this computer"*"No conflicts left"* ]]
 	[ "$(settings_theme "$archived") $(settings_theme "$local_file")" = "night night" ]
 	[ -z "$(solution "theme")" ]
+}
+
+@test "a new workspace has the same files from the CLI and from the app" {
+	local location notes="$ENGRAMMA_DIR/workspaces/studio"
+	for location in "" clients/studio; do
+		rm -rf "$notes" "$TEST_ROOT/from-cli"
+		run "$SYNC" new studio $location
+		[ "$status" -eq 0 ]
+		mv "$notes" "$TEST_ROOT/from-cli"
+		app "nstudio\n$location\n\033[C\n\033\033"
+		[[ "$output" == *"New workspace"*"[ Create workspace"*"Dashboard › studio"*"Workspace added. Next step: Add repository"* ]]
+		[[ "$output" == *"~/workspace/${location:-studio}"* ]]
+		diff -r "$TEST_ROOT/from-cli" "$notes"
+	done
+	[ ! -e "$HOME/workspace/clients" ]
+}
+
+@test "a repository is registered with the same line from the CLI and from the app" {
+	local branch url="git@github.com:example/gamma.git"
+	cp "$NOTES/workspace.toml" "$TEST_ROOT/before"
+	for branch in "" develop; do
+		cp "$TEST_ROOT/before" "$NOTES/workspace.toml"
+		run "$SYNC" add demo "$url" $branch
+		[ "$status" -eq 0 ]
+		cp "$NOTES/workspace.toml" "$TEST_ROOT/from-cli"
+		cp "$TEST_ROOT/before" "$NOTES/workspace.toml"
+		app "\033[B\033[B\033[B+$url\n$branch\n\033[C\n\033\033"
+		[[ "$output" == *"demo › Add repository"*"[ Add repository"*"Dashboard › demo › gamma"*"Repository added. Next step: Sync"* ]]
+		cmp "$TEST_ROOT/from-cli" "$NOTES/workspace.toml"
+	done
+	[ "$(tail -n 1 "$NOTES/workspace.toml")" = "gamma = { url = \"$url\", branch = \"develop\" }" ]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "update installs the same release from the CLI and from the app" {
+	fake_releases
+	cp -a "$PROGRAM" "$TEST_ROOT/installed"
+	run "$PROGRAM/bin/eng" update
+	[ "$status" -eq 0 ]
+	mv "$PROGRAM" "$TEST_ROOT/from-cli"
+	mv "$TEST_ROOT/installed" "$PROGRAM"
+	SYNC="$PROGRAM/bin/eng"
+	app '/Update\n\033[C\n\n'
+	[[ "$output" == *"Installed"*"$INSTALLED_VERSION"*"Latest"*"$PUBLISHED_VERSION"*"[ Install $PUBLISHED_VERSION"*"Downloading and verifying $PUBLISHED_VERSION"* ]]
+	[[ "$output" == *"Updated Engramma to $PUBLISHED_VERSION"*"eng app"*"fix stale list (closes #27)"*$'\e[?1049l'* ]]
+	diff -r "$TEST_ROOT/from-cli" "$PROGRAM"
+}
+
+@test "the command list of the app gives the same clone as the button and the CLI" {
+	local keys
+	for keys in s ':sync demo/alpha\n'; do
+		rm -rf "$WORKSPACE"
+		app "\033[B\033[B\033[B\033[C\033[B$keys\033[C\n\033[D\033\033"
+		[[ "$output" == *"Sync preview"*"[ Apply sync to demo/alpha"*"Sync results"* ]]
+		[ -d "$WORKSPACE/alpha/.git" ]
+		[ ! -e "$WORKSPACE/beta" ]
+		git -C "$WORKSPACE/alpha" rev-parse HEAD >>"$TEST_ROOT/heads"
+	done
+	rm -rf "$WORKSPACE"
+	run "$SYNC" sync demo --repo alpha --yes
+	git -C "$WORKSPACE/alpha" rev-parse HEAD >>"$TEST_ROOT/heads"
+	[ "$(sort -u "$TEST_ROOT/heads" | wc -l)" -eq 1 ]
 }

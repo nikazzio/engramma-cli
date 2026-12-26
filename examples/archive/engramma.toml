@@ -1,2 +1,34 @@
-# Layout of this archive. Engramma changes it when a release needs a new one.
+# What this archive contains and how each computer uses it.
 format = 1
+
+# Skills installed by other tools: check does not ask to add them to the archive.
+ignored_skills = []
+
+# Agents of a computer that has not made its own choice: claude, codex, copilot.
+[agents]
+default = []
+claude_memory = false
+
+# Files of shared/ used from their place on each computer.
+[[links]]
+file = "claude/CLAUDE.md"
+to = "${CLAUDE_HOME}/CLAUDE.md"
+
+# merge = true keeps a file on the computer and merges the changes of both sides.
+[[links]]
+file = "claude/settings.json"
+to = "${CLAUDE_HOME}/settings.json"
+merge = true
+
+[[links]]
+file = "mise/config.toml"
+to = "${XDG_CONFIG_HOME}/mise/conf.d/engramma.toml"
+
+# Programs that mise does not manage, each with how to install it.
+[requires]
+claude = "https://code.claude.com/docs/en/setup"
+codex = { install = "https://github.com/openai/codex", optional = true }
+
+# Agent integrations in use, such as: boost = { install = "how to install it" }
+# Known ones: boost, caveman, code-review-graph, repomix.
+[integrations]

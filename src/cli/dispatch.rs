@@ -27,7 +27,7 @@ impl Options<'_> {
     }
 
     fn shell(&self, id: Command, command: &str, args: &[&str]) -> Result<()> {
-        let config = config::Config::load()?;
+        let config = config::Config::load(self.directory)?;
         let style = style::Style::new(&config, self.plain, self.color);
         match id {
             Command::App => unreachable!("app runs in its own terminal session"),

@@ -1,5 +1,5 @@
 use super::Inspection;
-use crate::workspace_checks::Status;
+use crate::workspace_checks::{Area, Status};
 use crate::{config, style::Style, workspace_checks::Audit};
 
 impl Inspection {
@@ -22,60 +22,59 @@ impl Inspection {
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        let display = |area: &str, detail: &str, notices: &[crate::workspace_checks::Notice]| {
-            crate::report::block_heading(area, detail, notices, style, width, verbose, false);
-            let mut section = None;
-            for item in notices {
-                let session = area == "claude code"
-                    && item.status == Status::Info
-                    && item.message.contains("session");
-                let visible = expanded
-                    && matches!(
-                        item.status,
-                        Status::Done | Status::Planned | Status::Warning
-                    );
-                if !verbose && !session && !visible && !item.missing_upstream() {
-                    continue;
-                }
-                let group = item.section.or(if session {
-                    Some("session start")
-                } else if area == "configuration" {
-                    Some("shared files")
-                } else {
-                    None
-                });
-                if group != section {
-                    if let Some(title) = group {
-                        println!("   {}", style.dim(title));
+        let display =
+            |area: Option<Area>, detail: &str, notices: &[crate::workspace_checks::Notice]| {
+                let title = area.map_or("configuration", Area::label);
+                crate::report::block_heading(title, detail, notices, style, width, verbose, false);
+                let mut section = None;
+                for item in notices {
+                    let session = item.section == Some(crate::session::SECTION)
+                        && item.status == Status::Info;
+                    let visible = expanded
+                        && matches!(
+                            item.status,
+                            Status::Done | Status::Planned | Status::Warning
+                        );
+                    if !verbose && !session && !visible && !item.missing_upstream() {
+                        continue;
                     }
-                    section = group;
+                    let group = item.section.or(area.is_none().then_some("shared files"));
+                    if group != section {
+                        if let Some(title) = group {
+                            println!("   {}", style.dim(title));
+                        }
+                        section = group;
+                    }
+                    crate::report::status_line(
+                        "     ",
+                        &item.message,
+                        item.status,
+                        style,
+                        width,
+                        verbose,
+                    );
                 }
-                crate::report::status_line(
-                    "     ",
-                    &item.message,
-                    item.status,
-                    style,
-                    width,
-                    verbose,
-                );
-            }
-        };
+            };
         let mut archive_items = archive.items.clone();
-        archive_items.extend(by_area(Some("engramma")));
+        archive_items.extend(by_area(Some(Area::Program)));
         display(
-            "engramma",
+            Some(Area::Program),
             &config::short(&archive.directory),
             &archive_items,
         );
-        let tools = by_area(Some("tools"));
+        let tools = by_area(Some(Area::Tools));
         let configuration = by_area(None);
-        display("tools", "mise · shared/requires.txt", &tools);
-        display("configuration", "shared/ · skills/", &configuration);
+        display(
+            Some(Area::Tools),
+            "mise · [requires] in engramma.toml",
+            &tools,
+        );
+        display(None, "shared/ · skills/", &configuration);
         crate::report::section("AGENTS", style, width);
         let mut found = false;
         for (area, enabled, detail) in [
             (
-                "claude code",
+                Area::Claude,
                 self.claude,
                 if self.claude_memory {
                     "memory: on"
@@ -83,13 +82,13 @@ impl Inspection {
                     "memory: off"
                 },
             ),
-            ("codex", self.codex, "~/.codex · ~/.agents"),
-            ("copilot", self.copilot, "~/.copilot · memory on GitHub"),
+            (Area::Codex, self.codex, "~/.codex · ~/.agents"),
+            (Area::Copilot, self.copilot, "~/.copilot · memory on GitHub"),
         ] {
             let notices = by_area(Some(area));
             if enabled || !notices.is_empty() {
                 found = true;
-                display(area, detail, &notices);
+                display(Some(area), detail, &notices);
             }
         }
         if !found {

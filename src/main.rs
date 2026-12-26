@@ -31,6 +31,7 @@ mod json_merge;
 mod link_install;
 mod links;
 mod log;
+mod manifest;
 mod memory_inventory;
 mod memory_report;
 mod mise;
@@ -112,6 +113,14 @@ impl Error {
         }
     }
 
+    /// The message without the help line that the CLI adds below it.
+    fn reason(&self) -> &str {
+        self.message
+            .split_once("\nHelp: ")
+            .map_or(self.message.as_str(), |(reason, _)| reason)
+            .trim()
+    }
+
     /// Stopped by a signal, such as Ctrl+C.
     fn interrupted(&self) -> bool {
         self.code > 128
@@ -152,6 +161,7 @@ fn run() -> Result<()> {
 }
 
 fn main() -> ExitCode {
+    update::remember_program();
     match hooks::invoked_hook().unwrap_or_else(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -167,7 +177,7 @@ fn main() -> ExitCode {
                     |opts| opts.plain,
                 );
                 let color = parsed.as_ref().and_then(|opts| opts.color);
-                if let Ok(config) = config::Config::load() {
+                if let Ok(config) = config::Config::load(None) {
                     let style = style::Style::new(&config, plain, color);
                     if let Some((reason, command)) = error.message.rsplit_once("\nHelp: ") {
                         eprintln!(

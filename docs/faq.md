@@ -14,9 +14,10 @@ environment:
   API_KEY: "${API_KEY}"
 ```
 
-```text
-# workspaces/studio/excludes.txt
-api .env
+```toml
+# workspaces/studio/workspace.toml
+[repos]
+api = { url = "git@example.com:team/api.git", exclude = [".env"] }
 ```
 
 Engramma reports the names of required Docker Compose variables that are missing or empty in the repository’s `.env`.
@@ -75,5 +76,5 @@ In Zsh, `eng check` reports a completion that no active line of `~/.zshenv`, `~/
 ## Limits
 
 - Supported platforms are Linux and WSL.
-- Archive paths and the home directory may contain spaces. Workspace path overrides and manifest fields use space-free values.
+- Archive paths and the home directory may contain spaces. Workspace path overrides and the `location` of a workspace cannot.
 - Merge applies to JSON settings. An array is treated as one value.

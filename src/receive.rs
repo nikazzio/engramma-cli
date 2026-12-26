@@ -164,10 +164,15 @@ pub(crate) fn run(
         }
     };
     let archive = archive::locate(explicit)?;
-    crate::archive_format::check(&archive)?;
+    crate::archive_format::check_receivable(&archive)?;
     let outcome = receive(&archive, config, style, refresh_only, &Cancellation::new()?)?;
-    let profile = ComputerProfile::load(&archive, config, style)?;
-    let overview = Overview::load(&archive, profile.agents.claude_memory)?;
+    let claude_memory = match ComputerProfile::load(&archive, config, style) {
+        Ok(profile) => profile.agents.claude_memory,
+        // The waiting commits can make the archive readable: list them.
+        Err(_) if matches!(outcome, Outcome::Waiting(_)) => false,
+        Err(error) => return Err(error),
+    };
+    let overview = Overview::load(&archive, claude_memory)?;
     let (tone, text) = outcome.line(overview.host(), style);
     if json {
         let (name, commits) = outcome.name();

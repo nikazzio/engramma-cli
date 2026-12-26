@@ -1,4 +1,4 @@
-//! The shared settings: linked files, agent settings, plugins, skills and commands.
+//! The shared files: linked files, agent settings, plugins, skills and commands.
 use super::{Session, SyncRun, completion::View};
 use crate::{
     Result,
@@ -9,7 +9,7 @@ use crate::{
 };
 
 impl Session<'_> {
-    /// Compares the shared settings with this computer and, in a real sync, applies them.
+    /// Compares the shared files with this computer and, in a real sync, applies them.
     pub(super) fn shared(
         &self,
         profile: &ComputerProfile,
@@ -47,13 +47,15 @@ impl Session<'_> {
                     .map(crate::picker::ScanBrowser::progress);
                 crate::activity::Activity::new(config, style, quiet)
                     .with_scan(scan)
-                    .during("Shared settings", inspect)?
+                    .during("Shared files", inspect)?
             }
         };
         if !cancel.stopped() && project_destinations::agent(&profile.agents, "claude") {
             let start = inspection.audit.items.len();
             session::inspect(&mut inspection.audit, archive, &config.get("session_start"))?;
-            inspection.audit.mark_area(start, "claude code");
+            inspection
+                .audit
+                .mark_area(start, crate::workspace_checks::Area::Claude);
         }
         run.settings_adopted = inspection.adopted;
         if let Some(preview) = &mut view.preview {
@@ -61,7 +63,7 @@ impl Session<'_> {
         } else if !quiet {
             let width = crate::report::width(config);
             let verbose = crate::report::verbose(config, args.verbose);
-            crate::report::section("SHARED SETTINGS", style, width);
+            crate::report::section("SHARED FILES", style, width);
             // The sync has already reported the archive.
             let known = Audit {
                 scope: AuditScope::Archive,

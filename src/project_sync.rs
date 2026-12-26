@@ -21,7 +21,7 @@ use crate::{
     programs::{Inventory, List, Program},
     storage,
     style::Style,
-    workspace_checks::{self, Mode, Status},
+    workspace_checks::{self, Audit, AuditScope, Mode, Status},
 };
 use std::{
     collections::HashSet,
@@ -72,7 +72,7 @@ struct Work {
 #[derive(Default, PartialEq, Eq)]
 struct Plan {
     jobs: Vec<Work>,
-    /// Files of the shared settings, saved or not, when they are part of the sync.
+    /// Files of the shared files, saved or not, when they are part of the sync.
     shared: Option<Vec<u8>>,
 }
 
@@ -109,12 +109,19 @@ struct SyncRun {
     programs: Vec<serde_json::Value>,
 }
 
+#[derive(Default)]
+struct Selected {
+    jobs: Vec<Work>,
+    /// Why the other workspaces of the selection cannot be read.
+    unreadable: Vec<String>,
+}
+
 fn select(
     archive: &Path,
     args: &Arguments<'_>,
     config: &Config,
     paths: &WorkspacePaths,
-) -> Result<Vec<Work>> {
+) -> Result<Selected> {
     let available = archive::workspaces(archive)?;
     for &name in &args.names {
         if !archive::valid_workspace(name) || !available.iter().any(|candidate| candidate == name) {
@@ -129,39 +136,41 @@ fn select(
             ));
         }
     }
-    let mut jobs = Vec::new();
+    let mut selected = Selected::default();
     if args.only_shared {
-        return Ok(jobs);
+        return Ok(selected);
     }
     for name in available {
         if !args.names.is_empty() && !args.names.contains(&name.as_str()) {
             continue;
         }
-        let mut work = Workspace::read(
-            &archive.join("workspaces").join(&name),
-            &name,
-            config,
-            paths,
-        )?;
+        let notes = archive.join("workspaces").join(&name);
+        let mut work = match Workspace::read(&notes, &name, config, paths) {
+            Ok(work) => work,
+            Err(error) => {
+                selected.unreadable.push(error.message);
+                continue;
+            }
+        };
         if args.names.is_empty() && !work.directory.is_dir() {
             continue;
         }
-        if let Some(selected) = args.repo {
-            work.repos.retain(|repo| repo.folder == selected);
+        if let Some(wanted) = args.repo {
+            work.repos.retain(|repo| repo.folder == wanted);
             if work.repos.is_empty() {
                 return Err(Error::fail(format!(
-                    "{name}: repo '{selected}' missing or invalid"
+                    "{name}: repo '{wanted}' missing or invalid"
                 )));
             }
         }
-        jobs.push(Work {
+        selected.jobs.push(Work {
             name,
             directory: work.directory,
             repos: work.repos,
             programs: Vec::new(),
         });
     }
-    Ok(jobs)
+    Ok(selected)
 }
 
 pub(crate) fn run(
@@ -456,7 +465,8 @@ fn run_selected(
         );
     }
     let mut run = SyncRun::default();
-    run.record_selection(&select(&archive, &args, config, &paths)?);
+    // Receiving the archive can correct a workspace that cannot be read now.
+    run.record_selection(&select(&archive, &args, config, &paths)?.jobs);
     let cancel = crate::cancellation::Cancellation::new()?;
     let started = Instant::now();
     let mut log = RunLog::start(config);
@@ -606,7 +616,13 @@ impl Session<'_> {
         let fetched = self.receive(&activity, previous.as_deref(), log, memory, run, quiet)?;
         run.references_refreshed = fetched;
         cancel.check()?;
-        let mut jobs = select(archive, args, config, paths)?;
+        let Selected {
+            mut jobs,
+            unreadable,
+        } = select(archive, args, config, paths)?;
+        if !args.names.is_empty() && !unreadable.is_empty() {
+            return Err(Error::fail(unreadable.join("\n")));
+        }
         let mut programs = self.programs(&mut jobs);
         let plan = Plan {
             jobs,
@@ -629,12 +645,6 @@ impl Session<'_> {
         let jobs = &plan.jobs;
         run.record_selection(jobs);
         let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
-        let blocked = self.destinations(&names, &profile, &activity, log, quiet)?;
-        let (probes, unreachable) = self.remotes(jobs, &blocked, threads, &activity);
-        cancel.check()?;
-        let mode = if args.dry() { Mode::Dry } else { Mode::Apply };
-        self.archive_notes(run, log, quiet, planning, global_received, verbose)?;
-        let heading = Heading::new(args, jobs.len(), run.repositories.len());
         let log_scope = if let (Some(name), Some(repo)) = (names.first(), args.repo) {
             vec![format!("{name}/{repo}")]
         } else {
@@ -648,6 +658,12 @@ impl Session<'_> {
         };
         let log_scope = log_scope.iter().map(String::as_str).collect::<Vec<_>>();
         log.record_scope(&log_scope);
+        let blocked = self.destinations(&names, &profile, &activity, log, quiet)?;
+        let (probes, unreachable) = self.remotes(jobs, &blocked, threads, &activity);
+        cancel.check()?;
+        let mode = if args.dry() { Mode::Dry } else { Mode::Apply };
+        self.archive_notes(run, log, quiet, planning, global_received, verbose)?;
+        let heading = Heading::new(args, jobs.len(), run.repositories.len());
         let mut view = View::open(&heading, args, style, activity.enabled(), verbose)?;
         let shared = args
             .shared
@@ -691,6 +707,24 @@ impl Session<'_> {
             .flat_map(|audit| &audit.items)
             .any(|item| item.status == Status::Problem);
         summaries.splice(0..0, shared);
+        // A complete sync goes on without the workspaces that cannot be read.
+        if !unreadable.is_empty() {
+            let mut skipped = Audit {
+                scope: AuditScope::Destinations,
+                mode,
+                name: "skipped workspaces".into(),
+                directory: archive.to_owned(),
+                items: Vec::new(),
+                repos: Vec::new(),
+                memory: Vec::new(),
+            };
+            for message in unreadable {
+                run.archive_findings.push(crate::log::sanitize(&message));
+                skipped.notice(None, Status::Problem, message);
+            }
+            failures = true;
+            summaries.push(skipped);
+        }
         if !args.dry() {
             let selection = archive_sync::Selection {
                 archive,

@@ -36,11 +36,24 @@ pub(super) fn state_path(
 ) -> Result<PathBuf> {
     let archive = destination::resolve(archive)?;
     let source = destination::resolve(source)?;
-    let mut source_identity = archive.as_os_str().as_bytes().to_vec();
-    source_identity.push(0);
-    source_identity.extend_from_slice(source.as_os_str().as_bytes());
-    Ok(destination_state(computer, state)?
-        .join(format!("{}.json", storage::hash(&source_identity)?)))
+    let directory = destination_state(computer, state)?;
+    let base = |source: &Path| -> Result<PathBuf> {
+        let mut identity = archive.as_os_str().as_bytes().to_vec();
+        identity.push(0);
+        identity.extend_from_slice(source.as_os_str().as_bytes());
+        Ok(directory.join(format!("{}.json", storage::hash(&identity)?)))
+    };
+    let current = base(&source)?;
+    // The base of a file merged when the folder was called `global` is still its own.
+    if !current.exists()
+        && let Ok(relative) = source.strip_prefix(archive.join("shared"))
+    {
+        let former = base(&archive.join("global").join(relative))?;
+        if former.exists() {
+            return Ok(former);
+        }
+    }
+    Ok(current)
 }
 
 fn event(kind: Kind, detail: impl Into<String>) -> Vec<Event> {

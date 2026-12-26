@@ -18,17 +18,13 @@ macro_rules! template {
 
 const TEMPLATE: &[(&str, &[u8])] = template![
     "engramma.toml",
-    "shared/agents-defaults.txt",
     "shared/claude/CLAUDE.md",
     "shared/claude/settings.json",
-    "shared/integrations.txt",
-    "shared/links.txt",
     "shared/mise/config.toml",
-    "shared/requires.txt",
     "workspaces/demo/.claude/CLAUDE.md",
     "workspaces/demo/AGENTS.md",
     "workspaces/demo/mise.toml",
-    "workspaces/demo/repos.txt",
+    "workspaces/demo/workspace.toml",
 ];
 
 #[derive(PartialEq)]

@@ -1,4 +1,0 @@
-# <file in shared/>      <destination>                         [merge]
-claude/CLAUDE.md          ${CLAUDE_HOME}/CLAUDE.md
-claude/settings.json      ${CLAUDE_HOME}/settings.json          merge
-mise/config.toml          ${XDG_CONFIG_HOME}/mise/conf.d/engramma.toml

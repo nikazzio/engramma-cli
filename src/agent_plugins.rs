@@ -1,5 +1,5 @@
 use crate::{
-    Error, Result, config, installation,
+    Error, Result, config, installation, manifest,
     profile::ComputerProfile,
     session, storage,
     workspace_checks::{Audit, Mode, Status},
@@ -262,175 +262,160 @@ fn codex_state<'a>(wanted: impl Iterator<Item = &'a str>) -> Option<(Names, Name
 
 pub(crate) fn codex(
     audit: &mut Audit,
-    manifest_file: &Path,
+    declared: &manifest::Codex,
     home: &Path,
     interactive: bool,
 ) -> Result<()> {
-    let text = storage::read_optional(manifest_file)?;
-    let entries = text
-        .lines()
-        .filter_map(|line| {
-            let (entry, comment) = line.split_once('#').unwrap_or((line, ""));
-            let mut words = entry.split_whitespace();
-            Some((
-                words.next()?,
-                words.next()?,
-                words.collect::<Vec<_>>().join(" "),
-                comment.trim(),
-            ))
-        })
-        .collect::<Vec<_>>();
-    let marketplaces = entries
-        .iter()
-        .filter(|(kind, _, _, _)| *kind == "plugin")
-        .map(|(_, name, _, _)| name.split_once('@').map_or(*name, |(_, market)| market))
-        .collect::<Vec<_>>();
-    let state = if marketplaces.is_empty() {
-        Some((Names::new(), Names::new()))
-    } else {
-        codex_state(marketplaces.into_iter())
-    };
-    if state.is_none() {
-        audit.notice(None, Status::Warning, "Codex plugins not checked: incomplete response or timeout (15s) (nothing installed or reinstalled)");
+    codex_plugins(audit, &declared.plugins);
+    for part in &declared.skills {
+        let present = || {
+            [home.join("skills"), config::home().join(".agents/skills")]
+                .iter()
+                .any(|skills| skills.join(&part.name).is_dir())
+        };
+        let label = format!("skill {}", part.name);
+        let missing = format!("{label} missing in Codex");
+        codex_part(audit, part, label, missing, present, interactive)?;
     }
+    for part in &declared.paths {
+        let present = || {
+            let name = &part.name;
+            name.strip_prefix("~/")
+                .map_or_else(|| PathBuf::from(name), |name| config::home().join(name))
+                .exists()
+        };
+        let label = part.name.clone();
+        let missing = format!("{label} not found: cannot confirm the Codex component is installed");
+        codex_part(audit, part, label, missing, present, interactive)?;
+    }
+    Ok(())
+}
+
+fn marketplace(plugin: &str) -> &str {
+    plugin.split_once('@').map_or(plugin, |(_, market)| market)
+}
+
+fn codex_plugins(audit: &mut Audit, declared: &[(String, String)]) {
+    if declared.is_empty() {
+        return;
+    }
+    let Some((markets, plugins)) = codex_state(declared.iter().map(|(name, _)| marketplace(name)))
+    else {
+        audit.notice(None, Status::Warning, "Codex plugins not checked: incomplete response or timeout (15s) (nothing installed or reinstalled)");
+        return;
+    };
     let mut touched = BTreeSet::new();
     let mut unavailable = BTreeSet::new();
-    for (kind, name, source, hint) in entries {
-        if kind == "plugin" {
-            let Some((markets, plugins)) = &state else {
-                continue;
-            };
-            let market = name.split_once('@').map_or(name, |(_, market)| market);
-            if !markets.contains(market) && touched.insert(market) {
-                let addable = !source.is_empty() && !source.starts_with('-');
-                match audit.mode {
-                    Mode::Check => {
-                        let message = format!("marketplace {market} not registered in Codex");
-                        if addable {
-                            audit.sync_solves(None, message);
-                        } else {
-                            unavailable.insert(market);
-                            audit.notice(
-                                None,
-                                Status::Problem,
-                                format!(
-                                    "{message}: shared/codex/plugins.txt has no address for it"
-                                ),
-                            );
-                        }
-                        continue;
-                    }
-                    Mode::Dry => audit.notice(
-                        None,
-                        Status::Planned,
-                        format!("codex plugin marketplace add {source}"),
-                    ),
-                    Mode::Apply => {
-                        if !addable
-                            || !action(
-                                audit,
-                                "180",
-                                "codex",
-                                &["plugin", "marketplace", "add", &source],
-                                &format!("codex plugin marketplace add {source}"),
-                            )
-                        {
-                            continue;
-                        }
-                    }
-                }
-            }
-            if plugins.contains(name) {
-                audit.notice(None, Status::Fine, name);
-            } else {
-                match audit.mode {
-                    Mode::Check => {
-                        let message = format!("{name} not installed in Codex");
-                        if unavailable.contains(market) || name.starts_with('-') {
-                            audit.notice(None, Status::Problem, message);
-                        } else {
-                            audit.sync_solves(None, message);
-                        }
-                    }
-                    Mode::Dry => {
-                        audit.notice(None, Status::Planned, format!("codex plugin add {name}"))
-                    }
-                    Mode::Apply => {
-                        if !name.starts_with('-') {
-                            action(
-                                audit,
-                                "180",
-                                "codex",
-                                &["plugin", "add", name],
-                                &format!("codex plugin add {name}"),
-                            );
-                        }
-                    }
-                }
-            }
-        } else if matches!(kind, "skill" | "path") {
-            let present = || {
-                if kind == "skill" {
-                    home.join("skills").join(name).is_dir()
-                        || config::home().join(".agents/skills").join(name).is_dir()
-                } else {
-                    let path = name
-                        .strip_prefix("~/")
-                        .map_or_else(|| PathBuf::from(name), |name| config::home().join(name));
-                    path.exists()
-                }
-            };
-            let label = if kind == "skill" {
-                format!("skill {name}")
-            } else {
-                name.into()
-            };
-            if present() {
-                audit.notice(None, Status::Fine, label);
-                continue;
-            }
-            let (command, note) = hint
-                .split_once("##")
-                .map_or((hint, ""), |(command, note)| (command.trim(), note.trim()));
-            let missing = if kind == "skill" {
-                format!("{label} missing in Codex")
-            } else {
-                format!("{label} not found: cannot confirm the Codex component is installed")
-            };
-            if audit.mode == Mode::Apply
-                && interactive
-                && !audit.stopped()
-                && !command.is_empty()
-                && matches!(
-                    crate::terminal_prompt::read(&format!(
-                        "{label} is missing in Codex. Run: {command} ? [y/N]"
-                    ))?
-                    .as_str(),
-                    "y" | "yes"
-                )
-            {
-                let output = process_install(command)?;
-                if !output.is_empty() {
-                    audit.private(None, Status::Info, output, None);
-                }
-                if present() {
-                    audit.notice(None, Status::Done, format!("{label} installed"));
-                    if !note.is_empty() {
-                        audit.private(None, Status::Info, note.into(), None);
+    for (name, address) in declared {
+        let market = marketplace(name);
+        let shown = crate::checkout::display_url(address);
+        if !markets.contains(market) && touched.insert(market) {
+            match audit.mode {
+                Mode::Check => {
+                    let message = format!("marketplace {market} not registered in Codex");
+                    if address.is_empty() {
+                        unavailable.insert(market);
+                        audit.notice(
+                            None,
+                            Status::Problem,
+                            format!("{message}: {} has no address for it", manifest::ARCHIVE),
+                        );
+                    } else {
+                        audit.sync_solves(None, message);
                     }
                     continue;
                 }
-            }
-            audit.notice(None, Status::Problem, missing);
-            if !command.is_empty() {
-                if note.is_empty() {
-                    audit.suggest_command(command);
-                } else {
-                    audit.suggest(format!("{command} · {note}"));
+                Mode::Dry => audit.notice(
+                    None,
+                    Status::Planned,
+                    format!("codex plugin marketplace add {shown}"),
+                ),
+                Mode::Apply => {
+                    if address.is_empty()
+                        || !action(
+                            audit,
+                            "180",
+                            "codex",
+                            &["plugin", "marketplace", "add", address],
+                            &format!("codex plugin marketplace add {shown}"),
+                        )
+                    {
+                        continue;
+                    }
                 }
             }
+        }
+        if plugins.contains(name) {
+            audit.notice(None, Status::Fine, name);
+            continue;
+        }
+        match audit.mode {
+            Mode::Check => {
+                let message = format!("{name} not installed in Codex");
+                if unavailable.contains(market) {
+                    audit.notice(None, Status::Problem, message);
+                } else {
+                    audit.sync_solves(None, message);
+                }
+            }
+            Mode::Dry => audit.notice(None, Status::Planned, format!("codex plugin add {name}")),
+            Mode::Apply => {
+                action(
+                    audit,
+                    "180",
+                    "codex",
+                    &["plugin", "add", name],
+                    &format!("codex plugin add {name}"),
+                );
+            }
+        }
+    }
+}
+
+fn codex_part(
+    audit: &mut Audit,
+    part: &manifest::CodexPart,
+    label: String,
+    missing: String,
+    present: impl Fn() -> bool,
+    interactive: bool,
+) -> Result<()> {
+    if present() {
+        audit.notice(None, Status::Fine, label);
+        return Ok(());
+    }
+    let (command, note) = (&part.install, &part.note);
+    if audit.mode == Mode::Apply
+        && interactive
+        && !audit.stopped()
+        && !command.is_empty()
+        && matches!(
+            crate::terminal_prompt::read(&format!(
+                "{label} is missing in Codex. Run: {command} ? [y/N]"
+            ))?
+            .as_str(),
+            "y" | "yes"
+        )
+    {
+        let output = process_install(command)?;
+        if !output.is_empty() {
+            audit.private(None, Status::Info, output, None);
+        }
+        if present() {
+            audit.notice(None, Status::Done, format!("{label} installed"));
+            if !note.is_empty() {
+                audit.private(None, Status::Info, note.clone(), None);
+            }
+            return Ok(());
+        }
+    }
+    // The texts of the archive are private: JSON and logs leave them out.
+    audit.private_problem(missing.clone(), missing);
+    if !command.is_empty() {
+        if note.is_empty() {
+            audit.suggest_command(command);
         } else {
-            audit.notice(None, Status::Problem, format!("shared/codex/plugins.txt: invalid line \"{kind} {name}\" (types: plugin, skill, path)"));
+            audit.suggest(format!("{command} · {note}"));
         }
     }
     Ok(())

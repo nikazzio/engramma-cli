@@ -50,12 +50,20 @@ curl https://mise.run | sh
 
 ## Programs outside mise
 
-Declare commands such as Git, SSH or Docker in `requires.txt`. Engramma reports the missing ones and never installs them. The keyword `optional` marks an optional command.
+Declare commands such as Git, SSH or Docker under `[requires]`, in `engramma.toml` for every computer or in a `workspace.toml`. Engramma reports the missing ones and never installs them. `optional = true` marks an optional command.
 
-```text
-# shared/requires.txt
-docker               # sudo apt install docker.io
-netlify optional  # npm install -g netlify-cli
+```toml
+# engramma.toml
+[requires]
+docker = "sudo apt install docker.io"
+netlify = { install = "npm install -g netlify-cli", optional = true }
 ```
 
-In `shared/requires.txt` the comment is the command that installs the program. Check prints it to copy, and in the app `y` shows it alone, ready to copy. It stays out of JSON output and logs. In a workspace the comment describes why the program is needed. Engramma can also report multiple installations.
+```toml
+# workspaces/studio/workspace.toml
+[requires]
+php = "legacy site"
+node = { note = "build", optional = true }
+```
+
+In `engramma.toml` the text is the command that installs the program, or `""` when it is unknown. Check prints it to copy, and in the app `y` shows it alone, ready to copy. It stays out of JSON output and logs. In a workspace the text describes why the program is needed. Engramma can also report multiple installations.

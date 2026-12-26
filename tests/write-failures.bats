@@ -91,7 +91,7 @@ EOF
 }
 
 @test "config and notes retain permissions and preserve the original on publication failure" {
-	local config="$XDG_CONFIG_HOME/engramma/config" notes="$NOTES/docs/notes.md"
+	local config="$XDG_CONFIG_HOME/engramma/config.toml" notes="$NOTES/docs/notes.md"
 	mkdir -p "${config%/*}"
 	echo 'threads = 3' >"$config"
 	echo 'first' >"$notes"
@@ -161,12 +161,12 @@ PYTHON
 }
 
 @test "failed addition preserves a repo list without a trailing newline" {
-	printf 'seed git@example.com:team/seed.git' >"$NOTES/repos.txt"
-	cp "$NOTES/repos.txt" "$TEST_ROOT/before"
-	fail_publish "$NOTES/repos.txt"
+	printf '[repos]\nseed = "git@example.com:team/seed.git"' >"$NOTES/workspace.toml"
+	cp "$NOTES/workspace.toml" "$TEST_ROOT/before"
+	fail_publish "$NOTES/workspace.toml"
 	run "$SYNC" add demo git@example.com:team/extra.git
 	[ "$status" -eq 1 ]
-	cmp "$NOTES/repos.txt" "$TEST_ROOT/before"
+	cmp "$NOTES/workspace.toml" "$TEST_ROOT/before"
 }
 
 @test "new and add reject destinations that escape their workspace" {
@@ -184,7 +184,7 @@ PYTHON
 	ln -s "$TEST_ROOT/elsewhere" "$ENGRAMMA_DIR/workspaces/outside"
 	run "$SYNC" add outside git@example.com:team/extra.git
 	[ "$status" -eq 1 ]
-	[ ! -e "$TEST_ROOT/elsewhere/repos.txt" ]
+	[ ! -e "$TEST_ROOT/elsewhere/workspace.toml" ]
 	for url in git@example.com:team/.. git@example.com:team/ git@example.com:team/.; do
 		run "$SYNC" add demo "$url"
 		[ "$status" -eq 2 ]
@@ -200,8 +200,8 @@ PYTHON
 	wait "$second"
 	run "$SYNC" add demo git@example.com:team/one.git
 	[ "$status" -eq 1 ]
-	[ "$(grep -c '^one ' "$NOTES/repos.txt")" -eq 1 ]
-	[ "$(grep -c '^two ' "$NOTES/repos.txt")" -eq 1 ]
+	[ "$(grep -c '^one = ' "$NOTES/workspace.toml")" -eq 1 ]
+	[ "$(grep -c '^two = ' "$NOTES/workspace.toml")" -eq 1 ]
 }
 
 @test "failed workspace path update keeps the saved paths intact" {
@@ -309,7 +309,7 @@ PYTHON
 
 @test "settings replacement never moves the live configuration out of the way" {
 	"$SYNC" config set threads 4
-	export SETTINGS="$XDG_CONFIG_HOME/engramma/config"
+	export SETTINGS="$XDG_CONFIG_HOME/engramma/config.toml"
 	mkdir -p "$TEST_ROOT/bin"
 	cat >"$TEST_ROOT/bin/mv" <<'MV'
 #!/usr/bin/env bash

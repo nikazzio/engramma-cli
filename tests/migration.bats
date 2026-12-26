@@ -28,8 +28,8 @@ teardown() {
 	mkdir -p "$ENGRAMMA_DIR/backup"
 	echo preserved >"$ENGRAMMA_DIR/backup/ignored.md"
 	echo prototype >"$old/prototype.md"
-	printf 'boost # legacy example\n' >"$config/integrations.txt"
-	printf 'claude/settings.json ${CLAUDE_HOME}/settings.json merge\n' >"$config/links.txt"
+	archive_links 'claude/settings.json ${CLAUDE_HOME}/settings.json merge'
+	archive_table integrations 'boost = { install = "example" }'
 	printf '{"theme":"dark","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"%s session-start"}]}]}}\n' "$hook_path" >"$config/claude/settings.json"
 	cp "$config/claude/settings.json" "$settings"
 	sed -i 's/"dark"/"light"/' "$settings"
@@ -160,7 +160,7 @@ STOP
 	[ "$(stat -c %i "$WORKSPACE/alpha/.git")" = "$before_project_git" ]
 	[ "$(readlink "$old_memory")" = "$NOTES/memory/alpha" ]
 	grep -q light "$settings"
-	grep -q boost "$config/integrations.txt"
+	grep -q boost "$ENGRAMMA_DIR/engramma.toml"
 	run "$hook_path" session-start
 	[ "$status" -eq 0 ]
 

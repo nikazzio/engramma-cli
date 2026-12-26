@@ -8,10 +8,10 @@ setup() {
 	mkdir -p "$SHARED/claude" "$ENGRAMMA_DIR/skills/demo-workflow" "$HOME/.local/bin"
 	printf '# Test rules\n' >"$SHARED/claude/CLAUDE.md"
 	printf '{}\n' >"$SHARED/claude/settings.json"
-	printf 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md\nclaude/settings.json ${CLAUDE_HOME}/settings.json merge\n' >"$SHARED/links.txt"
+	archive_links 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' 'claude/settings.json ${CLAUDE_HOME}/settings.json merge'
 	printf '# Fake skill\n' >"$ENGRAMMA_DIR/skills/demo-workflow/SKILL.md"
 	printf '# Workspace rules\n' >"$NOTES/AGENTS.md"
-	printf 'claude\n' >"$SHARED/requires.txt"
+	archive_table requires 'claude = ""'
 	printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/claude"
 	cp "$HOME/.local/bin/claude" "$HOME/.local/bin/copilot"
 	cp "$HOME/.local/bin/claude" "$HOME/.local/bin/codex"
@@ -78,9 +78,9 @@ teardown() {
 @test "selection is independent for separate archives on the same computer" {
 	"$SYNC" setup --yes --agents copilot
 	local other="$TEST_ROOT/other"
-	mkdir -p "$other/workspaces" "$other/shared"
+	mkdir -p "$other/workspaces"
 	git -C "$other" init -q
-	printf 'none off\n' >"$other/shared/agents-defaults.txt"
+	printf 'format = 1\n[agents]\ndefault = []\n' >"$other/engramma.toml"
 	run "$SYNC" --data-dir "$other" agents
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"copilot  disabled"* ]]
@@ -218,13 +218,13 @@ teardown() {
 
 @test "default_agents replaces the agents of the archive defaults until this computer chooses" {
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
-	printf 'claude,codex off\n' >"$SHARED/agents-defaults.txt"
-	echo "default_agents = copilot" >"$XDG_CONFIG_HOME/engramma/config"
+	archive_table agents 'default = ["claude", "codex"]' 'claude_memory = false'
+	echo 'default_agents = "copilot"' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run "$SYNC" agents
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"copilot  active"* && "$output" == *"claude   disabled"* ]]
 
-	echo "default_agents = claude" >"$XDG_CONFIG_HOME/engramma/config"
+	echo 'default_agents = "claude"' >"$XDG_CONFIG_HOME/engramma/config.toml"
 	run "$SYNC" agents
 	[[ "$output" == *"claude   active"* && "$output" == *"sync disabled"* ]]
 

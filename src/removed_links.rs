@@ -1,5 +1,5 @@
 use crate::workspace_checks::Status;
-use crate::{Result, config, git::Repository, global_settings::Homes};
+use crate::{Result, config, git::Repository, global_settings::Homes, manifest};
 use std::{
     collections::BTreeSet,
     fs,
@@ -19,39 +19,53 @@ struct Removed {
 /// Folders that have held the shared files. Links and commits remember both names.
 const FOLDERS: [&str; 2] = ["shared", "global"];
 
-/// Every source and destination that links.txt has ever listed in a commit.
+/// Files that listed the links before `engramma.toml`, one `source destination` per
+/// line. A link can be older than the conversion of the archive.
+const FORMER_LISTS: [&str; 2] = ["shared/links.txt", "global/links.txt"];
+
+/// Every source and destination that the archive has ever listed in a commit.
 fn history(git: &Repository<'_>) -> Result<BTreeSet<(String, String)>> {
-    let Some(history) = git.probe(&[
-        "log",
-        "--format=",
-        "-p",
-        "--",
-        "shared/links.txt",
-        "global/links.txt",
-    ])?
-    else {
-        return Ok(BTreeSet::new());
+    let patches = |options: &[&str], files: &[&str]| -> Result<String> {
+        let base = ["log", "--format=", "-p", "--no-color", "--no-ext-diff"];
+        let patches = git.probe(&[&base, options, &["--"], files].concat())?;
+        Ok(String::from_utf8_lossy(&patches.unwrap_or_default()).into_owned())
     };
-    let history = String::from_utf8_lossy(&history);
-    let mut entries = BTreeSet::new();
-    for line in history.lines() {
-        let Some(change) = line.strip_prefix(['+', '-']) else {
-            continue;
-        };
-        if change.starts_with(['+', '-']) || change.trim().is_empty() {
-            continue;
-        }
-        entries.extend(entry(change));
+    let mut entries = patches(&[], &FORMER_LISTS)?
+        .lines()
+        .filter_map(|line| line.strip_prefix(['+', '-']))
+        .filter(|line| !line.starts_with(['+', '-']))
+        .filter_map(former_entry)
+        .collect::<BTreeSet<_>>();
+    // With the whole file as context each patch holds both of its versions.
+    let patches = patches(&["--unified=1000000"], &[manifest::ARCHIVE])?;
+    for version in versions(&patches) {
+        entries.extend(manifest::listed_links(&version));
     }
     Ok(entries)
 }
 
-fn entry(line: &str) -> Option<(String, String)> {
+/// The text before and after each patch that has the whole file as context.
+fn versions(patches: &str) -> impl Iterator<Item = String> {
+    patches.split("\n@@ ").skip(1).flat_map(|patch| {
+        ['-', '+'].map(|side| {
+            patch
+                .lines()
+                // The rest of the line with the position.
+                .skip(1)
+                .take_while(|line| !line.starts_with("diff --git "))
+                .filter_map(|line| line.strip_prefix([side, ' ']))
+                .flat_map(|line| [line, "\n"])
+                .collect()
+        })
+    })
+}
+
+fn former_entry(line: &str) -> Option<(String, String)> {
     let mut fields = line.split('#').next()?.split_whitespace();
     Some((fields.next()?.into(), fields.next()?.into()))
 }
 
-/// A link left where links.txt placed it before its destination changed.
+/// A link left where the archive placed it before its destination changed.
 pub(crate) struct Moved {
     pub(crate) source: String,
     pub(crate) link: PathBuf,
@@ -62,10 +76,10 @@ pub(crate) struct Moved {
 
 pub(crate) fn moved(dir: &Path) -> Result<Vec<Moved>> {
     let homes = Homes::load();
-    let listed = crate::storage::read_optional(&dir.join("shared/links.txt"))?
-        .lines()
-        .filter_map(entry)
-        .filter_map(|(source, target)| Some((source, homes.expand(&target)?)))
+    let listed = manifest::Archive::load(dir)?
+        .links
+        .into_iter()
+        .filter_map(|link| Some((link.file, homes.expand(&link.to)?)))
         .collect::<Vec<_>>();
     let mut moved = Vec::new();
     for (source, target) in history(&Repository::new(dir))? {
@@ -273,4 +287,43 @@ fn restore(git: &Repository<'_>, relative: &str, link: &Path, expected: &Path) -
     }
     staging.persist(link).map_err(|error| error.error)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_patch_with_the_whole_file_gives_both_versions() {
+        let patches = "diff --git a/engramma.toml b/engramma.toml
+index 1..2 100644
+--- a/engramma.toml
++++ b/engramma.toml
+@@ -1,4 +1,4 @@ format = 1
+ [[links]]
+ file = \"tool\"
+-to = \"old\"
++to = \"new\"
+\\ No newline at end of file
+
+diff --git a/engramma.toml b/engramma.toml
+new file mode 100644
+--- /dev/null
++++ b/engramma.toml
+@@ -0,0 +1 @@
++format = 1
+";
+        let versions = versions(patches).collect::<Vec<_>>();
+        assert_eq!(
+            versions,
+            [
+                "[[links]]\nfile = \"tool\"\nto = \"old\"\n",
+                "[[links]]\nfile = \"tool\"\nto = \"new\"\n",
+                "",
+                "format = 1\n",
+            ]
+        );
+        let links = manifest::listed_links(&versions[0]);
+        assert_eq!(links, [("tool".to_owned(), "old".to_owned())]);
+    }
 }

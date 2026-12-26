@@ -55,6 +55,6 @@ echo sample >"$seed/README.md"
 "${isolated[@]}" git -C "$seed" add README.md
 "${isolated[@]}" git -C "$seed" commit -qm "test: seed compatibility workspace"
 mkdir -p "$staging/archive/workspaces/demo"
-printf 'sample %s main\n' "$seed" >"$staging/archive/workspaces/demo/repos.txt"
+printf '[repos]\nsample = { url = "%s", branch = "main" }\n' "$seed" >"$staging/archive/workspaces/demo/workspace.toml"
 "${isolated[@]}" "$binary" sync demo --yes --non-interactive --plain
 cmp "$seed/README.md" "$staging/home/workspace/demo/sample/README.md"

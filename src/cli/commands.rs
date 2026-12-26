@@ -29,7 +29,7 @@ pub(crate) enum Command {
 
 pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
     (
-        "app [sync|check|log|settings|context|search|note|help]",
+        "app [sync|check|log|settings|context|search|note|update|help]",
         "eng app sync",
         Command::App,
     ),
@@ -122,7 +122,7 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
         Command::Log,
     ),
     (
-        "config [--all | path | get <key> | set <key> <value> | unset <key> | edit]",
+        "config [--all | path | get <key> | set <key> <value> [--shared] | unset <key> [--shared] | edit]",
         "eng config set threads 6",
         Command::Config,
     ),

@@ -4,11 +4,10 @@ use crate::{
     portability::CodexLimit,
     profile::ComputerProfile,
     project_destinations, storage,
-    workspace_checks::{Audit, Mode, Status, files, manifest},
+    workspace_checks::{Audit, Mode, Status, files},
 };
 use serde_json::Value;
 use std::{
-    collections::BTreeSet,
     fs,
     path::Path,
     process::{Command, Output},
@@ -79,21 +78,17 @@ pub(crate) fn run(
     activity: &dyn Fn(&str),
 ) -> Result<()> {
     let shared_dir = archive.join("shared");
-    let entries = storage::read_optional(&shared_dir.join("links.txt"))?;
+    let declared = &profile.manifest;
     let claude_home = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");
     let codex_home = config::directory("CODEX_HOME", ".codex");
     let copilot_home = config::directory("COPILOT_HOME", ".copilot");
     let explicit = profile.agents.selected.is_some();
-    let requirements = storage::read_optional(&shared_dir.join("requires.txt"))?;
-    let required = manifest(&requirements)
-        .filter_map(|line| line.split_whitespace().next())
-        .collect::<BTreeSet<_>>();
     let active = |agent| {
         project_destinations::agent(&profile.agents, agent)
-            || (!explicit && agent == "codex" && required.contains("codex"))
+            || (!explicit && agent == "codex" && declared.requires("codex"))
     };
     let program = |audit: &mut Audit, name, label| {
-        if explicit && active(name) || !explicit && required.contains(name) {
+        if explicit && active(name) || !explicit && declared.requires(name) {
             if crate::agents::installed(name) {
                 audit.notice(None, Status::Fine, format!("{label} installed"));
             } else if explicit {
@@ -101,13 +96,12 @@ pub(crate) fn run(
             }
         }
     };
-    let rules_for_claude = manifest(&entries).find_map(|line| {
-        let mut fields = line.split_whitespace();
-        let source = fields.next()?;
-        let target = fields.next()?;
-        let path = shared_dir.join(source);
-        (target == "${CLAUDE_HOME}/CLAUDE.md" && path.is_file()).then_some(path)
-    });
+    let rules_for_claude = declared
+        .links
+        .iter()
+        .filter(|link| link.to == "${CLAUDE_HOME}/CLAUDE.md")
+        .map(|link| shared_dir.join(&link.file))
+        .find(|path| path.is_file());
     let shared = if shared_dir.join("AGENTS.md").is_file() {
         Some(shared_dir.join("AGENTS.md"))
     } else {
@@ -118,7 +112,7 @@ pub(crate) fn run(
     if active("claude") {
         activity("Claude Code instructions, skills and integrations");
         skills(audit, archive, profile, &claude_home.join("skills"), "")?;
-        if (required.contains("claude") || explicit) && crate::agents::installed("claude") {
+        if (declared.requires("claude") || explicit) && crate::agents::installed("claude") {
             crate::agent_plugins::claude(
                 audit,
                 archive,
@@ -134,7 +128,7 @@ pub(crate) fn run(
             &config::home().join(".claude.json"),
         )?;
     }
-    audit.mark_area(start, "claude code");
+    audit.mark_area(start, crate::workspace_checks::Area::Claude);
     let start = audit.items.len();
     program(audit, "codex", "Codex");
     if active("codex") && crate::agents::installed("codex") {
@@ -155,14 +149,9 @@ pub(crate) fn run(
             " (~/.agents)",
         )?;
         codex_config(audit, archive, profile, &codex_home.join("config.toml"))?;
-        crate::agent_plugins::codex(
-            audit,
-            &shared_dir.join("codex/plugins.txt"),
-            &codex_home,
-            interactive,
-        )?;
+        crate::agent_plugins::codex(audit, &declared.codex, &codex_home, interactive)?;
     }
-    audit.mark_area(start, "codex");
+    audit.mark_area(start, crate::workspace_checks::Area::Codex);
     let start = audit.items.len();
     program(audit, "copilot", "Copilot CLI");
     if active("copilot") && crate::agents::installed("copilot") {
@@ -191,7 +180,7 @@ pub(crate) fn run(
             " (Copilot)",
         )?;
     }
-    audit.mark_area(start, "copilot");
+    audit.mark_area(start, crate::workspace_checks::Area::Copilot);
     Ok(())
 }
 
@@ -231,8 +220,6 @@ pub(crate) fn skills(
             }
         }
     }
-    let ignore = storage::read_optional(&archive.join("skills-ignore.txt"))?;
-    let ignored = manifest(&ignore).collect::<BTreeSet<_>>();
     for local in files(directory) {
         let name = local.file_name().unwrap_or_default().to_string_lossy();
         if name.starts_with('.') {
@@ -272,9 +259,9 @@ pub(crate) fn skills(
             }
         } else if suffix.is_empty()
             && local.join("SKILL.md").is_file()
-            && !ignored.contains(name.as_ref())
+            && !profile.manifest.ignored_skills.contains(name.as_ref())
         {
-            audit.notice(None, Status::Info, format!("skill {name} not versioned (yours: move it to skills/; from a tool: add it to skills-ignore.txt)"));
+            audit.notice(None, Status::Info, format!("skill {name} not versioned (yours: move it to skills/; from a tool: add it to ignored_skills in engramma.toml)"));
         }
     }
     Ok(())
@@ -441,6 +428,13 @@ fn codex_instructions(
     Ok(())
 }
 
+/// Lines of the Codex settings without their comments.
+fn settings_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty())
+}
+
 fn codex_config(
     audit: &mut Audit,
     archive: &Path,
@@ -450,7 +444,7 @@ fn codex_config(
     let before = installation::fingerprint(file)?;
     let raw = storage::read_optional(file)?;
     let disabled = |text: &str| {
-        manifest(text).any(|line| {
+        settings_lines(text).any(|line| {
             line.split_once('=').is_some_and(|(key, value)| {
                 key.trim() == "shell_snapshot" && value.trim_start().starts_with("false")
             })
@@ -473,7 +467,7 @@ fn codex_config(
     }
     let original = storage::Snapshot::read(file)?;
     let text = original.text()?.unwrap_or_default();
-    let fallbacks = manifest(text)
+    let fallbacks = settings_lines(text)
         .filter_map(|line| line.split_once('='))
         .filter_map(|(key, value)| {
             (key.trim() == "project_doc_fallback_filenames").then_some(value)

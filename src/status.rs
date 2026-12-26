@@ -266,6 +266,7 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     };
     let paths = config::workspace_paths()?;
     let mut workspace_count = 0;
+    let mut unreadable = Vec::new();
     let mut repo_count = 0;
     let mut rows = Vec::new();
     let mut project_work = Vec::new();
@@ -273,19 +274,21 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     let mut project_paths = Vec::new();
     for name in archive::workspaces(dir)? {
         let manifest = dir.join("workspaces").join(&name);
-        let workspace = config::Workspace::directory(&manifest, &name, config, &paths)?;
+        let work = match config::Workspace::read(&manifest, &name, config, &paths) {
+            Ok(work) => work,
+            Err(error) => {
+                unreadable.push(error.message);
+                continue;
+            }
+        };
+        let workspace = work.directory;
         if !workspace.is_dir() {
             continue;
         }
         workspace_count += 1;
-        for repo in config::Workspace::repositories(&manifest)? {
+        for repo in work.repos {
             let folder = &repo.folder;
-            if matches!(folder.as_str(), "" | "." | ".." | ".git" | "_workspace")
-                || folder.contains('/')
-                || folder.starts_with('-')
-                || folder.chars().any(|c| c.is_ascii_control())
-                || !repo.checkout_present(&workspace)
-            {
+            if !repo.checkout_present(&workspace) {
                 continue;
             }
             repo_count += 1;
@@ -430,6 +433,9 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             println!("  No upstream configured for this archive.");
         }
     }
+    for message in &unreadable {
+        println!("  {} {message}", style.warning());
+    }
     if !project_work.is_empty() {
         println!("  Project code · local work (last known Git references)");
         for detail in project_work {
@@ -452,7 +458,11 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     if browse_mode {
         browse(&project_labels, &project_paths, style)?;
     }
-    Ok(())
+    if unreadable.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::fail(""))
+    }
 }
 
 /// The archive and every checkout on this computer, from local references.
@@ -461,9 +471,16 @@ pub(crate) fn json(dir: &Path, config: &Config, style: &Style) -> Result<()> {
     let overview = crate::archive_overview::Overview::load(dir, profile.agents.claude_memory)?;
     let paths = config::workspace_paths()?;
     let mut repositories = Vec::new();
+    let mut unreadable = Vec::new();
     for name in archive::workspaces(dir)? {
-        let work =
-            config::Workspace::read(&dir.join("workspaces").join(&name), &name, config, &paths)?;
+        let notes = dir.join("workspaces").join(&name);
+        let work = match config::Workspace::read(&notes, &name, config, &paths) {
+            Ok(work) => work,
+            Err(error) => {
+                unreadable.push(error.message);
+                continue;
+            }
+        };
         for repo in work
             .repos
             .iter()
@@ -498,6 +515,10 @@ pub(crate) fn json(dir: &Path, config: &Config, style: &Style) -> Result<()> {
             },
             "repositories": repositories,
         }),
-        Ok(()),
+        if unreadable.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::fail(unreadable.join("\n")))
+        },
     )
 }

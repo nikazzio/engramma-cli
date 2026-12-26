@@ -1,8 +1,8 @@
 use crate::{
     Error, Result, archive,
     config::{Config, short},
-    picker,
-    storage::{self, Snapshot},
+    manifest, picker,
+    storage::Snapshot,
     style::Style,
 };
 use std::{
@@ -14,23 +14,13 @@ fn destination(dir: &Path, repo: Option<&str>) -> Result<PathBuf> {
     let Some(repo) = repo else {
         return Ok(dir.join("docs/notes.md"));
     };
-    let invalid = || Error::usage("note", format!("Unknown or invalid repository: {repo}"));
-    if repo.contains('/')
-        || repo.starts_with('-')
-        || matches!(repo, "." | "..")
-        || repo.chars().any(|c| c.is_ascii_control())
-        || crate::workspace_edit::RESERVED_REPO_FOLDERS.contains(&repo)
-    {
-        return Err(invalid());
-    }
-    let entries = storage::read_optional(&dir.join("repos.txt"))?;
-    let known = entries.lines().any(|line| {
-        let line = line.split_once('#').map_or(line, |(entry, _)| entry);
-        let mut words = line.split_whitespace();
-        words.next() == Some(repo) && words.next().is_some()
-    });
-    if !known {
-        return Err(invalid());
+    // The names of the list are already safe to use in a path.
+    let mut repos = manifest::Workspace::load(dir)?.repos.into_iter();
+    if !repos.any(|known| known.folder == repo) {
+        return Err(Error::usage(
+            "note",
+            format!("Unknown or invalid repository: {repo}"),
+        ));
     }
     Ok(dir.join("repo-notes").join(format!("{repo}.md")))
 }

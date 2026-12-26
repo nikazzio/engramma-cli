@@ -9,7 +9,8 @@ setup() {
 	# A valid archive to connect: a Git repo with workspaces/.
 	SOURCE="$TEST_ROOT/source archive"
 	mkdir -p "$SOURCE/workspaces/demo"
-	printf '# <folder> <git url> [branch]\n' >"$SOURCE/workspaces/demo/repos.txt"
+	echo 'format = 1' >"$SOURCE/engramma.toml"
+	echo '[repos]' >"$SOURCE/workspaces/demo/workspace.toml"
 	git -C "$SOURCE" init --quiet
 	git -C "$SOURCE" add -A
 	git -C "$SOURCE" commit --quiet -m "fixture"
@@ -23,7 +24,7 @@ teardown() {
 	run "$SYNC" init "$HOME/data"
 	[ "$status" -eq 0 ]
 	[ -d "$HOME/data/workspaces/demo" ]
-	[ -f "$HOME/data/shared/links.txt" ]
+	[ -f "$HOME/data/engramma.toml" ]
 	[ "$(git -C "$HOME/data" log --format=%s)" = "initial archive" ]
 	[ "$(git -C "$HOME/data" rev-parse --abbrev-ref HEAD)" = "main" ]
 	[ "$(cat "$ARCHIVE_CONFIG")" = "$HOME/data" ]

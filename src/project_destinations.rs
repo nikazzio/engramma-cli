@@ -1,8 +1,9 @@
 use crate::{
-    Result, archive, checkout,
+    Error, Result, archive, checkout,
     config::{self, AgentProfile, Config, Workspace, WorkspacePaths},
     destination,
     git::Repository,
+    manifest,
     workspace_edit::RESERVED_REPO_FOLDERS,
 };
 use std::{
@@ -121,67 +122,12 @@ impl Scan<'_> {
         &mut self,
         name: &str,
         notes: &Path,
+        manifest: &manifest::Workspace,
         root: &Path,
         agents: &AgentProfile,
         claude_home: &Path,
     ) -> Result<()> {
         let active = self.selected.contains(name);
-        let manifest = notes.join("repos.txt");
-        let location = notes.join("location.txt");
-        let memory = notes.join("workspace-memory.txt");
-        let mut read = |file: &Path, kind| {
-            let result = if notes.is_symlink() {
-                None
-            } else {
-                read_options(file)
-            };
-            if active && result.is_none() {
-                self.problems
-                    .push(format!("{name}: invalid {kind} in {}", config::short(file)));
-            }
-            result
-        };
-        let Some(repos) = read(&manifest, "repo list") else {
-            return Ok(());
-        };
-        let Some(where_to) = read(&location, "location") else {
-            return Ok(());
-        };
-        let Some(choice) = read(&memory, "memory choice") else {
-            return Ok(());
-        };
-        let locations = entries(&where_to).collect::<Vec<_>>();
-        if locations.len() > 1
-            || locations.first().is_some_and(|location| {
-                location.starts_with('/')
-                    || location.split('/').any(|part| matches!(part, "." | ".."))
-                    || location
-                        .chars()
-                        .any(|c| c.is_whitespace() || c.is_ascii_control())
-            })
-        {
-            if active {
-                self.problems.push(format!(
-                    "{name}: invalid location in {}",
-                    config::short(&location)
-                ));
-            }
-            return Ok(());
-        }
-        let memory_choice = entries(&choice).collect::<Vec<_>>();
-        let memory_on = match memory_choice.as_slice() {
-            [] | ["on"] => true,
-            ["off"] => false,
-            _ => {
-                if active {
-                    self.problems.push(format!(
-                        "{name}: in {} use on or off",
-                        config::short(&memory)
-                    ));
-                }
-                return Ok(());
-            }
-        };
         if !root.is_absolute()
             || root
                 .as_os_str()
@@ -204,51 +150,25 @@ impl Scan<'_> {
                 self.claim(name, &root.join(entry), Kind::Link)?;
             }
         }
-        if agents.claude_memory && memory_on {
+        if agents.claude_memory && manifest.claude_memory {
             self.claim(name, &memory_link(claude_home, root), Kind::Link)?;
         }
-        let mut seen = BTreeSet::new();
-        for entry in entries(&repos) {
-            let mut fields = entry.split_whitespace();
-            let folder = fields.next().unwrap_or_default();
-            let url = fields.next().unwrap_or_default();
-            let branch = fields.next().unwrap_or_default();
-            let bad_name = folder.starts_with('-')
-                || folder.contains('/')
-                || folder.chars().any(|c| c.is_ascii_control())
-                || matches!(folder, "." | ".." | ".git" | "_workspace");
-            let bad_url =
-                url.is_empty() || url.starts_with('-') || url.chars().any(|c| c.is_ascii_control());
-            let bad_branch = !branch.is_empty()
-                && (branch.starts_with('-')
-                    || Repository::new(self.archive)
-                        .probe(&["check-ref-format", &format!("refs/heads/{branch}")])?
-                        .is_none());
-            if bad_name || bad_url || bad_branch || fields.next().is_some() {
+        for manifest::Repository {
+            folder,
+            url,
+            branch,
+            ..
+        } in &manifest.repos
+        {
+            if let Some(branch) = branch
+                && Repository::new(self.archive)
+                    .probe(&["check-ref-format", &format!("refs/heads/{branch}")])?
+                    .is_none()
+            {
                 if active {
                     self.problems.push(format!(
-                        "{name}: invalid entry in {}: {folder}",
-                        config::short(&manifest)
-                    ));
-                }
-                continue;
-            }
-            if !seen.insert(folder) {
-                if active {
-                    self.problems.push(format!(
-                        "{name}: repo directory repeated in {}: {folder}",
-                        config::short(&manifest)
-                    ));
-                }
-                continue;
-            }
-            if RESERVED_REPO_FOLDERS.contains(&folder) {
-                if active {
-                    let suggested = suggested_repo_folder(url);
-                    self.problems.push(format!(
-                        "{folder}: directory reserved for the workspace notes, repo untouched ({url})
-  > in {} rename the repo directory: {suggested} {url}",
-                        config::short(&manifest)
+                        "{name}: invalid branch of {folder} in {}",
+                        config::short(&notes.join(manifest::WORKSPACE))
                     ));
                 }
                 continue;
@@ -332,23 +252,6 @@ impl Scan<'_> {
         }
         Ok(())
     }
-}
-
-fn read_options(path: &Path) -> Option<String> {
-    match path.symlink_metadata() {
-        Ok(metadata) if metadata.is_file() => fs::read_to_string(path).ok(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(String::new()),
-        _ => None,
-    }
-}
-
-fn entries(text: &str) -> impl Iterator<Item = &str> {
-    text.split('\n')
-        .map(|line| {
-            line.split_once('#')
-                .map_or(line, |(value, _)| value.trim_end())
-        })
-        .filter(|line| !line.trim().is_empty())
 }
 
 fn children(dir: &Path) -> io::Result<Vec<PathBuf>> {
@@ -447,12 +350,23 @@ pub(crate) fn validate_selected(
             continue;
         }
         let notes = dir.join("workspaces").join(&name);
-        let root = if notes.is_symlink() {
-            PathBuf::new()
+        let manifest = if notes.is_symlink() {
+            Err(Error::fail(format!(
+                "workspaces/{name}: is a symbolic link"
+            )))
         } else {
-            Workspace::directory(&notes, &name, config, paths)?
+            manifest::Workspace::load(&notes)
         };
-        scan.workspace(&name, &notes, &root, agents, &claude)?;
+        match manifest {
+            Ok(manifest) => {
+                let root = Workspace::place(&manifest, &name, config, paths);
+                scan.workspace(&name, &notes, &manifest, &root, agents, &claude)?;
+            }
+            Err(error) if scan.selected.contains(name.as_str()) => {
+                scan.problems.push(error.message);
+            }
+            Err(_) => {}
+        }
     }
     scan.problems.extend(scan.conflicts());
     Ok(Validation {
@@ -461,15 +375,19 @@ pub(crate) fn validate_selected(
     })
 }
 
+/// A folder name from the path of the address. The user information of the
+/// address can hold a password and never becomes part of the name.
 pub(crate) fn suggested_repo_folder(url: &str) -> String {
-    let path = url.strip_suffix(".git").unwrap_or(url);
-    let path = path.rsplit(':').next().unwrap_or(path);
-    let path = path
-        .strip_prefix("//")
-        .and_then(|path| path.split_once('/'))
-        .map_or(path, |(_, path)| path);
-    let (parent, repo) = path.rsplit_once('/').unwrap_or(("", path));
-    let owner = parent.rsplit('/').next().unwrap_or_default();
+    // A query can hold a token.
+    let url = url.split(['?', '#']).next().unwrap_or(url);
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    let path = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').map_or("", |(_, path)| path),
+        None => url.rsplit(':').next().unwrap_or(url),
+    };
+    let mut parts = path.rsplit('/').filter(|part| !part.contains('@'));
+    let repo = parts.next().unwrap_or_default();
+    let owner = parts.next().unwrap_or_default();
     if owner.is_empty() || repo.starts_with(owner) {
         repo.to_owned()
     } else {

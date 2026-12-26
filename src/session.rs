@@ -1,9 +1,10 @@
 use crate::{
     Error, Result,
     config::{directory, home, short},
+    manifest,
     storage::{self, Snapshot},
     style::Style,
-    workspace_checks::{Audit, Mode, Status, manifest},
+    workspace_checks::{Audit, Mode, Status},
 };
 use regex::Regex;
 use serde_json::{Value, json};
@@ -156,7 +157,7 @@ fn change(wanted: bool) -> Result<bool> {
             return Ok(false);
         }
         return Err(Error::fail(format!(
-            "{} is a symbolic link to a shared file: the hook can be set only in a settings file of this computer (merge in shared/links.txt)",
+            "{} is a symbolic link to a shared file: the hook can be set only in a settings file of this computer (merge = true for its link in engramma.toml)",
             file.display()
         )));
     }
@@ -220,11 +221,14 @@ pub(crate) fn configured() -> bool {
 }
 
 /// Compares the hook with the setting, and applies the setting in `Mode::Apply`.
+/// Section of the findings about the session-start hook.
+pub(crate) const SECTION: &str = "session start";
+
 pub(crate) fn inspect(audit: &mut Audit, archive: &Path, setting: &str) -> Result<()> {
     let start = audit.items.len();
     compare(audit, archive, setting)?;
     for item in &mut audit.items[start..] {
-        item.section = Some("session start");
+        item.section = Some(SECTION);
     }
     Ok(())
 }
@@ -233,19 +237,17 @@ fn compare(audit: &mut Audit, archive: &Path, setting: &str) -> Result<()> {
     let file = settings_file();
     let path = short(&file);
     let wanted = needs_hook(setting);
-    let entries = storage::read_optional(&archive.join("shared/links.txt"))?;
-    let merged = manifest(&entries)
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let source = words.next()?;
-            (words.next() == Some("${CLAUDE_HOME}/settings.json") && words.next() == Some("merge"))
-                .then_some(source)
-        })
+    let declared = manifest::Archive::load(archive)?;
+    let merged = declared
+        .links
+        .iter()
+        .filter(|link| link.merge && link.to == "${CLAUDE_HOME}/settings.json")
+        .map(|link| &link.file)
         .collect::<Vec<_>>();
     // A sync first turns the link of merged settings into a file of this computer.
     let linked = file.is_symlink() && (merged.is_empty() || audit.mode == Mode::Apply);
     if linked && wanted {
-        audit.notice(None, Status::Problem, format!("session_start = {setting} needs {path} as a file of this computer, not a link (merge in shared/links.txt)"));
+        audit.notice(None, Status::Problem, format!("session_start = {setting} needs {path} as a file of this computer, not a link (merge = true for its link in engramma.toml)"));
         return Ok(());
     }
     let raw = storage::read_optional(&file)?;
@@ -267,7 +269,7 @@ fn compare(audit: &mut Audit, archive: &Path, setting: &str) -> Result<()> {
             format!("session_start = {setting}: {state}"),
         );
     } else if linked {
-        audit.notice(None, Status::Problem, format!("session_start = {setting}, but {path} is linked to the archive and has the session-start hook: delete the hook from the shared file or use merge in shared/links.txt"));
+        audit.notice(None, Status::Problem, format!("session_start = {setting}, but {path} is linked to the archive and has the session-start hook: delete the hook from the shared file or set merge = true for its link in engramma.toml"));
     } else {
         let (action, done) = match (wanted, present) {
             (false, _) => ("remove the session-start hook", "removed"),

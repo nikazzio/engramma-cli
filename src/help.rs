@@ -16,7 +16,7 @@ pub(crate) fn show(name: &str) -> Result<()> {
     );
     if command == Command::Sync {
         println!(
-            "\nWithout a name, it covers the shared settings and the workspaces present, as eng check does."
+            "\nWithout a name, it covers the shared files and the workspaces present, as eng check does."
         );
         println!(
             "For structured output, add --json to sync --dry-run. To apply it, use sync --json --yes."
@@ -114,10 +114,10 @@ fn topic(syntax: &str, example: &str, command: Command) -> Pane {
 fn description(command: Command) -> &'static str {
     match command {
         Command::App => {
-            "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive or f to refresh it. Press Esc twice on the dashboard to quit."
+            "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive, f to refresh it or : for the list of all commands. Press Esc twice on the dashboard to quit."
         }
         Command::Sync => {
-            "Review the plan before receiving the archive, applying the shared settings, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Previews fetch Git references unless you add --local. Without a terminal, use --yes to apply."
+            "Review the plan before receiving the archive, applying the shared files, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Previews fetch Git references unless you add --local. Without a terminal, use --yes to apply."
         }
         Command::Check => {
             "Compare this computer, a workspace or a repository with the archive and the remotes. Fetching updates Git references and leaves working files alone. Use --local to skip the remotes or --browse to inspect findings in a terminal."
@@ -126,7 +126,7 @@ fn description(command: Command) -> &'static str {
             "Read a past run. Use browse --ids to list run IDs, or open a run by ID and add --verbose for its details."
         }
         Command::Config => {
-            "Read effective local settings and where they come from. Change one value with set or remove a local override with unset. Environment variables take precedence."
+            "Read the settings in use and where they come from. Change one value of this computer with set or remove it with unset. Add --shared to change the value of every computer, in the archive. The value of this computer wins over the shared one, and an environment variable over both."
         }
         Command::Save => {
             "Commit workspace or shared changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."

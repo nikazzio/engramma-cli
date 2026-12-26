@@ -164,6 +164,15 @@ pub(crate) fn run(dir: &Path, config: &Config, style: &Style) -> Result<()> {
         }
     }
     if setting != "check" {
+        // The commits just received can change what the archive declares.
+        let profile = match ComputerProfile::load(dir, config, style) {
+            Ok(profile) => profile,
+            // Claude reads the output only when the hook succeeds.
+            Err(error) => {
+                println!("engramma: {}", error.message);
+                return Ok(());
+            }
+        };
         merge_report(dir, &profile).map_err(|error| Error::fail(error.message))?;
         removed_links::report(dir, true, true)?;
     }

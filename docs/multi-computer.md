@@ -24,7 +24,7 @@ Run `eng status -v` for the archive and project table, or `eng status --browse` 
 | Data | Command |
 |---|---|
 | Workspace notes and memory | `eng sync <ws>` or `eng save <ws>` |
-| Shared settings and skills | `eng sync shared` or `eng save shared` |
+| Shared files, skills and `engramma.toml` | `eng sync shared` or `eng save shared` |
 | Other archive files | Commit and push with Git inside the archive. |
 
 Once a push is confirmed, the inventory reports the files sent. If a push fails, the existing commit remains on the computer. Rerun the same command when the connection is back. Git also sends earlier commits on the same branch. A memory file can be excluded from local linking and still be present in a commit. See [Memory inventory](commands.md#memory-inventory).
@@ -35,7 +35,7 @@ When Claude first creates memory for a new repository, sync the workspace on tha
 
 Sync fast-forwards the archive when possible. If both the local and remote branches have unique commits, Engramma reports the divergence. Review and reconcile the archive with Git before retrying sync.
 
-Run `eng sync` to bring everything on this computer in line: the shared settings and the workspaces present. Name a workspace, or `shared`, to cover that part alone. Files already linked to the archive can reflect changes as soon as sync receives them.
+Run `eng sync` to bring everything on this computer in line: the shared files and the workspaces present. Name a workspace, or `shared`, to cover that part alone. Files already linked to the archive can reflect changes as soon as sync receives them.
 
 Before switching computers, run `eng check`. It compares the archive and the repositories with their remotes and reports commits to receive, uncommitted work, stashes, and branches or commits that appear local. A detached project checkout stays on its commit.
 
@@ -47,7 +47,7 @@ Engramma can add a Claude Code hook that runs `eng session-start` each time a se
 |---|---|
 | `off` | The default. There is no Engramma hook on this computer: setup and `eng sync` remove one they find. |
 | `check` | Fetches the archive and reports new commits on the remote, files not saved and commits not pushed. It changes no file: run `eng sync` to receive the commits. |
-| `update` | Reports the same, then fast-forwards the archive and merges the shared settings. It never pushes, and it gives up after 8 seconds without a reply from the remote. |
+| `update` | Reports the same, then fast-forwards the archive and merges the shared files. It never pushes, and it gives up after 8 seconds without a reply from the remote. |
 
 Setup asks for the value and proposes `check`. To choose it directly:
 
@@ -66,7 +66,7 @@ The hook never travels through the archive. The merge of the Claude settings lea
 
 - A new computer has no hook until it chooses a value.
 - A hook still written in the archive copy of the Claude settings reaches no computer. `eng check` points it out: delete it from that file and run `eng save shared`.
-- When `~/.claude/settings.json` is linked to the archive instead of merged, its hooks are shared by every computer that links it, so Engramma never adds or removes the hook there. `check` and `update` need the `merge` mode in `shared/links.txt`.
+- When `~/.claude/settings.json` is linked to the archive instead of merged, its hooks are shared by every computer that links it, so Engramma never adds or removes the hook there. `check` and `update` need `merge = true` for that file in `engramma.toml`.
 
 ### Check and remove
 
@@ -100,7 +100,7 @@ eng status --short 2>/dev/null
 
 ## Merged settings
 
-Use `merge` in `links.txt` for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, both values are preserved until you choose one with `eng conflicts shared`, with **Choose version** in the terminal app, or when `eng sync shared` asks in a terminal. The choice aligns both files at once, and `eng sync shared` then sends the archive.
+Use `merge = true` in a `[[links]]` table for JSON files that an agent rewrites. Engramma compares the archive, local copy, and the last common base. Edits and deletions made on one side propagate to the other. If a key changed on both sides, both values are preserved until you choose one with `eng conflicts shared`, with **Choose version** in the terminal app, or when `eng sync shared` asks in a terminal. The choice aligns both files at once, and `eng sync shared` then sends the archive.
 
 `permissions.additionalDirectories` of the Claude Code settings holds folders of one computer's disk, so the merge never moves it: each side keeps its own. The session-start hook of Engramma belongs to each computer in the same way, see [Update at Claude session start](#update-at-claude-session-start). Setup adds the archive folder of the computer there, because the workspace notes are links into the archive and Claude Code reads a linked file without asking only when its real location is allowed too.
 

@@ -16,7 +16,10 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 | `Archive not configured` | Run `eng init` for a new archive or pass its path or URL to `eng setup`. |
 | `Invalid archive` | The selected directory must be a Git root containing `workspaces/`. |
 | `No remote configured` | The archive stays on this computer. To share it, add a private remote and set an upstream with `git -C <archive> push -u origin main`. |
-| `keeps the shared settings in global/` | The folder has to be called `shared`. Run `eng receive` if another computer has already renamed it. Otherwise run the command in the message. |
+| `must be converted` | The archive has no [`engramma.toml`](archive-format.md#engrammatoml). Run `eng receive` if another computer has already converted it. |
+| `engramma.toml, line` or `workspace.toml, line` | Correct the named key on that line. See [Archive format](archive-format.md#the-two-toml-files). |
+| `workspace.toml: is missing` | Restore the file from the Git history of the archive. The other workspaces are not affected. |
+| `On the remote, engramma.toml` | The file sent by another computer is wrong. Correct and send it there, then run `eng receive` here. |
 | `uses format` | Another computer has a newer release. Run `eng update` here, then sync again. |
 | `Both sides changed` | Your version is saved on this computer and nothing was sent. Run the Git command in the message, then sync again. |
 | `a rebase is needed` | Local and remote archive commits have diverged. Review and reconcile them with Git before retrying. |
@@ -27,11 +30,11 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 
 | Message | What to check |
 |---|---|
-| `different origin` | The checkout points to another address, so sync skips it and updates the others. Run `eng repair <ws> <repo>` when it is the same project. Move the folder elsewhere when it is another one, then sync to clone. Correct `repos.txt` when the registered address is wrong. |
+| `different origin` | The checkout points to another address, so sync skips it and updates the others. Run `eng repair <ws> <repo>` when it is the same project. Move the folder elsewhere when it is another one, then sync to clone. Correct `workspace.toml` when the registered address is wrong. |
 | `contested destination` | Read the reported owners and [correct the destination](archive-format.md#destination-checks). |
 | `local file differs from engramma's` | Compare the local and archive copies. Keep needed changes before replacing the local copy. |
 | `adoption interrupted` | Look at the saved original. Restore it to the path reported before retrying. |
-| `is a git clone` | Move the checkout out of the notes directory and declare it in the manifest. |
+| `is a git clone` | Move the checkout out of the notes directory and declare it under `[repos]` in `workspace.toml`. |
 | `team file` or `tracked in the repo` | Use the team file or choose a different name for your personal file. |
 | `merge suspended` | Compare the setting copies or use separate destinations for different archives. See [Merged settings](multi-computer.md#merged-settings). |
 
@@ -42,11 +45,11 @@ Start with the run summary. It groups problems, local work and warnings. Review 
 | SSH authentication failed | Load the appropriate key with `ssh-add`, then retry. |
 | A repository is skipped | Check for uncommitted files, an active branch, or detached HEAD. |
 | A sync was interrupted | Read the changed and pending items in the summary. If archive delivery is unconfirmed, run `eng check` before retrying. |
-| The default branch is wrong | Add the correct branch as the third field in `repos.txt`. |
+| The default branch is wrong | Set `branch` for the repository in `workspace.toml`, such as `api = { url = "<address>", branch = "main" }`. |
 | A hostname is missing | Add the suggested entry to the hosts file. On WSL, this can be the Windows hosts file. |
 | mise is missing or inactive | Install and activate [mise](tools.md#set-up-mise) in your shell. |
 | A plugin or marketplace is missing | Check the declaration and run `eng sync shared`. |
-| A shared skill is unversioned | Move it into the archive or list it in `skills-ignore.txt`. |
+| A shared skill is unversioned | Move it into the archive or list it in `ignored_skills` in `engramma.toml`. |
 
 ### Node checks
 

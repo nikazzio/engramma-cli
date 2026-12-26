@@ -87,6 +87,38 @@ setup_sandbox() {
 	make_notes
 }
 
+# An installed program and a release server in local files, with one newer version.
+fake_releases() {
+	INSTALLED_VERSION=0.1.0-beta.41
+	PUBLISHED_VERSION=0.1.0-beta.42
+	PROGRAM="$TEST_ROOT/program"
+	local version stem builds="$TEST_ROOT/build" releases="$TEST_ROOT/releases"
+	mkdir -p "$PROGRAM"
+	for version in "$INSTALLED_VERSION" "$PUBLISHED_VERSION"; do
+		stem="engramma-$version-$(uname -m)-unknown-linux-musl"
+		mkdir -p "$builds/$stem/bin" "$releases/v$version"
+		cp "$SYNC" "$builds/$stem/bin/eng"
+		# Bytes after the end of an executable make each version different.
+		echo "$version" >>"$builds/$stem/bin/eng"
+		echo "$version" >"$builds/$stem/VERSION"
+		cat >"$builds/$stem/CHANGELOG.md" <<'NOTES'
+## [0.1.0-beta.42](https://example.test/compare) (2026-12-18)
+
+### Features
+
+* add menus ([#41](https://example.test/issues/41)) ([1f323ea](https://example.test/commit/1f323ea))
+* fix stale list ([b273c82](https://example.test/commit/b273c82)), closes [#27](https://example.test/issues/27)
+* add menus ([#41](https://example.test/issues/41)) ([abcdef0](https://example.test/commit/abcdef0))
+NOTES
+		tar -czf "$releases/v$version/$stem.tar.gz" -C "$builds" "$stem/bin/eng" "$stem/VERSION" "$stem/CHANGELOG.md"
+		(cd "$releases/v$version" && sha256sum "$stem.tar.gz" >SHA256SUMS)
+	done
+	cp -a "$builds/engramma-$INSTALLED_VERSION-$(uname -m)-unknown-linux-musl"/. "$PROGRAM/"
+	printf '[{"tag_name":"v%s","draft":false},{"tag_name":"v%s","draft":false}]\n' "$INSTALLED_VERSION" "$PUBLISHED_VERSION" >"$TEST_ROOT/releases.json"
+	export PROGRAM INSTALLED_VERSION PUBLISHED_VERSION
+	export ENGRAMMA_RELEASES_API="file://$TEST_ROOT/releases.json" ENGRAMMA_DOWNLOADS="file://$releases"
+}
+
 teardown_sandbox() {
 	rm -rf "$TEST_ROOT"
 }
@@ -116,18 +148,61 @@ push_to_remote() {
 
 make_notes() {
 	mkdir -p "$NOTES/.claude" "$NOTES/docs" "$NOTES/repo-notes" "$NOTES/memory/_workspace" "$NOTES/memory/alpha"
-	cat >"$NOTES/repos.txt" <<EOF
+	echo 'format = 1' >"$ENGRAMMA_DIR/engramma.toml"
+	cat >"$NOTES/workspace.toml" <<EOF
+hosts = ["localhost.demo.test"]
+
 # repos of the demo workspace
-alpha $(remote_path alpha)
-beta $(remote_path beta)
+[repos]
+alpha = "$(remote_path alpha)"
+beta = "$(remote_path beta)"
 EOF
-	echo "localhost.demo.test" >"$NOTES/hosts.txt"
 	echo "127.0.0.1 localhost.demo.test" >"$ENGRAMMA_HOSTS_FILE"
 	echo "# demo" >"$NOTES/.claude/CLAUDE.md"
 	echo "guide" >"$NOTES/docs/guide.md"
 	echo "alpha note" >"$NOTES/repo-notes/alpha.md"
 	echo "- memory" >"$NOTES/memory/_workspace/MEMORY.md"
 	echo "- alpha memory" >"$NOTES/memory/alpha/MEMORY.md"
+}
+
+# Replaces a table of engramma.toml with the given lines. Without lines it goes away.
+# MANIFEST names another file, such as a workspace.toml.
+archive_table() {
+	local file="${MANIFEST:-$ENGRAMMA_DIR/engramma.toml}" name="$1" rest
+	shift
+	rest="$(awk -v header="[$name]" '/^\[/ { skip = ($0 == header) } !skip' "$file")"
+	printf '%s\n' "$rest" >"$file"
+	(($# == 0)) || printf '%s\n' "" "[$name]" "$@" >>"$file"
+}
+
+# Adds a link to engramma.toml: <file> <destination> [merge] [@integration]
+add_link() {
+	local file="${MANIFEST:-$ENGRAMMA_DIR/engramma.toml}" option
+	printf '%s\n' "" "[[links]]" "file = \"$1\"" "to = \"$2\"" >>"$file"
+	for option in "${@:3}"; do
+		case "$option" in
+			merge) echo 'merge = true' >>"$file" ;;
+			@*) echo "integration = \"${option#@}\"" >>"$file" ;;
+		esac
+	done
+}
+
+# Replaces the links of engramma.toml. Each argument has the words of add_link.
+archive_links() {
+	local entry words
+	archive_table '[links]'
+	for entry in "$@"; do
+		read -ra words <<<"$entry"
+		add_link "${words[@]}"
+	done
+}
+
+# Lists a repository in a workspace, instead of the one with the same folder.
+# MANIFEST names another workspace.toml. The table of the repositories comes last.
+register_repo() {
+	local file="${MANIFEST:-$NOTES/workspace.toml}"
+	sed -i "/^$1 = /d" "$file"
+	printf '%s = "%s"\n' "$1" "$2" >>"$file"
 }
 
 # Runs a command in a pseudo terminal of the given width, with colors and the
@@ -184,4 +259,41 @@ for item in json.load(sys.stdin)["results"]:
     if sys.argv[1] in (item["message"] or ""):
         print(item.get("solved_by"), item["suggestion"])
 ' "$1"
+}
+
+# Runs a command in a terminal and types each input as soon as its condition holds.
+# The input \003 is Ctrl+C. What the terminal shows is also in $TEST_ROOT/frame.
+type_in_terminal() {
+	command -v script >/dev/null || skip "script not installed"
+	export TEST_ROOT
+	rm -f "$TEST_ROOT/frame" "$TEST_ROOT/ended"
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 100; i++)); do eval "$1" && return; sleep 0.1; done; }
+		command="$1"
+		shift
+		{ while (($#)); do wait_for "$1"; printf "$2"; shift 2; done; wait_for "[ -e \"$TEST_ROOT/ended\" ]"; } |
+			{ script -qefc "stty cols 110; exec env --default-signal=INT $command" "$TEST_ROOT/frame"; code=$?; touch "$TEST_ROOT/ended"; exit "$code"; }' _ "$@"
+}
+
+# Condition of type_in_terminal: the terminal has shown the text, one or more times.
+shown() {
+	# shellcheck disable=SC2016 # expanded by type_in_terminal
+	printf '[ "$(grep -oF -- "%s" "$TEST_ROOT/frame" 2>/dev/null | wc -l)" -ge %s ]' "$1" "${2:-1}"
+}
+
+# A program first on PATH that fails when its arguments contain the text.
+fail_program() {
+	local real
+	real="$(command -v "$1")"
+	mkdir -p "$TEST_ROOT/failing"
+	printf '#!/bin/bash\n[[ "$*" != *"%s"* ]] || exit 1\nexec %s "$@"\n' "$2" "$real" >"$TEST_ROOT/failing/$1"
+	chmod +x "$TEST_ROOT/failing/$1"
+	export PATH="$TEST_ROOT/failing:$PATH"
+}
+
+# The programs of fail_program work again.
+repair_programs() {
+	rm -rf "$TEST_ROOT/failing"
+	hash -r
 }

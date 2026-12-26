@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# One sync: the shared settings and the workspaces follow the same steps.
+# One sync: the shared files and the workspaces follow the same steps.
 
 load helpers
 
@@ -10,8 +10,8 @@ setup() {
 	echo "Shared rules" >"$SHARED/claude/CLAUDE.md"
 	echo '{"theme": "dark"}' >"$SHARED/claude/settings.json"
 	echo "Review skill" >"$ENGRAMMA_DIR/skills/review/SKILL.md"
-	# shellcheck disable=SC2016 # links.txt expands it
-	printf '%s\n' 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' 'claude/settings.json ${CLAUDE_HOME}/settings.json merge' >"$SHARED/links.txt"
+	# shellcheck disable=SC2016 # engramma.toml expands it
+	archive_links 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' 'claude/settings.json ${CLAUDE_HOME}/settings.json merge'
 	git -C "$ENGRAMMA_DIR" init -q
 	git -C "$ENGRAMMA_DIR" add .
 	git -C "$ENGRAMMA_DIR" commit -qm initial
@@ -39,10 +39,10 @@ json() {
 	"$PYTHON" -c "import json,sys; d=json.load(sys.stdin); print($1)"
 }
 
-@test "sync without a name applies, saves and sends the shared settings and the workspaces" {
+@test "sync without a name applies, saves and sends the shared files and the workspaces" {
 	run "$SYNC" sync
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Apply the shared settings to this computer"*"CLAUDE.md"*"demo/alpha · Clone"* ]]
+	[[ "$output" == *"Apply the shared files to this computer"*"CLAUDE.md"*"demo/alpha · Clone"* ]]
 	[ ! -e "$HOME/.claude/CLAUDE.md" ]
 	[ ! -e "$WORKSPACE/alpha" ]
 
@@ -62,20 +62,20 @@ json() {
 	[ "$status" -eq 0 ]
 }
 
-@test "sync shared saves and sends the shared settings alone" {
+@test "sync shared saves and sends the shared files alone" {
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
-	echo tool >"$ENGRAMMA_DIR/skills-ignore.txt"
+	sed -i '1a ignored_skills = ["tool"]' "$ENGRAMMA_DIR/engramma.toml"
 	echo "New note" >>"$NOTES/docs/guide.md"
 	run "$SYNC" sync shared --yes
 	[ "$status" -eq 0 ]
 	[ -L "$HOME/.claude/CLAUDE.md" ]
 	[ ! -e "$WORKSPACE/alpha" ]
 	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
-	[ "$(sent skills-ignore.txt)" = tool ]
+	sent engramma.toml | grep -qx 'ignored_skills = \["tool"\]'
 	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = " M workspaces/demo/docs/guide.md" ]
 }
 
-@test "sync of a workspace leaves the shared settings alone" {
+@test "sync of a workspace leaves the shared files alone" {
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	run "$SYNC" sync demo --yes
 	[ "$status" -eq 0 ]
@@ -107,7 +107,7 @@ json() {
 
 @test "a shared change that arrives with the archive needs a new approval" {
 	"$SYNC" sync --yes >/dev/null
-	publish 'echo "echo extra" >shared/extra.sh; echo "extra.sh \${HOME}/extra.sh" >>shared/links.txt'
+	publish 'echo "echo extra" >shared/extra.sh; printf "[[links]]\nfile = \"extra.sh\"\nto = \"\${HOME}/extra.sh\"\n" >>engramma.toml'
 	run_in_terminal 120 'y\nn\n' 'timeout 30 "$SYNC" sync'
 	[[ "$output" == *"[y/N]"*"The archive changed after the plan"*"extra.sh"*"[y/N]"*"Nothing changed"* ]]
 	[ ! -e "$HOME/extra.sh" ]
@@ -115,7 +115,7 @@ json() {
 	[ -L "$HOME/extra.sh" ]
 }
 
-@test "the JSON of a sync describes the shared settings" {
+@test "the JSON of a sync describes the shared files" {
 	run bash -c '"$SYNC" sync --json 2>/dev/null'
 	[ "$status" -eq 1 ]
 	[ "$(json 'd["format"], d["applied"], [w["name"] for w in d["workspaces"]], any("CLAUDE.md" in r["message"] for r in d["shared"])' <<<"$output")" = "engramma.sync-preview False ['demo'] True" ]
@@ -124,13 +124,13 @@ json() {
 	[ "$(json 'd["format"], d["ok"], d["workspaces"], any(r["status"] == "done" for r in d["shared"])' <<<"$output")" = "engramma.sync True [] True" ]
 }
 
-@test "a plan of the shared settings can stay local and open in a terminal" {
+@test "a plan of the shared files can stay local and open in a terminal" {
 	run "$SYNC" sync shared --dry-run --local
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"not contacted"*"Apply the shared settings"* ]]
+	[[ "$output" == *"not contacted"*"Apply the shared files"* ]]
 	run_in_terminal 110 '\033' 'timeout 10 "$SYNC" sync shared --dry-run --browse'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Shared settings"* ]]
+	[[ "$output" == *"Shared files"* ]]
 }
 
 @test "the app syncs everything with the same result as the command" {
@@ -138,7 +138,7 @@ json() {
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	run_in_terminal 130 '\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Everything on this computer"*"Apply the shared settings"*"Apply sync to everything on this computer"*"Sync results"* ]]
+	[[ "$output" == *"Everything on this computer"*"Apply the shared files"*"Apply sync to everything on this computer"*"Sync results"* ]]
 	[ -L "$HOME/.claude/CLAUDE.md" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
@@ -146,15 +146,16 @@ json() {
 	[ "$(json '[r for r in d["shared"] if r["status"] == "done"], d["changes"]' <<<"$output")" = "[] []" ]
 }
 
-@test "a computer follows an archive whose shared folder was renamed" {
+@test "a computer follows an archive converted by another one" {
 	"$SYNC" sync --yes >/dev/null
 	echo '{"theme": "dark", "local": true}' >"$HOME/.claude/settings.json"
 	# The computer as an earlier release left it: links into global/.
 	git -C "$ENGRAMMA_DIR" mv shared global
-	git -C "$ENGRAMMA_DIR" commit -qm "Earlier layout"
+	mv "$ENGRAMMA_DIR/engramma.toml" "$TEST_ROOT/"
+	git -C "$ENGRAMMA_DIR" commit -qam "Earlier format"
 	git -C "$ENGRAMMA_DIR" push -q
 	ln -sfn "$ENGRAMMA_DIR/global/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
-	publish 'git mv global shared'
+	publish 'git mv global shared; cp "$TEST_ROOT/engramma.toml" .'
 
 	run "$SYNC" sync --yes
 	[ "$status" -eq 1 ]
@@ -221,7 +222,7 @@ findings() {
 		{ for ((i = 0; i < 100; i++)); do
 			if grep -q "y/N" "$TEST_ROOT/frame" 2>/dev/null; then
 				echo extra >"$SHARED/extra"
-				echo "extra \${HOME}/extra" >>"$SHARED/links.txt"
+				printf "[[links]]\nfile = \"extra\"\nto = \"\${HOME}/extra\"\n" >>"$ENGRAMMA_DIR/engramma.toml"
 				break
 			fi
 			sleep 0.1
@@ -236,27 +237,37 @@ findings() {
 	echo "New note" >>"$NOTES/docs/guide.md"
 	run "$SYNC" sync --yes
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Cannot commit shared settings"* ]]
+	[[ "$output" == *"Cannot commit shared files"* ]]
 	sent workspaces/demo/docs/guide.md | grep -q "New note"
 }
 
-@test "a renamed shared folder keeps what happened to its links before" {
+@test "a converted archive keeps what happened to its links before" {
 	mkdir -p "$SHARED/mise"
 	echo '[tools]' >"$SHARED/mise/config.toml"
 	echo 'echo old' >"$SHARED/old.sh"
-	# shellcheck disable=SC2016 # links.txt expands it
-	printf '%s\n' 'mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml' 'old.sh ${HOME}/old.sh' >>"$SHARED/links.txt"
+	# shellcheck disable=SC2016 # engramma.toml expands it
+	add_link 'mise/config.toml' '${XDG_CONFIG_HOME}/mise/config.toml'
+	add_link 'old.sh' '${HOME}/old.sh'
 	"$SYNC" sync --yes >/dev/null
-	# The history and the links of an earlier release name the folder global.
+	# An earlier format kept the links in a list and the files in global.
 	git -C "$ENGRAMMA_DIR" mv shared global
-	git -C "$ENGRAMMA_DIR" commit -qm "Earlier layout"
-	git -C "$ENGRAMMA_DIR" push -q
+	mv "$ENGRAMMA_DIR/engramma.toml" "$TEST_ROOT/"
+	# shellcheck disable=SC2016 # the archive has the placeholders
+	printf '%s\n' 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' 'mise/config.toml ${XDG_CONFIG_HOME}/mise/config.toml' 'old.sh ${HOME}/old.sh' >"$ENGRAMMA_DIR/global/links.txt"
+	git -C "$ENGRAMMA_DIR" add -A
+	git -C "$ENGRAMMA_DIR" commit -qm "Earlier format"
+	# Without the history of engramma.toml only the former list knows the links.
+	git -C "$ENGRAMMA_DIR" reset -q --soft "$(git -C "$ENGRAMMA_DIR" commit-tree -m "Earlier format" 'HEAD^{tree}')"
+	git -C "$ENGRAMMA_DIR" push -qf
 	ln -sfn "$ENGRAMMA_DIR/global/mise/config.toml" "$XDG_CONFIG_HOME/mise/config.toml"
 	ln -sfn "$ENGRAMMA_DIR/global/old.sh" "$HOME/old.sh"
 	ln -sfn "$ENGRAMMA_DIR/global/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
-	# Another computer moves one link, removes one file and renames the folder.
-	publish 'git rm -q global/old.sh; sed -i "/old.sh/d; s#/mise/config.toml#/mise/conf.d/engramma.toml#" global/links.txt; git commit -qam "Change links"; git mv global shared'
+	# Another computer converts the archive, moves one link and removes one file.
+	publish 'git rm -q global/old.sh global/links.txt; git mv global shared; sed "s#}/mise/config.toml#}/mise/conf.d/engramma.toml#; /^file = \"old.sh\"/,\$d" "$TEST_ROOT/engramma.toml" | sed "\$d" >engramma.toml; git add engramma.toml'
 
+	run "$SYNC" sync --yes
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"must be converted"*"eng receive"* ]]
 	"$SYNC" receive
 	run "$SYNC" sync --yes
 	[ "$status" -eq 0 ]
@@ -267,17 +278,17 @@ findings() {
 	[ "$(findings)" = read ]
 }
 
-@test "setup refuses to clone an archive in the earlier layout and says when settings wait to be sent" {
-	git -C "$ENGRAMMA_DIR" mv shared global
-	git -C "$ENGRAMMA_DIR" commit -qm "Earlier layout"
+@test "setup refuses to clone an archive in an earlier format and says when settings wait to be sent" {
+	git -C "$ENGRAMMA_DIR" rm -q --cached engramma.toml
+	git -C "$ENGRAMMA_DIR" commit -qm "Earlier format"
 	git -C "$ENGRAMMA_DIR" push -q
 	run env -u ENGRAMMA_DIR "$SYNC" setup --yes "file://$TEST_ROOT/archive.git" "$HOME/clone"
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Rename the folder on the computer that uses it"* ]]
+	[[ "$output" == *"Convert it on the computer that uses it"* ]]
 	[ ! -e "$HOME/clone" ]
 
-	git -C "$ENGRAMMA_DIR" mv global shared
-	git -C "$ENGRAMMA_DIR" commit -qm "Current layout"
+	git -C "$ENGRAMMA_DIR" add engramma.toml
+	git -C "$ENGRAMMA_DIR" commit -qm "Current format"
 	"$SYNC" setup --yes >/dev/null
 	echo '{"theme": "light"}' >"$HOME/.claude/settings.json"
 	run "$SYNC" setup --yes
@@ -289,7 +300,7 @@ findings() {
 	echo "New note" >>"$NOTES/docs/guide.md"
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	mkdir -p "$ENGRAMMA_DIR/workspaces/away"
-	echo "# Away" >"$ENGRAMMA_DIR/workspaces/away/README.md"
+	echo "# Away" >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
 
 	run findings
 	[[ "$output" == *"sync | eng sync demo | demo: 1 file to save and send"* ]]

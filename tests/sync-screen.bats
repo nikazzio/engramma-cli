@@ -84,7 +84,7 @@ teardown() {
 }
 
 @test "app sync applies the selected checkout after reviewing the same preview" {
-	run_in_terminal 110 '\033[B\033[B\033[C\033[B\t\n\033[C\n\033[D\033[D\033\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[B\033[C\033[B\t\n\033[C\n\033[D\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync preview"*"demo/alpha · Clone"*"Apply sync to demo/alpha"*"Sync results"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
@@ -100,11 +100,11 @@ teardown() {
 	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
 	git clone -q "$TEST_ROOT/archive.git" "$TEST_ROOT/other-computer"
 	make_remote gamma main-only
-	printf 'gamma %s\n' "$(remote_path gamma)" >>"$TEST_ROOT/other-computer/workspaces/demo/repos.txt"
+	MANIFEST="$TEST_ROOT/other-computer/workspaces/demo/workspace.toml" register_repo gamma "$(remote_path gamma)"
 	git -C "$TEST_ROOT/other-computer" commit -qam 'Register gamma'
 	git -C "$TEST_ROOT/other-computer" push -q
 
-	run_in_terminal 120 '\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
+	run_in_terminal 120 '\033[B\033[B\033[Bs\033[C\n\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Apply sync to demo"*"The archive changed. This is the new plan"*"demo/gamma · Clone"*"Apply sync to demo"* ]]
 	[ ! -e "$WORKSPACE" ]
@@ -130,7 +130,7 @@ teardown() {
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 
-	run_in_terminal 110 '\033[B\033[B\033[C\033[Ba\033[C\033[D\033[D\033\033' 'timeout 6 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[B\033[C\033[Ba\033[C\033[D\033[D\033\033' 'timeout 6 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$(terminal_text)" == *"To save · demo"*"> ~ repo-notes/alpha.md"*"Review without"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
@@ -191,7 +191,7 @@ prepare_rejected_push() {
 
 @test "app retry keeps the sync target visible and returns to the selected repository" {
 	prepare_rejected_push
-	run_in_terminal 55 '\033[B\033[B\033[C\033[Bs\033[C\np\033[C\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
+	run_in_terminal 55 '\033[B\033[B\033[B\033[C\033[Bs\033[C\np\033[C\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync results"*"demo/alpha"*"Send the commits of run"*"Archive push confirmed"*"> alpha"* ]]
 	[[ "$output" != *"warning: could not open directory"* && "$output" != *"save --push-only  "* ]]

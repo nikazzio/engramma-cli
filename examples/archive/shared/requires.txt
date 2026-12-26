@@ -1,3 +1,0 @@
-# Programs that mise does not manage: <command> [optional]  # how to install it
-claude                 # https://code.claude.com/docs/en/setup
-codex   optional    # https://github.com/openai/codex

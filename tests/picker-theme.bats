@@ -131,7 +131,8 @@ teardown() {
 	make_remote gamma main-only
 	make_remote delta main-only
 	git clone --quiet "$(remote_path delta)" "$WORKSPACE/delta"
-	printf 'gamma %s\ndelta %s\n' "$(remote_path gamma)" "$(remote_path delta)" >>"$NOTES/repos.txt"
+	register_repo gamma "$(remote_path gamma)"
+	register_repo delta "$(remote_path delta)"
 	local before refs opening=$'\e[?1049h' closing=$'\e[?1049l'
 	before="$(snapshot)"
 	refs="$(git -C "$WORKSPACE/alpha" show-ref)"
@@ -180,7 +181,7 @@ teardown() {
 }
 
 @test "the target list scrolls, filters and restores the terminal when canceled" {
-	for name in repo-{01..12}; do echo "$name https://example.com/team/$name.git" >>"$NOTES/repos.txt"; done
+	for name in repo-{01..12}; do register_repo "$name" "https://example.com/team/$name.git"; done
 	run_in_terminal 55 '\n\033[F/repo-07\033\033\033' 'stty rows 11; timeout 6 "$SYNC" --color never check --select'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 of 15"*"15 of 15"*"/ repo-07 · 1 matches"*"> "*"Repository · repo-07"*"Choose what to check"*$'\e[?25h\e[?1049l'* ]]

@@ -14,7 +14,7 @@ pub(crate) enum CheckAction {
     Retry(crate::log::RecordedRetry),
     /// Workspace and repository whose address does not match the archive.
     Repair(String, String),
-    /// Files with two versions, in a workspace or in the shared settings.
+    /// Files with two versions, in a workspace or in the shared files.
     Conflicts(String),
     /// Command that only the user can run, shown alone to copy it.
     Command(String),
@@ -126,7 +126,7 @@ impl<'a> CheckCommands<'a> {
         } else if let Some((names, repo)) = self.target(audit, item) {
             let label = match (names.as_slice(), &repo) {
                 ([name], Some(repo)) => format!("Sync {name}/{repo}"),
-                ([name], None) if name == "shared" => "Sync shared settings".into(),
+                ([name], None) if name == "shared" => "Sync shared files".into(),
                 ([], _) => "Sync everything".into(),
                 (names, _) => format!("Sync {}", names.join(", ")),
             };
@@ -183,6 +183,31 @@ mod tests {
                 matches!(action(1), CheckAction::Sync { names, repo: Some(repo) } if names == &[name] && repo == "alpha")
             );
             assert!(matches!(action(2), CheckAction::Again));
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_finding_never_changes_its_actions() {
+        let actions = |message: &str| {
+            let mut audit = Audit {
+                scope: AuditScope::Workspace,
+                mode: Mode::Check,
+                name: "studio".into(),
+                directory: Default::default(),
+                items: Vec::new(),
+                repos: Vec::new(),
+                memory: Vec::new(),
+            };
+            audit.sync_solves(None, message);
+            let mut commands = CheckCommands::new(CheckTargets::default());
+            let buttons = commands.buttons(&audit, &audit.items[0], Status::Problem);
+            buttons
+                .iter()
+                .map(|button| std::mem::discriminant(&commands.actions[button.action]))
+                .collect::<Vec<_>>()
+        };
+        for message in ["two versions", "push failed", "not installed", ""] {
+            assert_eq!(actions(message), actions("link missing"), "{message}");
         }
     }
 
@@ -247,6 +272,6 @@ mod tests {
         assert_eq!(label(&[], None), "Sync everything");
         assert_eq!(label(&["studio"], None), "Sync studio");
         assert_eq!(label(&[], Some("studio")), "Sync studio");
-        assert_eq!(label(&[], Some("shared")), "Sync shared settings");
+        assert_eq!(label(&[], Some("shared")), "Sync shared files");
     }
 }

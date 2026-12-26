@@ -14,15 +14,21 @@ Every screen has the same parts: a list on the left, its details on the right an
 | Tab, Shift+Tab | Go to the details, the command bar and back to the list |
 | Right | Open a workspace. On other rows, go to the next part |
 | Left, Esc | Go back. On the dashboard, press Esc twice to quit |
+| While you type a text | Arrows, Home and End move the cursor. Enter confirms, Ctrl-U clears and Esc goes back |
 | Enter | Run the chosen command. In the tree, open or close a workspace |
 | `s` `c` `a` | Sync, check or review the archive for the selected row |
 | `f` | Refresh the archive state from its remote |
 | `r` | Scan local checkouts again |
+| `n` | Add a workspace |
+| `+` | Add a repository to the selected workspace |
+| `:` | List all commands |
 | `/` | Find a row, including repositories in closed workspaces |
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
 
-Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared settings and every workspace present, for both check and sync.
+Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared files and every workspace present, for both check and sync. **Shared files**, the row below it, covers only what every computer uses: rules, agent settings, skills and programs.
+
+Press `:` on the dashboard to list every command of the selected row and of the whole app, such as **Sync studio/catalog-api**, **Settings** or **Help**. Type to filter and press Enter to run one. It does the same as its button or shortcut, with the same confirmations. Esc clears the filter, then goes back to the same row. While you type in the filter of the tree, `:` is text.
 
 ## The same commands in the shell
 
@@ -35,7 +41,7 @@ The app and the CLI run the same operations on the same files.
 | Apply sync | `eng sync <ws> [--repo <repo>]`, then `y`, or `--yes` |
 | Use registered address | `eng repair <ws> <repo>` |
 | Sync, on Everything on this computer | `eng sync` |
-| Sync, on Shared settings | `eng sync shared` |
+| Sync, on Shared files | `eng sync shared` |
 | Choose version | `eng conflicts <ws>` or `eng conflicts shared` |
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
@@ -43,8 +49,11 @@ The app and the CLI run the same operations on the same files.
 | Send saved commits | `eng save --push-only` |
 | Refresh state | `eng receive --dry-run` |
 | Receive | `eng receive` |
+| New workspace | `eng new <ws> [directory]` |
+| Add repository | `eng add <ws> <url> [branch]` |
+| Update Engramma | `eng update` |
 | Logs | `eng log browse` |
-| Settings | `eng config set <key> <value>` or `eng config unset <key>` |
+| Settings | `eng config set <key> <value>` or `eng config unset <key>`, with `--shared` for every computer |
 
 After a dashboard sync, the app checks the same target using the references just fetched. The shell equivalent for one workspace is `eng check <ws> --local`.
 
@@ -63,6 +72,14 @@ In a window with at least 24 rows and 76 columns, the header of every screen sho
 
 At 76 columns or wider, the details show the facts for the selected row: checkout changes, archive files to save, programs to install, and the latest recorded check and sync. Repository counts use local Git references. ASCII icons are available in Settings.
 
+Select **Everything on this computer** for the sum:
+
+- **Needs attention** names each place with a problem and its reason, such as a checkout that points to another address or programs to install. It comes from the local scan and shows its age. Press `r` to scan again.
+- **Last runs** shows the outcome and the age of the latest check and sync. When a run did not cover everything, its target follows.
+- **Run history** counts how many recorded runs ended well, without warnings, failures or something left to solve. Previews stay out. It appears when the window has room for it.
+
+A workspace, a repository and **Shared files** show their own last check and sync. A run that is no longer recorded, or never was, reads `not in the run history`. The `logs_keep` setting decides how many runs stay.
+
 ## Save, send and sync
 
 The archive is a Git repository on this computer with a copy on its remote, such as GitHub. Saving and sending are separate steps.
@@ -77,6 +94,7 @@ The archive is a Git repository on this computer with a copy on its remote, such
 | Action | Contacts the remote | Changes files or commits |
 |---|---|---|
 | Open the app, `r` | No | No |
+| `n` New workspace, `+` Add repository | No | Changes files in the archive folder, without a commit |
 | `c` Check | Archive and selected repositories | No. It updates Git references |
 | `f` Refresh state | Archive only | No |
 | `s` before you apply | Archive and selected repositories | No. It updates Git references |
@@ -92,11 +110,25 @@ If a refresh fails, the previous state and its age stay on screen.
 
 From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
 
+## Add workspaces and repositories
+
+Press `n`, or choose **New workspace** on **Everything on this computer**. Enter the name, then the directory of the code relative to the workspaces root. The directory is optional: the screen shows the one that Enter keeps. When a name is invalid or already in use, the screen gives the reason and you can correct it there.
+
+Select a workspace and press `+`. Enter the Git address, then the main branch. The branch is optional: without it, sync uses `develop` if it exists, otherwise `main`.
+
+Both end on a confirmation that lists the effects, with the focus on **Cancel**. Esc goes back one question and keeps what you typed. The dashboard then selects the new row and names the next step: add a repository, then **Sync** to clone it. The new files wait in **Review archive** until you save them.
+
+## Update Engramma
+
+Open **Update Engramma** or run `eng app update`. The app contacts the release server only from this screen. When a later version is available, the screen shows it beside the installed one. Choose **Install** to download the release, verify its checksum and install it. The previous version is kept beside the new one.
+
+After an update, read the release notes and close the app from the same screen. Open it again to use the new version. If a download or a checksum fails, or you press Ctrl+C, the screen gives the reason and the installed version stays. When the update of an installation clone stops halfway, open the screen again and choose **Finish update**.
+
 ## Review the archive
 
-Press `a`. The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared configuration. The details show the previous text beside the current one. Narrow panels use one column.
+Press `a`. The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared files. The details show the previous text beside the current one. Narrow panels use one column.
 
-The buttons act on the area of the selected file, such as one workspace or the shared configuration:
+The buttons act on the area of the selected file, such as one workspace or the shared files:
 
 - **Save and send** commits the files here and pushes the archive branch. The branch can include earlier commits from other workspaces.
 - **Save here only** commits the files and stops there.
@@ -106,7 +138,7 @@ The buttons act on the area of the selected file, such as one workspace or the s
 
 While an operation runs, the screen lists its steps. When it ends, the **Last operation** row holds its log.
 
-Engramma saves exactly what you reviewed. If a file changes after you open the review, nothing is saved or sent, and the list shows the new text. If a file changes during the commit itself, the commit stays on this computer and is not sent. If a delivery fails, the commit also stays here and the message says so. Files outside workspaces and the shared configuration are listed, and you commit them with Git.
+Engramma saves exactly what you reviewed. If a file changes after you open the review, nothing is saved or sent, and the list shows the new text. If a file changes during the commit itself, the commit stays on this computer and is not sent. If a delivery fails, the commit also stays here and the message says so. Files outside the workspaces and the shared files are listed, and you commit them with Git.
 
 When both sides have new commits, sending is paused. The first row explains how to align the archive and lists the files changed on both sides. Saving keeps a local commit.
 
@@ -120,7 +152,7 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 ## Sync
 
 1. Select the target and press `s`. The app contacts the remotes to prepare the plan.
-2. Read the numbered steps in the list: receive the archive, apply the shared settings, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
+2. Read the numbered steps in the list: receive the archive, apply the shared files, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
 A repository that points to an unexpected address is skipped, and the others go on. **Fix address** starts the repair. Confirm with **Use registered address**. When it is the only target, the sync starts after the correction.
@@ -142,7 +174,7 @@ The results list one row per repository and one for the archive delivery. The la
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or select **Shared settings** for the workstation configuration. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
+Select a workspace or repository and press `c`, or select **Shared files** for what every computer uses. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
 
 Each finding explains the problem and how to solve it:
 
@@ -160,7 +192,7 @@ Open **Logs** or run `eng app log`. Runs are grouped by day. The details show th
 
 ## Settings
 
-Open **Settings** to see effective values and their sources. Select a setting to see its possible values on the right, with the one in use marked. Press Tab, choose a value and press Enter to apply it. **Reset to default** removes the local value. Settings with a free value, such as a number, show the `eng config set` command. An environment variable can still take precedence. [Configuration](configuration.md)
+Open **Settings** to see the value in use of each setting and where it comes from: a variable, this computer, the shared settings or the default. Press Tab to choose on the right. A setting with a fixed list shows its values, with the default marked. For a number or a path choose **edit** and type the value. **Share … with every computer** writes the value in use to the archive, **Stop sharing** removes it, and **Remove from this computer** goes back to the shared value or the default. [Configuration](configuration.md)
 
 ## Find context and add notes
 

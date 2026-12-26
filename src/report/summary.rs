@@ -46,7 +46,7 @@ fn notice_place(audit: &Audit, item: &Notice) -> String {
     if let Some(owner) = &item.owner {
         return owner.clone();
     }
-    let area = item.area.unwrap_or(&audit.name);
+    let area = item.area.map_or(audit.name.as_str(), |area| area.label());
     match &item.repo {
         Some(repo) => format!("{area}/{repo}"),
         None => area.to_owned(),
@@ -334,7 +334,7 @@ fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {
                         ),
                         (
                             Style::text,
-                            "Wrong address in the archive: correct repos.txt of this workspace.".into(),
+                            "Wrong address in the archive: correct workspace.toml of this workspace.".into(),
                         ),
                     ],
                     (Some(Fix::Conflicts), _) => vec![
@@ -581,7 +581,7 @@ pub(crate) fn results(audits: &[Audit], style: &Style) -> Vec<serde_json::Value>
                     "repo": item.repo,
                     "status": item.status.as_str(),
                     "message": style.message(message),
-                    "suggestion": item.suggestion,
+                    "suggestion": item.public_suggestion(),
                     "solved_by": item.fix.map(crate::workspace_checks::Fix::command),
                 }))
             })
@@ -633,6 +633,14 @@ fn write_group(
             &item.message
         })
     };
+    let suggestion = |item: &Notice| {
+        let hint = if json {
+            item.public_suggestion()
+        } else {
+            item.suggestion.as_deref()
+        };
+        hint.map(str::to_owned)
+    };
     let problem = places
         .iter()
         .flat_map(|(_, items)| items)
@@ -681,11 +689,11 @@ fn write_group(
                     style.repo(&name),
                     message(item)
                 ));
-                if let Some(hint) = &item.suggestion {
+                if let Some(hint) = suggestion(item) {
                     write(&format!(
                         "       {} {}",
                         style.dim(style.suggestion()),
-                        style.command(hint)
+                        style.command(&hint)
                     ));
                 }
             }
@@ -698,8 +706,8 @@ fn write_group(
             for line in wrap_words(&message(item), width.saturating_sub(5)) {
                 write(&format!("     {}", style.text(&line)));
             }
-            if let Some(suggestion) = &item.suggestion {
-                write_suggestion(suggestion, width, style, write);
+            if let Some(suggestion) = suggestion(item) {
+                write_suggestion(&suggestion, width, style, write);
             }
         }
     }

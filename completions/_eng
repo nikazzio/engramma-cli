@@ -19,7 +19,7 @@ if (( CURRENT == offset )); then
 	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
 else
 	case $words[offset] in
-		config) option_list+=('--all:show effective workstation configuration') ;;
+		config) option_list+=('--all:show effective workstation configuration' '--shared:change the value of every computer') ;;
 		save)
 			option_list+=('--require-push:require confirmation from the remote' '--push-only:push existing archive commits')
 			[[ $words[offset+1] == --push-only ]] && option_list+=('--run:retry the recorded push for a run')
@@ -57,23 +57,18 @@ fi
 
 case $words[CURRENT-1] in
 	--repo)
-		local workspace=$words[offset+1]
-		if [[ -n $dir && $workspace =~ ^[a-z0-9][a-z0-9._-]*$ && -f "$dir/workspaces/$workspace/repos.txt" ]]; then
-			local -a repos
-			repos=("${(@f)$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/workspaces/$workspace/repos.txt")}")
-			compadd -- $repos
-		fi
+		compadd -- ${(f)"$("${commands[$service]}" "${archive_args[@]}" --manifest-candidates repos "$words[offset+1]" 2>/dev/null)"}
 		return
 		;;
 	--path | --data-dir) _files -/; return ;;
-	--workspace) compadd $workspaces; return ;;
+	--workspace) compadd -- $workspaces; return ;;
 	--scope) compadd all instructions notes memory; return ;;
 	--run) compadd -- ${(f)"$("${commands[$service]}" log browse --ids 2>/dev/null | cut -f1)"}; return ;;
 	--limit) _message 'maximum number of matches'; return ;;
 	--agents) _values -s , 'agents' claude codex copilot none; return ;;
 	--claude-memory) compadd on off; return ;;
 	--session-start) compadd off check update; return ;;
-	--integrations) compadd all none ${(f)"$(awk 'NF && $1 !~ /^#/ { print $1 }' "$dir/shared/integrations.txt" 2>/dev/null)"}; return ;;
+	--integrations) compadd -- all none ${(f)"$("${commands[$service]}" "${archive_args[@]}" --manifest-candidates integrations 2>/dev/null)"}; return ;;
 	-j | --jobs) _message 'number of repos at once'; return ;;
 	--color) compadd auto always never; return ;;
 esac
@@ -86,15 +81,15 @@ elif (( CURRENT == offset )); then
 	_describe 'command' command_list
 	_describe 'workspace' workspaces
 elif [[ $words[offset] == app ]]; then
-	(( CURRENT == offset + 1 )) && compadd -- sync check log settings context search note help
+	(( CURRENT == offset + 1 )) && compadd -- sync check log settings context search note update help
 elif [[ $words[offset] == log ]]; then
 	(( CURRENT == offset + 1 )) && compadd -- browse ${(f)"$("${commands[$service]}" log browse --ids 2>/dev/null | cut -f1)"}
 elif [[ $words[offset] == detach ]]; then
-	compadd all shared $workspaces
+	compadd -- all shared $workspaces
 elif [[ $words[offset] == (sync|check) ]]; then
-	compadd shared tools $workspaces
+	compadd -- shared tools $workspaces
 elif [[ $words[offset] == (save|diff|conflicts) ]]; then
-	compadd shared $workspaces
+	compadd -- shared $workspaces
 elif [[ $words[offset] == (init|setup) ]]; then
 	_files -/
 elif [[ $words[offset] == config ]]; then
@@ -113,5 +108,5 @@ elif [[ $words[offset] == config ]]; then
 elif [[ $words[offset] == (new|log|status|integrations|agents|help) ]] || { [[ $words[offset] == add ]] && (( CURRENT > offset + 1 )); }; then
 	return 0
 else
-	compadd $workspaces
+	compadd -- $workspaces
 fi

@@ -16,7 +16,7 @@ use std::path::Path;
 #[derive(Clone, Copy)]
 pub(crate) enum Part<'a> {
     Everything,
-    /// Workspaces, or the shared settings alone.
+    /// Workspaces, or the shared files alone.
     Named(&'a [&'a str], Option<&'a str>),
     /// Programs install from the lists: only what arrives matters.
     Tools,
@@ -93,8 +93,8 @@ pub(crate) fn inspect(
     if !upstream {
         audit.items.push(Notice::no_upstream());
     } else if let Err(error) = known {
+        // The message says what to do: only a newer format needs an update.
         audit.notice(None, Status::Problem, error.message);
-        audit.suggest_command("eng update");
     } else if refresh.is_some() && !fetched {
         audit.notice(None, Status::Warning, "git fetch failed: the archive was not compared with its remote (check network and SSH key)");
     } else if behind > 0 && ahead > 0 {
@@ -151,7 +151,7 @@ pub(crate) fn inspect(
             audit.notice(
                 None,
                 Status::Local,
-                format!("{files} outside the workspaces and the shared settings: sync leaves them, commit them with Git"),
+                format!("{files} outside the workspaces and the shared files: sync leaves them, commit them with Git"),
             );
             audit.suggest_command(format!("git -C {} status", shell_path(dir)));
             continue;
@@ -163,8 +163,8 @@ pub(crate) fn inspect(
         };
         let present = !everything
             || area == "shared"
-            || Workspace::directory(&dir.join("workspaces").join(area), area, config, &paths)?
-                .is_dir();
+            || Workspace::directory(&dir.join("workspaces").join(area), area, config, &paths)
+                .is_ok_and(|directory| directory.is_dir());
         if present {
             let command = match part {
                 Part::Named(_, Some(_)) => part.sync(),

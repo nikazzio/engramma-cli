@@ -80,6 +80,9 @@ impl<'a> Options<'a> {
         let words = self.words.as_slice();
         match words {
             ["--config-candidates", rest @ ..] => return config::completion_candidates(rest),
+            ["--manifest-candidates", rest @ ..] => {
+                return archive::completion_candidates(self.directory, rest);
+            }
             ["--print-data-dir", rest @ ..] => {
                 let dir = archive::select(self.directory)?;
                 if !rest.is_empty() {
@@ -130,7 +133,7 @@ impl<'a> Options<'a> {
         {
             return Err(Error::usage(
                 command,
-                "Unknown target: global. The shared settings are called shared.",
+                "Unknown target: global. The shared files are called shared.",
             ));
         }
         if id != Command::Status
@@ -179,7 +182,7 @@ impl<'a> Options<'a> {
             for &arg in args {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
-                    "--all" if id == Command::Config => {}
+                    "--all" | "--shared" if id == Command::Config => {}
                     "-p" | "--patch" if id == Command::Diff => {}
                     "--ids" | "-v" | "--verbose" if id == Command::Log => {}
                     flag if flag.starts_with('-') => {

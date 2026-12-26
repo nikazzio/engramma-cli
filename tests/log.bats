@@ -175,7 +175,7 @@ failed_archive_run() {
 	"$SYNC" note demo alpha "Review only"
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
-	run_in_terminal 110 '\033[B\033[Bc/to save\ta\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app check'
+	run_in_terminal 110 '\033[B\033[B\033[Bc/to save\ta\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Review archive"*"To save · demo"*"Check results"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
