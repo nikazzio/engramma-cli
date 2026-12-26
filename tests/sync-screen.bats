@@ -31,7 +31,7 @@ teardown() {
 
 	run_in_terminal 110 'n\n\033' 'timeout 6 "$SYNC" sync --yes demo'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Delete these local branches"* && "$output" != *$'\e[?1049h'* ]]
+	[[ "$output" == *"Delete this branch?"* && "$output" != *$'\e[?1049h'* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 

@@ -204,6 +204,8 @@ pub(crate) enum AuditScope {
     Archive,
     Programs,
     Destinations,
+    /// The finished branches deleted after the last workspace.
+    Branches,
     Detach,
 }
 

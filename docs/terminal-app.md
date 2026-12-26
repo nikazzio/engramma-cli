@@ -159,7 +159,7 @@ A repository that points to an unexpected address is skipped, and the others go 
 
 If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. After you close the results, the app checks the same target again and shows both outcomes on the dashboard.
 
-The results list one row per repository and one for the archive delivery. The last row holds the log. After a rejected push, `p` sends the recorded commits again. If Sync offers local branch cleanup, Space selects branches and Enter opens a confirmation. Esc keeps the branches.
+The results list one row per repository and one for the archive delivery. The last row holds the log. After a rejected push, `p` sends the recorded commits again. When repositories have finished branches, sync asks about all of them once, after the archive is sent. Every branch of the list starts selected: Space keeps one, Enter opens the confirmation and Esc keeps them all. In the shell, `eng sync` prints the same list: `y` deletes the branches, `n` keeps them and `c` opens this selection.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-app.png">

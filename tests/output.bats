@@ -64,7 +64,7 @@ for row in rows:
 	refute pgrep -f "$TEST_ROOT/slow/git" >/dev/null
 }
 
-@test "a question about merged branches stops the zone and is shown with its block" {
+@test "a question about merged branches stops the zone and can keep one of them" {
 	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/one
 	git -C "$WORKSPACE/beta" branch issue/two
@@ -74,14 +74,15 @@ for row in rows:
 	git -C "$WORKSPACE/beta" switch --quiet main
 	git -C "$(remote_path beta)" branch --quiet -D feat/local
 
-	run_in_terminal 100 'c\nn\ny\n' 'timeout 6 "$SYNC" sync --yes demo --plain'
+	# In the list every branch is selected: Space keeps the first one.
+	run_in_terminal 100 'c\n \n\033[C\n' 'timeout 6 "$SYNC" sync --yes demo --plain'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"left "*"feat/local"*": commits not on the remote"* ]]
 	git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/feat/local
 	[[ "$output" == *"issue/one"*"merged into main"* ]]
 	[[ "$output" == *"feat/local"*"removed from the remote"*"commits not on the remote"* ]]
-	[[ "$output" == *"Delete these local branches, their commits are on the remote: alpha: issue/one · beta: issue/two?"* ]]
-	[[ "$output" == *"alpha: delete the local branches issue/one? [y/N]"*"beta: delete the local branches issue/two? [y/N]"* ]]
+	[[ "$output" == *"FINISHED BRANCHES"*"demo/alpha  1 branch merged into develop"*"issue/one"*"demo/beta"*"issue/two"*"Delete these 2 branches?"* ]]
+	[[ "$output" == *"Confirm branch cleanup"*"demo/beta: local branch issue/two deleted"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
 	refute git -C "$WORKSPACE/beta" rev-parse --verify --quiet refs/heads/issue/two
 }

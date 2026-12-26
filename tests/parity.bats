@@ -281,3 +281,17 @@ settings_theme() {
 	git -C "$WORKSPACE/alpha" rev-parse HEAD >>"$TEST_ROOT/heads"
 	[ "$(sort -u "$TEST_ROOT/heads" | wc -l)" -eq 1 ]
 }
+
+@test "the finished branches go away with the same answer from the CLI and from the app" {
+	"$SYNC" sync demo --yes >/dev/null
+	finish() { git -C "$WORKSPACE/alpha" branch issue/one; git -C "$WORKSPACE/beta" branch issue/two; }
+	left() { git -C "$WORKSPACE/alpha" branch --list 'issue/*'; git -C "$WORKSPACE/beta" branch --list 'issue/*'; }
+	finish
+	run_in_terminal 110 'y\n' 'timeout 12 "$SYNC" sync demo --yes --plain'
+	[ "$status" -eq 0 ]
+	[ -z "$(left)" ]
+	finish
+	app '\033[B\033[B\033[Bs\033[C\n\n\033[C\n\033[D\033[D\033\033'
+	[[ "$output" == *"Finished branches"*"2 selected"*"Confirm branch cleanup"*"Delete 2 branches"*"Sync results"*"2 local branches deleted"* ]]
+	[ -z "$(left)" ]
+}

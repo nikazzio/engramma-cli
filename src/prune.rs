@@ -3,7 +3,7 @@ use crate::{
     config::Config,
     git::Repository,
     repository_sync::{finished, git_text},
-    style::{shell_path, shell_quote},
+    style::{Style, shell_path, shell_quote},
     workspace_checks::{Audit, Status},
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -14,12 +14,18 @@ use std::{
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::Stdio,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+/// A local branch whose work is finished.
 pub(crate) struct Branch {
+    /// `workspace/repository`, for a question that covers more than one.
+    place: String,
     repo: String,
     path: PathBuf,
     name: String,
+    changed: SystemTime,
+    reason: String,
     shown: String,
     pushed: bool,
 }
@@ -86,7 +92,15 @@ pub(crate) fn collect(
             Status::Fine,
             format!("{branch} {details} · {reason}{suffix}"),
         );
+        let changed = git_text(&git, &["log", "-1", "--format=%ct", &local])?
+            .and_then(|seconds| seconds.parse().ok())
+            .map_or(UNIX_EPOCH, |seconds| {
+                UNIX_EPOCH + Duration::from_secs(seconds)
+            });
         list.push(Branch {
+            place: format!("{}/{repo}", audit.name),
+            changed,
+            reason: reason.clone(),
             repo: repo.into(),
             path: path.to_owned(),
             name: branch.into(),
@@ -118,141 +132,202 @@ fn can_prompt(config: &Config, non_interactive: bool) -> bool {
         && io::stdout().is_terminal()
 }
 
-pub(crate) fn needs_prompt(
-    branches: &[Branch],
-    config: &Config,
-    requested: bool,
-    non_interactive: bool,
-) -> bool {
-    !requested && can_prompt(config, non_interactive) && branches.iter().any(|branch| branch.pushed)
-}
-
-pub(crate) fn apply(
+/// Deletes the branches of one workspace when `--prune` asks for it. Returns how
+/// many are gone and those to ask about when every workspace is done.
+pub(crate) fn settle(
     audit: &mut Audit,
-    branches: &[Branch],
+    branches: Vec<Branch>,
     config: &Config,
     requested: bool,
     non_interactive: bool,
-    style: &crate::style::Style,
-) -> Result<usize> {
+) -> Result<(usize, Vec<Branch>)> {
+    let (candidates, unpushed): (Vec<_>, Vec<_>) =
+        branches.into_iter().partition(|branch| branch.pushed);
     if audit.stopped() {
-        return Ok(0);
+        return Ok((0, Vec::new()));
     }
-    let mut candidates: BTreeMap<&str, Vec<&Branch>> = BTreeMap::new();
-    for branch in branches {
-        if branch.pushed {
-            candidates.entry(&branch.repo).or_default().push(branch);
-        } else {
-            let name = &branch.name;
-            let path = shell_path(&branch.path);
-            let quoted = shell_quote(name);
-            audit.notice(None, Status::Warning, format!("{} left {name}: commits not on the remote · git -C {path} log --oneline {quoted} --not --remotes=origin lists the commits of {name} that are on no branch of origin", branch.repo));
-            audit.notice(Some(&branch.repo), Status::Info, &branch.shown);
-        }
+    for branch in &unpushed {
+        let name = &branch.name;
+        let path = shell_path(&branch.path);
+        let quoted = shell_quote(name);
+        audit.notice(None, Status::Warning, format!("{} left {name}: commits not on the remote · git -C {path} log --oneline {quoted} --not --remotes=origin lists the commits of {name} that are on no branch of origin", branch.repo));
+        audit.notice(Some(&branch.repo), Status::Info, &branch.shown);
     }
     if candidates.is_empty() || audit.stopped() {
-        return Ok(0);
+        return Ok((0, Vec::new()));
     }
-    let interactive = can_prompt(config, non_interactive);
-    let choices = if requested {
-        candidates.values().flatten().copied().collect::<Vec<_>>()
-    } else if interactive && crate::picker::in_app() {
-        let mut selected = Vec::new();
-        for (repo, branches) in candidates {
-            if audit.stopped() {
-                return Ok(0);
-            }
-            let labels = branches
-                .iter()
-                .map(|branch| branch.shown.clone())
-                .collect::<Vec<_>>();
-            let chosen = crate::picker::choose_many(
-                &format!("Local branches › {repo}"),
-                "Finished branches, their commits are on the remote",
-                &labels,
-                &[],
-                style,
-            )?;
-            if let Some(indices) = chosen
-                && !indices.is_empty()
-            {
-                let targets = indices
-                    .iter()
-                    .map(|index| branches[*index])
-                    .collect::<Vec<_>>();
-                let effects = [crate::picker::Pane {
-                    title: format!("Delete from {repo} on this computer"),
-                    lines: targets
-                        .iter()
-                        .map(|branch| {
-                            (
-                                crate::style::Style::text as crate::picker::TextStyle,
-                                branch.shown.clone(),
-                            )
-                        })
-                        .collect(),
-                }];
-                if crate::picker::plan::confirm(
-                    "Confirm branch cleanup",
-                    &effects,
-                    "Delete local branches",
-                    style,
-                )? {
-                    selected.extend(targets);
-                }
-            }
-        }
-        selected
-    } else if interactive {
-        for branch in candidates.values().flatten() {
-            println!("   {}: {}", branch.repo, branch.shown);
-        }
-        let list = candidates
-            .iter()
-            .map(|(repo, branches)| format!("{repo}: {}", names(branches)))
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let mut tty = io::BufReader::new(
-            fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open("/dev/tty")?,
-        );
-        match answer(&mut tty, &format!("Delete these local branches, their commits are on the remote: {list}? [y] yes · [n] no · [c] choose per repo"))?.as_str() {
-            "y" | "yes" => candidates.values().flatten().copied().collect(),
-            "c" => {
-                let mut selected = Vec::new();
-                for (repo, branches) in candidates {
-                    if audit.stopped() {
-                        return Ok(0);
-                    }
-                    if matches!(answer(&mut tty, &format!("{repo}: delete the local branches {}? [y/N]", names(&branches)))?.as_str(), "y" | "yes") {
-                        selected.extend(branches);
-                    }
-                }
-                selected
-            }
-            _ => Vec::new(),
-        }
+    if requested {
+        let chosen = candidates.iter().collect::<Vec<_>>();
+        return Ok((delete(audit, &chosen)?, Vec::new()));
+    }
+    if can_prompt(config, non_interactive) {
+        return Ok((0, candidates));
+    }
+    let (count, pronoun) = (
+        count(candidates.len()),
+        if candidates.len() == 1 { "it" } else { "them" },
+    );
+    let message = format!(
+        "{count} left: eng sync {} --prune deletes {pronoun}",
+        audit.name
+    );
+    audit.notice(None, Status::Info, message);
+    Ok((0, Vec::new()))
+}
+
+fn count(branches: usize) -> String {
+    format!(
+        "{branches} {}",
+        if branches == 1 { "branch" } else { "branches" }
+    )
+}
+
+const SAFE: &str = "Their commits are on the remote: deleting them here loses nothing.";
+
+/// One question for the whole run. A screen lists the branches to choose; the shell
+/// first lists them and accepts one answer for all.
+pub(crate) fn ask<'a>(
+    branches: &'a [Branch],
+    screen: bool,
+    style: &Style,
+    width: usize,
+) -> Result<Vec<&'a Branch>> {
+    if screen {
+        return choose(branches, style);
+    }
+    crate::report::section("FINISHED BRANCHES", style, width);
+    for line in listed(branches, style) {
+        println!("{line}");
+    }
+    println!("\n   {}", style.dim(SAFE));
+    let mut tty = io::BufReader::new(
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")?,
+    );
+    let these = if branches.len() == 1 {
+        "this branch".into()
     } else {
-        let count: usize = candidates.values().map(Vec::len).sum();
-        let (noun, pronoun) = if count == 1 {
-            ("branch", "it")
-        } else {
-            ("branches", "them")
-        };
-        audit.notice(
-            None,
-            Status::Info,
-            format!(
-                "{count} {noun} left: eng sync {} --prune deletes {pronoun}",
-                audit.name
-            ),
-        );
-        return Ok(0);
+        format!("these {}", count(branches.len()))
     };
+    let question = format!("Delete {these}?");
+    let prompt = format!(
+        "{}  {} yes · {} no · {} choose",
+        style.title(&question),
+        style.command("[y]"),
+        style.command("[n]"),
+        style.command("[c]")
+    );
+    Ok(match answer(&mut tty, &prompt)?.as_str() {
+        "y" | "yes" => branches.iter().collect(),
+        "c" => {
+            drop(tty);
+            choose(branches, style)?
+        }
+        _ => Vec::new(),
+    })
+}
+
+/// The branches by repository, each with the age of its last commit.
+fn listed(branches: &[Branch], style: &Style) -> Vec<String> {
+    let mut groups: BTreeMap<(&str, &str), Vec<&Branch>> = BTreeMap::new();
+    for branch in branches {
+        groups
+            .entry((&branch.place, &branch.reason))
+            .or_default()
+            .push(branch);
+    }
+    let longest = longest_name(branches);
+    let (middle, last) = if style.ascii_icons() {
+        ("|-", "`-")
+    } else {
+        ("├─", "└─")
+    };
+    let mut lines = Vec::new();
+    for ((place, reason), group) in groups {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(format!(
+            "   {}  {}",
+            style.repo(place),
+            style.text(&format!("{} {reason}", count(group.len())))
+        ));
+        for (index, branch) in group.iter().enumerate() {
+            let mark = if index + 1 == group.len() {
+                last
+            } else {
+                middle
+            };
+            let name = format!("{:<longest$}", branch.name);
+            lines.push(format!(
+                "   {} {}  {}",
+                style.rule(mark),
+                style.text(&name),
+                style.dim(&crate::status::age(branch.changed))
+            ));
+        }
+    }
+    lines
+}
+
+fn longest_name(branches: &[Branch]) -> usize {
+    let lengths = branches.iter().map(|branch| branch.name.chars().count());
+    lengths.max().unwrap_or_default()
+}
+
+/// Every branch starts selected. Nothing goes away before the confirmation, and
+/// Cancel there goes back to the selection.
+fn choose<'a>(branches: &'a [Branch], style: &Style) -> Result<Vec<&'a Branch>> {
+    let place = branches.iter().map(|branch| branch.place.chars().count());
+    let (place, name) = (place.max().unwrap_or_default(), longest_name(branches));
+    let row = |branch: &Branch| {
+        format!(
+            "{:<place$}  {:<name$}  {} · {}",
+            branch.place,
+            branch.name,
+            crate::status::age(branch.changed),
+            branch.reason
+        )
+    };
+    let labels = branches.iter().map(row).collect::<Vec<_>>();
+    let mut marked = (0..branches.len()).collect::<Vec<_>>();
+    loop {
+        let Some(indices) =
+            crate::picker::choose_many("Finished branches", SAFE, &labels, &marked, style)?
+        else {
+            return Ok(Vec::new());
+        };
+        if indices.is_empty() {
+            return Ok(Vec::new());
+        }
+        marked = indices;
+        let lines = marked.iter().map(|&index| {
+            (
+                Style::text as crate::picker::TextStyle,
+                labels[index].clone(),
+            )
+        });
+        let effects = [crate::picker::Pane {
+            title: format!("Delete {} from this computer", count(marked.len())),
+            lines: lines.collect(),
+        }];
+        if crate::picker::plan::confirm(
+            "Confirm branch cleanup",
+            &effects,
+            "Delete local branches",
+            style,
+        )? {
+            return Ok(marked.iter().map(|&index| &branches[index]).collect());
+        }
+    }
+}
+
+/// Deletes only what is still on the remote at this moment.
+pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
     let mut deleted = 0;
-    for choice in choices {
+    for choice in branches {
         if audit.stopped() {
             break;
         }
@@ -264,7 +339,7 @@ pub(crate) fn apply(
                 Status::Warning,
                 format!(
                     "{}: branch {} left, its commits are not on the remote",
-                    choice.repo, choice.name
+                    choice.place, choice.name
                 ),
             );
         } else if audit.stopped() {
@@ -281,7 +356,7 @@ pub(crate) fn apply(
             audit.notice(
                 None,
                 Status::Done,
-                format!("{}: local branch {} deleted", choice.repo, choice.name),
+                format!("{}: local branch {} deleted", choice.place, choice.name),
             );
         } else {
             audit.notice(
@@ -289,20 +364,12 @@ pub(crate) fn apply(
                 Status::Warning,
                 format!(
                     "{} git branch -D {} failed (checked out in another worktree?)",
-                    choice.repo, choice.name
+                    choice.place, choice.name
                 ),
             );
         }
     }
     Ok(deleted)
-}
-
-fn names(branches: &[&Branch]) -> String {
-    branches
-        .iter()
-        .map(|branch| branch.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 fn answer(tty: &mut io::BufReader<fs::File>, prompt: &str) -> io::Result<String> {

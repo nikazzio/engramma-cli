@@ -701,7 +701,8 @@ impl Session<'_> {
             slow_after,
             unreachable,
         };
-        let (mut summaries, mut failures) = batch.run(jobs, &mut view, log, memory, run)?;
+        let (mut summaries, mut failures, finished) =
+            batch.run(jobs, &mut view, log, memory, run)?;
         failures |= shared
             .iter()
             .flat_map(|audit| &audit.items)
@@ -781,6 +782,11 @@ impl Session<'_> {
         if !programs.audit.items.is_empty() {
             summaries.push(programs.audit);
         }
+        if let Some(branches) = self.finished_branches(&finished, &mut view, log)? {
+            run.record_changes(&branches);
+            summaries.push(branches);
+        }
+        cancel.check()?;
         let failed = failures
             || summaries.iter().any(|audit| {
                 audit

@@ -196,6 +196,8 @@ pub(super) struct Preview {
     /// Findings of the shared files, when they are part of the sync.
     shared: Option<Vec<Notice>>,
     programs: Vec<Notice>,
+    /// Finished branches deleted after the last workspace.
+    branches: Vec<Notice>,
     totals: BTreeMap<Action, usize>,
     deleted_branches: usize,
 }
@@ -245,6 +247,7 @@ impl Preview {
             delivery: None,
             shared: None,
             programs: Vec::new(),
+            branches: Vec::new(),
             totals: BTreeMap::new(),
             deleted_branches: 0,
         }
@@ -342,6 +345,11 @@ impl Preview {
 
     pub(super) fn programs(&mut self, audit: &Audit) {
         self.programs = self.relevant(audit);
+    }
+
+    pub(super) fn branches(&mut self, audit: &Audit, deleted: usize) {
+        self.branches = self.relevant(audit);
+        self.deleted_branches += deleted;
     }
 
     pub(super) fn shared(&mut self, audit: &Audit) {
@@ -897,6 +905,12 @@ impl Preview {
             }
         }
         findings.extend(self.program_rows("Programs", style));
+        findings.extend(notice_rows(
+            &self.branches,
+            "Finished branches",
+            "git",
+            style,
+        ));
         let summary = notice.unwrap_or_else(|| {
             let attention = self
                 .programs

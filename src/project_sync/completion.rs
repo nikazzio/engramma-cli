@@ -208,8 +208,11 @@ impl Completion<'_> {
         let verbose = crate::report::verbose(config, args.verbose);
         let width = crate::report::width(config);
         for audit in &self.summaries {
-            // The coordinator has already reported the shared files and the programs.
-            if matches!(audit.scope, AuditScope::Computer | AuditScope::Programs) {
+            // The coordinator has already reported the shared files, the programs and the branches.
+            if matches!(
+                audit.scope,
+                AuditScope::Computer | AuditScope::Programs | AuditScope::Branches
+            ) {
                 continue;
             }
             if args.dry() && !self.claude_memory {

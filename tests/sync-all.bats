@@ -413,3 +413,28 @@ findings() {
 	[[ "$output" == *"demo: 1 file to save and send"*"Sync solves this"*"[ Sync demo  s ]"*"Sync results"* ]]
 	sent workspaces/demo/docs/guide.md | grep -q "New note"
 }
+
+@test "finished branches of every workspace are one question after the work is sent" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/other"
+	printf '[repos]\ngamma = "%s"\n' "$(remote_path beta)" >"$ENGRAMMA_DIR/workspaces/other/workspace.toml"
+	"$SYNC" sync demo other --yes >/dev/null
+	local gamma="$HOME/workspace/other/gamma"
+	git -C "$WORKSPACE/alpha" branch issue/one
+	git -C "$gamma" branch issue/two
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run_in_terminal 110 'y\n' 'timeout 12 "$SYNC" sync --yes --plain'
+	[ "$status" -eq 0 ]
+	[ "$(grep -c 'Delete these 2 branches?' <<<"$output")" -eq 1 ]
+	[[ "$output" == *"commit pushed"*"FINISHED BRANCHES"*"demo/alpha"*"issue/one"*"other/gamma"*"issue/two"*"Delete these 2 branches?"* ]]
+	refute git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
+	refute git -C "$gamma" rev-parse --verify --quiet refs/heads/issue/two
+}
+
+@test "a sync with JSON never asks about the finished branches" {
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/one
+	run_in_terminal 110 '' 'timeout 12 "$SYNC" sync demo --yes --json'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"1 branch left"* && "$output" != *"FINISHED BRANCHES"* ]]
+	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
+}

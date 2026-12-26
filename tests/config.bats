@@ -254,7 +254,7 @@ teardown() {
 	git -C "$WORKSPACE/alpha" branch issue/finished
 	echo 'prune = "never"' >"$CONFIG"
 	run_in_terminal 100 'y\n' 'timeout 6 "$SYNC" sync --yes demo --plain'
-	[[ "$output" != *"Delete these local branches"* ]]
+	[[ "$output" != *"FINISHED BRANCHES"* ]]
 	[[ "$output" == *"1 branch left: eng sync demo --prune deletes it"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 	run "$SYNC" sync --yes demo --prune
