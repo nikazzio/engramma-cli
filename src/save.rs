@@ -572,6 +572,9 @@ fn save(
         (None, Some(reviewed)) => reviewed.keys().map(|area| (*area).to_owned()).collect(),
         (None, None) => everything(dir, profile, style, log)?,
     };
+    // One for the whole save: Ctrl+C at a commit also leaves out the parts after it
+    // and the push.
+    let cancel = crate::cancellation::Cancellation::new()?;
     let mut previous = None;
     let mut changed = 0;
     let mut refused = Vec::new();
@@ -588,9 +591,11 @@ fn save(
             reviewed.and_then(|reviewed| reviewed.get(area.as_str()).copied()),
         )?
         else {
+            cancel.check()?;
             refused.push(area.as_str());
             continue;
         };
+        cancel.check()?;
         changed += files;
         // The first commit starts from the oldest state.
         previous = previous.or(base);
@@ -605,6 +610,7 @@ fn save(
         changed,
         previous,
         refused.is_empty(),
+        &cancel,
     );
     if refused.is_empty() {
         return sent;
@@ -637,6 +643,7 @@ fn deliver(
     changed: usize,
     previous: Option<String>,
     complete: bool,
+    cancel: &crate::cancellation::Cancellation,
 ) -> Result<()> {
     let app = crate::picker::in_app();
     let git = Repository::new(dir);
@@ -694,7 +701,7 @@ fn deliver(
         return Ok(());
     }
     crate::picker::phase("Sending the archive branch");
-    let pushed = archive_push::push(dir, log, memory, &crate::cancellation::Cancellation::new()?)?;
+    let pushed = archive_push::push(dir, log, memory, cancel)?;
     if courier {
         let message = if pushed.success && pushed.confirmed {
             "  (^v^)  Archive branch confirmed by remote."

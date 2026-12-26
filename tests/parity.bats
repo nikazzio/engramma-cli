@@ -377,3 +377,25 @@ settings_theme() {
 		[[ "$output" == *"unfinished merge"* && "$output" != *fatal* ]]
 	done
 }
+
+@test "Ctrl+C during a complete save stops before the other parts and the push" {
+	command -v script >/dev/null || skip "script not installed"
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away" "$ENGRAMMA_DIR/shared"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	echo rule >"$ENGRAMMA_DIR/shared/notes.md"
+	echo more >>"$NOTES/docs/guide.md"
+	export TEST_ROOT
+	printf '#!/bin/sh\ntouch "$TEST_ROOT/committing"\nsleep 5\n' >"$ENGRAMMA_DIR/.git/hooks/commit-msg"
+	chmod +x "$ENGRAMMA_DIR/.git/hooks/commit-msg"
+	local before
+	before="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+		{
+			for ((i = 0; i < 100; i++)); do [ -e "$TEST_ROOT/committing" ] && break; sleep 0.1; done
+			sleep 0.3; printf "\003"; sleep 1
+		} | timeout 20 script -qec "\"$SYNC\" save" /dev/null'
+	[ "$status" -eq 130 ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
+	[[ "$output" != *"commit of"* && "$output" != *"pushed"* ]]
+}
