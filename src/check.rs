@@ -228,6 +228,8 @@ fn run_once(
     if let Some(repo) = repo {
         let scope = format!("{}/{}", names[0], repo);
         log.record_scope(&[&scope]);
+    } else if tools {
+        log.record_scope(&["tools"]);
     } else if !names.is_empty() {
         log.record_scope(&names);
     }

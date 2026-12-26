@@ -214,6 +214,8 @@ break_other_workspace() {
 	run "$SYNC" receive
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"On the remote, engramma.toml, line 2"* ]]
+	run "$SYNC" check demo --local
+	[[ "$output" == *"On the remote, engramma.toml, line 2"* && "$output" != *"eng update"* ]]
 	run "$SYNC" list
 	[ "$status" -eq 0 ]
 	git -C "$TEST_ROOT/other" revert --no-edit HEAD >/dev/null

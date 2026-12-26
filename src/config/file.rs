@@ -133,8 +133,9 @@ pub(super) fn rewrite(text: &str, setting: &Setting, value: Option<&str>) -> Res
     let commented = |index: &usize| {
         lines[*index]
             .strip_prefix('#')
-            .and_then(|line| line.split_once('='))
-            .is_some_and(|(key, _)| key.trim() == setting.key)
+            // A note that starts like the setting is not a value.
+            .and_then(|line| parse(line).ok())
+            .is_some_and(|line| line.contains_key(setting.key))
     };
     let active = values
         .iter()

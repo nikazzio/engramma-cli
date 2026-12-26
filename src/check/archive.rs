@@ -93,8 +93,8 @@ pub(crate) fn inspect(
     if !upstream {
         audit.items.push(Notice::no_upstream());
     } else if let Err(error) = known {
+        // The message says what to do: only a newer format needs an update.
         audit.notice(None, Status::Problem, error.message);
-        audit.suggest_command("eng update");
     } else if refresh.is_some() && !fetched {
         audit.notice(None, Status::Warning, "git fetch failed: the archive was not compared with its remote (check network and SSH key)");
     } else if behind > 0 && ahead > 0 {

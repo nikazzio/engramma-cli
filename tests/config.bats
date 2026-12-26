@@ -431,3 +431,9 @@ export TEST_ROOT
 	[ "$("$SYNC" config get theme)" = auto ]
 	[ "$("$SYNC" config get logs_keep)" = 7 ]
 }
+
+@test "a note that starts like a setting is kept" {
+	echo '# threads = 8 was too much for my laptop' >"$CONFIG"
+	"$SYNC" config set threads 4 >/dev/null
+	[ "$(cat "$CONFIG")" = $'# threads = 8 was too much for my laptop\nthreads = 4' ]
+}

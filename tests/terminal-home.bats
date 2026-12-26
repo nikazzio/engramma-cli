@@ -599,6 +599,13 @@ scanned_app() {
 	[[ "$output" != *"nothing found"* ]]
 }
 
+@test "a check of the programs alone does not stand for the whole computer" {
+	"$SYNC" sync --yes demo >/dev/null
+	"$SYNC" check tools --local >/dev/null
+	scanned_app 110 34 '\033[B' '\033\033'
+	[[ "$output" == *"Check    "*"just now · tools"* ]]
+}
+
 @test "a sync that failed before its targets is the last one" {
 	"$SYNC" sync --yes demo >/dev/null
 	past_run 2026-04-21-100000 '3 days ago' 'engramma  sync\nWorkspace scope · demo, shared\nRun outcome · Completed\n'
