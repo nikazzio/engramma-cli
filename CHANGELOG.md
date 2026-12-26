@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.1.0-beta.11](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.10...v0.1.0-beta.11) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* accept only off, check and update for session_start
+* sync the shared settings and the workspaces in one run
+* approve plans only with --yes
+* call the shared settings shared in commands, app and archive
+
+### ✨ Features
+
+* accept only off, check and update for session_start ([3192a83](https://github.com/nikazzio/engramma-cli/commit/3192a831df988e028d4ae49131b80cb1ed1b3a0f))
+* add workspaces and repositories and update Engramma from the terminal app ([544eb2d](https://github.com/nikazzio/engramma-cli/commit/544eb2d53b13df323bfa3f5b8c9319892223e598))
+* approve plans only with --yes ([cecff81](https://github.com/nikazzio/engramma-cli/commit/cecff819dff458435798aa4d779d856d9cc1511d))
+* call the shared settings shared in commands, app and archive ([b361b31](https://github.com/nikazzio/engramma-cli/commit/b361b31fb4e3c1fba4c270bf071908ca6417e3a0))
+* choose settings changed on both sides from eng conflicts and the app ([151a30f](https://github.com/nikazzio/engramma-cli/commit/151a30fcb27fbe6e48be8d9f2ed67ab18f51b629))
+* complete names from the TOML files of the archive ([f5efa58](https://github.com/nikazzio/engramma-cli/commit/f5efa589c65e419e3463f3d8c01b551abfc1b2db))
+* declare the archive format and leave a newer one alone ([16a73f8](https://github.com/nikazzio/engramma-cli/commit/16a73f89e1c115288f9ddb7ecf496b0223b0ef61))
+* declare the archive format and leave a newer one alone ([3b2ef5f](https://github.com/nikazzio/engramma-cli/commit/3b2ef5fedd8c32ac97777ac6a700e7184942a24d))
+* describe the archive and its workspaces in TOML ([16bb97e](https://github.com/nikazzio/engramma-cli/commit/16bb97e86ca532ae0bd3a349922a13fd264e866e))
+* place the shared files beside the workspaces in the terminal app ([faea6a8](https://github.com/nikazzio/engramma-cli/commit/faea6a800d56da047e05c6999f1375121f9b271f))
+* share settings through the archive and edit every value in the app ([b749b08](https://github.com/nikazzio/engramma-cli/commit/b749b08684c7d9d2027097f35555d126e491712b))
+* sum recent activity and list every command in the terminal app ([c568390](https://github.com/nikazzio/engramma-cli/commit/c568390c84f8d767d214c2c0cfcaec502427dccb))
+* sync the shared settings and the workspaces in one run ([991e259](https://github.com/nikazzio/engramma-cli/commit/991e259dcd601151757b6c12594e353287673501))
+
+
+### 🐛 Bug Fixes
+
+* approve, save and relink exactly what a shared sync covers ([8e93d98](https://github.com/nikazzio/engramma-cli/commit/8e93d982f2e27e292711f811e2bb4b7c57783c74))
+* give Ctrl+C to every operation around it and to the questions ([424974a](https://github.com/nikazzio/engramma-cli/commit/424974a43dbbb94d06fa84158493bb870473b55b))
+* keep answers after a refused creation and refuse a second update from a replaced program ([93de35a](https://github.com/nikazzio/engramma-cli/commit/93de35a3ffb48bd7bce895bd4b83c9d51c21178f))
+* keep hook output and unsafe names out of reports and commands ([f30763d](https://github.com/nikazzio/engramma-cli/commit/f30763da8b06c9469ab50fbbcf8de81057464212))
+* keep requirement texts and address credentials out of messages, JSON and logs ([267857d](https://github.com/nikazzio/engramma-cli/commit/267857d79411379fde390576f5c8a261eea1b0da))
+* keep the install steps of the archive out of the messages printed with JSON ([db22302](https://github.com/nikazzio/engramma-cli/commit/db223026a51e43eb58533ab33172610dceb5f74a))
+* keep the order of the completed targets ([2ce732c](https://github.com/nikazzio/engramma-cli/commit/2ce732ccff8f3d4da5967ca6bddf45cb848a5286))
+* keep user text, private steps and failed runs in the TOML settings and the dashboard ([1a95bb4](https://github.com/nikazzio/engramma-cli/commit/1a95bb4c164b14f651d01880e667eb2a98fff65c))
+* make check and sync describe the same work ([7152840](https://github.com/nikazzio/engramma-cli/commit/715284043f202a6c16bab95d16ebd5cd036d3b76))
+* name the complete sync briefly and drop a hint it already covers ([6136128](https://github.com/nikazzio/engramma-cli/commit/6136128157abbb6dbf3e5702c2746767f7984d6b))
+* name the programs check in the dashboard, keep notes in the settings file and suggest an update only for a newer format ([ba565bd](https://github.com/nikazzio/engramma-cli/commit/ba565bd0ed6a6a62c27312feb56939f9bfddcb91))
+* never expand names from the archive when completing a command ([f9feb55](https://github.com/nikazzio/engramma-cli/commit/f9feb55c9fbee9535af9e1266abd5550124f5100))
+* read an archive without Git on the computer ([1cd5dcc](https://github.com/nikazzio/engramma-cli/commit/1cd5dccfcea7c2c3509645900b93aa5f62ed31b1))
+* recommend shared sync for the findings it solves ([4ced050](https://github.com/nikazzio/engramma-cli/commit/4ced05030c5f8c035a46a77de3f2009d0d4b9437))
+* remove the partial clone when Ctrl+C stops a setup ([54aedf0](https://github.com/nikazzio/engramma-cli/commit/54aedf0f8093c65788481726df307846db183c3e))
+* show the cursor and move it with the arrows while typing a text in the app ([5e5cba8](https://github.com/nikazzio/engramma-cli/commit/5e5cba826c9839c1e102ec634ce177f27191bdd9))
+* show the name of a setting without control characters ([5b678f8](https://github.com/nikazzio/engramma-cli/commit/5b678f81b508a433126ef591c13252303f462333))
+* stop detach and uninstall when Ctrl+C is pressed ([894dde0](https://github.com/nikazzio/engramma-cli/commit/894dde07d99fbdc8363c1a2eebb2e0894458cff7))
+* stop on a newer format as soon as this computer knows of it ([2428139](https://github.com/nikazzio/engramma-cli/commit/242813920b32dd32c3673e3d10c7e8bbd18585c4))
+* stop the guided setup at every question when Ctrl+C is pressed ([d3c7b05](https://github.com/nikazzio/engramma-cli/commit/d3c7b05caafb1aba3ec404b23522a0cc590b761b))
+
+
+### ♻️ Refactoring
+
+* give the areas of a check a type and test that texts never decide the behavior ([d34b934](https://github.com/nikazzio/engramma-cli/commit/d34b934d0a7eb7e1f486d7e826cdd90aff00baf4))
+* read every declaration of the archive from its TOML files ([e1003c9](https://github.com/nikazzio/engramma-cli/commit/e1003c9d88ce0f7fa2a9443172ad6356981ffe06))
+* split detach by responsibility ([7d8fff2](https://github.com/nikazzio/engramma-cli/commit/7d8fff2180e5ca93e056727bb89a9bc591a9d018))
+* split the guided setup by responsibility ([909ed2a](https://github.com/nikazzio/engramma-cli/commit/909ed2ae8dfa6cbb464f6ae2cb7d9e1b34a10489))
+
 ## [0.1.0-beta.10](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.9...v0.1.0-beta.10) (2026-12-25)
 
 
