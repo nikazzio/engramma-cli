@@ -295,3 +295,44 @@ settings_theme() {
 	[[ "$output" == *"Finished branches"*"2 selected"*"Confirm branch cleanup"*"Delete 2 branches"*"Sync results"*"2 local branches deleted"* ]]
 	[ -z "$(left)" ]
 }
+
+@test "everything is saved with the same commits from the CLI and from the app" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away" "$ENGRAMMA_DIR/shared"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	edit() {
+		echo "$1" >>"$NOTES/docs/guide.md"
+		echo "$1" >>"$ENGRAMMA_DIR/workspaces/away/README.md"
+		echo "$1" >>"$ENGRAMMA_DIR/shared/notes.md"
+	}
+	messages() { git -C "$TEST_ROOT/archive.git" log -3 --format=%s; }
+	local before cli
+	before="$(git -C "$TEST_ROOT/archive.git" rev-list --count HEAD)"
+	edit one
+	run "$SYNC" save -n
+	[[ "$output" == *"commit 4 files in 3 commits, one for each part"*"push 3 commits"*"Nothing changed"* ]]
+	"$SYNC" save
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	cli="$(messages)"
+	[[ "$cli" == *"docs(demo)"* && "$cli" == *"docs(away)"* && "$cli" == *"chore(shared)"* ]]
+	edit two
+	app 'ae\033[C\n\033[D\033\033'
+	[[ "$output" == *"Save everything and send"*"3 commits, one for each part"*"Saved on this computer and sent"* ]]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	[ "$(messages)" = "$cli" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-list --count HEAD)" -eq "$((before + 6))" ]
+}
+
+@test "save without a name leaves the other files of the archive and says so" {
+	echo note >>"$NOTES/docs/guide.md"
+	echo mine >"$ENGRAMMA_DIR/private.txt"
+	run "$SYNC" save --no-push
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"1 file outside the workspaces and the shared files: commit them with Git"*"docs(demo)"*"not sent"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "?? private.txt" ]
+	run "$SYNC" save
+	[[ "$output" == *"nothing to save in the archive"*"1 commit already saved"*"pushed"* ]]
+	run "$SYNC" save ""
+	[ "$status" -eq 2 ]
+	run bash -c 'echo more >>"$1/docs/guide.md"; "$SYNC" save --json' _ "$NOTES"
+	[ "$("$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print(d["commits"] == [d["commit"]], d["to_send"])' <<<"$output")" = "True 0" ]
+}

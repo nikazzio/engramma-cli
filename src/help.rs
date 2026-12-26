@@ -129,7 +129,7 @@ fn description(command: Command) -> &'static str {
             "Read the settings in use and where they come from. Change one value of this computer with set or remove it with unset. Add --shared to change the value of every computer, in the archive. The value of this computer wins over the shared one, and an environment variable over both."
         }
         Command::Save => {
-            "Commit workspace or shared changes in the private archive and try to send them. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."
+            "Commit the changes of a workspace, of the shared files or, without a name, of every part of the private archive, and try to send them. Each part has its own commit. A push can carry earlier commits on the same branch. Use --no-push to keep the commit on this computer and --push-only to send commits already saved."
         }
         Command::Search => {
             "Find matching lines in archived instructions, notes and memory. Narrow the search with --workspace or --scope."

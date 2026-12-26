@@ -121,6 +121,8 @@ pub(super) fn buttons(
     overview: &Overview,
     entry: Option<&Entry>,
     can_save: bool,
+    // More than one part can be saved, and all of them were read.
+    everything: bool,
     has_destination: bool,
 ) -> Vec<Button<Action>> {
     // A diverged branch cannot be sent. Saving still protects the files.
@@ -149,6 +151,14 @@ pub(super) fn buttons(
         } else {
             local.suggested("not saved yet")
         });
+    }
+    if everything {
+        let label = if sends {
+            "Save everything and send"
+        } else {
+            "Save everything here only"
+        };
+        buttons.push(Button::new("e", label, Action::SaveEverything));
     }
     if let Some(branch) = &overview.branch
         && branch.behind > 0
@@ -183,6 +193,7 @@ pub(super) fn result(
     action: Action,
     outcome: Result<()>,
     committed: bool,
+    sent: bool,
     host: &str,
     style: &Style,
 ) -> Line {
@@ -216,11 +227,11 @@ pub(super) fn result(
         Ok(()) => (
             Style::ok,
             match action {
-                Action::SaveAndSend => format!(
+                Action::SaveAndSend | Action::SaveEverything if sent => format!(
                     "{} Saved on this computer and sent to {host}.",
                     style.ok_icon()
                 ),
-                Action::Save => format!(
+                Action::Save | Action::SaveEverything => format!(
                     "{} Saved on this computer. Not sent to {host}.",
                     style.ok_icon()
                 ),

@@ -517,6 +517,8 @@ fn print_differences(dir: &Path, area: &str, agents: &AgentProfile, style: &Styl
 enum Action {
     SaveAndSend,
     Save,
+    /// Every part of the archive, each in its own commit.
+    SaveEverything,
     Send,
     Receive,
     Refresh,
@@ -615,6 +617,7 @@ pub(crate) fn app(
                 &overview,
                 entry,
                 can_save,
+                snapshots.len() > 1 && overview.savable().count() == snapshots.len(),
                 branch_snapshot.push_stamp.is_some(),
             )
         };
@@ -677,7 +680,7 @@ pub(crate) fn app(
                 let send = matches!(action, Action::SaveAndSend);
                 let area = &entries[index].area;
                 let files = overview.area_files(area);
-                let mut panes = vec![saving(files)];
+                let mut panes = vec![saving(&files.iter().collect::<Vec<_>>())];
                 let mut label = format!("Save {area} on this computer only");
                 if send {
                     let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
@@ -706,6 +709,34 @@ pub(crate) fn app(
                 drop(screen);
                 outcome
             }
+            Action::SaveEverything => {
+                let send = overview.branch.is_some() && !overview.diverged();
+                let files = overview.savable().flat_map(|(_, files)| files);
+                let mut panes = vec![saving(&files.collect::<Vec<_>>())];
+                panes[0].lines.push((
+                    Style::dim,
+                    format!("{} commits, one for each part.", snapshots.len()),
+                ));
+                let mut label = "Save everything on this computer only".to_owned();
+                if send {
+                    let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
+                    panes.push(sending("2. ", &overview, ahead + snapshots.len()));
+                    label = format!("Save everything and send to {host}");
+                }
+                let title = if send { "Save and send" } else { "Save here" };
+                if !plan::confirm(title, &panes, &label, style)? {
+                    continue;
+                }
+                let screen = progress(title, format!("everything · {host}"), style)?;
+                let reviewed = snapshots
+                    .iter()
+                    .map(|(area, changes)| (area.as_str(), changes))
+                    .collect();
+                let outcome =
+                    crate::save::reviewed_everything(archive, &reviewed, send, config, style);
+                drop(screen);
+                outcome
+            }
             Action::Send => {
                 let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
                 if !plan::confirm(
@@ -729,7 +760,8 @@ pub(crate) fn app(
         };
         let committed = !matches!(action, Action::Send)
             && Repository::new(archive).probe(&["rev-parse", "HEAD"])? != branch_snapshot.head;
-        let line = screen::result(action, outcome, committed, host, style);
+        let sent = overview.branch.is_some() && !overview.diverged();
+        let line = screen::result(action, outcome, committed, sent, host, style);
         last = crate::log::latest().map(|log| (line.clone(), log));
         notice = Some(line);
     }
@@ -743,7 +775,7 @@ fn progress(
     crate::picker::ScanBrowser::open(title, scope, style, true)
 }
 
-fn saving(files: &[File]) -> Pane {
+fn saving(files: &[&File]) -> Pane {
     const SHOWN: usize = 8;
     let mut lines = files
         .iter()

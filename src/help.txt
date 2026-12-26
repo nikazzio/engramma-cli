@@ -21,7 +21,8 @@ Daily commands
                            references unless you add --local.
                            Use sync shared for the shared files alone and
                            sync tools to install programs alone.
-  save <ws | shared>       save and push archive changes without updating repos
+  save [ws | shared]       save and push archive changes without updating repos
+                           Without a name it covers every part of the archive.
                            Use save --push-only to retry the current archive branch.
                            Add --run <id> to retry the recorded commits from a failed run.
                            Add --no-push to keep the commit on this computer.

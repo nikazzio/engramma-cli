@@ -1,5 +1,7 @@
 use crate::{
-    Error, Result, archive, archive_push,
+    Error, Result, archive,
+    archive_overview::{Change, OTHER, Overview},
+    archive_push,
     config::{self, Config},
     git::Repository,
     hooks,
@@ -9,6 +11,7 @@ use crate::{
     style::Style,
 };
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, IsTerminal},
     os::unix::fs::MetadataExt,
@@ -17,7 +20,8 @@ use std::{
 };
 
 struct Arguments<'a> {
-    area: &'a str,
+    /// A workspace or `shared`. None covers every part of the archive.
+    area: Option<&'a str>,
     message: Option<&'a str>,
     require_push: bool,
     /// Commits on this computer and stops there.
@@ -48,21 +52,24 @@ fn arguments<'a>(input: &[&'a str]) -> Result<Arguments<'a>> {
             "--require-push and --no-push cannot be combined",
         ));
     }
-    let [area, rest @ ..] = positionals.as_slice() else {
-        return Err(Error::usage(
-            "save",
-            "Invalid number of arguments for eng save",
-        ));
-    };
-    if rest.len() > 1 {
+    if positionals.len() > 2 {
         return Err(Error::usage(
             "save",
             "Invalid number of arguments for eng save",
         ));
     }
+    if positionals.first().is_some_and(|area| area.is_empty()) {
+        return Err(Error::usage(
+            "save",
+            "The name of the workspace is empty. Leave it out to save everything",
+        ));
+    }
     Ok(Arguments {
-        area,
-        message: rest.first().copied().filter(|message| !message.is_empty()),
+        area: positionals.first().copied(),
+        message: positionals
+            .get(1)
+            .copied()
+            .filter(|message| !message.is_empty()),
         require_push,
         commit_only,
     })
@@ -127,7 +134,7 @@ fn preview(
     style: &Style,
     json: bool,
 ) -> Result<()> {
-    use crate::{archive_overview::Overview, report::plural};
+    use crate::report::plural;
     let args = match words {
         ["--push-only"] => None,
         ["--push-only", ..] => {
@@ -139,22 +146,30 @@ fn preview(
         words => Some(arguments(words)?),
     };
     let dir = archive::select(explicit)?;
-    if let Some(args) = &args
-        && args.area != "shared"
+    if let Some(area) = args.as_ref().and_then(|args| args.area)
+        && area != "shared"
     {
-        crate::review::validate_workspace(&dir, "save", args.area)?;
+        crate::review::validate_workspace(&dir, "save", area)?;
     }
     let profile = ComputerProfile::load(&dir, config, style)?;
     let overview = Overview::load(&dir, profile.agents.claude_memory)?;
-    let files = args
-        .as_ref()
-        .map_or(&[][..], |args| overview.area_files(args.area));
+    let files = args.as_ref().map_or_else(Vec::new, |args| {
+        let areas = overview.savable();
+        areas
+            .filter(|(area, _)| args.area.is_none_or(|wanted| wanted == *area))
+            .collect::<Vec<_>>()
+    });
+    let areas = files.len();
+    let files = files
+        .into_iter()
+        .flat_map(|(_, files)| files)
+        .collect::<Vec<_>>();
     let sends = args.as_ref().is_none_or(|args| !args.commit_only);
     let commits = overview
         .branch
         .as_ref()
         .filter(|_| sends)
-        .map(|branch| branch.ahead + usize::from(!files.is_empty()));
+        .map(|branch| branch.ahead + areas);
     if json {
         let files = files
             .iter()
@@ -173,7 +188,12 @@ fn preview(
             if files.is_empty() {
                 "nothing to commit".into()
             } else {
-                format!("commit {}", plural(files.len(), "file"))
+                let commits = if areas > 1 {
+                    format!(" in {}, one for each part", plural(areas, "commit"))
+                } else {
+                    String::new()
+                };
+                format!("commit {}{commits}", plural(files.len(), "file"))
             }
         );
         for file in files {
@@ -182,6 +202,9 @@ fn preview(
                 file.change.tone()(style, file.change.mark()),
                 crate::log::sanitize(&file.path)
             );
+        }
+        if args.as_ref().is_some_and(|args| args.area.is_none()) {
+            left_out(&overview, style);
         }
     }
     let step = if args.is_some() { "2" } else { "1" };
@@ -238,6 +261,13 @@ pub(crate) fn run(
         save_words(explicit, inputs, config, style, plain, false)
     };
     let commit = head()?.filter(|after| Some(after) != before.as_ref());
+    // Without a name each part of the archive has its own commit.
+    let range = before.map_or_else(|| "HEAD".into(), |before| format!("{before}..HEAD"));
+    let commits = git
+        .probe(&["rev-list", "--reverse", &range])?
+        .unwrap_or_default();
+    let commits = String::from_utf8_lossy(&commits);
+    let commits = commits.lines().collect::<Vec<_>>();
     let to_send = if git.has_upstream()? {
         Some(git.commit_count("@{upstream}..HEAD")?)
     } else {
@@ -245,7 +275,7 @@ pub(crate) fn run(
     };
     crate::output::report(
         "save",
-        serde_json::json!({"commit": commit, "to_send": to_send}),
+        serde_json::json!({"commit": commit, "commits": commits, "to_send": to_send}),
         outcome,
     )
 }
@@ -366,7 +396,26 @@ pub(crate) fn reviewed_workspace(
     style: &Style,
 ) -> Result<()> {
     let args = arguments(&[workspace, "--require-push"])?;
+    reviewed(dir, &args, &one(workspace, changes), config, style)
+}
+
+/// Saves every reviewed part of the archive, each in its own commit.
+pub(crate) fn reviewed_everything(
+    dir: &Path,
+    changes: &Reviewed<'_>,
+    send: bool,
+    config: &Config,
+    style: &Style,
+) -> Result<()> {
+    let args = arguments(&[if send { "--require-push" } else { "--no-push" }])?;
     reviewed(dir, &args, changes, config, style)
+}
+
+/// What the user has read, by part of the archive.
+pub(crate) type Reviewed<'a> = BTreeMap<&'a str, &'a crate::review::ArchiveChanges>;
+
+fn one<'a>(area: &'a str, changes: &'a crate::review::ArchiveChanges) -> Reviewed<'a> {
+    BTreeMap::from([(area, changes)])
 }
 
 /// For archives without a remote or with a diverged branch: commits the reviewed files and stops there.
@@ -378,23 +427,38 @@ pub(crate) fn reviewed_locally(
     style: &Style,
 ) -> Result<()> {
     let args = arguments(&[workspace, "--no-push"])?;
-    reviewed(dir, &args, changes, config, style)
+    reviewed(dir, &args, &one(workspace, changes), config, style)
 }
 
 fn reviewed(
     dir: &Path,
     args: &Arguments<'_>,
-    changes: &crate::review::ArchiveChanges,
+    changes: &Reviewed<'_>,
     config: &Config,
     style: &Style,
 ) -> Result<()> {
     let _locked = archive::lock(dir)?;
     let profile = ComputerProfile::load(dir, config, style)?;
     crate::picker::phase("Comparing the files with the review");
-    if &crate::review::snapshot(dir, args.area, &profile.agents)? != changes {
-        return Err(Error::fail(
+    let changed = || {
+        Error::fail(
             "Files changed after you opened the review. Nothing was saved or sent. Check them again below.",
-        ));
+        )
+    };
+    for (area, reviewed) in changes {
+        if &&crate::review::snapshot(dir, area, &profile.agents)? != reviewed {
+            return Err(changed());
+        }
+    }
+    // A part with its first change after the review was never read.
+    if args.area.is_none() {
+        let overview = Overview::load(dir, profile.agents.claude_memory)?;
+        if overview
+            .savable()
+            .any(|(area, _)| !changes.contains_key(area))
+        {
+            return Err(changed());
+        }
     }
     run_in_archive(
         dir,
@@ -417,11 +481,14 @@ fn run_in_archive(
     style: &Style,
     plain: bool,
     display_failure: bool,
-    reviewed: Option<&crate::review::ArchiveChanges>,
+    reviewed: Option<&Reviewed<'_>>,
 ) -> Result<()> {
-    crate::report::command_title(&format!("save {}", args.area), &config::short(dir), style);
+    let title = args
+        .area
+        .map_or_else(|| "save".into(), |area| format!("save {area}"));
+    crate::report::command_title(&title, &config::short(dir), style);
     let mut log = RunLog::start(config);
-    log.line(&format!("Engramma · save {}", args.area.escape_debug()));
+    log.line(&format!("Engramma · {}", title.escape_debug()));
     let mut memory = MemoryReport::default();
     let courier = !plain
         && io::stdout().is_terminal()
@@ -463,41 +530,24 @@ fn save(
     log: &mut RunLog,
     memory: &mut MemoryReport,
     courier: bool,
-    reviewed: Option<&crate::review::ArchiveChanges>,
+    reviewed: Option<&Reviewed<'_>>,
 ) -> Result<()> {
-    let area = args.area;
     let app = crate::picker::in_app();
-    if area.is_empty() {
+    if let Some(area) = args.area
+        && area != "shared"
+        && (!archive::valid_workspace(area) || !dir.join("workspaces").join(area).is_dir())
+    {
+        let names = archive::workspaces(dir)?;
+        let available = if names.is_empty() {
+            "none".into()
+        } else {
+            names.join(" ")
+        };
         return Err(Error::usage(
             "save",
-            "eng save needs a workspace, or shared",
+            format!("Unknown workspace: '{area}' (available: {available}, or shared)"),
         ));
     }
-    let (paths, default_message) = if area == "shared" {
-        (
-            archive::shared_paths(dir)?,
-            "chore(shared): update shared configuration".to_owned(),
-        )
-    } else {
-        if !archive::valid_workspace(area) || !dir.join("workspaces").join(area).is_dir() {
-            let names = archive::workspaces(dir)?;
-            let available = if names.is_empty() {
-                "none".into()
-            } else {
-                names.join(" ")
-            };
-            return Err(Error::usage(
-                "save",
-                format!("Unknown workspace: '{area}' (available: {available}, or shared)"),
-            ));
-        }
-        let mut paths = vec![format!("workspaces/{area}")];
-        if !profile.agents.claude_memory {
-            paths.push(format!(":(exclude,literal)workspaces/{area}/memory"));
-        }
-        (paths, format!("docs({area}): update notes and memory"))
-    };
-    let message = args.message.unwrap_or(&default_message);
     let git = Repository::new(dir);
     if git.probe(&["rev-parse", "--git-dir"])?.is_none() {
         return Err(failure(
@@ -512,25 +562,31 @@ fn save(
             style.ok(style.ok_icon())
         );
     }
-    if area != "shared"
-        && !profile.agents.claude_memory
-        && memory.excluded_worktree(log, dir, area, None)
-        && !app
-    {
-        println!("   Claude memory excluded from the save of {area}");
-    }
-    let paths = paths.iter().map(String::as_str).collect::<Vec<_>>();
-    let mut status = vec!["status", "--porcelain", "--untracked-files=all", "--"];
-    status.extend_from_slice(&paths);
-    let changed = git
-        .read(&status)?
-        .iter()
-        .filter(|&&byte| byte == b'\n')
-        .count();
+    let areas = match args.area {
+        Some(area) => vec![area.to_owned()],
+        None => everything(dir, profile, style, log)?,
+    };
     let mut previous = None;
+    let mut changed = 0;
+    for area in &areas {
+        let (files, base) = commit(
+            dir,
+            area,
+            args.message,
+            profile,
+            style,
+            log,
+            memory,
+            reviewed.and_then(|reviewed| reviewed.get(area.as_str()).copied()),
+        )?;
+        changed += files;
+        // The first commit starts from the oldest state.
+        previous = previous.or(base);
+    }
     if changed == 0 {
         if !app {
-            println!(" {}", style.dim(&format!("nothing to save in {area}")));
+            let place = args.area.map_or("the archive", |area| area);
+            println!(" {}", style.dim(&format!("nothing to save in {place}")));
         }
         if args.commit_only {
             return Ok(());
@@ -549,42 +605,6 @@ fn save(
                 if ahead == 1 { "" } else { "s" }
             );
         }
-    } else {
-        previous = git
-            .probe(&["rev-parse", "--verify", "HEAD"])?
-            .map(|value| String::from_utf8_lossy(&value).trim_end().to_owned())
-            .or_else(|| archive_push::empty_tree(&git));
-        crate::picker::phase(format!("Saving {area} on this computer"));
-        let mut add = vec!["add", "-A", "--"];
-        add.extend_from_slice(&paths);
-        if git.run(&add).is_err() || hooks::commit(&git, message, &paths).is_err() {
-            log.line("   Git · local archive save failed");
-            return Err(failure(style, "commit failed"));
-        }
-        if let Some(base) = &previous {
-            memory.between(log, dir, Transfer::Saved, &[base, "HEAD"], "");
-        }
-        if !app {
-            let head = git.read(&["rev-parse", "--short", "HEAD"])?;
-            let head = String::from_utf8_lossy(&head);
-            println!(
-                " {} {changed} file{} in one commit {} {}",
-                style.ok(style.ok_icon()),
-                if changed == 1 { "" } else { "s" },
-                style.reference(head.trim_end()),
-                style.dim(&format!("· {message}"))
-            );
-        }
-    }
-    // The commit reads the files again. An edit made in between stays local and
-    // is listed for review instead of being sent.
-    if let Some(reviewed) = reviewed
-        && !crate::review::committed_as_reviewed(dir, area, &profile.agents, reviewed)?
-    {
-        log.line("   Git · committed files differ from the review; push suspended");
-        return Err(Error::fail(
-            "A file changed while saving. Review the new commit before sending it.",
-        ));
     }
     if args.commit_only {
         if !app {
@@ -655,4 +675,129 @@ fn save(
             "Archive push failed. Local commits were kept. Retry with eng save --push-only."
         },
     ))
+}
+
+/// Parts of the archive with something to save. The files outside them are named,
+/// and stay as they are.
+fn everything(
+    dir: &Path,
+    profile: &ComputerProfile,
+    style: &Style,
+    log: &mut RunLog,
+) -> Result<Vec<String>> {
+    let overview = Overview::load(dir, profile.agents.claude_memory)?;
+    if overview
+        .local
+        .values()
+        .flatten()
+        .any(|file| file.change == Change::Unmerged)
+    {
+        return Err(failure(
+            style,
+            "The archive has an unfinished merge. Complete it with Git before saving.",
+        ));
+    }
+    let areas = overview
+        .savable()
+        .map(|(area, _)| area.to_owned())
+        .collect::<Vec<_>>();
+    log.record_scope(&areas.iter().map(String::as_str).collect::<Vec<_>>());
+    if !crate::picker::in_app() {
+        left_out(&overview, style);
+    }
+    Ok(areas)
+}
+
+fn left_out(overview: &Overview, style: &Style) {
+    let count = overview.area_files(OTHER).len();
+    if count > 0 {
+        println!(
+            " {} {} outside the workspaces and the shared files: commit them with Git",
+            style.warning(),
+            crate::report::plural(count, "file")
+        );
+    }
+}
+
+/// Commits one part. Returns its changed files and the commit it started from.
+#[allow(clippy::too_many_arguments)]
+fn commit(
+    dir: &Path,
+    area: &str,
+    message: Option<&str>,
+    profile: &ComputerProfile,
+    style: &Style,
+    log: &mut RunLog,
+    memory: &mut MemoryReport,
+    reviewed: Option<&crate::review::ArchiveChanges>,
+) -> Result<(usize, Option<String>)> {
+    let app = crate::picker::in_app();
+    let git = Repository::new(dir);
+    let (paths, default_message) = if area == "shared" {
+        (
+            archive::shared_paths(dir)?,
+            "chore(shared): update shared configuration".to_owned(),
+        )
+    } else {
+        let mut paths = vec![format!("workspaces/{area}")];
+        if !profile.agents.claude_memory {
+            paths.push(format!(":(exclude,literal)workspaces/{area}/memory"));
+        }
+        (paths, format!("docs({area}): update notes and memory"))
+    };
+    let message = message.unwrap_or(&default_message);
+    if area != "shared"
+        && !profile.agents.claude_memory
+        && memory.excluded_worktree(log, dir, area, None)
+        && !app
+    {
+        println!("   Claude memory excluded from the save of {area}");
+    }
+    let paths = paths.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut status = vec!["status", "--porcelain", "--untracked-files=all", "--"];
+    status.extend_from_slice(&paths);
+    let changed = git
+        .read(&status)?
+        .iter()
+        .filter(|&&byte| byte == b'\n')
+        .count();
+    let mut previous = None;
+    if changed > 0 {
+        previous = git
+            .probe(&["rev-parse", "--verify", "HEAD"])?
+            .map(|value| String::from_utf8_lossy(&value).trim_end().to_owned())
+            .or_else(|| archive_push::empty_tree(&git));
+        crate::picker::phase(format!("Saving {area} on this computer"));
+        let mut add = vec!["add", "-A", "--"];
+        add.extend_from_slice(&paths);
+        if git.run(&add).is_err() || hooks::commit(&git, message, &paths).is_err() {
+            log.line("   Git · local archive save failed");
+            return Err(failure(style, &format!("commit of {area} failed")));
+        }
+        if let Some(base) = &previous {
+            memory.between(log, dir, Transfer::Saved, &[base, "HEAD"], "");
+        }
+        if !app {
+            let head = git.read(&["rev-parse", "--short", "HEAD"])?;
+            let head = String::from_utf8_lossy(&head);
+            println!(
+                " {} {changed} file{} in one commit {} {}",
+                style.ok(style.ok_icon()),
+                if changed == 1 { "" } else { "s" },
+                style.reference(head.trim_end()),
+                style.dim(&format!("· {message}"))
+            );
+        }
+    }
+    // The commit reads the files again. An edit made in between stays local and
+    // is listed for review instead of being sent.
+    if let Some(reviewed) = reviewed
+        && !crate::review::committed_as_reviewed(dir, area, &profile.agents, reviewed)?
+    {
+        log.line("   Git · committed files differ from the review; push suspended");
+        return Err(Error::fail(
+            "A file changed while saving. Review the new commit before sending it.",
+        ));
+    }
+    Ok((changed, previous))
 }

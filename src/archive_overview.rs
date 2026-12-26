@@ -207,6 +207,14 @@ impl Overview {
         self.local.values().map(Vec::len).sum()
     }
 
+    /// The parts that `eng save` commits, with their files.
+    pub(crate) fn savable(&self) -> impl Iterator<Item = (&str, &[File])> {
+        self.local
+            .iter()
+            .filter(|(area, _)| area.as_str() != OTHER)
+            .map(|(area, files)| (area.as_str(), files.as_slice()))
+    }
+
     pub(crate) fn area_files(&self, area: &str) -> &[File] {
         self.local.get(area).map_or(&[], Vec::as_slice)
     }
