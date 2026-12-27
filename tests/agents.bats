@@ -88,6 +88,43 @@ teardown() {
 	[[ "$output" == *"copilot  active"* ]]
 }
 
+@test "every active agent is told where the archive is and to search it first" {
+	local rule="$ENGRAMMA_CLAUDE_HOME/rules/engramma.md" file
+	mkdir -p "$CODEX_HOME"
+	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$CODEX_HOME/config.toml"
+	"$SYNC" setup --yes --agents claude,codex,copilot >/dev/null
+	for file in "$rule" "$CODEX_HOME/AGENTS.md" "$COPILOT_HOME/copilot-instructions.md"; do
+		grep -qF "${ENGRAMMA_DIR/#$HOME/\~}/workspaces/<name>/" "$file"
+		grep -q 'search there first' "$file"
+	done
+	refute grep -rq 'search there first' "$ENGRAMMA_DIR/shared"
+	run "$SYNC" check
+	[[ "$output" != *"archive rule: out of date"* && "$output" != *"archive rule out of date"* ]]
+	sed -i 's/search there first/changed/' "$rule"
+	run "$SYNC" check
+	[[ "$output" == *"Claude archive rule out of date"* ]]
+	"$SYNC" sync shared --yes >/dev/null
+	grep -q 'search there first' "$rule"
+	echo '# Mine' >"$rule"
+	run "$SYNC" sync shared --yes
+	[[ "$output" == *"Claude archive rule"*"written by hand"* ]]
+	[ "$(cat "$rule")" = '# Mine' ]
+}
+
+@test "a Claude directory linked to the archive does not receive the path of this computer" {
+	mkdir -p "$SHARED/claude/rules" "$ENGRAMMA_CLAUDE_HOME"
+	ln -s "$SHARED/claude/rules" "$ENGRAMMA_CLAUDE_HOME/rules"
+	run "$SYNC" setup --yes --agents claude
+	[[ "$output" == *"is linked to the archive"* ]]
+	[ ! -e "$SHARED/claude/rules/engramma.md" ]
+	rm -r "$ENGRAMMA_CLAUDE_HOME"
+	mkdir "$ENGRAMMA_DIR/home"
+	ln -s "$ENGRAMMA_DIR/home" "$ENGRAMMA_CLAUDE_HOME"
+	run "$SYNC" setup --yes --agents claude
+	[[ "$output" == *"is linked to the archive"* ]]
+	[ ! -e "$ENGRAMMA_DIR/home/rules" ]
+}
+
 @test "Copilot and Codex can be selected without Claude and each sees the shared rules" {
 	mkdir -p "$CODEX_HOME"
 	printf 'project_doc_fallback_filenames = ["CLAUDE.md"]\n[features]\nshell_snapshot = false\n' >"$CODEX_HOME/config.toml"

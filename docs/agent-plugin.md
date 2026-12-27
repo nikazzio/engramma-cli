@@ -37,6 +37,10 @@ Both clients use the same local MCP server. MCP is the interface through which a
 
 The tool results enter the agent conversation. File paths, repository names and diagnostic messages may be visible to the agent. Existing Engramma credential checks apply when saving. Without an upstream branch, a save keeps the local commit and reports that nothing was sent. A rejected push can leave a local commit: ask to retry the send once the remote is available.
 
+## Review the memories of a workspace
+
+Ask “Review the memories of studio”. The `memory-review` skill reads every memory of the workspace and reports duplicates, contradictions and outdated entries, each with its files and a proposed correction. It changes only what you approve, and leaves the commit to you.
+
 ## If the tools are missing
 
 Start a new client session after installation. After switching CLI installations, restart the plugin session. Check that `eng help save` lists `--require-push` in the environment launching the client. Run `eng list --json` there to verify which archive is selected. If multiple workspaces match a project, name the intended workspace in your request.

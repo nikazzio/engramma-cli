@@ -101,9 +101,9 @@ Beta.11, in [#89](https://github.com/nikazzio/engramma-cli/pull/89), [#90](https
 - [x] Ask once about the finished branches of every repository, at the end of a sync, with the same list and the same effect in the shell and in the app.
 - [x] Start the plan and the results of a sync with a short summary: totals by action, branch switches, skipped repositories and problems. Open the details on request, with the same content in the shell and in the app. `-v`, scripts and agents keep the complete text.
 - [x] Save every changed part of the archive with one `eng save`, also from the app.
-- [ ] Tell every active agent where the archive is on this computer and to search it before asking about an unknown project. Write the rule in the personal instructions of each agent. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
-- [ ] Report in `eng check` the memories that their `MEMORY.md` does not list. [#54](https://github.com/nikazzio/engramma-cli/issues/54)
-- [ ] Add a shared skill that reviews the memories of one workspace on request, reports duplicates, contradictions and outdated entries with their files, and proposes corrections for the user to approve. [#54](https://github.com/nikazzio/engramma-cli/issues/54)
+- [x] Tell every active agent where the archive is on this computer and to search it before asking about an unknown project. Write the rule in the personal instructions of each agent. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
+- [x] Report in `eng check` the memories that their `MEMORY.md` does not list. [#54](https://github.com/nikazzio/engramma-cli/issues/54)
+- [x] Add a skill to the agent plugin that reviews the memories of one workspace on request, reports duplicates, contradictions and outdated entries with their files, and proposes corrections for the user to approve. [#54](https://github.com/nikazzio/engramma-cli/issues/54)
 
 ## Later work
 

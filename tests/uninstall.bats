@@ -34,6 +34,8 @@ install_fixture() {
 	install_fixture
 	"$SYNC" sync --yes demo >/dev/null
 	local settings="$ENGRAMMA_CLAUDE_HOME/settings.json" mise="$XDG_CONFIG_HOME/mise/config.toml"
+	local rule="$ENGRAMMA_CLAUDE_HOME/rules/engramma.md"
+	[ -f "$rule" ]
 	local skill="$ENGRAMMA_CLAUDE_HOME/skills/demo" eng="$HOME/.local/bin/eng"
 	local archive_selection="$XDG_CONFIG_HOME/engramma/archive"
 	local project="$WORKSPACE/alpha" head project_status stash before
@@ -59,6 +61,7 @@ install_fixture() {
 	run "$eng" detach all --uninstall --yes
 	[ "$status" -eq 0 ]
 	[ ! -e "$settings" ]
+	[ ! -e "$rule" ]
 	[ ! -L "$mise" ]
 	[ ! -L "$skill" ]
 	[ ! -L "$eng" ]
