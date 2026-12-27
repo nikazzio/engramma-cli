@@ -564,7 +564,7 @@ short_sync() {
 	unset ENGRAMMA_VERBOSE
 	"$SYNC" sync demo --yes >/dev/null
 	# A secret in a note.
-	printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' >"$NOTES/docs/key.md"
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
 	short_sync 'demo --yes'
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"to fix"*"archive"*"Cannot commit workspace context"*"key.md"* && "$output" != *"nothing"* ]]
@@ -632,7 +632,7 @@ short_sync() {
 	export TEST_ROOT
 	"$SYNC" sync --yes >/dev/null
 	"$SYNC" sync demo --yes >/dev/null
-	printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' >"$NOTES/docs/key.md"
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
 	echo "New rule" >>"$SHARED/claude/CLAUDE.md"
 	printf '#!/bin/sh\n[ -e "%s/open" ]\n' "$TEST_ROOT" >"$TEST_ROOT/archive.git/hooks/pre-receive"
 	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"

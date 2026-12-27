@@ -345,7 +345,7 @@ settings_theme() {
 		echo "$1" >>"$ENGRAMMA_DIR/workspaces/away/README.md"
 		echo "$1" >>"$ENGRAMMA_DIR/shared/notes.md"
 	}
-	printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' >"$NOTES/docs/key.md"
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
 	edit one
 	run "$SYNC" save
 	[ "$status" -eq 1 ]
@@ -406,7 +406,7 @@ settings_theme() {
 	"$SYNC" save >/dev/null
 	echo waiting >>"$NOTES/docs/guide.md"
 	"$SYNC" save --no-push >/dev/null
-	printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' >"$NOTES/docs/key.md"
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
 	run "$SYNC" save
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"commit of demo failed. The commits that were waiting are sent"* ]]
