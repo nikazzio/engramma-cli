@@ -324,9 +324,7 @@ fn generated(
         }
     }
     match audit.mode {
-        Mode::Check => {
-            audit.sync_solves(None, format!("{label} out of date"))
-        }
+        Mode::Check => audit.sync_solves(None, format!("{label} out of date")),
         Mode::Dry => audit.notice(
             None,
             Status::Planned,
