@@ -127,6 +127,11 @@ fn name_status(git: &Repository<'_>, range: &str) -> Result<Vec<File>> {
     Ok(files)
 }
 
+/// A name from the archive becomes a Git path: only a valid one can.
+fn savable(area: &str) -> bool {
+    area != OTHER && (area == "shared" || crate::archive::valid_workspace(area))
+}
+
 impl Overview {
     /// Uses local Git data only. Never fetches.
     pub(crate) fn load(dir: &Path, claude_memory: bool) -> Result<Self> {
@@ -205,6 +210,21 @@ impl Overview {
 
     pub(crate) fn to_save(&self) -> usize {
         self.local.values().map(Vec::len).sum()
+    }
+
+    /// The parts that `eng save` commits, with their files.
+    pub(crate) fn savable(&self) -> impl Iterator<Item = (&str, &[File])> {
+        self.local
+            .iter()
+            .filter(|(area, _)| savable(area))
+            .map(|(area, files)| (area.as_str(), files.as_slice()))
+    }
+
+    /// Files that no `eng save` covers: outside the parts, or in a folder whose name
+    /// is not one of a workspace.
+    pub(crate) fn left_out(&self) -> usize {
+        let areas = self.local.iter().filter(|(area, _)| !savable(area));
+        areas.map(|(_, files)| files.len()).sum()
     }
 
     pub(crate) fn area_files(&self, area: &str) -> &[File] {

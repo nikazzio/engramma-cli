@@ -136,6 +136,7 @@ impl Session<'_> {
         } else if global_received && !self.args.shared {
             let hint = "shared updates received, to apply them:";
             log.line(&format!("   {hint} eng sync shared"));
+            run.shared_waiting = true;
             if !quiet {
                 println!(
                     "   {} {}",
@@ -226,8 +227,16 @@ impl Session<'_> {
                 run.archive_findings
                     .push(crate::log::sanitize(&error.message));
             }
-            item.notice(None, Status::Problem, error.message);
-            if args.json() || args.screen() {
+            // Each reason alone: sending the commits later solves only its own.
+            let reasons = run.delivery.refused.iter().chain(&run.delivery.unsent);
+            let reasons = reasons.cloned().collect::<Vec<_>>();
+            if reasons.is_empty() {
+                item.notice(None, Status::Problem, error.message);
+            }
+            for reason in reasons {
+                item.notice(None, Status::Problem, reason);
+            }
+            if args.json() || args.screen() || args.brief {
                 crate::report::log_audit(&item, log);
             } else {
                 crate::report::audit(&item, style, log, args.verbose);

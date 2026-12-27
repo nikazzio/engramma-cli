@@ -413,3 +413,248 @@ findings() {
 	[[ "$output" == *"demo: 1 file to save and send"*"Sync solves this"*"[ Sync demo  s ]"*"Sync results"* ]]
 	sent workspaces/demo/docs/guide.md | grep -q "New note"
 }
+
+@test "finished branches of every workspace are one question after the work is sent" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/other"
+	# The folder has the same name in both workspaces.
+	printf '[repos]\nalpha = "%s"\n' "$(remote_path beta)" >"$ENGRAMMA_DIR/workspaces/other/workspace.toml"
+	"$SYNC" sync demo other --yes >/dev/null
+	local second="$HOME/workspace/other/alpha"
+	git -C "$WORKSPACE/alpha" branch issue/one
+	git -C "$second" branch issue/two
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run_in_terminal 110 'y\n' 'timeout 12 "$SYNC" sync --yes --plain'
+	[ "$status" -eq 0 ]
+	[ "$(grep -c 'Delete these 2 branches?' <<<"$output")" -eq 1 ]
+	[[ "$output" == *"commit pushed"*"FINISHED BRANCHES"*"demo/alpha"*"issue/one"*"other/alpha"*"issue/two"*"Delete these 2 branches?"* ]]
+	refute git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
+	refute git -C "$second" rev-parse --verify --quiet refs/heads/issue/two
+}
+
+@test "a sync with JSON never asks about the finished branches" {
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/one
+	run_in_terminal 110 '' 'timeout 12 "$SYNC" sync demo --yes --json'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"1 branch left"* && "$output" != *"FINISHED BRANCHES"* ]]
+	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
+}
+
+@test "Ctrl+C at the finished branches keeps them and the outcome of the sync" {
+	"$SYNC" sync --yes >/dev/null
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/one
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+	export TEST_ROOT
+	local answer
+	for answer in '\003' 'c' ; do
+		echo "Note $answer" >>"$NOTES/docs/guide.md"
+		rm -f "$TEST_ROOT/frame"
+		ANSWER="$answer" run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+			wait_for() { for ((i = 0; i < 150; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && return; sleep 0.1; done; }
+			{
+				wait_for "choose"; printf "$ANSWER"
+				[ "$ANSWER" != c ] || { wait_for "1 selected"; printf "\003"; }
+				sleep 1
+			} | timeout 20 script -qefc "stty rows 34 cols 110; \"$SYNC\" sync demo --yes --plain" "$TEST_ROOT/frame"'
+		[ "$status" -eq 1 ]
+		[[ "$output" == *"FINISHED BRANCHES"*"problem to solve"* && "$output" != *"Sync interrupted"* ]]
+		run "$SYNC" log --plain
+		[[ "$output" == *"Archive push failed"* && "$output" != *nterrupted* ]]
+		git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/one
+	done
+}
+
+@test "a finished branch open in another worktree is not offered" {
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" worktree add -q -b issue/open "$TEST_ROOT/open" develop
+	git -C "$WORKSPACE/alpha" branch issue/one
+	run "$SYNC" sync demo --yes --prune --json
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"demo: alpha: local branch issue/one deleted"* && "$output" != *"issue/open"* ]]
+	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/open
+}
+
+# The rows of the short summary, without colors, from the title to the first blank line.
+glance() {
+	"$PYTHON" - "$1" <<'PY'
+import re, sys
+text = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "\n", open(sys.argv[1]).read())
+words = r"(received?|apply|applied|cloned?|updated?|switch(?:ed)?|link(?:ed)?|saved?|sen[dt]|installe?d?|deleted|skip(?:ped)?|to fix|warnings|no change|not here|nothing)"
+rows = []
+for line in re.split(r"[\r\n]+", text):
+    line = line.split("│")[-1]
+    found = re.search(r"[^\w\s] " + words + r"  +(.*?)\s*$", line)
+    if found:
+        row = re.sub(r"\s+", " ", found[0]).strip()
+        if row not in rows:
+            rows.append(row)
+print("\n".join(rows))
+PY
+}
+
+@test "the short plan and the first item of the app have the same rows" {
+	unset ENGRAMMA_VERBOSE
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	git -C "$ENGRAMMA_DIR" add -A && git -C "$ENGRAMMA_DIR" commit -qm away && git -C "$ENGRAMMA_DIR" push -q
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" switch -qc issue/done develop
+	rm -rf "$WORKSPACE/beta"
+	echo "New note" >>"$NOTES/docs/guide.md"
+	run_in_terminal 140 'n\n' 'stty rows 40; timeout 12 "$SYNC" --color never sync'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync plan"*"clone"*"1 repo"*"demo/beta"*"switch"*"1 branch"*"demo/alpha to develop"*"save"*"1 file"*"demo 1"*"send"*"1 commit"*"not here"*"away"*"[y] yes · [n] no · [d] details"*"Nothing changed"* ]]
+	[[ "$output" != *"3. Update code"* ]]
+	printf '%s' "$output" >"$TEST_ROOT/shell"
+	run_in_terminal 140 '\033[Bs\033[D\033[D\033\033' 'stty rows 40; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	printf '%s' "${output##*Sync preview}" >"$TEST_ROOT/app"
+	glance "$TEST_ROOT/shell" >"$TEST_ROOT/shell.rows"
+	glance "$TEST_ROOT/app" >"$TEST_ROOT/app.rows"
+	[ -s "$TEST_ROOT/shell.rows" ]
+	local row
+	while IFS= read -r row; do
+		grep -qxF -- "$row" "$TEST_ROOT/app.rows" || { echo "Missing in the app: $row"; cat "$TEST_ROOT/app.rows"; return 1; }
+	done <"$TEST_ROOT/shell.rows"
+}
+
+@test "the details of the shell open the screen of the app, and Apply there starts the sync" {
+	unset ENGRAMMA_VERBOSE
+	run_in_terminal 140 'd\n\033[D\033[Dn\n' 'stty rows 40; timeout 12 "$SYNC" --color never sync demo'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"[d] details"*"Sync preview"*"At a glance"*"Apply sync to demo"*"[d] details"*"Nothing changed"* ]]
+	[ ! -e "$WORKSPACE/alpha" ]
+	export TEST_ROOT
+	run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 150; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && sleep 0.2 && return; sleep 0.1; done; }
+		{
+			wait_for "no · "; printf "d\n"
+			wait_for "At a glance"; printf "\033[C\n"
+			wait_for "close"; printf "d\n"
+			wait_for "demo/alpha · Changed"; printf "\033"
+		} | timeout 25 script -qefc "stty rows 40 cols 140; \"$SYNC\" --color never sync demo" "$TEST_ROOT/frame"'
+	[ "$status" -eq 0 ]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	[[ "$output" == *"Sync results"*"cloned"*"2 repos"*"[d] details · [Enter] close"*"At a glance"*"demo/alpha · Changed"* ]]
+}
+
+@test "a short sync names every problem with its next step and never waits after --yes" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" remote set-url origin "$(remote_path beta)"
+	echo draft >"$WORKSPACE/beta/draft.txt"
+	run_in_terminal 110 '' 'timeout 12 "$SYNC" --color never sync demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"1 problem"*"demo/alpha"*"different origin"*"> eng repair demo alpha"*"1 problem to solve"*"Every detail: eng log"* ]]
+	[[ "$output" != *"[Enter] close"* ]]
+	run "$SYNC" sync demo --yes
+	[[ "$output" == *"WORKSPACE"* && "$output" != *"Every detail"* ]]
+	run_in_terminal 110 '' 'timeout 12 "$SYNC" sync demo --dry-run --plain'
+	[[ "$output" == *"1. Receive the archive"* ]]
+}
+
+short_sync() {
+	run_in_terminal 110 "${2:-}" "stty rows 40; timeout 15 \"\$SYNC\" --color never sync $1"
+	output="${output//$'\r'/}"
+}
+
+@test "a short sync always says why the archive was not saved or sent" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	# A secret in a note.
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
+	short_sync 'demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"archive"*"Cannot commit workspace context"*"key.md"* && "$output" != *"nothing"* ]]
+	rm "$NOTES/docs/key.md"
+	git -C "$ENGRAMMA_DIR" reset -q
+	# New commits on both sides.
+	publish 'echo theirs >>workspaces/demo/docs/other.md'
+	git -C "$ENGRAMMA_DIR" commit -q --allow-empty -m ours
+	short_sync 'demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"Both sides changed: nothing was sent"*"Align them with"* && "$output" != *"nothing    changed"* ]]
+	short_sync demo 'y\nd\n'
+	[[ "$output" == *"[d] details · [Enter] close"* ]]
+	# The remote does not answer.
+	git -C "$ENGRAMMA_DIR" reset -q --hard '@{upstream}'
+	git -C "$ENGRAMMA_DIR" commit -q --allow-empty -m waiting
+	mv "$TEST_ROOT/archive.git" "$TEST_ROOT/away.git"
+	short_sync 'demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"receive and push not confirmed"* ]]
+	mv "$TEST_ROOT/away.git" "$TEST_ROOT/archive.git"
+	# A merge that Git still waits for.
+	git -C "$ENGRAMMA_DIR" rev-parse HEAD >"$ENGRAMMA_DIR/.git/MERGE_HEAD"
+	short_sync 'demo --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"Pending merge in the archive"* ]]
+}
+
+@test "the short plan names an unreadable workspace and the other changes of this computer" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	mkdir -p "$ENGRAMMA_DIR/workspaces/broken"
+	echo 'location = 3' >"$ENGRAMMA_DIR/workspaces/broken/workspace.toml"
+	short_sync '--dry-run'
+	[[ "$output" == *"to fix"*"1 problem"*"broken"*"workspace.toml, line 1"* && "$output" != *"not here"*"broken"*"to fix"* && "$output" != *"to read"* ]]
+	short_sync '--yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"to fix"*"1 problem"*"broken"*"workspace.toml, line 1"* && "$output" != *"to read"* ]]
+	short_sync "demo --path $TEST_ROOT/elsewhere --dry-run"
+	[[ "$output" == *"to read"*"remember"*"elsewhere for this workspace"* ]]
+}
+
+@test "a sync that cannot start offers the repair of the app" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" remote set-url origin "$(remote_path beta)"
+	short_sync 'demo --repo alpha' '\n'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"different origin"*"Sync cannot start."*"[d] details · [Enter] close"* ]]
+	short_sync 'demo --repo alpha' 'd\n\033[D\033[D'
+	[[ "$output" == *"Fix address of demo/alpha"* ]]
+}
+
+@test "the branches deleted by --prune are not counted as links" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	git -C "$WORKSPACE/alpha" branch issue/one
+	short_sync 'demo --yes --prune'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"deleted"*"1 branch"* && "$output" != *"linked"* ]]
+}
+
+@test "sending the commits after a sync does not hide a refused note" {
+	unset ENGRAMMA_VERBOSE
+	export TEST_ROOT
+	"$SYNC" sync --yes >/dev/null
+	"$SYNC" sync demo --yes >/dev/null
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
+	echo "New rule" >>"$SHARED/claude/CLAUDE.md"
+	printf '#!/bin/sh\n[ -e "%s/open" ]\n' "$TEST_ROOT" >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+	run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+		wait_for() { for ((i = 0; i < 150; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && sleep 0.3 && return; sleep 0.1; done; }
+		{
+			wait_for "no · "; printf "y\n"
+			wait_for "close"; touch "$TEST_ROOT/open"; printf "d\n"
+			wait_for "Send recorded commits"; printf "p"
+			wait_for "Send the commits of run"; printf "\033[C\n"
+			wait_for "push confirmed"; sleep 0.5; printf "\033"
+		} | timeout 30 script -qefc "stty rows 40 cols 150; \"$SYNC\" --color never sync" "$TEST_ROOT/frame"'
+	[[ "$output" == *"not sent"*"Cannot commit workspace context"* ]]
+	local after="${output##*Send the commits of run}"
+	[[ "$after" == *"sent"*"to fix"*"1 problem"*"Cannot commit workspace context"* && "$after" != *"not sent"* ]]
+}
+
+@test "the plan says that a pending merge blocks the archive" {
+	unset ENGRAMMA_VERBOSE
+	"$SYNC" sync demo --yes >/dev/null
+	echo more >>"$NOTES/docs/guide.md"
+	git -C "$ENGRAMMA_DIR" rev-parse HEAD >"$ENGRAMMA_DIR/.git/MERGE_HEAD"
+	short_sync 'demo --dry-run'
+	[[ "$output" == *"archive"*"blocked"*"unfinished merge"* && "$output" != *"send "* ]]
+}

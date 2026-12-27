@@ -13,7 +13,7 @@ use crate::{
     picker::{ScanBrowser, ScanProgress},
     project_progress::Progress,
     prune::Branch,
-    workspace_checks::{Audit, Inspector, Status},
+    workspace_checks::{Audit, AuditScope, Inspector, Mode, Status},
 };
 use std::{collections::BTreeMap, time::Instant};
 
@@ -42,7 +42,8 @@ struct Updates<'a> {
 }
 
 impl Batch<'_> {
-    /// Returns the findings of every workspace and whether one of them failed.
+    /// Returns the findings of every workspace, whether one of them failed and the
+    /// finished branches to ask about.
     pub(super) fn run(
         &self,
         jobs: &[Work],
@@ -50,34 +51,28 @@ impl Batch<'_> {
         log: &mut RunLog,
         memory: &mut MemoryReport,
         run: &mut SyncRun,
-    ) -> Result<(Vec<Audit>, bool)> {
+    ) -> Result<(Vec<Audit>, bool, Vec<Branch>)> {
         let Session {
             archive,
             args,
             config,
             style,
             cancel,
-            non_interactive,
             ..
         } = *self.session;
         let verbose = crate::report::verbose(config, args.verbose);
         let width = crate::report::width(config);
         let mut failures = false;
         let mut summaries = Vec::new();
-        for (index, selected) in jobs.iter().enumerate() {
+        let mut waiting = Vec::new();
+        for selected in jobs {
             cancel.check()?;
             let Inspected {
                 mut audit,
                 branches,
                 planned_repositories,
             } = self.inspect(selected, view.browser.as_ref(), &mut view.preview, run, log)?;
-            let asks_prune = !args.dry()
-                && !cancel.stopped()
-                && crate::prune::needs_prompt(&branches, config, args.prune, non_interactive);
-            if asks_prune {
-                drop(view.browser.take());
-            }
-            let prune = self.session.prune(&mut audit, &branches, log);
+            let prune = self.session.prune(&mut audit, branches, log);
             run.record_changes(&audit);
             for observation in &audit.memory {
                 memory.observe(observation, log);
@@ -86,10 +81,8 @@ impl Batch<'_> {
                 memory.excluded_worktree(log, archive, &selected.name, args.repo);
             }
             cancel.check()?;
-            let deleted_branches = prune?;
-            if asks_prune && args.screen() && (crate::picker::in_app() || index + 1 < jobs.len()) {
-                view.reopen()?;
-            }
+            let (deleted_branches, asked_later) = prune?;
+            waiting.extend(asked_later);
             if args.json() {
                 let mut workspace = preview::workspace_json(&audit, planned_repositories);
                 if !args.dry() {
@@ -113,7 +106,7 @@ impl Batch<'_> {
             summaries.push(audit);
             cancel.check()?;
         }
-        Ok((summaries, failures))
+        Ok((summaries, failures, waiting))
     }
 
     fn inspect(
@@ -293,20 +286,19 @@ impl Batch<'_> {
                 updates.branches,
                 stage,
             )?;
+            let cloned = job_result.is_some_and(|job| matches!(job.result, Ok(true)));
             if let Some(preview) = updates.preview.as_mut() {
                 preview.repository(audit, repo, result.would_clone, git_start);
+                if cloned {
+                    preview.cloned();
+                }
             }
             if args.json() && !cancel.stopped() {
                 let notices = &audit.items[git_start..];
                 updates.planned_repositories.push(if args.dry() {
                     preview::repository_json(repo, &path, result.would_clone, notices)
                 } else {
-                    preview::repository_result_json(
-                        repo,
-                        &path,
-                        job_result.is_some_and(|job| matches!(job.result, Ok(true))),
-                        notices,
-                    )
+                    preview::repository_result_json(repo, &path, cloned, notices)
                 });
             }
             let outcome = if cancel.stopped() && !result.complete {
@@ -362,11 +354,15 @@ impl Batch<'_> {
 }
 
 impl Session<'_> {
-    fn prune(&self, audit: &mut Audit, branches: &[Branch], log: &mut RunLog) -> Result<usize> {
+    fn prune(
+        &self,
+        audit: &mut Audit,
+        branches: Vec<Branch>,
+        log: &mut RunLog,
+    ) -> Result<(usize, Vec<Branch>)> {
         let Self {
             args,
             config,
-            style,
             started,
             non_interactive,
             cancel,
@@ -374,9 +370,11 @@ impl Session<'_> {
         } = *self;
         if !args.dry() && !cancel.stopped() {
             let start = Instant::now();
-            let result =
-                crate::prune::apply(audit, branches, config, args.prune, non_interactive, style);
-            if !branches.is_empty() {
+            let found = !branches.is_empty();
+            // A JSON client gets the answer in the result, never a question.
+            let silent = non_interactive || args.json();
+            let result = crate::prune::settle(audit, branches, config, args.prune, silent);
+            if found {
                 log_operation(
                     log,
                     &audit.name,
@@ -394,7 +392,66 @@ impl Session<'_> {
             }
             result
         } else {
-            Ok(0)
+            Ok((0, Vec::new()))
         }
+    }
+
+    /// The question about the finished branches of every workspace, when the work is
+    /// done and sent. The app and the shell delete the same branches.
+    pub(super) fn finished_branches(
+        &self,
+        branches: &[Branch],
+        view: &mut View<'_>,
+        log: &mut RunLog,
+    ) -> Result<Option<Audit>> {
+        let Self {
+            archive,
+            args,
+            config,
+            style,
+            started,
+            cancel,
+            ..
+        } = *self;
+        if branches.is_empty() || cancel.stopped() {
+            return Ok(None);
+        }
+        let start = Instant::now();
+        drop(view.browser.take());
+        let width = crate::report::width(config);
+        let screen = args.screen() || crate::picker::in_app();
+        let chosen = match crate::prune::ask(branches, screen, style, width) {
+            // Ended by a signal: nobody has agreed to delete anything.
+            Err(error) if error.code > 128 => Vec::new(),
+            answer => answer?,
+        };
+        let mut audit = Audit {
+            scope: AuditScope::Branches,
+            mode: Mode::Apply,
+            name: "finished branches".into(),
+            directory: archive.to_owned(),
+            items: Vec::new(),
+            repos: Vec::new(),
+            memory: Vec::new(),
+        };
+        let deleted = crate::prune::delete(&mut audit, &chosen)?;
+        log_operation(log, "branches", "cleanup", started, start, "checked");
+        crate::report::log_audit(&audit, log);
+        if let Some(preview) = &mut view.preview {
+            preview.branches(&audit, deleted);
+        } else {
+            let verbose = crate::report::verbose(config, args.verbose);
+            for item in &audit.items {
+                crate::report::status_line(
+                    "   ",
+                    &item.message,
+                    item.status,
+                    style,
+                    width,
+                    verbose,
+                );
+            }
+        }
+        Ok((!audit.items.is_empty()).then_some(audit))
     }
 }

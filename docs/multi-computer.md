@@ -23,6 +23,7 @@ Run `eng status -v` for the archive and project table, or `eng status --browse` 
 
 | Data | Command |
 |---|---|
+| Everything in the archive | `eng sync` or `eng save` |
 | Workspace notes and memory | `eng sync <ws>` or `eng save <ws>` |
 | Shared files, skills and `engramma.toml` | `eng sync shared` or `eng save shared` |
 | Other archive files | Commit and push with Git inside the archive. |

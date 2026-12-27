@@ -74,7 +74,7 @@ impl<'a> View<'a> {
         animate: bool,
         verbose: bool,
     ) -> Result<Self> {
-        let collects = args.screen() || planning(args);
+        let collects = args.screen() || planning(args) || args.brief;
         let mut view = Self {
             heading,
             style,
@@ -130,9 +130,12 @@ impl Completion<'_> {
         if self.session.args.json() {
             return self.json(log, run);
         }
-        let screen = self.present(log, memory, run);
+        let (screen, mut results) = self.present(log, memory, run);
         self.summary(log, memory, run);
         screen?;
+        if let Some(results) = &mut results {
+            self.details(results, log)?;
+        }
         self.result()
     }
 
@@ -168,7 +171,7 @@ impl Completion<'_> {
         log: &mut RunLog,
         memory: &mut MemoryReport,
         run: &mut SyncRun,
-    ) -> Result<()> {
+    ) -> (Result<()>, Option<Preview>) {
         let Session {
             archive,
             args,
@@ -177,29 +180,34 @@ impl Completion<'_> {
             ..
         } = *self.session;
         let mut screen = Ok(());
-        if !args.dry() && args.screen() {
+        if !args.dry() && (args.screen() || args.brief) {
             self.add_archive_row(run);
-            if self.view.browser.is_none() {
+            if args.screen() && self.view.browser.is_none() {
                 screen = self.view.reopen();
             }
         }
-        let Some(preview) = self.view.preview.take() else {
-            return screen;
+        let Some(mut preview) = self.view.preview.take() else {
+            return (screen, None);
         };
+        let brief = args.brief && !args.dry();
         let overview = preview.overview();
         if planning(args) || matches!(args.phase, Phase::Confirm { .. }) {
             screen = self.decide(&preview, run);
         } else if let Some(browser) = self.view.browser.take() {
             screen = show_results(
-                browser,
-                &preview,
+                Some(browser),
+                &mut preview,
                 &self.view.heading.scope,
                 (!args.dry()).then_some(&*log),
                 self.retry_stamp.as_deref(),
                 (archive, config, style),
             );
         }
-        if !crate::picker::in_app() && !planning(args) {
+        if brief {
+            let width = crate::report::width(config);
+            println!("\n {}", style.title(self.view.heading.title));
+            print_brief(&preview.results(style), style, width);
+        } else if !crate::picker::in_app() && !planning(args) {
             println!(" {}  {overview}", style.title(self.view.heading.title));
             for message in &run.delivery.messages {
                 println!("{message}");
@@ -208,8 +216,11 @@ impl Completion<'_> {
         let verbose = crate::report::verbose(config, args.verbose);
         let width = crate::report::width(config);
         for audit in &self.summaries {
-            // The coordinator has already reported the shared files and the programs.
-            if matches!(audit.scope, AuditScope::Computer | AuditScope::Programs) {
+            // The coordinator has already reported the shared files, the programs and the branches.
+            if matches!(
+                audit.scope,
+                AuditScope::Computer | AuditScope::Programs | AuditScope::Branches
+            ) {
                 continue;
             }
             if args.dry() && !self.claude_memory {
@@ -218,7 +229,43 @@ impl Completion<'_> {
             self.failures |=
                 crate::report::sync_audit(audit, style, log, width, verbose, args.repo, false);
         }
-        screen
+        (screen, brief.then_some(preview))
+    }
+
+    /// The same screen that the app opens after a sync, for who asks for it.
+    fn details(&self, preview: &mut Preview, log: &RunLog) -> Result<()> {
+        let Session {
+            archive,
+            args,
+            config,
+            style,
+            ..
+        } = *self.session;
+        if !preview.results(style).notable && !self.failures {
+            return Ok(());
+        }
+        // Without a question before, nobody may be there to answer one now.
+        if args.approved.is_none() {
+            println!("   {}", style.dim("Every detail: eng log, or eng sync -v"));
+            return Ok(());
+        }
+        let prompt = format!(
+            "{} details · {} close",
+            style.command("[d]"),
+            style.command("[Enter]")
+        );
+        // The sync is over: Ctrl+C only closes the question.
+        if !crate::terminal_prompt::read(&prompt).is_ok_and(|answer| answer == "d") {
+            return Ok(());
+        }
+        show_results(
+            None,
+            preview,
+            &self.view.heading.scope,
+            Some(log),
+            self.retry_stamp.as_deref(),
+            (archive, config, style),
+        )
     }
 
     fn add_archive_row(&mut self, run: &SyncRun) {
@@ -230,6 +277,18 @@ impl Completion<'_> {
                 self.summaries
                     .iter()
                     .find(|audit| audit.scope == AuditScope::Archive),
+            );
+            let delivered = preview::Delivered {
+                received: run.archive_updated,
+                saved: run.archive_committed,
+                sent: run.delivery.push_confirmed,
+                failed: run.delivery.push_started && !run.delivery.push_confirmed,
+                shared_waiting: run.shared_waiting,
+            };
+            preview.outcome(
+                delivered,
+                &run.archive_findings,
+                run.delivery.unsent.as_ref(),
             );
         }
     }
@@ -279,6 +338,7 @@ impl Completion<'_> {
         } else {
             Vec::new()
         };
+        let git = crate::git::Repository::new(archive);
         let target = preview::Target {
             archive,
             absent,
@@ -307,13 +367,30 @@ impl Completion<'_> {
                 .find(|(_, checkout)| checkout.repairable())
                 .map(|(name, _)| name.as_str()),
             changed: matches!(args.phase, Phase::Confirm { updated: true }),
+            merging: git.root()?.is_some() && crate::archive_sync::merging(&git)?,
         };
         let scope = &self.view.heading.scope;
+        let mut screen = None;
         let decision = if let Some(browser) = self.view.browser.take() {
             preview.confirm(browser, scope, &target, style)?
         } else {
-            preview.print(scope, &target, style, crate::report::width(config));
-            if args.phase == Phase::Plan && !target.blocked {
+            let width = crate::report::width(config);
+            if args.brief {
+                println!("\n {}", style.title("Sync plan"));
+                println!(" {}\n", style.dim(scope));
+                print_brief(&preview.plan(&target, style), style, width);
+                if args.phase == Phase::Preview {
+                    println!("   {}", style.dim("Every step: add -v, or --browse\n"));
+                }
+                screen = Some(Box::new(super::PlanScreen {
+                    report: preview.steps(scope, &target, style),
+                    repair: target.repair.map(str::to_owned),
+                    blocked: target.blocked,
+                }));
+            } else {
+                preview.print(scope, &target, style, width);
+            }
+            if args.phase == Phase::Plan && (!target.blocked || screen.is_some()) {
                 preview::Decision::Apply
             } else {
                 preview::Decision::Cancel
@@ -321,7 +398,7 @@ impl Completion<'_> {
         };
         match (decision, target.repair) {
             (preview::Decision::Apply, _) => {
-                run.selection = SelectionOutcome::Confirmed(std::mem::take(&mut self.plan));
+                run.selection = SelectionOutcome::Confirmed(std::mem::take(&mut self.plan), screen);
             }
             (preview::Decision::Repair, Some(name)) => {
                 run.selection = SelectionOutcome::Repair(name.to_owned());
@@ -345,6 +422,11 @@ impl Completion<'_> {
             self.elapsed.as_secs_f64()
         ));
         if !args.screen() && !planning(args) {
+            // The log keeps the complete summary.
+            let _silence = args
+                .brief
+                .then(crate::output::Silence::everything)
+                .and_then(std::result::Result::ok);
             crate::report::summary_details(&self.summaries, style, verbose, width, log);
         }
         if verbose && !args.screen() && !run.failed_repos.is_empty() {
@@ -376,16 +458,22 @@ impl Completion<'_> {
     }
 }
 
+fn print_brief(brief: &preview::Brief, style: &Style, width: usize) {
+    for (tone, line) in brief.lines(width.saturating_sub(3)) {
+        println!("   {}", tone(style, &line));
+    }
+    println!();
+}
+
 /// Keeps the results open after a retry.
 fn show_results(
-    browser: crate::picker::ScanBrowser,
-    preview: &preview::Preview,
+    mut browser: Option<crate::picker::ScanBrowser>,
+    preview: &mut preview::Preview,
     scope: &str,
     log: Option<&RunLog>,
     mut retry: Option<&str>,
     (archive, config, style): (&Path, &Config, &Style),
 ) -> Result<()> {
-    let mut browser = Some(browser);
     let mut notice = None;
     let mut cursor = 0;
     loop {
@@ -410,6 +498,7 @@ fn show_results(
         drop(screen);
         if result.is_ok() {
             log.clear_retry();
+            preview.sent();
             retry = None;
         }
         notice = Some(crate::log::retry_result(result, style)?);

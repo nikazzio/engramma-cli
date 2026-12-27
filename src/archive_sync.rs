@@ -120,6 +120,10 @@ pub(crate) struct SendProgress {
     pub(crate) structured: bool,
     pub(crate) defer_output: bool,
     pub(crate) messages: Vec<String>,
+    /// Why some parts have no commit.
+    pub(crate) refused: Vec<String>,
+    /// Why the commits did not reach the remote.
+    pub(crate) unsent: Option<String>,
 }
 
 impl SendProgress {
@@ -131,6 +135,14 @@ impl SendProgress {
             println!("{message}");
         }
     }
+}
+
+/// A merge that Git still waits for, with or without files to correct.
+pub(crate) fn merging(git: &Repository<'_>) -> Result<bool> {
+    Ok(!git.read(&["ls-files", "-u"])?.is_empty()
+        || git
+            .probe(&["rev-parse", "-q", "--verify", "MERGE_HEAD"])?
+            .is_some())
 }
 
 pub(crate) fn send(
@@ -191,11 +203,7 @@ pub(crate) fn send(
             }
         }
     }
-    if !git.read(&["ls-files", "-u"])?.is_empty()
-        || git
-            .probe(&["rev-parse", "-q", "--verify", "MERGE_HEAD"])?
-            .is_some()
-    {
+    if merging(&git)? {
         return Err(Error::fail(
             "Pending merge in the archive: complete it before running eng sync again",
         ));
@@ -217,12 +225,15 @@ pub(crate) fn send(
     let sent = push(
         &git, archive, fetched, log, memory, activity, cancel, progress,
     );
-    refused.extend(sent.err().map(|error| error.message));
+    progress.unsent = sent.err().map(|error| error.message);
     cancel.check()?;
-    if refused.is_empty() {
+    progress.refused = refused;
+    let reasons = progress.refused.iter().chain(&progress.unsent);
+    let reasons = reasons.cloned().collect::<Vec<_>>();
+    if reasons.is_empty() {
         Ok(())
     } else {
-        Err(Error::fail(refused.join("\n")))
+        Err(Error::fail(reasons.join("\n")))
     }
 }
 
@@ -251,22 +262,15 @@ fn save(
         .probe(&["rev-parse", "--verify", "HEAD"])?
         .map(|bytes| String::from_utf8_lossy(&bytes).trim_end().to_owned())
         .or_else(|| archive_push::empty_tree(&git));
-    let mut add = vec!["add", "-A", "--"];
-    add.extend_from_slice(&paths);
     cancel.check()?;
-    let staged = if progress.structured {
-        git.read(&add).map(|_| ())
-    } else {
-        git.run(&add)
-    };
-    if staged.is_err() {
+    if crate::archive::stage(&git, &paths, progress.structured).is_err() {
         return Ok(Some(format!(
             "Cannot stage {name}: check the archive status"
         )));
     }
     progress.staged = true;
     cancel.check()?;
-    if let Err(error) = hooks::commit_with_output(&git, message, &paths, progress.structured) {
+    if let Err(error) = hooks::commit(&git, message, &paths, progress.structured) {
         cancel.check()?;
         // Outside the app and JSON, Git has already printed the reason.
         let reason = if error.message.is_empty() {

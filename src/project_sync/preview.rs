@@ -1,3 +1,6 @@
+mod brief;
+
+use super::Unreadable;
 use crate::report::plural;
 use crate::{
     Result,
@@ -178,6 +181,11 @@ struct Repo {
     action: Action,
     place: String,
     lines: Vec<Line>,
+    cloned: bool,
+    /// Its commits or its branch change, not only the files beside it.
+    moved: bool,
+    switched: Option<String>,
+    problems: Vec<Notice>,
 }
 
 struct Workspace {
@@ -185,7 +193,11 @@ struct Workspace {
     lines: Vec<Line>,
     attention: bool,
     repos: Vec<Repo>,
+    /// Findings about files and links, also those of a repository.
+    notices: Vec<Notice>,
 }
+
+pub(super) use brief::{Brief, Delivered};
 
 pub(super) struct Preview {
     dry: bool,
@@ -196,9 +208,21 @@ pub(super) struct Preview {
     /// Findings of the shared files, when they are part of the sync.
     shared: Option<Vec<Notice>>,
     programs: Vec<Notice>,
+    /// Finished branches deleted after the last workspace.
+    branches: Vec<Notice>,
+    /// What happened to links and workspaces outside the other rows.
+    archive_notes: Vec<String>,
+    archive_problems: Vec<Notice>,
+    /// The one of them that sending the commits solves.
+    unsent: Option<String>,
+    unreadable: Vec<Unreadable>,
+    context: Vec<Notice>,
+    delivered: Delivered,
     totals: BTreeMap<Action, usize>,
     deleted_branches: usize,
 }
+
+const MERGING: &str = "unfinished merge: complete it with Git, or nothing is saved and sent";
 
 /// Incoming files named in the plan.
 const INCOMING: usize = 12;
@@ -221,6 +245,8 @@ pub(super) struct Target<'a> {
     /// First checkout whose address can be corrected from here.
     pub(super) repair: Option<&'a str>,
     pub(super) changed: bool,
+    /// Git waits for a merge of the archive: nothing can be saved or sent.
+    pub(super) merging: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -235,6 +261,24 @@ pub(super) enum Decision {
     Repair,
 }
 
+impl Target<'_> {
+    fn commits(&self) -> usize {
+        let ahead = self
+            .overview
+            .branch
+            .as_ref()
+            .map_or(0, |branch| branch.ahead);
+        ahead + usize::from(!self.files.is_empty())
+    }
+
+    /// Both sides have commits, or will have them after saving.
+    fn paused(&self) -> bool {
+        self.overview.branch.as_ref().is_some_and(|branch| {
+            branch.behind > 0 && (branch.ahead > 0 || !self.overview.both_sides().is_empty())
+        })
+    }
+}
+
 impl Preview {
     pub(super) fn new(dry: bool, verbose: bool) -> Self {
         Self {
@@ -245,6 +289,13 @@ impl Preview {
             delivery: None,
             shared: None,
             programs: Vec::new(),
+            branches: Vec::new(),
+            archive_notes: Vec::new(),
+            archive_problems: Vec::new(),
+            unsent: None,
+            unreadable: Vec::new(),
+            context: Vec::new(),
+            delivered: Delivered::default(),
             totals: BTreeMap::new(),
             deleted_branches: 0,
         }
@@ -292,11 +343,29 @@ impl Preview {
                 append_notice(&mut lines, item, self.verbose);
             }
         }
+        self.context.extend(context().cloned());
         self.repos.push(Repo {
             action,
             place,
             lines,
+            cloned: clone,
+            moved: git_items
+                .iter()
+                .any(|item| matches!(item.status, Status::Planned | Status::Done)),
+            switched: git_items.iter().find_map(|item| item.switched.clone()),
+            problems: git_items
+                .iter()
+                .filter(|item| item.status == Status::Problem)
+                .cloned()
+                .collect(),
         });
+    }
+
+    /// The last repository is new on this computer.
+    pub(super) fn cloned(&mut self) {
+        if let Some(repo) = self.repos.last_mut() {
+            repo.cloned = true;
+        }
     }
 
     pub(super) fn workspace(
@@ -325,6 +394,14 @@ impl Preview {
             );
         }
         let mut repos = std::mem::take(&mut self.repos);
+        let mut found = std::mem::take(&mut self.context);
+        found.extend(
+            audit
+                .items
+                .iter()
+                .filter(|item| item.repo.is_none())
+                .cloned(),
+        );
         repos.sort_by_key(|repo| repo.action);
         if !has_repositories && !attention {
             lines.push((
@@ -337,11 +414,59 @@ impl Preview {
             lines,
             attention,
             repos,
+            notices: found,
         });
+    }
+
+    pub(super) fn unreadable(&mut self, workspaces: &[Unreadable]) {
+        self.unreadable = workspaces.to_vec();
+    }
+
+    /// The recorded commits have reached the remote after the sync.
+    pub(super) fn sent(&mut self) {
+        self.delivered.failed = false;
+        self.delivered.sent = true;
+        // What was refused is still to save.
+        let unsent = self.unsent.take();
+        self.archive_problems
+            .retain(|item| Some(&item.message) != unsent.as_ref());
+        let mut lines: Vec<(TextStyle, String)> =
+            vec![(Style::text, "Archive push confirmed.".into())];
+        let mut attention = false;
+        for item in &self.archive_problems {
+            attention |= append_notice(&mut lines, item, self.verbose);
+        }
+        self.delivery = Some((lines, attention));
+    }
+
+    /// What the archive did in a real sync, for the rows and the summary.
+    pub(super) fn outcome(
+        &mut self,
+        delivered: Delivered,
+        notes: &[String],
+        unsent: Option<&String>,
+    ) {
+        self.delivered = delivered;
+        self.unsent = unsent.cloned();
+        self.archive_notes = notes.to_vec();
+    }
+
+    /// The results in the shell. The screen opens with the same rows.
+    pub(super) fn results(&self, style: &Style) -> Brief {
+        self.brief(None, self.delivered, style)
+    }
+
+    pub(super) fn plan(&self, target: &Target<'_>, style: &Style) -> Brief {
+        self.brief(Some(target), Delivered::default(), style)
     }
 
     pub(super) fn programs(&mut self, audit: &Audit) {
         self.programs = self.relevant(audit);
+    }
+
+    pub(super) fn branches(&mut self, audit: &Audit, deleted: usize) {
+        self.branches = self.relevant(audit);
+        self.deleted_branches += deleted;
     }
 
     pub(super) fn shared(&mut self, audit: &Audit) {
@@ -420,6 +545,9 @@ impl Preview {
             for item in &audit.items {
                 attention |= append_notice(&mut lines, item, self.verbose);
             }
+            let problems = audit.items.iter();
+            let problems = problems.filter(|item| item.status == Status::Problem);
+            self.archive_problems = problems.cloned().collect();
         }
         self.delivery = Some((lines, attention));
     }
@@ -503,7 +631,8 @@ impl Preview {
         println!("\n {}", style.title("Sync plan"));
         println!(" {}", (report.summary.0)(style, &report.summary.1));
         let mut group = "";
-        for finding in &report.findings {
+        // The full text has every step: it does not need the short one.
+        for finding in &report.findings[1..] {
             if finding.group != group {
                 group = &finding.group;
                 println!("\n {}", style.title(group));
@@ -529,16 +658,21 @@ impl Preview {
     }
 
     /// The effects in the order they happen. The decision covers all of them.
-    fn steps(&self, scope: &str, target: &Target<'_>, style: &Style) -> Report<'static, Decision> {
+    pub(super) fn steps(
+        &self,
+        scope: &str,
+        target: &Target<'_>,
+        style: &Style,
+    ) -> Report<'static, Decision> {
         let host = target.overview.host();
-        let (ahead, behind) = target
+        let behind = target
             .overview
             .branch
             .as_ref()
-            .map_or((0, 0), |branch| (branch.ahead, branch.behind));
+            .map_or(0, |branch| branch.behind);
         let remote = target.overview.branch.is_some();
         let save = target.files.len();
-        let paused = behind > 0 && (ahead > 0 || !target.overview.both_sides().is_empty());
+        let paused = target.paused();
         let mut step = 0;
         let mut group = |title: String| {
             step += 1;
@@ -556,7 +690,7 @@ impl Preview {
             buttons: Vec::new(),
             choices: Vec::new(),
         };
-        let mut findings = Vec::new();
+        let mut findings = vec![self.plan(target, style).finding(style)];
         if remote {
             let (tone, label, detail): (TextStyle, String, String) = if !target.refreshed {
                 (
@@ -693,6 +827,16 @@ impl Preview {
                 format!("commit {}", plural(save, "file"))
             }
         ));
+        if target.merging {
+            let mut item = row(
+                archive.clone(),
+                (Style::error, style.error_icon().into()),
+                MERGING.into(),
+                Vec::new(),
+            );
+            item.attention = true;
+            findings.push(item);
+        }
         for (tone, mark, path) in &target.files {
             findings.push(row(
                 archive.clone(),
@@ -712,7 +856,7 @@ impl Preview {
                 Vec::new(),
             ));
         }
-        let commits = ahead + usize::from(save > 0);
+        let commits = target.commits();
         let (send, mark, label, detail): (String, TextStyle, String, &str) = if !remote {
             (
                 group("Nothing is sent".into()),
@@ -897,6 +1041,12 @@ impl Preview {
             }
         }
         findings.extend(self.program_rows("Programs", style));
+        findings.extend(notice_rows(
+            &self.branches,
+            "Finished branches",
+            "git",
+            style,
+        ));
         let summary = notice.unwrap_or_else(|| {
             let attention = self
                 .programs
@@ -915,7 +1065,12 @@ impl Preview {
         Report {
             title: title(self.dry),
             summary,
-            findings,
+            findings: {
+                let mut glance = self.results(style).finding(style);
+                glance.buttons = buttons();
+                findings.insert(0, glance);
+                findings
+            },
             decision: Vec::new(),
             choosing: false,
         }

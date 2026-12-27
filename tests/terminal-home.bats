@@ -151,9 +151,9 @@ teardown() {
 @test "app branch cleanup requires explicit selection and confirmation" {
 	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
-	run_in_terminal 110 '\033[B\033[B\033[B\033[C\033[Bs\033[C\n \n\033[D\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[B\033[C\033[Bs\033[C\n\n\033[D\033[D\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$(terminal_text)" == *"Local branches › alpha"*"issue/finished"*"Confirm branch cleanup"*"issue/finished"*"Delete local branches"*"Sync results"* ]]
+	[[ "$(terminal_text)" == *"Finished branches"*"demo/alpha"*"issue/finished"*"Confirm branch cleanup"*"issue/finished"*"Delete local branches"*"Finished branches"*"Sync results"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
 }
 

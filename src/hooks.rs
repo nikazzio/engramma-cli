@@ -11,11 +11,7 @@ use std::{
 const ORIGINAL: &str = "ENGRAMMA_ORIGINAL_HOOKS";
 const WRAPPER: &str = "ENGRAMMA_HOOK_WRAPPER";
 
-pub(crate) fn commit(git: &Repository<'_>, message: &str, paths: &[&str]) -> Result<()> {
-    commit_with_output(git, message, paths, false)
-}
-
-pub(crate) fn commit_with_output(
+pub(crate) fn commit(
     git: &Repository<'_>,
     message: &str,
     paths: &[&str],

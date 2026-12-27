@@ -439,7 +439,8 @@ pub(crate) fn align(
     ])) {
         if switched {
             let at = short_head(&git)?;
-            audit.notice(name, Status::Done, format!("{branch} → {default} @ {at}"));
+            let message = format!("{branch} → {default} @ {at}");
+            audit.switched(name, Status::Done, message, &default);
         }
         if !interrupted() {
             audit.notice(
@@ -465,10 +466,11 @@ pub(crate) fn align(
         } else {
             "removed from the remote".into()
         };
-        audit.notice(
+        audit.switched(
             name,
             Status::Done,
             format!("{branch} → {default} @ {after} · {branch} {reason}"),
+            &default,
         );
     } else if before != after {
         audit.notice(name, Status::Done, format!("{default} {before} → {after}"));
@@ -494,10 +496,11 @@ fn preview_alignment(
     let local_head = git.probe(&["rev-parse", "--verify", "--quiet", &local])?;
     let remote_head = git.probe(&["rev-parse", "--verify", "--quiet", origin])?;
     if branch != default && (local_head.is_some() || remote_head.is_some()) {
-        audit.notice(
+        audit.switched(
             repo,
             Status::Planned,
             format!("would switch {branch} to {default}"),
+            default,
         );
     }
     if let (Some(local_head), Some(remote_head)) = (local_head, remote_head)

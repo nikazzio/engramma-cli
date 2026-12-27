@@ -281,3 +281,188 @@ settings_theme() {
 	git -C "$WORKSPACE/alpha" rev-parse HEAD >>"$TEST_ROOT/heads"
 	[ "$(sort -u "$TEST_ROOT/heads" | wc -l)" -eq 1 ]
 }
+
+@test "the finished branches go away with the same answer from the CLI and from the app" {
+	"$SYNC" sync demo --yes >/dev/null
+	finish() { git -C "$WORKSPACE/alpha" branch issue/one; git -C "$WORKSPACE/beta" branch issue/two; }
+	left() { git -C "$WORKSPACE/alpha" branch --list 'issue/*'; git -C "$WORKSPACE/beta" branch --list 'issue/*'; }
+	finish
+	run_in_terminal 110 'y\n' 'timeout 12 "$SYNC" sync demo --yes --plain'
+	[ "$status" -eq 0 ]
+	[ -z "$(left)" ]
+	finish
+	app '\033[B\033[B\033[Bs\033[C\n\n\033[C\n\033[D\033[D\033\033'
+	[[ "$output" == *"Finished branches"*"2 selected"*"Confirm branch cleanup"*"Delete 2 branches"*"Sync results"*"2 local branches deleted"* ]]
+	[ -z "$(left)" ]
+}
+
+@test "everything is saved with the same commits from the CLI and from the app" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away" "$ENGRAMMA_DIR/shared"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	edit() {
+		echo "$1" >>"$NOTES/docs/guide.md"
+		echo "$1" >>"$ENGRAMMA_DIR/workspaces/away/README.md"
+		echo "$1" >>"$ENGRAMMA_DIR/shared/notes.md"
+	}
+	messages() { git -C "$TEST_ROOT/archive.git" log -3 --format=%s; }
+	local before cli
+	before="$(git -C "$TEST_ROOT/archive.git" rev-list --count HEAD)"
+	edit one
+	run "$SYNC" save -n
+	[[ "$output" == *"commit 4 files in 3 commits, one for each part"*"push 3 commits"*"Nothing changed"* ]]
+	"$SYNC" save
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	cli="$(messages)"
+	[[ "$cli" == *"docs(demo)"* && "$cli" == *"docs(away)"* && "$cli" == *"chore(shared)"* ]]
+	edit two
+	app 'ae\033[C\n\033[D\033\033'
+	[[ "$output" == *"Save everything and send"*"3 commits, one for each part"*"Saved on this computer and sent"* ]]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	[ "$(messages)" = "$cli" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-list --count HEAD)" -eq "$((before + 6))" ]
+}
+
+@test "save without a name leaves the other files of the archive and says so" {
+	echo note >>"$NOTES/docs/guide.md"
+	echo mine >"$ENGRAMMA_DIR/private.txt"
+	run "$SYNC" save --no-push
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"1 file outside the workspaces and the shared files: commit them with Git"*"docs(demo)"*"not sent"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "?? private.txt" ]
+	run "$SYNC" save
+	[[ "$output" == *"nothing to save in the archive"*"1 commit already saved"*"pushed"* ]]
+	run "$SYNC" save ""
+	[ "$status" -eq 2 ]
+	run bash -c 'echo more >>"$1/docs/guide.md"; "$SYNC" save --json' _ "$NOTES"
+	[ "$("$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print(d["commits"] == [d["commit"]], d["to_send"])' <<<"$output")" = "True 0" ]
+}
+
+@test "a part that is refused does not hold the others, from the CLI and from the app" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away" "$ENGRAMMA_DIR/shared"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	"$SYNC" save >/dev/null
+	edit() {
+		echo "$1" >>"$ENGRAMMA_DIR/workspaces/away/README.md"
+		echo "$1" >>"$ENGRAMMA_DIR/shared/notes.md"
+	}
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
+	edit one
+	run "$SYNC" save
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"commit of demo failed. The other parts are saved and sent"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "A  workspaces/demo/docs/key.md" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
+	edit two
+	app 'ae\033[C\n\033[D\033\033'
+	[[ "$output" == *"commit of demo failed: "*"key.md"* && "$output" != *"not sent to"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "A  workspaces/demo/docs/key.md" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
+}
+
+@test "the complete save covers a workspace removed with Git and refuses a pending merge" {
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	"$SYNC" save >/dev/null
+	git -C "$ENGRAMMA_DIR" rm -rq workspaces/away
+	echo more >>"$NOTES/docs/guide.md"
+	run "$SYNC" save
+	[ "$status" -eq 0 ]
+	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+	git -C "$ENGRAMMA_DIR" rev-parse HEAD >"$ENGRAMMA_DIR/.git/MERGE_HEAD"
+	echo again >>"$NOTES/docs/guide.md"
+	for option in "" -n; do
+		# shellcheck disable=SC2086 # no option at all the first time
+		run "$SYNC" save $option
+		[ "$status" -eq 1 ]
+		[[ "$output" == *"unfinished merge"* && "$output" != *fatal* ]]
+	done
+}
+
+@test "Ctrl+C during a complete save stops before the other parts and the push" {
+	command -v script >/dev/null || skip "script not installed"
+	mkdir -p "$ENGRAMMA_DIR/workspaces/away" "$ENGRAMMA_DIR/shared"
+	echo '# Away' >"$ENGRAMMA_DIR/workspaces/away/workspace.toml"
+	echo rule >"$ENGRAMMA_DIR/shared/notes.md"
+	echo more >>"$NOTES/docs/guide.md"
+	export TEST_ROOT
+	printf '#!/bin/sh\ntouch "$TEST_ROOT/committing"\nsleep 5\n' >"$ENGRAMMA_DIR/.git/hooks/commit-msg"
+	chmod +x "$ENGRAMMA_DIR/.git/hooks/commit-msg"
+	local before
+	before="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+		{
+			for ((i = 0; i < 100; i++)); do [ -e "$TEST_ROOT/committing" ] && break; sleep 0.1; done
+			sleep 0.3; printf "\003"; sleep 1
+		} | timeout 20 script -qec "\"$SYNC\" save" /dev/null'
+	[ "$status" -eq 130 ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$before" ]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
+	[[ "$output" != *"commit of"* && "$output" != *"pushed"* ]]
+}
+
+@test "Ctrl+C while a complete save sends is an interruption, also with a refused part" {
+	command -v script >/dev/null || skip "script not installed"
+	mkdir -p "$ENGRAMMA_DIR/shared" "$TEST_ROOT/slow"
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
+	export TEST_ROOT STEP
+	REAL_GIT="$(command -v git)"
+	export REAL_GIT
+	# Waits at one step, once the shared files are committed.
+	cat >"$TEST_ROOT/slow/git" <<-'EOF'
+		#!/bin/sh
+		case " $* " in
+		*" commit "*) "$REAL_GIT" "$@"; code=$?; [ $code -ne 0 ] || touch "$TEST_ROOT/committed"; exit $code ;;
+		*"$STEP"*) [ ! -e "$TEST_ROOT/committed" ] || { touch "$TEST_ROOT/waiting"; sleep 5; } ;;
+		esac
+		exec "$REAL_GIT" "$@"
+	EOF
+	chmod +x "$TEST_ROOT/slow/git"
+	local before
+	before="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
+	for STEP in " push " "@{upstream}"; do
+		for refused in yes no; do
+			[ "$refused" = yes ] || {
+				git -C "$ENGRAMMA_DIR" rm -q --cached --ignore-unmatch workspaces/demo/docs/key.md
+				rm -f "$NOTES/docs/key.md"
+			}
+			[ "$refused" = no ] || printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
+			echo more >>"$ENGRAMMA_DIR/shared/notes.md"
+			rm -f "$TEST_ROOT/waiting" "$TEST_ROOT/committed"
+			run env -u CI TERM=xterm-256color SHELL=/bin/bash PATH="$TEST_ROOT/slow:$PATH" bash -c '
+				{
+					for ((i = 0; i < 100; i++)); do [ -e "$TEST_ROOT/waiting" ] && break; sleep 0.1; done
+					sleep 0.3; printf "\003"; sleep 1
+				} | timeout 20 script -qec "\"$SYNC\" save" /dev/null'
+			echo "$STEP refused=$refused: $status $output"
+			[ -e "$TEST_ROOT/waiting" ]
+			[ "$status" -eq 130 ]
+			[ "$refused" = no ] || [[ "$output" == *"commit of demo failed. Interrupted before the delivery"* ]]
+			[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
+		done
+	done
+}
+
+@test "a refused part does not hold the commits that were waiting, nor a folder removed with Git" {
+	mkdir -p "$ENGRAMMA_DIR/skills/old"
+	echo skill >"$ENGRAMMA_DIR/skills/old/SKILL.md"
+	"$SYNC" save >/dev/null
+	echo waiting >>"$NOTES/docs/guide.md"
+	"$SYNC" save --no-push >/dev/null
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
+	run "$SYNC" save
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"commit of demo failed. The commits that were waiting are sent"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
+	git -C "$ENGRAMMA_DIR" rm -q --cached workspaces/demo/docs/key.md
+	rm "$NOTES/docs/key.md"
+	local command
+	for command in "save" "sync shared --yes"; do
+		git -C "$ENGRAMMA_DIR" rm -rq skills
+		# shellcheck disable=SC2086 # command and options
+		"$SYNC" $command >/dev/null
+		[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+		mkdir -p "$ENGRAMMA_DIR/skills/old"
+		echo skill >"$ENGRAMMA_DIR/skills/old/SKILL.md"
+		"$SYNC" save >/dev/null
+	done
+}
