@@ -93,16 +93,28 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
-/// The memories that their index does not name, by file or as `[[name]]`.
+/// The memories that their index does not name, by file or with a link to the name.
 fn unlisted(scope: &Path, index: &str) -> Vec<String> {
+    let index = index.replace("%20", " ");
+    // `rest-api.md` does not name `api.md`.
+    let longer = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
     files(scope)
         .into_iter()
         .filter(|path| path.is_file())
         .filter_map(|path| {
             let file = path.file_name()?.to_str()?.to_owned();
             let name = file.strip_suffix(".md")?;
-            (name != "MEMORY" && !index.contains(&file) && !index.contains(&format!("[[{name}]]")))
-                .then_some(file)
+            let listed = index
+                .match_indices(&file)
+                .any(|(at, _)| !index[..at].ends_with(longer))
+                || [
+                    format!("]({name})"),
+                    format!("[[{name}]]"),
+                    format!("[[{name}|"),
+                ]
+                .iter()
+                .any(|link| index.contains(link));
+            (name != "MEMORY" && !listed).then_some(file)
         })
         .collect()
 }
@@ -471,12 +483,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("memory/api");
         fs::create_dir_all(&folder).unwrap();
-        for name in ["listed.md", "linked.md", "lost.md", "data.json"] {
+        for name in [
+            "listed.md",
+            "linked.md",
+            "plain.md",
+            "alias.md",
+            "my note.md",
+            "rest-api.md",
+            "api.md",
+            "data.json",
+        ] {
             fs::write(folder.join(name), "text\n").unwrap();
         }
         fs::write(
             folder.join("MEMORY.md"),
-            "- [Listed](listed.md)\n- See [[linked]]\n",
+            "- [Listed](listed.md)\n- See [[linked]] and [[alias|Alias]]\n- [P](plain)\n- [N](my%20note.md)\n- `rest-api.md`\n",
         )
         .unwrap();
         let mut found = audit(dir.path());
@@ -485,7 +506,7 @@ mod tests {
         assert!(
             found.items[0]
                 .message
-                .starts_with("memory/api/MEMORY.md does not list lost.md:")
+                .starts_with("memory/api/MEMORY.md does not list api.md:")
         );
     }
 
