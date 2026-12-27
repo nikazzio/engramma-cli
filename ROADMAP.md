@@ -89,7 +89,7 @@ Beta.11, in [#89](https://github.com/nikazzio/engramma-cli/pull/89), [#90](https
 - [x] Reorganize detach and uninstall, with the same coverage. [#85](https://github.com/nikazzio/engramma-cli/issues/85)
 - [x] Describe the archive in `engramma.toml` and each workspace in `workspace.toml`. Define shared settings and workstation override precedence. [#39](https://github.com/nikazzio/engramma-cli/issues/39) · [#43](https://github.com/nikazzio/engramma-cli/issues/43)
 - [x] Report invalid settings and unknown keys of both files in `eng check`, with their line.
-- [ ] Convert the existing archive once, with a preview and a backup.
+- [x] Convert the existing archive once, with a preview and a backup.
 - [x] Edit free values, such as numbers and paths, in the Settings screen with a cursor that moves inside the text. Show the source of each TOML setting there and in `eng config`. [#75](https://github.com/nikazzio/engramma-cli/issues/75)
 - [x] Show recent runs, summary statistics and attention counts with freshness labels using local data. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
 - [x] Add workspaces and repositories and update Engramma from the terminal app. [#86](https://github.com/nikazzio/engramma-cli/issues/86)
@@ -105,17 +105,37 @@ Beta.11, in [#89](https://github.com/nikazzio/engramma-cli/pull/89), [#90](https
 - [x] Report in `eng check` the memories that their `MEMORY.md` does not list. [#54](https://github.com/nikazzio/engramma-cli/issues/54)
 - [x] Add a skill to the agent plugin that reviews the memories of one workspace on request, reports duplicates, contradictions and outdated entries with their files, and proposes corrections for the user to approve. [#54](https://github.com/nikazzio/engramma-cli/issues/54)
 
+### Beta.13 — Know where you are and what changed
+
+- [ ] Make the path, the workspace, the repository, the problems and the navigation clearer in the terminal app, starting from concrete cases met in daily use. Review confirmation, cancellation, filters and retry at standard width and at 55×12 without color. [#94](https://github.com/nikazzio/engramma-cli/issues/94)
+- [ ] Tell the agent at the start of a session which notes, instructions and memories changed, besides the number of commits. [#53](https://github.com/nikazzio/engramma-cli/issues/53)
+
+### Beta.14 — Configure once, use everywhere
+
+- [ ] Declare MCP servers once in the archive and apply them to every active agent, preserving workstation choices and entries written by hand. [#51](https://github.com/nikazzio/engramma-cli/issues/51)
+- [ ] Record origin, version and content hash of external skills, and report differences in `eng check`. Installation stays with the existing installers. [#55](https://github.com/nikazzio/engramma-cli/issues/55)
+- [ ] Choose which of the remaining settings are needed, and add those. [#43](https://github.com/nikazzio/engramma-cli/issues/43)
+
+### 0.1.0 — First stable release
+
+This release adds no features.
+
+- [ ] Fix the defects found while using beta.13 and beta.14.
+- [ ] Install, update and uninstall the published packages from scratch on each supported platform.
+- [ ] Review the README and the guides with the eyes of a new user.
+- [ ] Use the release candidate on the maintainer's computers for a few weeks without serious problems.
+
 ## Later work
 
-1. **Session handoffs.** Start with a scoped session-start change summary. Verify timing and recovery before enabling optional session-end saves. [#53](https://github.com/nikazzio/engramma-cli/issues/53)
-2. **Declare MCP servers and track skill provenance.** Apply one server declaration to supported agents while preserving workstation choices and manual entries. Record external skill origins, versions and content hashes, and report differences in `eng check`. [#51](https://github.com/nikazzio/engramma-cli/issues/51) · [#55](https://github.com/nikazzio/engramma-cli/issues/55)
+1. **Save at the end of a session.** Verify timing and recovery before enabling optional session-end saves. [#53](https://github.com/nikazzio/engramma-cli/issues/53)
+2. **Encrypt selected archive files.** Define key management and the behavior of diff and search. Integrate `age` with check, sync and save, and verify that missing keys preserve originals and prevent plaintext commits. [#56](https://github.com/nikazzio/engramma-cli/issues/56)
 3. **Extend agents and platforms.** Verify the build, installer and system commands on macOS. Verify native instruction and skill loading before adding the OpenCode and Gemini CLI adapters. [#59](https://github.com/nikazzio/engramma-cli/issues/59)
-4. **Encrypt selected archive files.** Define key management and the behavior of diff and search. Integrate `age` with check, sync and save, and verify that missing keys preserve originals and prevent plaintext commits. [#56](https://github.com/nikazzio/engramma-cli/issues/56)
-5. **Workspace index and relationships.** Add a short index of the workspaces, declared relationships and a command that shows one workspace if agents with the search rule still miss context that the archive has. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
+4. **Workspace index and relationships.** Add a short index of the workspaces, declared relationships and a command that shows one workspace if agents with the search rule still miss context that the archive has. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
+5. **Animated mascot.** Add the companion and the scan transition to the context panel. [#76](https://github.com/nikazzio/engramma-cli/issues/76)
 
 ## Terminal experience
 
-The command menu, interactive reports, scope selection and log history shipped in beta.8 via [#78](https://github.com/nikazzio/engramma-cli/issues/78). The settings editor [#75](https://github.com/nikazzio/engramma-cli/issues/75) uses the same navigation. Use it for the memory audit [#54](https://github.com/nikazzio/engramma-cli/issues/54). The mascot and scan transition are tracked in [#76](https://github.com/nikazzio/engramma-cli/issues/76).
+The command menu, interactive reports, scope selection and log history shipped in beta.8 via [#78](https://github.com/nikazzio/engramma-cli/issues/78). The settings editor [#75](https://github.com/nikazzio/engramma-cli/issues/75) uses the same navigation. The mascot and scan transition are tracked in [#76](https://github.com/nikazzio/engramma-cli/issues/76).
 
 ## Future exploration
 
