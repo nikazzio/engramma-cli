@@ -111,12 +111,18 @@ teardown() {
 	[ "$(cat "$rule")" = '# Mine' ]
 }
 
-@test "a Claude rules directory linked to the archive does not receive the path of this computer" {
+@test "a Claude directory linked to the archive does not receive the path of this computer" {
 	mkdir -p "$SHARED/claude/rules" "$ENGRAMMA_CLAUDE_HOME"
 	ln -s "$SHARED/claude/rules" "$ENGRAMMA_CLAUDE_HOME/rules"
 	run "$SYNC" setup --yes --agents claude
 	[[ "$output" == *"is linked to the archive"* ]]
 	[ ! -e "$SHARED/claude/rules/engramma.md" ]
+	rm -r "$ENGRAMMA_CLAUDE_HOME"
+	mkdir "$ENGRAMMA_DIR/home"
+	ln -s "$ENGRAMMA_DIR/home" "$ENGRAMMA_CLAUDE_HOME"
+	run "$SYNC" setup --yes --agents claude
+	[[ "$output" == *"is linked to the archive"* ]]
+	[ ! -e "$ENGRAMMA_DIR/home/rules" ]
 }
 
 @test "Copilot and Codex can be selected without Claude and each sees the shared rules" {

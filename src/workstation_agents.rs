@@ -1,6 +1,6 @@
 mod codex_graph;
 use crate::{
-    Result, archive_push, config, installation,
+    Result, archive_push, config, destination, installation,
     portability::CodexLimit,
     profile::ComputerProfile,
     project_destinations, storage,
@@ -368,16 +368,14 @@ fn claude_rule(
     rules: &Path,
 ) -> Result<()> {
     let file = rules.join("engramma.md");
-    // A linked rules directory would carry the path to the other computers.
-    if let (Ok(rules), Ok(archive)) = (rules.canonicalize(), archive.canonicalize())
-        && rules.starts_with(archive)
-    {
+    // A linked directory would carry the path to the other computers.
+    if destination::resolve(&file)?.starts_with(archive.canonicalize()?) {
         audit.notice(
             None,
             Status::Warning,
             format!(
                 "Claude archive rule: {} is linked to the archive, not writing the path of this computer there",
-                config::short(&rules)
+                config::short(rules)
             ),
         );
         return Ok(());

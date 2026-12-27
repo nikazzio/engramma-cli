@@ -24,7 +24,7 @@ Setup and `eng sync shared` tell every active agent where the archive is on this
 | Codex | `~/.codex/AGENTS.md`, after the shared rules |
 | GitHub Copilot CLI | `~/.copilot/copilot-instructions.md`, after the shared rules |
 
-The path belongs to this computer, so these files stay out of the archive. Engramma leaves a file written by hand untouched and reports it. If `~/.claude/rules` is linked to the archive, it does not write the rule there.
+The path belongs to this computer, so these files stay out of the archive. Engramma leaves a file written by hand untouched and reports it. If `~/.claude` or its `rules` directory is linked to the archive, it does not write the rule there.
 
 ## Automated verification
 
