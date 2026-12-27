@@ -93,6 +93,20 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
+/// The memories that their index does not name, by file or as `[[name]]`.
+fn unlisted(scope: &Path, index: &str) -> Vec<String> {
+    files(scope)
+        .into_iter()
+        .filter(|path| path.is_file())
+        .filter_map(|path| {
+            let file = path.file_name()?.to_str()?.to_owned();
+            let name = file.strip_suffix(".md")?;
+            (name != "MEMORY" && !index.contains(&file) && !index.contains(&format!("[[{name}]]")))
+                .then_some(file)
+        })
+        .collect()
+}
+
 fn memory(audit: &mut Audit, notes: &Path, selected: Option<&str>) {
     let root = notes.join("memory");
     let scopes = if let Some(name) = selected {
@@ -117,6 +131,23 @@ fn memory(audit: &mut Audit, notes: &Path, selected: Option<&str>) {
                 human_bytes(raw.len() as u64)
             ));
             audit.suggest(format!("move details into topic files under memory/{name}/ and keep MEMORY.md under 200 lines and 25 KB"));
+        }
+        let index = String::from_utf8_lossy(&raw);
+        let missing = unlisted(&scope, &index);
+        if !missing.is_empty() {
+            let name = scope.file_name().unwrap_or_default().to_string_lossy();
+            audit.notice(
+                None,
+                Status::Warning,
+                format!(
+                    "memory/{name}/MEMORY.md does not list {}: Claude Code may never read {}",
+                    missing.join(", "),
+                    if missing.len() == 1 { "it" } else { "them" }
+                ),
+            );
+            audit.suggest(format!(
+                "add one line for each file to memory/{name}/MEMORY.md, or delete the memories that are no longer needed"
+            ));
         }
     }
 }
@@ -433,6 +464,29 @@ mod tests {
             repos: Vec::new(),
             memory: Vec::new(),
         }
+    }
+
+    #[test]
+    fn memories_missing_from_their_index_are_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("memory/api");
+        fs::create_dir_all(&folder).unwrap();
+        for name in ["listed.md", "linked.md", "lost.md", "data.json"] {
+            fs::write(folder.join(name), "text\n").unwrap();
+        }
+        fs::write(
+            folder.join("MEMORY.md"),
+            "- [Listed](listed.md)\n- See [[linked]]\n",
+        )
+        .unwrap();
+        let mut found = audit(dir.path());
+        memory(&mut found, dir.path(), None);
+        assert_eq!(found.items.len(), 1);
+        assert!(
+            found.items[0]
+                .message
+                .starts_with("memory/api/MEMORY.md does not list lost.md:")
+        );
     }
 
     #[test]
