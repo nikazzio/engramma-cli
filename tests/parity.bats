@@ -400,6 +400,48 @@ settings_theme() {
 	[[ "$output" != *"commit of"* && "$output" != *"pushed"* ]]
 }
 
+@test "Ctrl+C while a complete save sends is an interruption, also with a refused part" {
+	command -v script >/dev/null || skip "script not installed"
+	mkdir -p "$ENGRAMMA_DIR/shared" "$TEST_ROOT/slow"
+	printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
+	export TEST_ROOT STEP
+	REAL_GIT="$(command -v git)"
+	export REAL_GIT
+	# Waits at one step, once the shared files are committed.
+	cat >"$TEST_ROOT/slow/git" <<-'EOF'
+		#!/bin/sh
+		case " $* " in
+		*" commit "*) "$REAL_GIT" "$@"; code=$?; [ $code -ne 0 ] || touch "$TEST_ROOT/committed"; exit $code ;;
+		*"$STEP"*) [ ! -e "$TEST_ROOT/committed" ] || { touch "$TEST_ROOT/waiting"; sleep 5; } ;;
+		esac
+		exec "$REAL_GIT" "$@"
+	EOF
+	chmod +x "$TEST_ROOT/slow/git"
+	local before
+	before="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
+	for STEP in " push " "@{upstream}"; do
+		for refused in yes no; do
+			[ "$refused" = yes ] || {
+				git -C "$ENGRAMMA_DIR" rm -q --cached --ignore-unmatch workspaces/demo/docs/key.md
+				rm -f "$NOTES/docs/key.md"
+			}
+			[ "$refused" = no ] || printf '%s%s\nx\n' '-----BEGIN ' 'OPENSSH PRIVATE KEY-----' >"$NOTES/docs/key.md"
+			echo more >>"$ENGRAMMA_DIR/shared/notes.md"
+			rm -f "$TEST_ROOT/waiting" "$TEST_ROOT/committed"
+			run env -u CI TERM=xterm-256color SHELL=/bin/bash PATH="$TEST_ROOT/slow:$PATH" bash -c '
+				{
+					for ((i = 0; i < 100; i++)); do [ -e "$TEST_ROOT/waiting" ] && break; sleep 0.1; done
+					sleep 0.3; printf "\003"; sleep 1
+				} | timeout 20 script -qec "\"$SYNC\" save" /dev/null'
+			echo "$STEP refused=$refused: $status $output"
+			[ -e "$TEST_ROOT/waiting" ]
+			[ "$status" -eq 130 ]
+			[ "$refused" = no ] || [[ "$output" == *"commit of demo failed. Interrupted before the delivery"* ]]
+			[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$before" ]
+		done
+	done
+}
+
 @test "a refused part does not hold the commits that were waiting, nor a folder removed with Git" {
 	mkdir -p "$ENGRAMMA_DIR/skills/old"
 	echo skill >"$ENGRAMMA_DIR/skills/old/SKILL.md"

@@ -500,7 +500,10 @@ fn run_in_archive(
         && config::variable("TERM").is_some_and(|term| term != "dumb")
         && config.get("progress") == "live"
         && config.get("courier") == "true";
-    let outcome = save(
+    // One for the whole save: Ctrl+C at a commit also leaves out the parts after it
+    // and the push.
+    let cancel = crate::cancellation::Cancellation::new()?;
+    let mut outcome = save(
         dir,
         args,
         profile,
@@ -509,7 +512,15 @@ fn run_in_archive(
         &mut memory,
         courier,
         reviewed,
+        &cancel,
     );
+    // A Git command ended by the signal can look like a failure or like nothing to send.
+    if let Err(mut stopped) = cancel.check() {
+        if let Err(error) = outcome {
+            stopped.message = error.message;
+        }
+        outcome = Err(stopped);
+    }
     log.line(&format!(
         "Engramma · save · result {}",
         outcome.as_ref().err().map_or(0, |error| error.code)
@@ -534,6 +545,7 @@ fn save(
     memory: &mut MemoryReport,
     courier: bool,
     reviewed: Option<&Reviewed<'_>>,
+    cancel: &crate::cancellation::Cancellation,
 ) -> Result<()> {
     let app = crate::picker::in_app();
     if let Some(area) = args.area
@@ -572,9 +584,6 @@ fn save(
         (None, Some(reviewed)) => reviewed.keys().map(|area| (*area).to_owned()).collect(),
         (None, None) => everything(dir, profile, style, log)?,
     };
-    // One for the whole save: Ctrl+C at a commit also leaves out the parts after it
-    // and the push.
-    let cancel = crate::cancellation::Cancellation::new()?;
     let mut previous = None;
     let mut changed = 0;
     let mut refused = Vec::new();
@@ -613,7 +622,7 @@ fn save(
         changed,
         previous,
         refused.is_empty(),
-        &cancel,
+        cancel,
     );
     if refused.is_empty() {
         return sent;
@@ -621,6 +630,10 @@ fn save(
     // One message for what was refused and for what happened to the rest.
     let refused = refused.join(". ");
     let rest = match sent {
+        _ if cancel.stopped() => {
+            "Interrupted before the delivery was confirmed: eng save --push-only sends the rest"
+                .into()
+        }
         Err(error) => error.message.trim().trim_start_matches("✗ ").to_owned(),
         Ok(()) if changed == 0 && waiting && !args.commit_only => {
             "The commits that were waiting are sent.".into()
