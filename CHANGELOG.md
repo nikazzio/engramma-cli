@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.0-beta.12](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.11...v0.1.0-beta.12) (2026-12-27)
+
+
+### ✨ Features
+
+* add a skill that reviews the memories of a workspace ([e086ded](https://github.com/nikazzio/engramma-cli/commit/e086ded91acf2d6760c45b7d48073ad6ef68c14b))
+* agents search the archive first, and memories are easier to keep in order ([15737ab](https://github.com/nikazzio/engramma-cli/commit/15737ab8e4d6cdfaf915af8b80ec741ae98dbd10))
+* ask once about the finished branches, with the same list in the shell and in the app ([82f525c](https://github.com/nikazzio/engramma-cli/commit/82f525c7b6d3afb96cda1708e2e43f3fa735a394))
+* report the memories that their index does not list ([fbc7585](https://github.com/nikazzio/engramma-cli/commit/fbc7585ba16bd50c41676963198d1e6a84124925))
+* save every part of the archive with one eng save, also from the app ([5db4b67](https://github.com/nikazzio/engramma-cli/commit/5db4b67e89d810ed606d9ae82727cfd99aca8d9b))
+* short syncs, one question for finished branches and a complete save ([0c9a7fd](https://github.com/nikazzio/engramma-cli/commit/0c9a7fdd04f48083e866ac66ec3f086233cfe60b))
+* start the plan and the results of a sync from totals, with the details on request ([b8322b7](https://github.com/nikazzio/engramma-cli/commit/b8322b7987551fff5ae801abce54340eb3ba2d79))
+* tell every active agent where the archive is and to search it before asking ([ded6e3e](https://github.com/nikazzio/engramma-cli/commit/ded6e3e7bdaef077e6a711b2ddfba115fff5e360))
+
+
+### 🐛 Bug Fixes
+
+* keep refused parts in sight after a retry and send the commits that were waiting ([3221a01](https://github.com/nikazzio/engramma-cli/commit/3221a0100b826d043d38bd75ae4a0329e0c8dc80))
+* keep the outcome of a sync when Ctrl+C answers the finished branches ([54daf23](https://github.com/nikazzio/engramma-cli/commit/54daf23cdba69351a5602d8a7e1903af3a7f9168))
+* keep the path of this computer out of an archive linked as the Claude directory ([9e251d6](https://github.com/nikazzio/engramma-cli/commit/9e251d6f67aac503d46b0a49179cdaa7345ae865))
+* recognize whole file names and links in the memory index ([982201c](https://github.com/nikazzio/engramma-cli/commit/982201c914b5833818311cc7e27a7a6693147ecc))
+* report an interrupted save as interrupted, also when a part was refused ([3fac6ae](https://github.com/nikazzio/engramma-cli/commit/3fac6ae0e1eff72d42891da71b8ce86d70afed6b))
+* show every failure of the archive in the short sync, and save the parts that are not refused ([a5c2eb4](https://github.com/nikazzio/engramma-cli/commit/a5c2eb490e84aab28a1b2dda39bde88aadeb409e))
+* stop the complete save when Ctrl+C reaches one of its commits ([5c25b25](https://github.com/nikazzio/engramma-cli/commit/5c25b25f720b63cc99c60d3bd1477384cf43a19c))
+
 ## [0.1.0-beta.11](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.10...v0.1.0-beta.11) (2026-12-26)
 
 
