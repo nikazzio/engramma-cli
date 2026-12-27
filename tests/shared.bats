@@ -579,8 +579,8 @@ EOF2
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" check
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"shared AGENTS.md"*"out of date with the shared rules"* ]]
-	[ "$(PATH="$TEST_ROOT/bin:$PATH" solution "out of date with the shared rules")" = "sync eng sync shared" ]
+	[[ "$output" == *"shared AGENTS.md out of date"* ]]
+	[ "$(PATH="$TEST_ROOT/bin:$PATH" solution "shared AGENTS.md out of date")" = "sync eng sync shared" ]
 	[ "$(cat "$HOME/.codex/AGENTS.md")" = '@BOOST.md' ]
 
 	PATH="$TEST_ROOT/bin:$PATH" run "$SYNC" setup --yes
