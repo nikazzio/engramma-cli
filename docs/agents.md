@@ -14,6 +14,18 @@ Enable Claude memory with `eng setup --agents claude --claude-memory on`. To sto
 
 Disabling an agent converts its managed links to local copies. Team instructions and shared project skills stay available.
 
+## Where the archive is
+
+Setup and `eng sync shared` tell every active agent where the archive is on this computer, and to search it for an unfamiliar project, client or library before asking you. A session in one workspace can then use what you wrote in another.
+
+| Agent | File with the rule |
+|---|---|
+| Claude Code | `~/.claude/rules/engramma.md` |
+| Codex | `~/.codex/AGENTS.md`, after the shared rules |
+| GitHub Copilot CLI | `~/.copilot/copilot-instructions.md`, after the shared rules |
+
+The path belongs to this computer, so these files stay out of the archive. Engramma leaves a file written by hand untouched and reports it. If `~/.claude/rules` is linked to the archive, it does not write the rule there.
+
 ## Automated verification
 
 | Agent | Checks with sample data |
@@ -34,7 +46,7 @@ For the native session checks, see [Claude Code verification](development.md#opt
 | Personal repository notes | `repo-notes/<repo>.md` | `CLAUDE.local.md` imports the personal note. |
 | Automatic memory | `memory/_workspace/` and `memory/<repo>/` | Claude’s local memory directory when sync is enabled. |
 
-Claude Code loads applicable instructions from the launch directory and its ancestors. Use `/memory` to confirm which files and memory directory a session uses. External imports can require approval. Claude loads up to the first 200 lines or 25 KB of the memory index at startup. `eng check` warns when any workspace or repository `MEMORY.md` exceeds those limits, when combined global, workspace, and repository instructions exceed `context_budget_bytes` (32 KB by default; Codex uses `project_doc_max_bytes`), when workspace or repository instruction files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`) contain broken `@import` or `docs/` references, or when `AGENTS.md` coexists with `CLAUDE.md` or `CLAUDE.local.md` without importing it. The size includes imported files as each agent loads them: every import for Claude, imports inside the repository for Copilot, none for Codex.
+Claude Code loads applicable instructions from the launch directory and its ancestors. Use `/memory` to confirm which files and memory directory a session uses. External imports can require approval. Claude loads up to the first 200 lines or 25 KB of the memory index at startup. `eng check` warns when any workspace or repository `MEMORY.md` exceeds those limits, when a `MEMORY.md` does not list a memory beside it, when combined global, workspace, and repository instructions exceed `context_budget_bytes` (32 KB by default; Codex uses `project_doc_max_bytes`), when workspace or repository instruction files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`) contain broken `@import` or `docs/` references, or when `AGENTS.md` coexists with `CLAUDE.md` or `CLAUDE.local.md` without importing it. The size includes imported files as each agent loads them: every import for Claude, imports inside the repository for Copilot, none for Codex.
 
 Claude Code 2.1.277 and newer can read `AGENTS.md` directly. With its default Project instructions setting, it does not when the repository also has `CLAUDE.md` or `CLAUDE.local.md`. When a repository has `AGENTS.md` and no `CLAUDE.md`, the `CLAUDE.local.md` written by sync imports `@AGENTS.md` before the personal note, so Claude reads both with any setting. Codex and Copilot read `AGENTS.md` whether or not `CLAUDE.local.md` exists. In an isolated startup check with Claude Code 2.1.355, a linked Git worktree used the main checkout’s memory directory. Setting `autoMemoryDirectory` in the user settings redirected Claude to the configured path. Engramma only manages default project memory directories. With Claude memory sync enabled, a full `eng check` warns about this user setting without printing its value. Use `/memory` to verify the effective location before relying on sync. [Claude Code memory reference](https://code.claude.com/docs/en/memory)
 
