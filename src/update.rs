@@ -7,6 +7,7 @@ use crate::{
     storage,
     style::Style,
 };
+use release_package::Package;
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use serde_json::Value;
 use std::{
@@ -15,6 +16,60 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
+
+/// The same operation boundaries drive the app, interactive shell and pipes.
+#[derive(Clone, Copy)]
+pub(crate) enum Progress<'a> {
+    App,
+    Shell {
+        config: &'a config::Config,
+        style: &'a Style,
+        non_interactive: bool,
+    },
+}
+
+impl Progress<'_> {
+    pub(crate) fn step<T>(
+        self,
+        active: &str,
+        done: &str,
+        operation: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let result = match self {
+            Self::App => {
+                picker::phase(active);
+                operation()
+            }
+            Self::Shell {
+                config,
+                style,
+                non_interactive,
+            } => {
+                let activity = crate::activity::Activity::new(config, style, non_interactive);
+                if activity.enabled() {
+                    let result = activity.during(active, |_| operation());
+                    if result.is_ok() {
+                        println!(" {} {done}", style.ok(style.ok_icon()));
+                    }
+                    result
+                } else {
+                    println!(" {active}");
+                    operation()
+                }
+            }
+        };
+        result.map_err(|mut error| {
+            if !error.interrupted() {
+                let separator = match self {
+                    Self::App => "\n",
+                    Self::Shell { .. } => " — ",
+                };
+                error.message = format!("{active}{separator}{}", error.message);
+            }
+            error
+        })
+    }
+}
 
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
 struct Version {
@@ -98,7 +153,8 @@ fn running_program() -> Option<PathBuf> {
 }
 
 /// The installed program. It holds the lock that keeps another update out.
-pub(crate) struct Installation {
+pub(crate) struct Installation<'a> {
+    progress: Progress<'a>,
     root: PathBuf,
     binary: PathBuf,
     pub(crate) version: String,
@@ -122,8 +178,8 @@ pub(crate) struct Updated {
     pub(crate) previous: PathBuf,
 }
 
-impl Installation {
-    pub(crate) fn open(explicit: Option<&str>) -> Result<Self> {
+impl<'a> Installation<'a> {
+    pub(crate) fn open(explicit: Option<&str>, progress: Progress<'a>) -> Result<Self> {
         let binary = PROGRAM
             .get()
             .cloned()
@@ -150,6 +206,7 @@ impl Installation {
             ));
         }
         Ok(Self {
+            progress,
             clone: root.join(".git").symlink_metadata().is_ok(),
             version: installed_version(&root)?,
             binary,
@@ -163,7 +220,11 @@ impl Installation {
     }
 
     pub(crate) fn resume(&self) -> Result<Updated> {
-        let (version, previous) = crate::update_clone::resume(&self.root, &self.binary)?;
+        let (version, previous) =
+            self.progress
+                .step("Resuming installation", "Installation resumed", || {
+                    crate::update_clone::resume(&self.root, &self.binary)
+                })?;
         Ok(Updated { version, previous })
     }
 
@@ -171,8 +232,13 @@ impl Installation {
     pub(crate) fn newer(&self) -> Result<Vec<String>> {
         let version = Version::parse(&self.version)
             .ok_or_else(|| Error::fail("Unrecognized installation version"))?;
-        picker::phase("Reading the published releases");
-        Ok(releases()?
+        Ok(self
+            .progress
+            .step(
+                "Checking published releases",
+                "Checked published releases",
+                releases,
+            )?
             .into_iter()
             .filter_map(|(candidate, text)| (candidate > version).then_some(text))
             .collect())
@@ -188,10 +254,12 @@ impl Installation {
             .tempdir_in(parent(&self.root)?)?;
         let package = temporary.path().join("release");
         let original = temporary.path().join("original");
-        for (version, directory) in [(next, &package), (&self.version, &original)] {
-            picker::phase(format!("Downloading and verifying {version}"));
+        for (version, directory, kind) in [
+            (next, &package, Package::Release),
+            (&self.version, &original, Package::Installed),
+        ] {
             fs::create_dir(directory)?;
-            release_package::unpack(version, true, directory)?;
+            release_package::unpack(version, kind, directory, self.progress)?;
         }
         Ok(Release {
             notes: release_notes(&fs::read_to_string(package.join("CHANGELOG.md"))?, newer),
@@ -210,7 +278,6 @@ impl Installation {
             temporary,
             ..
         } = release;
-        picker::phase(format!("Installing {version}"));
         let previous = if self.clone {
             crate::update_clone::apply(
                 &self.root,
@@ -219,9 +286,14 @@ impl Installation {
                 &original.join("bin/eng"),
                 &package.join("bin/eng"),
                 temporary.path(),
+                self.progress,
             )?
         } else {
-            replace_package(&self.root, &self.version, &package, &original)?
+            self.progress.step(
+                &format!("Installing {version}"),
+                &format!("Installed {version}"),
+                || replace_package(&self.root, &self.version, &package, &original),
+            )?
         };
         Ok(Updated { version, previous })
     }
@@ -237,6 +309,7 @@ pub(crate) fn run(
     words: &[&str],
     config: &config::Config,
     style: &Style,
+    non_interactive: bool,
 ) -> Result<()> {
     let is_dry = |word: &&str| matches!(*word, "-n" | "--dry-run");
     let dry = words.iter().any(is_dry);
@@ -255,7 +328,12 @@ pub(crate) fn run(
         ));
     }
     let cancel = Cancellation::new()?;
-    run_update(explicit, config, style, dry, &cancel).map_err(|error| {
+    let progress = Progress::Shell {
+        config,
+        style,
+        non_interactive,
+    };
+    run_update(explicit, config, style, dry, &cancel, progress).map_err(|error| {
         cancel.check().err().unwrap_or_else(|| {
             Error::fail(format!(
                 " {} Update stopped: {}",
@@ -272,35 +350,30 @@ fn run_update(
     style: &Style,
     dry: bool,
     cancel: &Cancellation,
+    progress: Progress<'_>,
 ) -> Result<()> {
-    let installation = Installation::open(explicit)?;
+    let installation = Installation::open(explicit, progress)?;
     let current = &installation.version;
+    crate::report::command_title("update", current, style);
     if !dry && installation.interrupted()? {
         let updated = installation.resume()?;
-        crate::report::command_title("update", &updated.version, style);
         show_updated(&updated, style);
         return Ok(());
     }
     let newer = installation.newer()?;
     let Some(next) = newer.last() else {
-        crate::report::command_title("update", current, style);
         println!(" {} Engramma is up to date", style.ok(style.ok_icon()));
         return Ok(());
     };
     if dry {
-        crate::report::command_title("update", current, style);
         println!(
             " would update {current} {} {next}\n Nothing changed.",
             style.arrow()
         );
         return Ok(());
     }
+    println!(" {} Found {next}", style.ok(style.ok_icon()));
     let release = installation.download(&newer)?;
-    crate::report::command_title(
-        "update",
-        &format!("{current} {} {next}", style.arrow()),
-        style,
-    );
     show_release_notes(&release.notes, crate::report::width(config), style);
     cancel.check()?;
     show_updated(&installation.install(release)?, style);
@@ -519,8 +592,14 @@ mod tests {
             release(root, CURRENT, false).unwrap_or_else(|error| panic!("{}", error.message));
             let downloads = format!("file://{}", root.display());
             for dir in [&original, &installed] {
-                release_package::unpack_from(CURRENT, false, dir, &downloads)
-                    .unwrap_or_else(|error| panic!("{}", error.message));
+                release_package::unpack_from(
+                    CURRENT,
+                    Package::Source,
+                    dir,
+                    &downloads,
+                    Progress::App,
+                )
+                .unwrap_or_else(|error| panic!("{}", error.message));
             }
             Self {
                 temporary,
@@ -535,9 +614,10 @@ mod tests {
             release(root, NEXT, bad_checksum)?;
             release_package::unpack_from(
                 NEXT,
-                false,
+                Package::Source,
                 &self.next,
                 &format!("file://{}", root.display()),
+                Progress::App,
             )
         }
 

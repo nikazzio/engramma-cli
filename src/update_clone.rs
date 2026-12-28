@@ -44,6 +44,7 @@ pub(crate) fn apply(
     current: &Path,
     next: &Path,
     staging: &Path,
+    progress: crate::update::Progress<'_>,
 ) -> Result<PathBuf> {
     let git = Repository::new(root);
     clean(&git, root)?;
@@ -75,44 +76,50 @@ pub(crate) fn apply(
     }
     let source = staging.join("source");
     fs::create_dir(&source)?;
-    release_package::unpack(version, false, &source)?;
-    git.read(&[
-        "fetch",
-        "--no-tags",
-        "origin",
-        &format!("refs/tags/v{version}"),
-    ])?;
-    let commit = output(&git, &["rev-parse", "FETCH_HEAD^{commit}"])?;
-    compare_source(&git, &source, &source, &commit)?;
-    if git
-        .probe(&["merge-base", "--is-ancestor", "HEAD", &commit])?
-        .is_none()
-    {
-        return Err(Error::fail(
-            "The release tag does not fast-forward the installation checkout",
-        ));
-    }
-    if git
-        .probe(&["cat-file", "-e", &format!("{commit}:{relative}")])?
-        .is_some()
-    {
-        return Err(Error::fail("The release tag tracks the executable path"));
-    }
+    release_package::unpack(version, release_package::Package::Source, &source, progress)?;
+    progress.step(
+        &format!("Installing {version}"),
+        &format!("Installed {version}"),
+        || {
+            git.read(&[
+                "fetch",
+                "--no-tags",
+                "origin",
+                &format!("refs/tags/v{version}"),
+            ])?;
+            let commit = output(&git, &["rev-parse", "FETCH_HEAD^{commit}"])?;
+            compare_source(&git, &source, &source, &commit)?;
+            if git
+                .probe(&["merge-base", "--is-ancestor", "HEAD", &commit])?
+                .is_none()
+            {
+                return Err(Error::fail(
+                    "The release tag does not fast-forward the installation checkout",
+                ));
+            }
+            if git
+                .probe(&["cat-file", "-e", &format!("{commit}:{relative}")])?
+                .is_some()
+            {
+                return Err(Error::fail("The release tag tracks the executable path"));
+            }
 
-    let path = journal(root)?;
-    let pending = tempfile::Builder::new()
-        .prefix("switch-")
-        .tempdir_in(staging)?;
-    fs::copy(next, pending.path().join("eng"))?;
-    let target = digest(&File::open(next)?)?;
-    let previous = output(&git, &["rev-parse", "HEAD"])?;
-    fs::write(
-        pending.path().join("state"),
-        format!("{version}\n{previous}\n{commit}\n{old}\n{target}\n{relative}\n"),
-    )?;
-    renameat_with(CWD, pending.path(), CWD, &path, RenameFlags::NOREPLACE)
-        .map_err(io::Error::from)?;
-    finish(root, binary, &path).map(|(_, previous)| previous)
+            let path = journal(root)?;
+            let pending = tempfile::Builder::new()
+                .prefix("switch-")
+                .tempdir_in(staging)?;
+            fs::copy(next, pending.path().join("eng"))?;
+            let target = digest(&File::open(next)?)?;
+            let previous = output(&git, &["rev-parse", "HEAD"])?;
+            fs::write(
+                pending.path().join("state"),
+                format!("{version}\n{previous}\n{commit}\n{old}\n{target}\n{relative}\n"),
+            )?;
+            renameat_with(CWD, pending.path(), CWD, &path, RenameFlags::NOREPLACE)
+                .map_err(io::Error::from)?;
+            finish(root, binary, &path).map(|(_, previous)| previous)
+        },
+    )
 }
 
 fn compare_source(

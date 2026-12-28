@@ -1,4 +1,4 @@
-use crate::{Error, Result, cancellation, config};
+use crate::{Error, Result, cancellation, config, update::Progress};
 use flate2::read::GzDecoder;
 use std::{
     fs::{self, File, OpenOptions},
@@ -43,18 +43,31 @@ pub(crate) fn installed_version(root: &Path) -> Result<String> {
     Ok(fs::read_to_string(root.join("VERSION"))?.trim().to_owned())
 }
 
-pub(crate) fn unpack(version: &str, binary: bool, directory: &Path) -> Result<()> {
+pub(crate) enum Package {
+    Release,
+    Installed,
+    Source,
+}
+
+pub(crate) fn unpack(
+    version: &str,
+    kind: Package,
+    directory: &Path,
+    progress: Progress<'_>,
+) -> Result<()> {
     let downloads = config::variable("ENGRAMMA_DOWNLOADS")
         .unwrap_or_else(|| format!("https://github.com/{REPO}/releases/download"));
-    unpack_from(version, binary, directory, &downloads)
+    unpack_from(version, kind, directory, &downloads, progress)
 }
 
 pub(crate) fn unpack_from(
     version: &str,
-    binary: bool,
+    kind: Package,
     directory: &Path,
     downloads: &str,
+    progress: Progress<'_>,
 ) -> Result<()> {
+    let binary = !matches!(kind, Package::Source);
     let platform = if binary { Some(target()?) } else { None };
     let stem = platform.map_or_else(
         || format!("engramma-{version}"),
@@ -62,25 +75,50 @@ pub(crate) fn unpack_from(
     );
     let filename = format!("{stem}.tar.gz");
     let base = format!("{}/v{version}", downloads.trim_end_matches('/'));
-    let checksums = download(&format!("{base}/SHA256SUMS"), 20)?;
-    let checksum = checksum_for(&checksums, &filename)?;
-    let mut file = tempfile::tempfile_in(directory)?;
-    file.write_all(&download(&format!("{base}/{filename}"), 60)?)?;
-    file.rewind()?;
-    if digest(&file)? != checksum {
-        return Err(Error::fail("Release checksum mismatch"));
-    }
-    file.rewind()?;
-    extract(file, &stem, directory)?;
-    if installed_version(directory)? != version {
-        return Err(Error::fail("Unexpected package version"));
-    }
-    if binary && !crate::program::executable(&directory.join("bin/eng")) {
-        return Err(Error::fail(
-            "Release archive does not contain the executable",
-        ));
-    }
-    Ok(())
+    let label = match kind {
+        Package::Release => version.to_owned(),
+        Package::Installed => format!("{version} (installed version check)"),
+        Package::Source => format!("source {version}"),
+    };
+    let (checksum, mut file) = progress.step(
+        &format!("Downloading {label}"),
+        &format!("Downloaded {label}"),
+        || {
+            let checksums = download(&format!("{base}/SHA256SUMS"), 20)?;
+            let checksum = checksum_for(&checksums, &filename)?;
+            let mut file = tempfile::tempfile_in(directory)?;
+            file.write_all(&download(&format!("{base}/{filename}"), 60)?)?;
+            file.rewind()?;
+            Ok((checksum, file))
+        },
+    )?;
+    progress.step(
+        &format!("Verifying {label}"),
+        &format!("Verified {label}"),
+        || {
+            if digest(&file)? != checksum {
+                return Err(Error::fail("Release checksum mismatch"));
+            }
+            file.rewind()?;
+            Ok(())
+        },
+    )?;
+    progress.step(
+        &format!("Unpacking {label}"),
+        &format!("Unpacked {label}"),
+        || {
+            extract(file, &stem, directory)?;
+            if installed_version(directory)? != version {
+                return Err(Error::fail("Unexpected package version"));
+            }
+            if binary && !crate::program::executable(&directory.join("bin/eng")) {
+                return Err(Error::fail(
+                    "Release archive does not contain the executable",
+                ));
+            }
+            Ok(())
+        },
+    )
 }
 
 pub(crate) fn digest(file: &File) -> io::Result<String> {
@@ -100,21 +138,22 @@ pub(crate) fn digest(file: &File) -> io::Result<String> {
 }
 
 fn checksum_for(checksums: &[u8], filename: &str) -> Result<String> {
-    let text =
-        std::str::from_utf8(checksums).map_err(|_| Error::fail("Invalid release checksums"))?;
+    let invalid = || Error::fail(format!("Invalid SHA256SUMS entry for {filename}"));
+    let text = std::str::from_utf8(checksums).map_err(|_| invalid())?;
     let mut matches = text.lines().filter_map(|line| {
         let (hash, name) = line.split_once("  ")?;
-        (name == filename
-            && hash.len() == 64
-            && hash
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
-        .then_some(hash)
+        (name == filename).then_some(hash)
     });
     let expected = matches
         .next()
-        .filter(|_| matches.next().is_none())
-        .ok_or_else(|| Error::fail("Release checksum mismatch"))?;
+        .filter(|hash| {
+            matches.next().is_none()
+                && hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+        .ok_or_else(invalid)?;
     Ok(expected.to_owned())
 }
 

@@ -26,7 +26,7 @@ teardown() {
 	[ "$(cat "$PROGRAM/VERSION")" = "$PUBLISHED_VERSION" ]
 	run "$PROGRAM/bin/eng" update
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Engramma is up to date"* ]]
+	[[ "$output" == *"Engramma is up to date"* && "$output" != *"Downloading"* && "$output" != *"Installing"* ]]
 }
 
 @test "a failed download or checksum gives its reason and keeps the installed program" {
@@ -35,11 +35,11 @@ teardown() {
 	echo damaged >>"$(echo "$package"/*.tar.gz)"
 	run "$PROGRAM/bin/eng" update
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Update stopped: Release checksum mismatch"* ]]
+	[[ "$output" == *"Update stopped: Verifying $PUBLISHED_VERSION"*"Release checksum mismatch"* ]]
 	rm "$package"/*.tar.gz
 	run "$PROGRAM/bin/eng" update
 	[ "$status" -eq 1 ]
-	[[ "$output" == *"Update stopped: Cannot download engramma-$PUBLISHED_VERSION"*"curl: (37)"* ]]
+	[[ "$output" == *"Update stopped: Downloading $PUBLISHED_VERSION"*"Cannot download engramma-$PUBLISHED_VERSION"*"curl: (37)"* ]]
 	[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
 	[ -z "$(find "$TEST_ROOT" -maxdepth 1 -name '.engramma-download-*')" ]
 }
@@ -84,7 +84,7 @@ installed_clone() {
 		SYNC="$PROGRAM/bin/eng"
 		run_in_terminal 100 '\033[C\n\n' 'timeout 9 "$SYNC" --color never app update'
 		[ "$status" -eq 0 ]
-		[[ "$output" == *"Update stopped: no merge today"*"stopped halfway. Open Update Engramma again"* ]]
+		[[ "$output" == *"Update stopped: Installing $PUBLISHED_VERSION"*"no merge today"*"stopped halfway. Open Update Engramma again"* ]]
 		[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
 		rm "$HOME/.local/bin/git"
 		if [[ "$finish" == cli ]]; then
@@ -116,4 +116,50 @@ installed_clone() {
 	[[ "$output" == *"Engramma was updated meanwhile"* ]]
 	[ "$(cat "$PROGRAM/VERSION")" = "$PUBLISHED_VERSION" ]
 	[ "$(cat "$TEST_ROOT"/engramma-*/program/VERSION)" = "$INSTALLED_VERSION" ]
+}
+
+@test "update reports the live steps and keeps plain progress static" {
+	fake_releases
+	SYNC="$PROGRAM/bin/eng"
+	run_in_terminal 80 '' 'timeout 10 "$SYNC" update --plain --dry-run'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Checking published releases"*"would update"* && "$output" != *$'\e'* && "$output" != *"Downloading"* ]]
+	run_in_terminal 110 '' 'timeout 10 "$SYNC" --color always update --non-interactive --dry-run'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Checking published releases"*"would update"* && "$output" != *"Checked published releases"* ]]
+	run_in_terminal 110 '' 'timeout 12 "$SYNC" --color always update'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Found $PUBLISHED_VERSION"*"Downloaded $PUBLISHED_VERSION"*"Verified $PUBLISHED_VERSION"*"Unpacked $PUBLISHED_VERSION"*"Downloaded $INSTALLED_VERSION"*"Updated Engramma to $PUBLISHED_VERSION"* ]]
+	[ "$(cat "$PROGRAM/VERSION")" = "$PUBLISHED_VERSION" ]
+}
+
+@test "release lookup and update extraction failures identify the step without installing" {
+	fake_releases
+	run env ENGRAMMA_RELEASES_API="file://$TEST_ROOT/missing" "$PROGRAM/bin/eng" update
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Update stopped: Checking published releases"* && "$output" != *"Installing"* ]]
+	(
+		cd "$TEST_ROOT/releases/v$PUBLISHED_VERSION"
+		printf 'invalid archive' >"$(echo ./*.tar.gz)"
+		sha256sum *.tar.gz >SHA256SUMS
+	)
+	run "$PROGRAM/bin/eng" update --plain
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"Verifying $PUBLISHED_VERSION"*"Update stopped: Unpacking $PUBLISHED_VERSION"* && "$output" != *$'\e'* ]]
+	[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
+}
+
+@test "update rejects a missing or ambiguous checksum before requesting the package" {
+	fake_releases
+	local package="$TEST_ROOT/releases/v$PUBLISHED_VERSION"
+	local entry
+	entry="$(cat "$package/SHA256SUMS")"
+	rm "$package"/*.tar.gz
+	for manifest in "" "$entry"$'\n'"$entry"; do
+		printf '%s\n' "$manifest" >"$package/SHA256SUMS"
+		run "$PROGRAM/bin/eng" update --plain
+		[ "$status" -eq 1 ]
+		[[ "$output" == *"Invalid SHA256SUMS"*"engramma-$PUBLISHED_VERSION"* && "$output" != *"Cannot download"* ]]
+		[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
+	done
 }

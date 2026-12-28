@@ -82,7 +82,9 @@ impl Options<'_> {
                 &style,
                 terminal_prompt::interactive(self.non_interactive),
             ),
-            Command::Update => update::run(self.directory, args, &config, &style),
+            Command::Update => {
+                update::run(self.directory, args, &config, &style, self.non_interactive)
+            }
             Command::Setup => workstation::run(
                 self.directory,
                 args,

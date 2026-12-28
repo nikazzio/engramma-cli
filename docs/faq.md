@@ -50,7 +50,11 @@ For an installed Rust release, run
 eng update
 ```
 
-`eng update` installs the latest release after checking its checksum and shows the changelog in between. It works for an installed package and for a clean clone on `main`. `eng sync` updates the private archive independently of the program.
+`eng update` installs the latest release after checking its checksum and shows the changelog in between. It works for an installed package and for a clean clone on `main`.
+
+The app and CLI show release lookup, download, verification, unpacking and installation. The updater also downloads the current release to check for local changes before replacing it. A clone needs the source package to check the tag. If a step fails, the error names the step and gives the reason. Use `eng update --plain` or `--non-interactive` for static progress. Pipes get static lines automatically.
+
+`eng sync` updates the private archive independently of the program.
 
 ## Switch from a clone to the installed package
 
