@@ -1,4 +1,4 @@
-use crate::{Error, Result, cancellation, config};
+use crate::{Error, Result, cancellation, config, update::Progress};
 use flate2::read::GzDecoder;
 use std::{
     fs::{self, File, OpenOptions},
@@ -43,18 +43,31 @@ pub(crate) fn installed_version(root: &Path) -> Result<String> {
     Ok(fs::read_to_string(root.join("VERSION"))?.trim().to_owned())
 }
 
-pub(crate) fn unpack(version: &str, binary: bool, directory: &Path) -> Result<()> {
+pub(crate) enum Package {
+    Release,
+    Installed,
+    Source,
+}
+
+pub(crate) fn unpack(
+    version: &str,
+    kind: Package,
+    directory: &Path,
+    progress: Progress<'_>,
+) -> Result<()> {
     let downloads = config::variable("ENGRAMMA_DOWNLOADS")
         .unwrap_or_else(|| format!("https://github.com/{REPO}/releases/download"));
-    unpack_from(version, binary, directory, &downloads)
+    unpack_from(version, kind, directory, &downloads, progress)
 }
 
 pub(crate) fn unpack_from(
     version: &str,
-    binary: bool,
+    kind: Package,
     directory: &Path,
     downloads: &str,
+    progress: Progress<'_>,
 ) -> Result<()> {
+    let binary = !matches!(kind, Package::Source);
     let platform = if binary { Some(target()?) } else { None };
     let stem = platform.map_or_else(
         || format!("engramma-{version}"),
@@ -62,25 +75,50 @@ pub(crate) fn unpack_from(
     );
     let filename = format!("{stem}.tar.gz");
     let base = format!("{}/v{version}", downloads.trim_end_matches('/'));
-    let checksums = download(&format!("{base}/SHA256SUMS"), 20)?;
-    let checksum = checksum_for(&checksums, &filename)?;
-    let mut file = tempfile::tempfile_in(directory)?;
-    file.write_all(&download(&format!("{base}/{filename}"), 60)?)?;
-    file.rewind()?;
-    if digest(&file)? != checksum {
-        return Err(Error::fail("Release checksum mismatch"));
-    }
-    file.rewind()?;
-    extract(file, &stem, directory)?;
-    if installed_version(directory)? != version {
-        return Err(Error::fail("Unexpected package version"));
-    }
-    if binary && !crate::program::executable(&directory.join("bin/eng")) {
-        return Err(Error::fail(
-            "Release archive does not contain the executable",
-        ));
-    }
-    Ok(())
+    let label = match kind {
+        Package::Release => version.to_owned(),
+        Package::Installed => format!("{version} (installed version check)"),
+        Package::Source => format!("source {version}"),
+    };
+    let (checksums, mut file) = progress.step(
+        &format!("Downloading {label}"),
+        &format!("Downloaded {label}"),
+        || {
+            let checksums = download(&format!("{base}/SHA256SUMS"), 20)?;
+            let mut file = tempfile::tempfile_in(directory)?;
+            file.write_all(&download(&format!("{base}/{filename}"), 60)?)?;
+            file.rewind()?;
+            Ok((checksums, file))
+        },
+    )?;
+    progress.step(
+        &format!("Verifying {label}"),
+        &format!("Verified {label}"),
+        || {
+            let checksum = checksum_for(&checksums, &filename)?;
+            if digest(&file)? != checksum {
+                return Err(Error::fail("Release checksum mismatch"));
+            }
+            file.rewind()?;
+            Ok(())
+        },
+    )?;
+    progress.step(
+        &format!("Unpacking {label}"),
+        &format!("Unpacked {label}"),
+        || {
+            extract(file, &stem, directory)?;
+            if installed_version(directory)? != version {
+                return Err(Error::fail("Unexpected package version"));
+            }
+            if binary && !crate::program::executable(&directory.join("bin/eng")) {
+                return Err(Error::fail(
+                    "Release archive does not contain the executable",
+                ));
+            }
+            Ok(())
+        },
+    )
 }
 
 pub(crate) fn digest(file: &File) -> io::Result<String> {

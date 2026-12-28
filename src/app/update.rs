@@ -6,13 +6,13 @@ use crate::{
     config::short,
     picker::{Line, Pane, ScanBrowser, TextStyle, plan},
     style::Style,
-    update::{Installation, Updated},
+    update::{Installation, Progress, Updated},
 };
 
 /// Nothing is contacted before this section opens, and nothing changes before the answer.
 pub(super) fn run(title: &'static str, explicit: Option<&str>, style: &Style) -> Result<Next> {
     let cancel = Cancellation::new()?;
-    let installation = match Installation::open(explicit) {
+    let installation = match Installation::open(explicit, Progress::App) {
         Ok(installation) => installation,
         Err(error) => {
             return stopped(title, &error, &cancel, "Nothing changed.".into(), style);
@@ -119,7 +119,7 @@ pub(super) fn run(title: &'static str, explicit: Option<&str>, style: &Style) ->
 
 /// An interrupted update has no newer versions to choose from.
 fn install(
-    installation: &Installation,
+    installation: &Installation<'_>,
     newer: &[String],
     cancel: &Cancellation,
 ) -> Result<(Updated, Vec<Pane>)> {
@@ -144,13 +144,15 @@ fn stopped(
     } else {
         format!("Update stopped: {}", error.reason())
     };
-    plan::acknowledge(
-        title,
-        vec![
-            (Style::warn, format!("{} {reason}", style.warning_icon())),
-            (Style::text, kept),
-        ],
-        style,
-    )?;
+    let mut lines: Vec<Line> = reason
+        .lines()
+        .map(|line| (Style::text as TextStyle, line.to_owned()))
+        .collect();
+    if let Some((tone, first)) = lines.first_mut() {
+        *tone = Style::warn;
+        *first = format!("{} {first}", style.warning_icon());
+    }
+    lines.push((Style::text, kept));
+    plan::acknowledge(title, lines, style)?;
     Ok(Next::Continue)
 }

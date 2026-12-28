@@ -488,7 +488,7 @@ run_sync_keys() {
 	echo damaged >>"$package"
 	run_in_terminal 55 '/Update\n\033[C\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Release checksum mismatch"*"$INSTALLED_VERSION stays installed"*"Quit Engramma?"* ]]
+	[[ "$output" == *"Verifying $PUBLISHED_VERSION"*"Release checksum mismatch"*"$INSTALLED_VERSION stays installed"*"Quit Engramma?"* ]]
 	rm "$package"
 	run_in_terminal 110 '\033[C\n\n' 'timeout 8 "$SYNC" --color never app update'
 	[ "$status" -eq 0 ]

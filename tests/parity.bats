@@ -257,11 +257,12 @@ settings_theme() {
 	cp -a "$PROGRAM" "$TEST_ROOT/installed"
 	run "$PROGRAM/bin/eng" update
 	[ "$status" -eq 0 ]
+	[[ "$output" == *"Downloading $PUBLISHED_VERSION"*"Verifying $PUBLISHED_VERSION"*"Unpacking $PUBLISHED_VERSION"*"Installing $PUBLISHED_VERSION"* ]]
 	mv "$PROGRAM" "$TEST_ROOT/from-cli"
 	mv "$TEST_ROOT/installed" "$PROGRAM"
 	SYNC="$PROGRAM/bin/eng"
 	app '/Update\n\033[C\n\n'
-	[[ "$output" == *"Installed"*"$INSTALLED_VERSION"*"Latest"*"$PUBLISHED_VERSION"*"[ Install $PUBLISHED_VERSION"*"Downloading and verifying $PUBLISHED_VERSION"* ]]
+	[[ "$output" == *"Installed"*"$INSTALLED_VERSION"*"Latest"*"$PUBLISHED_VERSION"*"[ Install $PUBLISHED_VERSION"*"Downloading $PUBLISHED_VERSION"*"Verifying $PUBLISHED_VERSION"*"Unpacking $PUBLISHED_VERSION"* ]]
 	[[ "$output" == *"Updated Engramma to $PUBLISHED_VERSION"*"eng app"*"fix stale list (closes #27)"*$'\e[?1049l'* ]]
 	diff -r "$TEST_ROOT/from-cli" "$PROGRAM"
 }
