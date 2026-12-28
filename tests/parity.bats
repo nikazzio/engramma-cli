@@ -51,7 +51,7 @@ incoming() {
 	[[ "$output" == *"already uses the registered address"* ]]
 
 	git -C "$WORKSPACE/alpha" remote set-url origin "$TEST_ROOT/fork.git"
-	app '\033[B\033[B\033[B\033[C\033[Bco\033[C\n\n\033[D\033\033'
+	app '\033[B\033[B\033[B\n\033[Bco\033[C\n\n\033[D\033\033'
 	[[ "$output" == *"different origin"*"How to solve it"*"uses the registered address"* ]]
 	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$(remote_path alpha)" ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$head" ]
@@ -271,7 +271,7 @@ settings_theme() {
 	local keys
 	for keys in s ':sync demo/alpha\n'; do
 		rm -rf "$WORKSPACE"
-		app "\033[B\033[B\033[B\033[C\033[B$keys\033[C\n\033[D\033\033"
+		app "\033[B\033[B\033[B\n\033[B$keys\033[C\n\033[D\033\033"
 		[[ "$output" == *"Sync preview"*"[ Apply sync to demo/alpha"*"Sync results"* ]]
 		[ -d "$WORKSPACE/alpha/.git" ]
 		[ ! -e "$WORKSPACE/beta" ]
@@ -474,10 +474,10 @@ settings_theme() {
 	run "$SYNC" diff demo --patch
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"workspace edit"*"alpha edit"* ]]
-	app '\033[B\033[B\033[B\033[C\033[Ba\033[D\033[D\033\033'
+	app '\033[B\033[B\033[B\n\033[Ba\033[D\033[D\033\033'
 	[[ "$output" == *"Archive · demo/alpha"*"Whole archive"* ]]
 	[[ "$output" == *"alpha edit"* && "$output" != *"workspace edit"* && "$output" != *"Save demo"* ]]
-	app '\033[B\033[B\033[B\033[C\033[Baa\033[D\033[D\033\033'
+	app '\033[B\033[B\033[B\n\033[Baa\033[D\033[D\033\033'
 	[[ "$output" == *"Whole archive"*"workspace edit"*"Save demo"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" diff --name-only | wc -l)" -eq 2 ]
 }
@@ -515,4 +515,64 @@ managed_state() {
 		managed_state >"$TEST_ROOT/after"
 		diff -u "$TEST_ROOT/before" "$TEST_ROOT/after"
 	done
+}
+
+@test "Right and diff --repo show the same scoped files without changing the checkout" {
+	"$SYNC" sync --yes demo >/dev/null
+	echo "isolated alpha change" >"$WORKSPACE/alpha/sample.txt"
+	echo "private value" >"$WORKSPACE/alpha/.env.local"
+	echo "other repository" >>"$NOTES/repo-notes/beta.md"
+	echo "alpha note" >>"$NOTES/repo-notes/alpha.md"
+	cd "$WORKSPACE/alpha"
+	local before
+	before="$(git status --porcelain)"
+	run "$SYNC" diff demo --repo alpha --patch
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Local · Code · alpha"*"Preview hidden"*"sample.txt"*"+isolated alpha change"*"Local · Archive"*"+alpha note"* ]]
+	[[ "$output" != *"private value"* && "$output" != *"other repository"* ]]
+	run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
+		{
+			printf "\033[C\033[B"
+			for i in {1..300}; do
+				grep -q "isolated alpha change" "$HOME/frame" 2>/dev/null && break
+				sleep .02
+			done
+			printf "  \033[D\033\033"
+		} | script -qfec "stty rows 40 cols 150; timeout 12 \"\$SYNC\" --color never app" "$HOME/frame"
+	'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Local · Code · alpha"*"sample.txt"*"isolated alpha change"* ]]
+	[[ "$output" != *"private value"* && "$output" != *"other repository"* ]]
+	[ "$(git status --porcelain)" = "$before" ]
+}
+
+@test "an up-to-date repository has no Apply button and no new commit" {
+	"$SYNC" sync --yes demo >/dev/null
+	cd "$WORKSPACE/alpha"
+	local before
+	before="$(git rev-parse HEAD)"
+	app 's\n\033\033'
+	[[ "$output" == *"Already up to date"*"No code, context or archive changes to apply."* ]]
+	[[ "$output" != *"Apply sync to"* ]]
+	[ "$(git rev-parse HEAD)" = "$before" ]
+}
+
+@test "incoming code and outgoing archive have different directions in app and CLI" {
+	"$SYNC" sync --yes demo >/dev/null
+	cd "$WORKSPACE/alpha"
+	git clone -qb develop "$(remote_path alpha)" "$TEST_ROOT/other"
+	echo 'from upstream' >"$TEST_ROOT/other/incoming.md"
+	git -C "$TEST_ROOT/other" add incoming.md
+	git -C "$TEST_ROOT/other" commit -qm incoming
+	git -C "$TEST_ROOT/other" push -q
+	git fetch -q
+	echo 'to archive' >>"$NOTES/repo-notes/alpha.md"
+	git -C "$ENGRAMMA_DIR" commit -qam outgoing
+	run "$SYNC" diff demo --repo alpha --patch
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Incoming · Code · alpha"*"incoming.md"*"+from upstream"*"Outgoing · Archive"*"+to archive"* ]]
+	[ ! -e incoming.md ]
+	app 's\033[C\n\033[D\033\033'
+	[[ "$output" == *"Proposed changes"*"entire archive branch"*"incoming.md"*"What changed"*"incoming.md"* ]]
+	[ "$(cat incoming.md)" = 'from upstream' ]
 }

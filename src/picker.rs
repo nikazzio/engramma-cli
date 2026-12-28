@@ -7,6 +7,7 @@ mod choose;
 mod field;
 pub(crate) mod findings;
 mod frame;
+mod inspector;
 mod layout;
 pub(crate) mod plan;
 mod scan;

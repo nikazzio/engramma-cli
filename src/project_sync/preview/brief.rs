@@ -87,14 +87,24 @@ impl Brief {
         lines
     }
 
-    pub(crate) fn finding<A>(&self, style: &Style) -> Finding<A> {
+    pub(crate) fn finding<A>(&self, style: &Style, dry: bool) -> Finding<A> {
         Finding {
             group: TITLE.into(),
             mark: (Style::dim, style.preview().into()),
-            label: "Everything in short".into(),
+            label: if dry {
+                "Proposed changes"
+            } else {
+                "What changed"
+            }
+            .into(),
             attention: false,
             panes: vec![Pane {
-                title: TITLE.into(),
+                title: if dry {
+                    "What Sync will do"
+                } else {
+                    "What Sync did"
+                }
+                .into(),
                 // The details take the right part of a wide screen.
                 lines: self.lines(56),
             }],
@@ -597,7 +607,7 @@ fn send(target: &Target<'_>, style: &Style, add: &mut Add<'_>) {
         );
     } else if commits > 0 {
         add(
-            Style::cyan,
+            Style::repo,
             style.ahead(),
             "send",
             plural(commits, "commit"),

@@ -228,11 +228,21 @@ impl Options<'_> {
         style: &style::Style,
     ) -> Result<()> {
         let patch = args.iter().any(|arg| matches!(*arg, "-p" | "--patch"));
-        let names = args
-            .iter()
-            .copied()
-            .filter(|arg| !arg.starts_with('-'))
-            .collect::<Vec<_>>();
+        let mut names = Vec::new();
+        let mut repo = None;
+        let mut iter = args.iter().copied();
+        while let Some(arg) = iter.next() {
+            if arg == "--repo" {
+                if repo.is_some() || self.json {
+                    return Err(Error::usage(command, "Use --repo once, without --json"));
+                }
+                repo = Some(iter.next().filter(|v| !v.starts_with('-')).ok_or_else(|| {
+                    Error::usage(command, "Expected a repository folder after --repo")
+                })?);
+            } else if !arg.starts_with('-') {
+                names.push(arg);
+            }
+        }
         let [workspace] = names[..] else {
             return Err(Error::usage(
                 command,
@@ -248,6 +258,20 @@ impl Options<'_> {
         let profile = profile::ComputerProfile::load(&dir, config, style)?;
         if command != "diff" || workspace != "shared" {
             review::validate_workspace(&dir, command, workspace)?;
+        }
+        if let Some(repo) = repo {
+            if workspace == "shared" {
+                return Err(Error::usage(command, "--repo requires a workspace"));
+            }
+            return crate::inspect::print(
+                &dir,
+                workspace,
+                repo,
+                config,
+                profile.agents.claude_memory,
+                patch,
+                style,
+            );
         }
         if self.json {
             review::diff_json(&dir, workspace, &profile.agents, patch)

@@ -60,6 +60,9 @@ impl Blocked {
 /// drive the terminal.
 pub(crate) fn display_url(url: &str) -> String {
     let url = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
         .chars()
         .filter(|letter| !letter.is_control())
         .collect::<String>();

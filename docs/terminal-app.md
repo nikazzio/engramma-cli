@@ -6,13 +6,15 @@ Inside a registered checkout, the app opens with that repository selected. Engra
 
 ## Move and run commands
 
-Every screen has the same parts: a list on the left, its details on the right and a command bar below. The breadcrumb names the selected workspace and repository. Narrow windows show the list or the details, one at a time.
+The dashboard has a tree, changes for the selection, a preview and a command bar. The breadcrumb names the selected workspace and repository. Narrow windows show the list or the details, one at a time.
 
 | Key | Effect |
 |---|---|
 | Up, Down | Move the `>` marker, or scroll the details |
 | Tab, Shift+Tab | Go to the details, the command bar and back to the list |
-| Right | Open a workspace. On other rows, go to the next part |
+| Right | Inspect changes for the selected row. Right again focuses the difference |
+| Space | Expand or restore a file preview |
+| `l` | Read the log from Sync results |
 | Left, Esc | Go back. On the dashboard, press Esc twice to quit |
 | While you type a text | Arrows, Home and End move the cursor. Enter confirms, Ctrl-U clears and Esc goes back |
 | Enter | Run the chosen command. In the tree, open or close a workspace |
@@ -43,6 +45,7 @@ The app and the CLI run the same operations on the same files.
 | Sync, on All workspaces + shared | `eng sync` |
 | Sync, on Shared files | `eng sync shared` |
 | Choose version | `eng conflicts <ws>` or `eng conflicts shared` |
+| Inspect a repository | `eng diff <ws> --repo <repo> --patch` |
 | Archive differences | `eng diff <ws> --patch` |
 | Save and send | `eng save <ws> --require-push` |
 | Save here only | `eng save <ws> --no-push` |
@@ -59,12 +62,22 @@ The app and the CLI run the same operations on the same files.
 
 After a dashboard sync, the app checks the same target using the references just fetched. The shell equivalent for one workspace is `eng check <ws> --local`.
 
+## Inspect changes without syncing
+
+Select a workspace, repository, the archive or shared files. The inspector compares local files and the last fetched references. Moving through the tree never fetches or marks a review as read. Press `c` to check the selected target against its remotes.
+
+At 140 columns and 18 rows, the tree, file list and preview fit side by side. At 76 columns, Right opens the file list and preview together. In smaller windows press Right twice to reach the diff. Change **Settings → Appearance & output → layout** or run `eng config set layout split` to prefer two panes. Use `auto` to restore automatic sizing.
+
+In the sample app, expand **platform** with Enter and select **gateway**. The first file is an incoming change to `README.md`. Press Right and Down to read the outgoing archive note. Press Space to expand the preview and Left to return one level. Select **worker** to compare its current and registered Git addresses. Press `c` to check the mismatch before deciding whether to repair it.
+
+The preview opens incoming code automatically in the three-column view. Archive text and local edits require Right or Space. Large patches, binary files and potentially sensitive files may show an explanation instead of the diff. File markers mean added (`A`), modified (`M`), deleted (`D`) or unmerged (`U`).
+
 ## Read the state at a glance
 
 | Symbol | Meaning |
 |---|---|
 | `●` | Local changes, or archive files to save |
-| `↑` | Commits to send |
+| `↑` | Outgoing commits. Sync sends the archive branch. You push your own project code separately. |
 | `↓` | Commits to receive |
 | `▲` | Needs attention |
 | `○` | Not on this computer, or not cloned |
@@ -159,18 +172,18 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 ## Sync
 
 1. Select the target and press `s`. The app contacts the remotes to prepare the plan.
-2. Read **At a glance**, the first item: the totals by kind of work, the branch switches, the skipped repositories and the problems. `eng sync` prints the same rows in the shell. The numbered steps follow: receive the archive, apply the shared files, update the code, save the archive here, send it. Each target shows only its own steps. Select a row for its details.
+2. Read **At a glance**, the first item: the totals by kind of work, the branch switches, the skipped repositories and the problems. `eng sync` prints the same rows in the shell. The preview lists affected files and flags outgoing archive commits, which can include other workspaces. Select a row for its details. A freshly verified single checkout with no work left offers **Back**.
 3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
 
 A repository that points to an unexpected address is skipped, and the others go on. **Fix address** starts the repair. Confirm with **Use registered address**. When it is the only target, the sync starts after the correction.
 
 If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. After you close the results, the app checks the same target again and shows both outcomes on the dashboard.
 
-The results start from the same totals, then list one row per repository and one for the archive delivery. The last row holds the log. After a rejected push, `p` sends the recorded commits again. When repositories have finished branches, sync asks about all of them once, after the archive is sent. Every branch of the list starts selected: Space keeps one, Enter opens the confirmation and Esc keeps them all. In the shell, `eng sync` prints the same list: `y` deletes the branches, `n` keeps them and `c` opens this selection.
+The results start from the same totals, then list one row per repository and one for the archive delivery. Press `l` to read the run log. After a rejected push, `p` sends the recorded commits again. When repositories have finished branches, sync asks about all of them once, after the archive is sent. Every branch of the list starts selected: Space keeps one, Enter opens the confirmation and Esc keeps them all. In the shell, `eng sync` prints the same list: `y` deletes the branches, `n` keeps them and `c` opens this selection.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-app.png">
-  <img loading="lazy" src="assets/engramma-app.gif" alt="Select a repository, read the numbered effects of a sync, then compare archive files side by side.">
+  <img loading="lazy" src="assets/engramma-app.gif" alt="Inspect an incoming code change and an outgoing archive note, check a remote mismatch and preview a sync.">
 </picture>
 
 | What you want to do | Direct command |

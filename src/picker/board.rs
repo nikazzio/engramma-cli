@@ -353,12 +353,15 @@ pub(crate) fn select<'a, T>(
     state: &mut State,
     style: &Style,
     scan: std::sync::mpsc::Receiver<Update>,
+    layout: &str,
+    load: impl Fn(&T) -> crate::inspect::Request,
 ) -> Result<Option<(Action, &'a T)>> {
     let mut terminal = Terminal::open(true)?;
     let mut previous = Vec::new();
     let mut header = Header::new("Dashboard", " ", " ");
     let title = header.title.clone();
     let mut diagnostics: Vec<_> = items.iter().map(|_| Diagnostic::default()).collect();
+    let mut inspector = super::inspector::Inspector::new();
     let mut scanning = true;
     let mut scanned = None;
     let mut quitting = false;
@@ -388,7 +391,11 @@ pub(crate) fn select<'a, T>(
                 }
             }
         }
-        let widths = split_widths(columns);
+        let widths = if layout == "compact" {
+            None
+        } else {
+            split_widths(columns)
+        };
         let split = widths.is_some();
         let right = widths.map_or(columns, |(_, right)| right);
         let left = widths.map_or(columns, |(left, _)| left);
@@ -414,6 +421,15 @@ pub(crate) fn select<'a, T>(
         let selected = matches
             .get(state.cursor)
             .map(|&index| (index, &items[index]));
+        let inspectable = selected
+            .filter(|(_, row)| row.kind != Kind::Tool && !row.actions.is_empty())
+            .map(|(index, _)| index);
+        let triple = inspectable.is_some()
+            && focus == Focus::List
+            && height >= 18
+            && (layout == "auto" && columns >= 139 || layout == "triple" && columns >= 109);
+        inspector.update(inspectable, triple, |index| load(&items[index].target));
+        let right = if triple { (right - 3) / 2 } else { right };
         let location = selected
             .and_then(|(_, row)| row.location.as_ref())
             .map(|(name, repo)| (name.as_str(), repo.as_deref()));
@@ -555,6 +571,10 @@ pub(crate) fn select<'a, T>(
         if let Some((index, row)) = selected {
             // Local Git facts follow the path, before notes and past runs.
             let mut panes = row.panes.clone();
+            if triple && inspector.loaded() {
+                // The inspector already lists the individual archive changes.
+                panes.retain(|pane| !pane.title.starts_with("Archive · "));
+            }
             if row.in_header && header.tall(height, columns) {
                 panes.remove(0);
             }
@@ -584,7 +604,11 @@ pub(crate) fn select<'a, T>(
             let required = panes.len();
             panes.extend(row.optional.iter().cloned());
             if let Some(first) = panes.first_mut() {
-                if !diagnostics[index].lines.is_empty() {
+                if !diagnostics[index].lines.is_empty()
+                    && !(triple
+                        && row.kind == Kind::Repository
+                        && !diagnostics[index].warnings.is_empty())
+                {
                     first
                         .lines
                         .splice(1..1, diagnostics[index].lines.iter().cloned());
@@ -598,7 +622,11 @@ pub(crate) fn select<'a, T>(
             }
         }
         let areas = Areas {
-            detail: selected.is_some() && (!split || body.len() >= page),
+            detail: selected.is_some()
+                && (!split
+                    || body.len() >= page
+                    || focus == Focus::Detail
+                    || triple && body.len() + inspector.rows_needed() >= page),
             actions: selected.map_or(0, |(_, row)| row.actions.len()),
             first_action: selected.map_or(0, |(_, row)| button::first(&row.actions)),
         };
@@ -607,22 +635,36 @@ pub(crate) fn select<'a, T>(
         }
         let detail = window(title, &body, &mut offset, page, right, focus, style);
         state.tree = Tree {
-            width: columns,
+            width: if split { columns } else { 0 },
             rows: list.clone(),
             selected: selected_line,
         };
         if let Some(command) = pending.take() {
             break command;
         }
-        Body {
-            list,
-            detail,
-            split: widths,
-            focus,
-            page,
-            style,
+        if inspector.active() || triple {
+            let sizes = if triple {
+                Some((left, right))
+            } else {
+                widths.map(|_| (0, (columns / 3).clamp(28, 46)))
+            };
+            inspector.draw(&mut rows, &list, &detail, sizes, (columns, page), style);
+        } else {
+            let mut detail = detail;
+            if inspectable.is_some() && split && focus == Focus::List && detail.len() + 3 < page {
+                detail.push(String::new());
+                detail.extend(inspector.list(right, page - detail.len(), style));
+            }
+            Body {
+                list,
+                detail,
+                split: widths,
+                focus,
+                page,
+                style,
+            }
+            .render(&mut rows);
         }
-        .render(&mut rows);
         rows.extend(commands);
         if show_legend {
             rows.push(style.dim(&fit(&legend(style), columns)));
@@ -630,6 +672,8 @@ pub(crate) fn select<'a, T>(
 
         let footer = if quitting {
             "Quit Engramma?  Esc again to quit · Any other key stays".to_owned()
+        } else if inspector.active() {
+            inspector.hint().into()
         } else if focus != Focus::List {
             areas.hint(focus).into()
         } else if state.filter.is_some() {
@@ -638,7 +682,7 @@ pub(crate) fn select<'a, T>(
             "Enter Open · / Find · ? Help · Esc Quit · : All commands".into()
         } else {
             format!(
-                "↑↓ Move · {} · Esc Quit · : All commands · / Find · ←→ Tree · ? Help",
+                "↑↓ Move · → Inspect · Enter Tree · {} · Esc Quit · : All commands · / Find · ? Help",
                 areas.hint(focus)
             )
         };
@@ -653,7 +697,7 @@ pub(crate) fn select<'a, T>(
                 style.dim(&footer)
             },
         )?;
-        let key = if scanning {
+        let key = if scanning || inspector.busy() {
             terminal.key()?
         } else {
             wait_for_key(&mut terminal, (height, width))?
@@ -669,7 +713,13 @@ pub(crate) fn select<'a, T>(
             quitting = false;
             continue;
         }
-        let typing = focus == Focus::List && state.filter.is_some();
+        let typing = focus == Focus::List && state.filter.is_some() && !inspector.active();
+        if focus == Focus::List
+            && (!typing || matches!(key, Key::Right))
+            && inspector.key(&key, page)
+        {
+            continue;
+        }
         if matches!(key, Key::Text(':')) && !typing {
             let commands = all_commands(items, selected.map(|(index, _)| index));
             let labels = commands
@@ -719,10 +769,8 @@ pub(crate) fn select<'a, T>(
             continue;
         }
         offset = 0;
-        let workspace = selected.is_some_and(|(_, row)| row.kind == Kind::Workspace);
         let tool = selected.is_some_and(|(_, row)| row.actions.is_empty());
-        // Right opens a branch first and moves to the next area otherwise.
-        if !(matches!(key, Key::Right) && (workspace || tool)) && areas.travel(&mut focus, &key) {
+        if !(matches!(key, Key::Right) && tool) && areas.travel(&mut focus, &key) {
             continue;
         }
         match key {
@@ -765,7 +813,7 @@ pub(crate) fn select<'a, T>(
                     state.cursor = 0;
                 }
             }
-            Key::Text(ch) if state.filter.is_some() => {
+            Key::Text(ch) if typing => {
                 state.filter.as_mut().unwrap().push(ch);
                 state.cursor = 0;
             }
@@ -775,16 +823,14 @@ pub(crate) fn select<'a, T>(
                     continue;
                 };
                 match key {
-                    Key::Right | Key::Enter if row.kind == Kind::Workspace => {
+                    Key::Enter if row.kind == Kind::Workspace => {
                         if let Some((name, _)) = &row.location {
                             let opened = state.expanded.insert(name.clone());
                             if state.filter.take().is_some() {
                                 state.cursor =
                                     items[..index].iter().filter(|r| state.visible(r)).count();
-                            } else if !opened && matches!(key, Key::Enter) {
-                                state.expanded.remove(name);
                             } else if !opened {
-                                state.cursor += 1;
+                                state.expanded.remove(name);
                             }
                         }
                     }
@@ -824,7 +870,11 @@ pub(crate) fn fact(label: &str, line: Line) -> Line {
 
 pub(crate) fn count_line(changed: usize, ahead: usize, behind: usize, style: &Style) -> String {
     let changes = if changed == 0 {
-        "clean".into()
+        if ahead + behind == 0 {
+            "clean".into()
+        } else {
+            "no local edits".into()
+        }
     } else {
         format!(
             "{} {}",

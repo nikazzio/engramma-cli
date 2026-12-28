@@ -481,6 +481,11 @@ pub(crate) fn align(
             format!("{branch}, already up to date"),
         );
     }
+    if before != after
+        && let Some(item) = audit.items.last_mut()
+    {
+        item.comparison = Some((before, after));
+    }
     Ok(Some(default))
 }
 
@@ -519,6 +524,9 @@ fn preview_alignment(
                     crate::report::plural(count, "commit")
                 ),
             );
+            if let Some(item) = audit.items.last_mut() {
+                item.comparison = Some((local, origin.into()));
+            }
         } else if git
             .probe(&["merge-base", "--is-ancestor", origin, &local])?
             .is_none()

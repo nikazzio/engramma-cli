@@ -434,10 +434,12 @@ pub(crate) fn app_preview(
     archive: &Path,
     names: Vec<&str>,
     repo: Option<&str>,
+    tree: &crate::picker::board::Tree,
     config: &Config,
     style: &Style,
 ) -> Result<bool> {
     let base = Arguments {
+        tree: Some(tree),
         names,
         repo,
         ..Arguments::default()

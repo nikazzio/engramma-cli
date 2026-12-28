@@ -8,7 +8,7 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 
 ## Terminal home
 
-Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Right opens a workspace. Tab moves to the command bar and Enter runs a command. Each command also has a shortcut: `s` syncs, `c` checks, `a` reviews the archive and `f` refreshes its remote state. `:` lists all commands. Press Esc twice to quit.
+Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Enter opens or closes a workspace. Right inspects its files. Space expands the selected difference. Tab moves to the command bar and Enter runs a command. Each command also has a shortcut: `s` syncs, `c` checks, `a` reviews the archive and `f` refreshes its remote state. `:` lists all commands. Press Esc twice to quit.
 
 `eng app sync` and `eng app check` open the same tree. A sync shows its effects on code and archive first. Nothing changes until you choose **Apply sync**.
 
@@ -262,6 +262,7 @@ The inventory tracks local acquisition and linking, receipt from the archive rem
 
 | Command | Result |
 |---|---|
+| `eng diff studio --repo catalog-api --patch` | Compare this checkout and its own archive files using local Git references. Omit `--patch` for names and directions only. This text view excludes sibling repositories and workspace-wide files. The archive JSON format remains available without `--repo`. |
 | `eng diff studio` | Labels each file to save, send or receive. Unmerged index entries are marked for comparison. Uses the last fetched reference. A push or fast-forward covers the whole archive branch. |
 | <code>eng conflicts &lt;ws &#124; shared&gt;</code> | List the files that have one version in the archive and another on this computer, and the settings of [merged files](multi-computer.md#merged-settings) changed on both sides. In a terminal, compare them and choose one, or press Enter to skip. Without a terminal, use `--keep archive` or `--keep computer` with the file. For a merged file this covers all its conflicting settings: add the key to choose one, as in `~/.claude/settings.json:env.EDITOR`. The other settings of that file merge in the same step. Engramma saves both versions and the replaced file first. The backup and the replaced file must share a filesystem. Run sync afterwards to link the file. The former name `eng resolve` still works. |
 | `eng note studio "Text"` | Appends text to the workspace’s `docs/notes.md`. Add a repository name before the text for its personal repository note. Use `eng note studio -- --short` to save text beginning with a dash. Send it later with save. |

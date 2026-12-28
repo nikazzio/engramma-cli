@@ -737,7 +737,35 @@ pub(super) fn home(
             plural(repos, "repo")
         );
         let scan = scan_checkouts(jobs, style);
-        let Some((action, item)) = board::select(&inventory, &mut items, &mut home, &style, scan)?
+        let Some((action, item)) = board::select(
+            &inventory,
+            &mut items,
+            &mut home,
+            &style,
+            scan,
+            &config.get("layout"),
+            |target| {
+                let (workspace, repo) = match target {
+                    Target::Workspace(n) => (Some(n.as_str()), None),
+                    Target::Repo(n, r) => (Some(n.as_str()), Some(r.as_str())),
+                    Target::Shared => (Some("shared"), None),
+                    _ => (None, None),
+                };
+                let Some(root) = archive.as_deref() else {
+                    return Default::default();
+                };
+                let mut request =
+                    crate::inspect::Request::archive(root, overview.as_ref(), workspace, repo);
+                for (name, work) in &catalog {
+                    if workspace == Some(name.as_str())
+                        || matches!(target, Target::Local) && work.directory.is_dir()
+                    {
+                        request.code(work, repo, workspace.is_none().then_some(name.as_str()));
+                    }
+                }
+                request
+            },
+        )?
         else {
             return Ok(());
         };
@@ -802,6 +830,7 @@ pub(super) fn home(
                         archive.as_deref().unwrap(),
                         name.into_iter().collect(),
                         repo,
+                        &home.tree,
                         &config,
                         &style,
                     )
@@ -892,8 +921,19 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
             };
             let mut update = match checkout::validate(&path, &url) {
                 Ok(None) => checkout_summary(&path, &style),
-                Ok(Some(checkout::Problem::DifferentOrigin(_))) => {
-                    unavailable("points to another repository address")
+                Ok(Some(checkout::Problem::DifferentOrigin(actual))) => {
+                    let mut update = unavailable("points to another repository address");
+                    update.lines = vec![
+                        (
+                            Style::warn,
+                            format!("Current    {}", checkout::display_url(&actual)),
+                        ),
+                        (
+                            Style::text,
+                            format!("Registered {}", checkout::display_url(&url)),
+                        ),
+                    ];
+                    update
                 }
                 Ok(Some(checkout::Problem::MissingOrigin)) => unavailable("has no origin address"),
                 _ => unavailable("not the expected checkout"),
@@ -967,7 +1007,15 @@ fn checkout_summary(path: &Path, style: &Style) -> board::Update {
     let mut lines = vec![fact(
         "Code",
         (
-            if clean { Style::ok } else { Style::warn },
+            if clean {
+                Style::ok
+            } else if changed > 0 {
+                Style::warn
+            } else if behind > 0 {
+                Style::cyan
+            } else {
+                Style::repo
+            },
             format!("{branch} · {counts}"),
         ),
     )];

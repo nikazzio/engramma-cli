@@ -62,6 +62,7 @@ pub(super) struct View<'a> {
     heading: &'a Heading,
     style: &'a Style,
     animate: bool,
+    tree: Option<crate::picker::board::Tree>,
     pub(super) browser: Option<ScanBrowser>,
     pub(super) preview: Option<Preview>,
 }
@@ -79,6 +80,7 @@ impl<'a> View<'a> {
             heading,
             style,
             animate,
+            tree: args.tree.cloned(),
             browser: None,
             preview: None,
         };
@@ -92,11 +94,12 @@ impl<'a> View<'a> {
     /// A question in the shell closes the screen for a while.
     pub(super) fn reopen(&mut self) -> Result<()> {
         let Heading { title, scope, .. } = self.heading;
-        self.browser = Some(ScanBrowser::open(
+        self.browser = Some(ScanBrowser::with_tree(
             title,
             scope.clone(),
             self.style,
             self.animate,
+            self.tree.clone(),
         )?);
         Ok(())
     }
@@ -388,7 +391,7 @@ impl Completion<'_> {
                     println!("   {}", style.dim("Every step: add -v, or --browse\n"));
                 }
                 screen = Some(Box::new(super::PlanScreen {
-                    report: preview.steps(scope, &target, style),
+                    report: preview.steps(scope, &target, style, true),
                     repair: target.repair.map(str::to_owned),
                     blocked: target.blocked,
                 }));

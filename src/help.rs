@@ -114,7 +114,7 @@ fn topic(syntax: &str, example: &str, command: Command) -> Pane {
 fn description(command: Command) -> &'static str {
     match command {
         Command::App => {
-            "Open the dashboard. Select a target and press s for a sync plan, c to check, a to review the archive, f to refresh it or : for the list of all commands. Press Esc twice on the dashboard to quit."
+            "Open the dashboard. Enter toggles a workspace. Right inspects files and Space expands the diff. Select a target and press s for a sync plan, c to check, a to review the archive, f to refresh it or : for the list of all commands. Press Esc twice on the dashboard to quit."
         }
         Command::Sync => {
             "Review the plan before receiving the archive, applying the shared files, updating checkouts, linking context and sending archive commits. Use --dry-run to preview. Previews fetch Git references unless you add --local. Without a terminal, use --yes to apply."
@@ -157,7 +157,7 @@ fn description(command: Command) -> &'static str {
             "Show the integrations available in the archive and active on this computer."
         }
         Command::Diff => {
-            "Review archive files to save, send or receive. Add --patch to read the differences."
+            "Review archive files to save, send or receive. Use --repo <folder> for one checkout and its archive files. Add --patch to read the differences."
         }
         Command::Receive => {
             "Update the archive on this computer from its remote. Projects stay as they are. With --dry-run it refreshes the remote state and lists what would arrive."

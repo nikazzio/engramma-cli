@@ -42,6 +42,8 @@ else
 	fi
 	if [[ $words[offset] == (check|shared) ]]; then
 		option_list+=('--local:do not contact the remotes' '--browse:inspect check results' '--json:result as JSON')
+	elif [[ $words[offset] == diff ]]; then
+		option_list+=('--repo:inspect one repository' '--patch:show file differences' '--json:archive differences as JSON')
 	elif [[ $words[offset] == list ]]; then
 		option_list+=('--json:result as JSON')
 	elif [[ $words[offset] == search ]]; then

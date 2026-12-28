@@ -10,7 +10,7 @@ PREVIEWED=("save demo" "save demo --no-push" "save --push-only" "receive" "repai
 # Small additions to the archive or to local preferences.
 DIRECT=("note demo text" "new other" "add demo https://example.com/team/x.git" "config set theme light" "changes demo")
 # Nothing changes, not even the archive.
-READING=("check demo" "check" "status" "list" "search note" "diff demo" "diff demo --patch" "log" "config" "agents" "integrations" "check tools" "conflicts demo" "conflicts shared")
+READING=("check demo" "check" "status" "list" "search note" "diff demo" "diff demo --patch" "diff demo --repo alpha --patch" "log" "config" "agents" "integrations" "check tools" "conflicts demo" "conflicts shared")
 # Checked elsewhere: a hook, the interactive app and the program update.
 OTHER=(app session-start update)
 
@@ -198,7 +198,7 @@ PY
 	[ ! -L "$HOME/.local/bin/eng" ]
 	run_in_terminal 140 '\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Apply the shared files to this computer"*"Apply sync to the shared files"* ]]
+	[[ "$output" == *"Sync preview"*"Apply the shared files"*"Apply sync to the shared files"* ]]
 	[ ! -L "$HOME/.local/bin/eng" ]
 	run_in_terminal 140 '\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]

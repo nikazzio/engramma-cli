@@ -91,6 +91,8 @@ pub(crate) struct Notice {
     pub(crate) by_hand: Option<String>,
     /// Branch that a checkout moves to, or has moved to.
     pub(crate) switched: Option<String>,
+    /// Endpoints for showing the changed files in a sync report.
+    pub(crate) comparison: Option<(String, String)>,
     /// Workspace, or `shared`, that lists the program or holds the archive files.
     pub(crate) owner: Option<String>,
 }
@@ -142,6 +144,7 @@ impl Notice {
             runnable: false,
             by_hand: None,
             switched: None,
+            comparison: None,
             owner: None,
         }
     }

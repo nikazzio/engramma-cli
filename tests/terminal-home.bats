@@ -38,7 +38,7 @@ teardown() {
 @test "app navigation keeps one terminal and a themed header through confirmation and back" {
 	for theme in light mocha; do
 		export theme
-		run_in_terminal 110 '\033[B\033[B\033[B\033[C\033[Bs\033[C\t\033[D\033[D\033\033' 'ENGRAMMA_THEME="$theme" timeout 8 "$SYNC" app'
+		run_in_terminal 110 '\033[B\033[B\033[B\n\033[Bs\033[C\t\033[D\033[D\033\033' 'ENGRAMMA_THEME="$theme" timeout 8 "$SYNC" app'
 		[ "$status" -eq 0 ]
 		local start=$'\e[?1049h' end=$'\e[?1049l'
 		[[ "${output#*"$start"}" != *"$start"* && "${output%*"$end"}" != *"$end"* ]]
@@ -74,7 +74,7 @@ teardown() {
 
 @test "app check reaches a scoped report in a short narrow colorless terminal" {
 	"$SYNC" sync --yes demo >/dev/null
-	run_in_terminal 55 '\033[B\033[B\033[B\033[C\033[Bc\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app check'
+	run_in_terminal 55 '\033[B\033[B\033[B\n\033[Bc\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"demo › alpha › Check results"*"Complete check · demo/alpha"* ]]
 	[[ "$output" != *$'\e[38;'* ]]
@@ -151,7 +151,7 @@ teardown() {
 @test "app branch cleanup requires explicit selection and confirmation" {
 	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" branch issue/finished
-	run_in_terminal 110 '\033[B\033[B\033[B\033[C\033[Bs\033[C\n\n\033[D\033[D\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[B\n\033[Bs\033[C\n\n\033[D\033[D\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$(terminal_text)" == *"Finished branches"*"demo/alpha"*"issue/finished"*"Confirm branch cleanup"*"issue/finished"*"Delete local branches"*"Finished branches"*"Sync results"* ]]
 	git -C "$WORKSPACE/alpha" rev-parse --verify --quiet refs/heads/issue/finished
@@ -218,7 +218,7 @@ teardown() {
 }
 
 @test "Left stops at the dashboard and quitting requires a second Escape" {
-	run_in_terminal 80 '\033[D\033[B\033[B\033[B\033[C\033[D\033[D\033\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 80 '\033[D\033[B\033[B\033[B\n\033[D\033[D\033\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Dashboard › demo"*"> demo"*"Quit Engramma?"*"Esc Quit"*"Quit Engramma?"*$'\e[?1049l'* ]]
 }
@@ -231,19 +231,19 @@ teardown() {
 	# shellcheck disable=SC2016
 	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
 		{
-			printf "\033[B\033[B\033[B\033[C\033[B"
+			printf "\033[B\033[B\033[B\n\033[B"
 			for attempt in {1..300}; do
 				grep -q "1 local change" "$HOME/frame" 2>/dev/null && break
 				sleep .02
 			done
-			printf "\033[C\033[D\033[D\033\033"
+			printf "\t\033[D\033[D\033\033"
 		} | script -qfec "stty rows 24 cols 80; timeout 9 \"\$SYNC\" --color never app" "$HOME/frame"
 	'
 	[ "$status" -eq 0 ]
 	# The workspace panel appears on highlight, before expanding the branch.
 	[[ "$output" == *"All workspaces + shared"*"2 of 2 repos cloned"*"[ Sync  s ]"* ]]
 	[[ "$output" == *"Dashboard › demo"*"develop · ● 1 local change"*"Notes · Memory"*">[ Sync  s ]"* ]]
-	[[ "$output" != *"local-file"* ]]
+	[[ "$output" != *"+ edit"* ]]
 }
 
 @test "Left from a direct section returns to the dashboard without leaving the app" {
@@ -253,14 +253,14 @@ teardown() {
 }
 
 @test "sync shows every effect in order on one screen" {
-	run_in_terminal 100 '\033[B\033[B\033[B\033[C\033[Bs\t\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 100 '\033[B\033[B\033[B\n\033[Bs\t\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"1. Update code"*"demo/alpha · Clone"*"3. "*"│"*"> alpha"* ]]
+	[[ "$output" == *"Sync preview"*"Code and links"*"demo/alpha · Clone"*"Nothing is sent"*"│"*"> alpha"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
 @test "Check opens a scoped sync preview and returns without writing when canceled" {
-	run_in_terminal 80 '\033[B\033[B\033[B\033[C\033[Bcs\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" --color never app'
+	run_in_terminal 80 '\033[B\033[B\033[B\n\033[Bcs\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	local scope="demo › alpha"
 	[[ "$output" == *"$scope"*"Check results"*"Sync demo/alpha"*"sync solves this"*"$scope"*"Sync preview"*"demo/alpha · Clone"*"Check results"*"Sync demo/alpha"* ]]
@@ -269,7 +269,7 @@ teardown() {
 }
 
 @test "Check rechecks after an explicitly confirmed checkout and keeps its target" {
-	run_in_terminal 100 '\033[B\033[B\033[B\033[C\033[Bcs\033[C\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
+	run_in_terminal 100 '\033[B\033[B\033[B\n\033[Bcs\033[C\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync demo/alpha"*"demo › alpha › Sync preview"*"Apply sync to demo/alpha"*"Sync results"*"Check results"*"> alpha"* ]]
 	[[ "${output##*Sync results}" != *"sync solves this"*"not cloned"* ]]
@@ -281,7 +281,7 @@ teardown() {
 	local name=engineering-workspace-for-integration
 	mv "$NOTES" "$ENGRAMMA_DIR/workspaces/$name"
 	printf '[repos]\ncatalog-service-production = "%s"\n' "$(remote_path alpha)" >"$ENGRAMMA_DIR/workspaces/$name/workspace.toml"
-	run_in_terminal 55 '\033[B\033[B\033[B\033[C\033[B\033[C\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app'
+	run_in_terminal 55 '\033[B\033[B\033[B\n\033[B\033[C\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Workspace  engineering-wo…   /   Repo  catalog-servic…"* ]]
 	[[ "$output" != *$'\e[38;'* ]]
@@ -310,7 +310,7 @@ run_sync_keys() {
 }
 
 @test "typing on the sync screen never leaves Cancel or applies the change" {
-	run_sync_keys 80 '\033[B\033[B\033[B\033[C\033[Bsapply\022\n\033\033' 18
+	run_sync_keys 80 '\033[B\033[B\033[B\n\033[Bsapply\022\n\033\033' 18
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"entire archive branch"* || "$output" == *"No remote configured"* ]]
 	[[ "$output" == *">[ Cancel"*"Apply sync to demo/alpha"*"> alpha"* ]]
@@ -319,7 +319,7 @@ run_sync_keys() {
 }
 
 @test "sync applies only after confirmation and the results include the exact log" {
-	run_sync_keys 55 '\033[B\033[B\033[B\033[C\033[Bs\033[C\n/read the log\t\033\033\033\033[D\033[D\033\033' 12
+	run_sync_keys 55 '\033[B\033[B\033[B\n\033[Bs\033[C\n/read the log\t\033\033\033\033[D\033[D\033\033' 12
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Apply sync to demo/alpha"*"Sync results"*"Read the log"*"Run ID:"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
@@ -328,7 +328,7 @@ run_sync_keys() {
 
 @test "tree keeps two branches expanded and targets the second workspace" {
 	cp -R "$NOTES" "$ENGRAMMA_DIR/workspaces/second"
-	run_in_terminal 120 '\033[B\033[B\033[B\033[C\033[B\033[B\033[B\033[C\033[Bs\033[D\033[D\033[D\033\033' 'stty rows 35; timeout 9 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[B\033[B\033[B\n\033[B\033[B\033[B\n\033[Bs\033[D\033[D\033[D\033\033' 'stty rows 35; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"▾   demo"*"▾ > second"*"second / alpha"*"Sync preview"*"second/alpha"* ]]
 	[ ! -e "$WORKSPACE" ]
@@ -346,7 +346,7 @@ run_sync_keys() {
 	git -C "$ENGRAMMA_DIR" commit -qm initial
 	echo change >>"$NOTES/repo-notes/alpha.md"
 	cp -R "$NOTES" "$ENGRAMMA_DIR/workspaces/second"
-	run_in_terminal 120 '\033[B\033[B\033[Ba\033[D\033[C\033[B\033[B\033[B\033\033' 'stty rows 32; timeout 9 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[B\033[B\033[Ba\033[D\n\033[B\033[B\033[B\033\033' 'stty rows 32; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 file to save"*"To save · demo"*"> ~ repo-notes/alpha.md"*"+ change"*"> beta"*"▸ > second"* ]]
 }
@@ -654,7 +654,7 @@ scanned_app() {
 	local size
 	for size in "110 34" "80 24" "55 12"; do
 		# shellcheck disable=SC2086
-		run_sync_keys ${size% *} '\033[B\033[B\033[B\033[C\033[B:zz\033\033[D:sync demo\n\033[D\033[D\033\033' ${size#* }
+		run_sync_keys ${size% *} '\033[B\033[B\033[B\n\033[B:zz\033\033[D:sync demo\n\033[D\033[D\033\033' ${size#* }
 		[ "$status" -eq 0 ]
 		[[ "$output" == *"All commands"*"> "*"Sync demo/alpha"*"/ zz · 0 matches"*"> alpha"*"/ sync demo · 1 matches"* ]]
 		[[ "${output##*1 matches}" == *"Sync preview"*">[ Cancel"*"> alpha"*"Quit Engramma?"* ]]
@@ -684,7 +684,7 @@ scanned_app() {
 	git -C "$ENGRAMMA_DIR" add .
 	git -C "$ENGRAMMA_DIR" commit -qm initial
 	echo "alpha only" >>"$NOTES/repo-notes/alpha.md"
-	run_in_terminal 120 '\033[B\033[B\033[B\033[C\033[B\033[Ba\033[D\033[D\033\033' 'stty rows 36; timeout 9 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[B\033[B\033[B\n\033[B\033[Ba\033[D\033[D\033\033' 'stty rows 36; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Archive · demo/beta"*"No changes for this selection"*"Whole archive"* ]]
 	[[ "$output" != *"alpha only"* && "$output" != *"Save demo here only"* ]]
@@ -698,7 +698,8 @@ scanned_app() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"THIS COMPUTER"*"WORKSPACES"*"TOOLS"* ]]
 	[[ "$output" == *"Check results"*"> alpha"*"↑↓ Finding"*"Last check · findings"*"demo/alpha"*"Claude Code may miss"*"[Topic](topic.md)"* ]]
-	[[ "${output##*> beta}" == *"Last check · findings"*"Claude Code may miss"*"> alpha"* ]]
+	[[ "${output##*> beta}" == *"Last check · findings"*"Claude Code may miss"* ]]
+	[[ "${output##*> beta}" == *"> alpha"* ]]
 }
 
 @test "the command palette highlights the actual check target while the tree stays in view" {
@@ -710,7 +711,7 @@ scanned_app() {
 @test "workspace checks attach memory findings to the owning repository only" {
 	"$SYNC" sync --yes demo >/dev/null
 	echo Example >"$NOTES/memory/alpha/topic.md"
-	run_in_terminal 150 '\033[B\033[B\033[Bc\033[D\033[C\033[B\033[B\033[A\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 150 '\033[B\033[B\033[Bc\033[D\n\033[B\033[B\033[A\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Check results"*"Dashboard › demo › beta"*"Dashboard › demo › alpha"* ]]
 	local beta="${output##*Dashboard › demo › beta}"

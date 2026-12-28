@@ -183,7 +183,7 @@ impl<'a> Options<'a> {
                 match arg {
                     "--" => return Err(Error::usage(command, "Unexpected --")),
                     "--all" | "--shared" if id == Command::Config => {}
-                    "-p" | "--patch" if id == Command::Diff => {}
+                    "--repo" | "-p" | "--patch" if id == Command::Diff => {}
                     "--ids" | "-v" | "--verbose" if id == Command::Log => {}
                     flag if flag.starts_with('-') => {
                         let message =

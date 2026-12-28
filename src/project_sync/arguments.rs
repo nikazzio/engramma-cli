@@ -23,6 +23,7 @@ pub(super) enum Output {
 
 #[derive(Clone, Default)]
 pub(super) struct Arguments<'a> {
+    pub(super) tree: Option<&'a crate::picker::board::Tree>,
     pub(super) names: Vec<&'a str>,
     /// Includes the shared files of this computer.
     pub(super) shared: bool,

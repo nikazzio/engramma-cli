@@ -25,6 +25,7 @@ mod global_settings;
 mod help;
 mod hooks;
 mod init;
+mod inspect;
 mod installation;
 mod integrations;
 mod json_merge;

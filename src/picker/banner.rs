@@ -113,7 +113,7 @@ impl Banner {
             Some((ahead, behind)) => vec![
                 (Style::text as super::TextStyle, " ".repeat(15)),
                 if ahead > 0 {
-                    (Style::warn, format!("{} {ahead} to send   ", style.ahead()))
+                    (Style::repo, format!("{} {ahead} to send   ", style.ahead()))
                 } else {
                     (Style::dim, format!("{} 0 to send   ", style.ahead()))
                 },

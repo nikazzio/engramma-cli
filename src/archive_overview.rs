@@ -113,7 +113,15 @@ pub(crate) fn in_repo(path: &str, workspace: &str, repo: &str) -> bool {
 }
 
 fn name_status(git: &Repository<'_>, range: &str) -> Result<Vec<File>> {
-    let output = git.read(&["diff", "--name-status", "--no-renames", "-z", range])?;
+    let output = git.read(&[
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--name-status",
+        "--no-renames",
+        "-z",
+        range,
+    ])?;
     let text = String::from_utf8_lossy(&output);
     let mut fields = text.split('\0');
     let mut files = Vec::new();
@@ -135,7 +143,7 @@ fn savable(area: &str) -> bool {
 impl Overview {
     /// Uses local Git data only. Never fetches.
     pub(crate) fn load(dir: &Path, claude_memory: bool) -> Result<Self> {
-        let git = Repository::new(dir);
+        let git = Repository::offline(dir);
         // Archives from before Git support have nothing to save or send.
         if git.root()?.is_none() {
             return Ok(Self {
@@ -304,7 +312,7 @@ impl Overview {
                 line(
                     branch.ahead,
                     style.ahead(),
-                    Style::warn,
+                    Style::repo,
                     format!("{} to send", plural(branch.ahead, "commit")),
                 ),
                 line(
@@ -389,7 +397,7 @@ impl Overview {
 pub(crate) fn counters(changed: usize, ahead: usize, behind: usize, style: &Style) -> Vec<Line> {
     [
         (changed, style.present(), Style::warn as TextStyle),
-        (ahead, style.ahead(), Style::warn),
+        (ahead, style.ahead(), Style::repo),
         (behind, style.behind(), Style::cyan),
     ]
     .into_iter()

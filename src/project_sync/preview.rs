@@ -179,6 +179,8 @@ pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
 
 struct Repo {
     action: Action,
+    files: Vec<String>,
+    skip_reason: Option<String>,
     place: String,
     lines: Vec<Line>,
     cloned: bool,
@@ -343,9 +345,40 @@ impl Preview {
                 append_notice(&mut lines, item, self.verbose);
             }
         }
+        let mut files = Vec::new();
+        if let Some((from, to)) = git_items.iter().find_map(|item| item.comparison.as_ref()) {
+            let root = audit.directory.join(&repo.folder);
+            if let Ok(Some(data)) = crate::git::Repository::offline(&root).probe(&[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                from,
+                to,
+                "--",
+            ]) {
+                files = String::from_utf8_lossy(&data)
+                    .split_terminator('\0')
+                    .map(|path| crate::log::sanitize(path).replace(['\n', '\t'], " "))
+                    .collect();
+                lines.extend(
+                    files
+                        .iter()
+                        .map(|file| (Style::file as TextStyle, file.clone())),
+                );
+            }
+        }
         self.context.extend(context().cloned());
         self.repos.push(Repo {
             action,
+            files,
+            skip_reason: git_items
+                .iter()
+                .find(|notice| matches!(notice.status, Status::Local | Status::Skipped))
+                .and_then(Notice::public_message)
+                .map(crate::log::sanitize),
             place,
             lines,
             cloned: clone,
@@ -613,7 +646,42 @@ impl Preview {
         target: &Target<'_>,
         style: &Style,
     ) -> Result<Decision> {
-        let report = self.steps(scope, target, style);
+        let mut report = self.steps(scope, target, style, true);
+        let quiet = !target.local
+            && target.refreshed
+            && !target.blocked
+            && !target.changed
+            && !target.merging
+            && !target.paused()
+            && target.notes.is_empty()
+            && target.files.is_empty()
+            && target.commits() == 0
+            && target
+                .overview
+                .branch
+                .as_ref()
+                .is_some_and(|b| b.behind == 0)
+            && self.branches.is_empty()
+            && self.shared.is_none()
+            && self.programs.is_empty()
+            && self.totals.get(&Action::RemoteCheck) == Some(&1)
+            && self.totals.len() == 1
+            && self.unreadable.is_empty()
+            && target.absent.is_empty()
+            && self.workspaces.iter().all(|w| !w.attention)
+            && !self.plan(target, style).notable;
+        if quiet {
+            report.summary = (Style::ok, format!("{} · Already up to date", target.name));
+            report.decision = vec![Button::new("Esc", "Back", Decision::Cancel)];
+            report.findings.truncate(1);
+            let first = &mut report.findings[0];
+            first.label = target.name.into();
+            first.panes[0].title = "Already up to date".into();
+            first.panes[0].lines = vec![(
+                Style::text,
+                "No code, context or archive changes to apply.".into(),
+            )];
+        }
         // Start from the row that needs a decision.
         let mut cursor = report
             .findings
@@ -627,7 +695,7 @@ impl Preview {
 
     /// The plan in the shell: the same steps and words as the screen of the app.
     pub(super) fn print(&self, scope: &str, target: &Target<'_>, style: &Style, width: usize) {
-        let report = self.steps(scope, target, style);
+        let report = self.steps(scope, target, style, false);
         println!("\n {}", style.title("Sync plan"));
         println!(" {}", (report.summary.0)(style, &report.summary.1));
         Self::print_details(&report, style, width, self.verbose);
@@ -672,6 +740,7 @@ impl Preview {
         scope: &str,
         target: &Target<'_>,
         style: &Style,
+        concise: bool,
     ) -> Report<'static, Decision> {
         let host = target.overview.host();
         let behind = target
@@ -684,6 +753,9 @@ impl Preview {
         let paused = target.paused();
         let mut step = 0;
         let mut group = |title: String| {
+            if concise {
+                return title;
+            }
             step += 1;
             format!("{step}. {title}")
         };
@@ -699,8 +771,39 @@ impl Preview {
             buttons: Vec::new(),
             choices: Vec::new(),
         };
-        let mut findings = vec![self.plan(target, style).finding(style)];
-        if remote {
+        let mut glance = self.plan(target, style).finding(style, true);
+        let lines = &mut glance.panes[0].lines;
+        if let Some(branch) = &target.overview.branch {
+            if branch.ahead > 0 && !paused && !target.merging {
+                lines.push((
+                    Style::warn,
+                    format!(
+                        "{} Sends the entire archive branch, including other workspaces.",
+                        style.ahead()
+                    ),
+                ));
+            }
+            for (files, icon) in [
+                (&branch.incoming, style.behind()),
+                (&branch.outgoing, style.ahead()),
+            ] {
+                for file in files {
+                    lines.push((
+                        Style::file,
+                        format!("{icon} Archive · {}", crate::log::sanitize(&file.path)),
+                    ));
+                }
+            }
+        }
+        for (_, mark, file) in &target.files {
+            lines.push((
+                Style::file,
+                format!("{mark} Save · {}", crate::log::sanitize(file)),
+            ));
+        }
+        self.code_files(lines, style);
+        let mut findings = vec![glance];
+        if remote && (!concise || !target.refreshed || behind > 0) {
             let (tone, label, detail): (TextStyle, String, String) = if !target.refreshed {
                 (
                     Style::warn,
@@ -724,7 +827,11 @@ impl Preview {
                 )
             };
             let mut receive = row(
-                group(format!("Receive the archive from {host} · pull")),
+                group(if concise {
+                    format!("Receive archive from {host}")
+                } else {
+                    format!("Receive the archive from {host} · pull")
+                }),
                 (tone, style.behind().into()),
                 label,
                 vec![(Style::text, detail)],
@@ -801,7 +908,14 @@ impl Preview {
             if self.workspaces.is_empty() && target.notes.is_empty() && target.absent.is_empty() {
                 String::new()
             } else {
-                group("Update code and links on this computer".into())
+                group(
+                    if concise {
+                        "Code and links"
+                    } else {
+                        "Update code and links on this computer"
+                    }
+                    .into(),
+                )
             };
         for mut finding in self.rows(&Vec::new, style) {
             finding.group.clone_from(&code);
@@ -828,14 +942,18 @@ impl Preview {
                 vec![(Style::command, "eng sync <workspace>".into())],
             ));
         }
-        let archive = group(format!(
-            "Save the archive on this computer · {}",
-            if save == 0 {
-                "no files".into()
-            } else {
-                format!("commit {}", plural(save, "file"))
-            }
-        ));
+        let archive = if concise {
+            group(format!("Save locally · {}", plural(save, "file")))
+        } else {
+            group(format!(
+                "Save the archive on this computer · {}",
+                if save == 0 {
+                    "no files".into()
+                } else {
+                    format!("commit {}", plural(save, "file"))
+                }
+            ))
+        };
         if target.merging {
             let mut item = row(
                 archive.clone(),
@@ -850,14 +968,21 @@ impl Preview {
             findings.push(row(
                 archive.clone(),
                 (*tone, (*mark).into()),
-                path.clone(),
-                vec![(
-                    Style::text,
-                    "Compare it in Archive before syncing to read the difference.".into(),
-                )],
+                if concise {
+                    path.strip_prefix("workspaces/").unwrap_or(path).into()
+                } else {
+                    path.clone()
+                },
+                vec![
+                    (Style::file, path.clone()),
+                    (
+                        Style::text,
+                        "Compare it in Archive before syncing to read the difference.".into(),
+                    ),
+                ],
             ));
         }
-        if save == 0 {
+        if save == 0 && !concise {
             findings.push(row(
                 archive,
                 (Style::dim, style.ok_icon().into()),
@@ -866,6 +991,11 @@ impl Preview {
             ));
         }
         let commits = target.commits();
+        let send_title = if concise {
+            format!("Send archive to {host}")
+        } else {
+            format!("Send the archive to {host} · push")
+        };
         let (send, mark, label, detail): (String, TextStyle, String, &str) = if !remote {
             (
                 group("Nothing is sent".into()),
@@ -875,32 +1005,29 @@ impl Preview {
             )
         } else if paused {
             (
-                group(format!("Send the archive to {host} · push")),
+                group(send_title),
                 Style::warn,
                 "Paused: both sides have new commits".into(),
                 "Open Archive to read how to align them.",
             )
         } else if commits > 0 {
             (
-                group(format!("Send the archive to {host} · push")),
-                Style::warn,
+                group(send_title),
+                Style::repo,
                 plural(commits, "commit"),
                 "A push delivers the entire archive branch, including commits from other workspaces.",
             )
         } else {
-            (
-                group(format!("Send the archive to {host} · push")),
-                Style::dim,
-                "Nothing to send".into(),
-                "",
-            )
+            (group(send_title), Style::dim, "Nothing to send".into(), "")
         };
-        findings.push(row(
-            send,
-            (mark, style.ahead().into()),
-            label,
-            vec![(Style::text, detail.into())],
-        ));
+        if !concise || commits > 0 || paused || !remote {
+            findings.push(row(
+                send,
+                (mark, style.ahead().into()),
+                label,
+                vec![(Style::text, detail.into())],
+            ));
+        }
         if !self.programs.is_empty() {
             findings.extend(self.program_rows(&group("Install programs with mise".into()), style));
         }
@@ -965,6 +1092,26 @@ impl Preview {
             findings,
             decision,
             choosing: false,
+        }
+    }
+
+    fn code_files(&self, lines: &mut Vec<Line>, style: &Style) {
+        for repo in self.workspaces.iter().flat_map(|w| &w.repos) {
+            if let Some(reason) = &repo.skip_reason {
+                lines.push((Style::warn, format!("{} · {reason}", repo.place)));
+            }
+            if repo.files.is_empty() {
+                continue;
+            }
+            lines.push((
+                Style::cyan,
+                format!("{} Code · {}", style.behind(), repo.place),
+            ));
+            lines.extend(
+                repo.files
+                    .iter()
+                    .map(|file| (Style::file as TextStyle, format!("  {file}"))),
+            );
         }
     }
 
@@ -1069,13 +1216,29 @@ impl Preview {
                     .as_ref()
                     .is_some_and(|(_, attention)| *attention);
             let (tone, icon) = status_mark(attention, style);
-            (tone, format!("{icon} {}   {scope}", self.overview()))
+            let outcome = if attention {
+                "Needs attention"
+            } else {
+                "Sync complete"
+            };
+            let cleanup = if self.deleted_branches == 0 {
+                String::new()
+            } else {
+                let noun = if self.deleted_branches == 1 {
+                    "branch"
+                } else {
+                    "branches"
+                };
+                format!(" · {} local {noun} deleted", self.deleted_branches)
+            };
+            (tone, format!("{icon} {outcome}{cleanup} · {scope}"))
         });
         Report {
             title: title(self.dry),
             summary,
             findings: {
-                let mut glance = self.results(style).finding(style);
+                let mut glance = self.results(style).finding(style, false);
+                self.code_files(&mut glance.panes[0].lines, style);
                 glance.buttons = buttons();
                 findings.insert(0, glance);
                 findings

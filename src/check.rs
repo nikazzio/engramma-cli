@@ -51,6 +51,7 @@ pub(crate) fn app_report(
                     &archive,
                     names.iter().map(String::as_str).collect(),
                     repo.as_deref(),
+                    tree,
                     config,
                     style,
                 )

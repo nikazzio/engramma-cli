@@ -81,6 +81,8 @@ pub(super) fn show<A: Copy>(
     let mut hint = false;
     // Position among the values. None starts from the one in use.
     let mut option: Option<usize> = None;
+    let sync = matches!(report.title, "Sync preview" | "Sync results");
+    let has_log = sync && findings.iter().any(|finding| finding.group == "Log");
     let can_filter = findings.iter().any(|finding| finding.attention);
     loop {
         let size @ (height, width) = terminal.size();
@@ -95,7 +97,8 @@ pub(super) fn show<A: Copy>(
             .iter()
             .enumerate()
             .filter(|(_, finding)| {
-                (!attention_only || finding.attention)
+                (!has_log || finding.group != "Log" || !query.is_empty())
+                    && (!attention_only || finding.attention)
                     && format!("{} {}", finding.group, finding.label)
                         .to_lowercase()
                         .contains(&query)
@@ -137,13 +140,24 @@ pub(super) fn show<A: Copy>(
         // Never accept a decision when its effects have no room on the screen.
         let enough = !deciding || (page >= 3 && columns >= 24);
 
-        let inline = tree.filter(|tree| tree.width == columns && page >= 4 && columns >= 75);
+        let tree = tree.filter(|tree| tree.width == columns && page >= 4 && columns >= 75);
+        let side = tree.filter(|_| sync && columns >= 139);
+        let inline = tree.filter(|_| !sync);
         let split = if inline.is_some() {
             super::board::split_widths(columns)
         } else {
             pane_widths(columns)
         };
-        let left = split.map_or(columns, |(left, _)| left);
+        let nav = side
+            .and_then(|_| super::board::split_widths(columns))
+            .map_or(0, |(left, _)| left);
+        let split = if nav > 0 {
+            let width = nav + 3 + (columns - nav - 6) * 2 / 5;
+            Some((width, columns - width - 3))
+        } else {
+            split
+        };
+        let left = split.map_or(columns, |(left, _)| left) - if nav > 0 { nav + 3 } else { 0 };
         let right = split.map_or(columns, |(_, right)| right);
         let mut list = Vec::new();
         let mut line_of_cursor = 0;
@@ -180,6 +194,18 @@ pub(super) fn show<A: Copy>(
 
         if let Some(tree) = inline {
             list = tree.visible(page);
+        } else if let Some(tree) = side {
+            let tree = tree.visible(page);
+            list = (0..page)
+                .map(|i| {
+                    super::layout::beside(
+                        tree.get(i).map_or("", String::as_str),
+                        nav,
+                        list.get(i).map_or("", String::as_str),
+                        style,
+                    )
+                })
+                .collect();
         }
 
         // The first panel title stays visible while the text scrolls.
@@ -297,6 +323,11 @@ pub(super) fn show<A: Copy>(
         } else {
             areas.hint(focus).into()
         };
+        let footer = if has_log && filter.is_none() {
+            format!("l Read the log · {footer}")
+        } else {
+            footer
+        };
         terminal.draw_frame(
             &mut previous,
             rows,
@@ -308,6 +339,14 @@ pub(super) fn show<A: Copy>(
             continue;
         }
         hint = false;
+        if has_log && filter.is_none() && matches!(key, Key::Text('l')) {
+            filter = Some("Read the log".into());
+            cursor = 0;
+            offset = 0;
+            attention_only = false;
+            focus = Focus::List;
+            continue;
+        }
         if deciding && matches!(key, Key::Cancel) {
             return Ok(None);
         }

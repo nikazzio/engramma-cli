@@ -22,8 +22,9 @@ Engramma should help someone resume work on another computer. Within five second
 
 ### Beta.13 — Make scope and progress clear
 
-[PR #99](https://github.com/nikazzio/engramma-cli/pull/99) implements the first pass on [#94](https://github.com/nikazzio/engramma-cli/issues/94). The checklist covers release acceptance, including work still outside that PR.
+[PR #99](https://github.com/nikazzio/engramma-cli/pull/99) implements the first pass on [#94](https://github.com/nikazzio/engramma-cli/issues/94). [PR #100](https://github.com/nikazzio/engramma-cli/pull/100) is also merged. The remaining checklist tracks release acceptance.
 
+- [x] Inspect code and archive files by direction with Right or `eng diff <workspace> --repo <folder> --patch`. Keep private text behind an explicit action. Verify a clean repeat and a rejected push.
 - [ ] Separate archive, computer, workspaces and tools visually. Distinguish project code from private archive edits. Keep global counts in the header and show the selected target's pending paths, checkout state and own run history in the panel. Show unknown state explicitly.
 - [ ] Keep the tree visible during checks when space permits. Retain the finding, its owner, impact and next step when returning to the row in the same session. For an unindexed Claude memory, name the note, the index path and an example link.
 - [ ] Scope archive review to the selection, including an explicit empty state. Require a wider review if a workspace commit would include hidden files. Explain when sending or receiving affects the whole archive.
