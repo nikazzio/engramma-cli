@@ -172,6 +172,8 @@ impl Work {
 pub(super) struct Checkout {
     pub(super) complete: bool,
     pub(super) would_clone: bool,
+    /// Only a preview with a matching local and remote tip can skip approval.
+    pub(super) current: Option<String>,
 }
 
 pub(super) fn inspect(
@@ -184,6 +186,7 @@ pub(super) fn inspect(
     stage: &dyn Fn(&str, &str),
 ) -> Result<Checkout> {
     let mut checkout_complete = false;
+    let mut current = None;
     let mut would_clone = false;
     match job_result.map(|prepared| &prepared.result) {
         Some(Ok(true)) => {
@@ -220,7 +223,10 @@ pub(super) fn inspect(
                     format!("not compared with its remote: {reason}"),
                 );
             }
-            align(audit, repo, path, stage)?;
+            let matched = align(audit, repo, path, stage)?;
+            if unreachable.is_none() {
+                current = matched;
+            }
         }
         None => {
             would_clone = true;
@@ -235,5 +241,6 @@ pub(super) fn inspect(
     Ok(Checkout {
         complete: checkout_complete,
         would_clone,
+        current,
     })
 }

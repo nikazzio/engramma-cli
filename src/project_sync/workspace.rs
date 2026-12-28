@@ -209,7 +209,7 @@ impl Batch<'_> {
                     let start = audit.items.len();
                     audit.blocked_checkout(&repo.folder, &blocked[&name]);
                     if let Some(preview) = preview.as_mut() {
-                        preview.repository(&audit, repo, false, start);
+                        preview.repository(&audit, repo, false, start, false);
                     }
                     if args.json() {
                         let notices = &audit.items[start..];
@@ -288,7 +288,33 @@ impl Batch<'_> {
             )?;
             let cloned = job_result.is_some_and(|job| matches!(job.result, Ok(true)));
             if let Some(preview) = updates.preview.as_mut() {
-                preview.repository(audit, repo, result.would_clone, git_start);
+                if args.screen()
+                    && args.repo.is_some()
+                    && !args.local
+                    && let Some(branch) = result.current
+                {
+                    // A clean checkout may still need the end-of-sync branch question.
+                    match crate::prune::collect(audit, &repo.folder, &path, &branch) {
+                        Ok(branches) if branches.is_empty() => preview.verified_current = true,
+                        Ok(_) => audit.notice(
+                            Some(&repo.folder),
+                            Status::Warning,
+                            "Finished branches remain. Sync checks which can be cleaned up.",
+                        ),
+                        Err(_) => audit.notice(
+                            Some(&repo.folder),
+                            Status::Warning,
+                            "Could not check finished branches.",
+                        ),
+                    }
+                }
+                preview.repository(
+                    audit,
+                    repo,
+                    result.would_clone,
+                    git_start,
+                    unreachable.contains_key(&name),
+                );
                 if cloned {
                     preview.cloned();
                 }

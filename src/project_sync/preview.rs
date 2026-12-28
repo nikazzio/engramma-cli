@@ -34,6 +34,7 @@ enum Action {
     Changed,
     Unchanged,
     RemoteCheck,
+    Unverified,
 }
 
 impl Action {
@@ -87,13 +88,14 @@ impl Action {
             Self::Changed => "Changed",
             Self::Unchanged => "Up to date",
             Self::RemoteCheck => "No new commits",
+            Self::Unverified => "Remote not verified",
         }
     }
 
     fn icon(self, style: &Style) -> &'static str {
         match self {
             Self::Blocked => style.error_icon(),
-            Self::Skipped => style.warning_icon(),
+            Self::Skipped | Self::Unverified => style.warning_icon(),
             Self::Clone | Self::Update | Self::Changed => style.done_icon(),
             Self::Unchanged => style.ok_icon(),
             Self::RemoteCheck => style.preview(),
@@ -108,14 +110,14 @@ impl Action {
             Self::Update => "update_checkout",
             Self::Changed => "changed",
             Self::Unchanged => "up_to_date",
-            Self::RemoteCheck => "check_remote",
+            Self::RemoteCheck | Self::Unverified => "check_remote",
         }
     }
 
     fn tone(self) -> TextStyle {
         match self {
             Self::Blocked => Style::error,
-            Self::Skipped => Style::warn,
+            Self::Skipped | Self::Unverified => Style::warn,
             Self::Clone | Self::Update => Style::cyan,
             Self::Changed => Style::ok,
             Self::Unchanged | Self::RemoteCheck => Style::dim,
@@ -180,7 +182,7 @@ pub(super) fn workspace_json(audit: &Audit, repos: Vec<Value>) -> Value {
 struct Repo {
     action: Action,
     files: Vec<String>,
-    skip_reason: Option<String>,
+    checkout_note: Option<String>,
     place: String,
     lines: Vec<Line>,
     cloned: bool,
@@ -203,6 +205,7 @@ pub(super) use brief::{Brief, Delivered};
 
 pub(super) struct Preview {
     dry: bool,
+    pub(super) verified_current: bool,
     verbose: bool,
     repos: Vec<Repo>,
     workspaces: Vec<Workspace>,
@@ -285,6 +288,7 @@ impl Preview {
     pub(super) fn new(dry: bool, verbose: bool) -> Self {
         Self {
             dry,
+            verified_current: false,
             verbose,
             repos: Vec::new(),
             workspaces: Vec::new(),
@@ -309,6 +313,7 @@ impl Preview {
         repo: &ProjectRepository,
         clone: bool,
         git_start: usize,
+        unreachable: bool,
     ) {
         let git_items = &audit.items[git_start..];
         let context = || {
@@ -317,7 +322,10 @@ impl Preview {
                 .filter(|item| item.repo.as_deref() == Some(repo.folder.as_str()))
         };
         let action = if self.dry {
-            Action::from_git(clone, git_items)
+            match Action::from_git(clone, git_items) {
+                Action::RemoteCheck if unreachable => Action::Unverified,
+                action => action,
+            }
         } else {
             Action::from_result(git_items, context())
         };
@@ -374,9 +382,14 @@ impl Preview {
         self.repos.push(Repo {
             action,
             files,
-            skip_reason: git_items
+            checkout_note: git_items
                 .iter()
-                .find(|notice| matches!(notice.status, Status::Local | Status::Skipped))
+                .find(|notice| {
+                    matches!(
+                        notice.status,
+                        Status::Local | Status::Skipped | Status::Warning
+                    )
+                })
                 .and_then(Notice::public_message)
                 .map(crate::log::sanitize),
             place,
@@ -629,14 +642,19 @@ impl Preview {
             }
             return overview;
         }
-        format!(
+        let mut overview = format!(
             "{} blocked · {} skipped · {} clone · {} update · {} unchanged",
             count(Action::Blocked),
             count(Action::Skipped),
             count(Action::Clone),
             count(Action::Update),
             count(Action::RemoteCheck)
-        )
+        );
+        let unverified = count(Action::Unverified);
+        if unverified > 0 {
+            overview.push_str(&format!(" · {unverified} unverified"));
+        }
+        overview
     }
 
     pub(super) fn confirm(
@@ -647,7 +665,8 @@ impl Preview {
         style: &Style,
     ) -> Result<Decision> {
         let mut report = self.steps(scope, target, style, true);
-        let quiet = !target.local
+        let quiet = self.verified_current
+            && !target.local
             && target.refreshed
             && !target.blocked
             && !target.changed
@@ -1097,7 +1116,7 @@ impl Preview {
 
     fn code_files(&self, lines: &mut Vec<Line>, style: &Style) {
         for repo in self.workspaces.iter().flat_map(|w| &w.repos) {
-            if let Some(reason) = &repo.skip_reason {
+            if let Some(reason) = &repo.checkout_note {
                 lines.push((Style::warn, format!("{} · {reason}", repo.place)));
             }
             if repo.files.is_empty() {

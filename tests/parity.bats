@@ -576,3 +576,22 @@ managed_state() {
 	[[ "$output" == *"Proposed changes"*"entire archive branch"*"incoming.md"*"What changed"*"incoming.md"* ]]
 	[ "$(cat incoming.md)" = 'from upstream' ]
 }
+
+@test "a matching tip still offers sync for finished branches" {
+	"$SYNC" sync --yes demo >/dev/null
+	cd "$WORKSPACE/alpha"
+	git branch issue/done
+	app 's\n\033\033'
+	[[ "$output" == *"Finished branches remain"*"Apply sync to demo/alpha"* ]]
+	git rev-parse --verify refs/heads/issue/done
+}
+
+@test "a matching tip from a previous fetch cannot verify an unavailable remote" {
+	"$SYNC" sync --yes demo >/dev/null
+	cd "$WORKSPACE/alpha"
+	mv "$(remote_path alpha)" "$TEST_ROOT/unavailable.git"
+	app 's\n\033\033'
+	[[ "$output" == *"not compared with its remote"* ]]
+	[[ "$output" != *"No new commits"* ]]
+	[[ "$output" != *"Already up to date"* ]]
+}

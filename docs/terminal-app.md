@@ -172,8 +172,10 @@ The direct commands are `eng save studio --require-push` and `eng save --push-on
 ## Sync
 
 1. Select the target and press `s`. The app contacts the remotes to prepare the plan.
-2. Read **At a glance**, the first item: the totals by kind of work, the branch switches, the skipped repositories and the problems. `eng sync` prints the same rows in the shell. The preview lists affected files and flags outgoing archive commits, which can include other workspaces. Select a row for its details. A freshly verified single checkout with no work left offers **Back**.
-3. Move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
+2. Read **At a glance**, the first item: the totals by kind of work, the branch switches, the skipped repositories and the problems. `eng sync` prints the same rows in the shell. The preview lists affected files and flags outgoing archive commits, which can include other workspaces. Select a row for its details.
+3. If the app verifies that a single repository is up to date and there is no other work, choose **Back**. Otherwise, move from **Cancel** to **Apply sync** and press Enter. Esc closes the screen without changes.
+
+Even when the commits match, **Apply sync** stays available if there are finished branches to review. If the remote is unreachable, the preview warns you that it could not verify the checkout.
 
 A repository that points to an unexpected address is skipped, and the others go on. **Fix address** starts the repair. Confirm with **Use registered address**. When it is the only target, the sync starts after the correction.
 
