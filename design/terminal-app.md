@@ -11,7 +11,7 @@ Build typed checkout states once per dashboard visit. Run local Git validation a
 ## Dashboard
 
     Archive                      Review, save, send, refresh
-    Everything on this computer  Sync or check the shared files and every workspace, add a workspace
+    All workspaces + shared  Sync or check the shared files and every workspace, add a workspace
       Shared files               Sync or check what every computer uses
     studio                       Workspace scope, add a repository
       catalog-api                Single repository scope
@@ -19,7 +19,7 @@ Build typed checkout states once per dashboard visit. Run local Git validation a
 
 The tall header names this computer, the archive folder, the remote and the counts between them. It is shared by every screen and needs 24 rows and 76 columns. A panel never repeats facts already in the header.
 
-Everything on this computer holds the sum: what needs attention and where, the last check and sync, and how the recorded runs ended. Every fact comes from the local scan or the run logs and shows its age. State an absent fact in words, never as zero. An unfinished scan is not a clean one. Workspaces, repositories and the shared files show their own last runs. Never show note contents.
+All workspaces + shared holds the sum: what needs attention and where, the last check and sync, and how the recorded runs ended. Every fact comes from the local scan or the run logs and shows its age. State an absent fact in words, never as zero. An unfinished scan is not a clean one. Workspaces, repositories and the shared files show their own last runs. Never show note contents.
 
 Opening the dashboard or moving the selection must never fetch, clone, push, apply settings, contact the release server or mark a review as read. Show absent workspaces explicitly and exclude them from the local scope.
 

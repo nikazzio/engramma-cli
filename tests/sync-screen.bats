@@ -79,7 +79,7 @@ teardown() {
 @test "app sync shows an absent checkout and previews it without applying" {
 	run_in_terminal 110 '/alpha\t\n\033[D\033[D\033\033\033' 'timeout 6 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"demo"*"Not here"*"/ alpha · 1 matches"*"Not cloned"*">[ Sync  s ]"*"Sync preview"*"demo/alpha · Clone"*"Apply sync to demo/alpha"*"/ alpha · 1 matches"* ]]
+	[[ "$output" == *"demo"*"Not here"*"/ alpha · 1 matches"*"Not cloned"*"> s  Sync"*"Sync preview"*"demo/alpha · Clone"*"Apply sync to demo/alpha"*"/ alpha · 1 matches"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 

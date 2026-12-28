@@ -2,7 +2,7 @@
 use super::{
     Button, Header, Key, Line, SelectionState, Terminal, button, choose, fit,
     frame::{Areas, Body, Focus, bar, scroll, window},
-    layout::{Pane, pane_rows, pane_widths, target_line},
+    layout::{Pane, pane_rows_with, pane_widths, target_line},
     wait_for_key,
 };
 use crate::{Result, archive_overview::counters, report, style::Style};
@@ -58,9 +58,41 @@ impl<T> Row<T> {
     }
 }
 
+pub(super) fn split_widths(columns: usize) -> Option<(usize, usize)> {
+    pane_widths(columns)?;
+    let left = (columns / 3).clamp(34, 46);
+    Some((left, columns - left - 3))
+}
+
+fn section(label: &str, width: usize, style: &Style) -> String {
+    let name = fit(&format!(" {label} "), width);
+    format!(
+        "{}{}",
+        style.title(&name),
+        style.horizontal_rule(width.saturating_sub(name.width()))
+    )
+}
+
+/// Frozen while a check owns the keyboard. Discard on a width change.
+#[derive(Clone, Default)]
+pub(crate) struct Tree {
+    pub(super) width: usize,
+    rows: Vec<String>,
+    selected: usize,
+}
+
+impl Tree {
+    /// A check can have fewer rows than the dashboard, especially after resizing.
+    pub(super) fn visible(&self, page: usize) -> Vec<String> {
+        let start = (self.selected + 1).saturating_sub(page);
+        self.rows.iter().skip(start).take(page).cloned().collect()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     pub cursor: usize,
+    pub tree: Tree,
     pub expanded: BTreeSet<String>,
     pub notice: Option<Line>,
     filter: Option<String>,
@@ -113,11 +145,12 @@ struct Diagnostic {
     behind: usize,
     /// What needs attention in the row and in the rows it adds up.
     warnings: Vec<String>,
+    changes: Vec<Line>,
     advice: Option<(Action, String)>,
 }
 
 impl Diagnostic {
-    fn apply(rows: &mut [Self], update: Update, place: &str) {
+    fn apply(rows: &mut [Self], update: Update, place: &str, style: &Style) {
         let warning = update.attention.map(|reason| match place {
             "" => reason,
             _ => format!("{place} · {reason}"),
@@ -129,6 +162,11 @@ impl Diagnostic {
             row.ahead += update.ahead;
             row.behind += update.behind;
             row.warnings.extend(warning.clone());
+            if index != update.index && update.changed + update.ahead + update.behind > 0 {
+                let counts = count_line(update.changed, update.ahead, update.behind, style);
+                row.changes
+                    .push((Style::text, format!("{place} · {counts}")));
+            }
         }
         let row = &mut rows[update.index];
         row.lines = update.lines;
@@ -149,16 +187,18 @@ impl Diagnostic {
             ));
         }
         if badges.is_empty() && self.scanned {
-            badges.push((Style::ok, style.ok_icon().into()));
+            badges.push((Style::dim, style.ok_icon().into()));
         }
         badges
     }
 
     fn suggestion(&self, kind: Kind) -> Option<(Action, String)> {
-        if kind != Kind::Repository {
+        if kind == Kind::Workspace && !self.warnings.is_empty() {
+            Some((Action::Check, "review the affected repositories".into()))
+        } else if kind != Kind::Repository {
             self.advice.clone()
         } else if !self.warnings.is_empty() {
-            Some((Action::Check, "needs attention".into()))
+            Some((Action::Check, "verify this checkout before syncing".into()))
         } else {
             (self.behind > 0).then(|| {
                 (
@@ -250,8 +290,30 @@ fn legend(style: &Style) -> String {
     )
 }
 
+/// Use space and short rules to separate facts, decisions and run history.
+fn dashboard_rows(panes: &[Pane], width: usize, style: &Style) -> Vec<String> {
+    pane_rows_with(panes, width, style, |name| {
+        let room = width.saturating_sub(name.width());
+        if room < 4 {
+            return style.cyan(name);
+        }
+        format!(
+            "{} {}",
+            style.cyan(name),
+            style.horizontal_rule((room - 1).min(12))
+        )
+    })
+}
+
 /// The label keeps its place and the badges line up on the right edge.
-fn tree_row(label: &str, badges: &[Line], width: usize, focused: bool, style: &Style) -> String {
+fn tree_row(
+    label: &str,
+    badges: &[Line],
+    width: usize,
+    focused: bool,
+    kind: Kind,
+    style: &Style,
+) -> String {
     let marks = badges
         .iter()
         .map(|(_, text)| text.as_str())
@@ -278,7 +340,11 @@ fn tree_row(label: &str, badges: &[Line], width: usize, focused: bool, style: &S
     } else {
         style.text(&marks)
     };
-    format!("{}{gap}{marks}", style.text(&label))
+    let label = match kind {
+        Kind::Workspace | Kind::Local | Kind::Archive => style.bold(&label),
+        _ => style.text(&label),
+    };
+    format!("{label}{gap}{marks}")
 }
 
 pub(crate) fn select<'a, T>(
@@ -298,6 +364,7 @@ pub(crate) fn select<'a, T>(
     let mut quitting = false;
     let mut focus = Focus::List;
     let mut offset = 0usize;
+    let mut pending = None;
     let (action, index) = loop {
         let (height, width) = terminal.size();
         let columns = width.saturating_sub(1);
@@ -305,7 +372,7 @@ pub(crate) fn select<'a, T>(
             match scan.try_recv() {
                 Ok(update) => {
                     let index = update.index;
-                    Diagnostic::apply(&mut diagnostics, update, &items[index].place());
+                    Diagnostic::apply(&mut diagnostics, update, &items[index].place(), style);
                     let row = &mut items[index];
                     // What the archive says about a workspace comes before its programs.
                     let open = row.kind == Kind::Repository || row.suggestion.is_none();
@@ -321,12 +388,12 @@ pub(crate) fn select<'a, T>(
                 }
             }
         }
-        let widths = pane_widths(columns);
+        let widths = split_widths(columns);
         let split = widths.is_some();
         let right = widths.map_or(columns, |(_, right)| right);
         let left = widths.map_or(columns, |(left, _)| left);
         let query = state.filter.as_deref().unwrap_or("").to_lowercase();
-        let matches = items
+        let mut matches = items
             .iter()
             .enumerate()
             .filter(|(_, row)| {
@@ -338,6 +405,10 @@ pub(crate) fn select<'a, T>(
             })
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
+        // A search for "shared" must select Shared files before the broader scope.
+        if !query.is_empty() {
+            matches.sort_by_key(|&index| !items[index].label.to_lowercase().starts_with(&query));
+        }
         let count = matches.len();
         state.cursor = state.cursor.min(count.saturating_sub(1));
         let selected = matches
@@ -382,43 +453,50 @@ pub(crate) fn select<'a, T>(
             .max(1);
 
         let mut list: Vec<String> = Vec::new();
+        let mut selected_line = 0;
         {
             let filtering = state.filter.is_some();
-            let status = match &state.filter {
-                Some(filter) => Some(format!("/ {filter} · {count} matches")),
-                None if count > page => {
-                    let room = page.saturating_sub(1).max(1);
-                    let start = (state.cursor + 1).saturating_sub(room);
-                    Some(format!(
-                        "{}-{} of {count}",
-                        start + 1,
-                        (start + room).min(count)
-                    ))
+            let group = |position: usize| match items[matches[position]].kind {
+                Kind::Archive => "STORAGE",
+                Kind::Local | Kind::Shared => "THIS COMPUTER",
+                Kind::Workspace | Kind::Repository => "WORKSPACES",
+                Kind::Tool => "TOOLS",
+            };
+            let heading = |position: usize| {
+                !filtering && page >= 7 && (position == 0 || group(position) != group(position - 1))
+            };
+            let groups = (0..count).filter(|&position| heading(position)).count();
+            let spaced = count + groups * 2 <= page;
+            let scrolling = count + groups > page;
+            let status = page > 1 && (filtering || scrolling);
+            let room = page - usize::from(status);
+            // Section headings scroll with the list but never receive the cursor.
+            let mut start = 0;
+            let mut used = 0;
+            let cost = |position| 1 + usize::from(heading(position));
+            for position in 0..count.min(state.cursor + 1) {
+                used += cost(position);
+                while used > room {
+                    used -= cost(start);
+                    start += 1;
                 }
-                None => None,
-            };
-            if let Some(status) = &status
-                && page > 1
-            {
-                list.push(style.title(&fit(status, left)));
             }
-            let room = page - list.len();
-            let start = (state.cursor + 1).saturating_sub(room);
-            // Blank lines separate the archive, the tree and the tools when they fit.
-            let groups = |position: usize| {
-                let row = &items[matches[position]];
-                position > 0
-                    && ((row.kind == Kind::Tool && items[matches[position - 1]].kind != Kind::Tool)
-                        || row.kind == Kind::Local)
-            };
-            let spaced = !filtering
-                && count + (0..count).filter(|&position| groups(position)).count() <= room;
-            for (position, &index) in matches.iter().enumerate().skip(start).take(room) {
+            let mut end = start;
+            while end < count && list.len() + cost(end) <= room {
+                let position = end;
+                let index = matches[position];
+                end += 1;
                 let row = &items[index];
-                if spaced && groups(position) {
-                    list.push(String::new());
+                if heading(position) {
+                    if spaced && position > 0 {
+                        list.push(String::new());
+                    }
+                    list.push(section(group(position), left, style));
                 }
                 let active = position == state.cursor;
+                if active {
+                    selected_line = list.len() + usize::from(status);
+                }
                 let prefix = match &row.location {
                     Some((name, _)) if row.kind == Kind::Workspace => {
                         match (state.expanded.contains(name), style.ascii_icons()) {
@@ -439,19 +517,33 @@ pub(crate) fn select<'a, T>(
                         "  └ "
                     }
                     Some(_) => "  ├ ",
-                    // In line with the workspaces, without a branch to open.
-                    None if row.kind == Kind::Shared => "  ",
+                    None if row.kind == Kind::Shared && !style.ascii_icons() => "  └ ",
+                    None if row.kind == Kind::Shared => "  | ",
                     None => "",
                 };
                 let mut badges = row.badges.clone();
-                badges.extend(diagnostics[index].badges(row.kind, style));
+                let scan = diagnostics[index].badges(row.kind, style);
+                if badges.is_empty() || !scan.iter().any(|(_, mark)| mark == style.ok_icon()) {
+                    badges.extend(
+                        scan.into_iter()
+                            .filter(|(_, mark)| !row.badges.iter().any(|(_, old)| old == mark)),
+                    );
+                }
                 list.push(tree_row(
                     &format!("{prefix}{} {}", if active { ">" } else { " " }, row.label),
                     &badges,
                     left,
                     active && focus == Focus::List,
+                    row.kind,
                     style,
                 ));
+            }
+            if status {
+                let message = state.filter.as_ref().map_or_else(
+                    || format!("{}-{end} of {count}", start + 1),
+                    |filter| format!("/ {filter} · {count} matches"),
+                );
+                list.insert(0, style.title(&fit(&message, left)));
             }
             if count == 0 {
                 list.push(style.text(&fit("No matches", left)));
@@ -466,8 +558,28 @@ pub(crate) fn select<'a, T>(
             if row.in_header && header.tall(height, columns) {
                 panes.remove(0);
             }
-            if row.kind == Kind::Local {
-                panes.insert(1, attention(&diagnostics[index].warnings, scanned, style));
+            if row.kind == Kind::Local
+                || (matches!(row.kind, Kind::Workspace | Kind::Repository)
+                    && !diagnostics[index].warnings.is_empty())
+            {
+                let mut attention = attention(&diagnostics[index].warnings, scanned, style);
+                if !diagnostics[index].warnings.is_empty() {
+                    attention.lines.push((
+                        Style::command,
+                        "c  Check for causes and repair options".into(),
+                    ));
+                }
+                panes.insert(1, attention);
+            }
+            if !diagnostics[index].changes.is_empty() {
+                let before_history = panes.len().saturating_sub(1);
+                panes.insert(
+                    before_history,
+                    Pane {
+                        title: "Checkout changes".into(),
+                        lines: diagnostics[index].changes.clone(),
+                    },
+                );
             }
             let required = panes.len();
             panes.extend(row.optional.iter().cloned());
@@ -479,10 +591,10 @@ pub(crate) fn select<'a, T>(
                 }
                 title = Some(std::mem::take(&mut first.title));
             }
-            body = pane_rows(&panes, right, style);
+            body = dashboard_rows(&panes, right, style);
             while panes.len() > required && body.len() >= page {
                 panes.pop();
-                body = pane_rows(&panes, right, style);
+                body = dashboard_rows(&panes, right, style);
             }
         }
         let areas = Areas {
@@ -494,6 +606,14 @@ pub(crate) fn select<'a, T>(
             focus = Focus::List;
         }
         let detail = window(title, &body, &mut offset, page, right, focus, style);
+        state.tree = Tree {
+            width: columns,
+            rows: list.clone(),
+            selected: selected_line,
+        };
+        if let Some(command) = pending.take() {
+            break command;
+        }
         Body {
             list,
             detail,
@@ -518,7 +638,7 @@ pub(crate) fn select<'a, T>(
             "Enter Open · / Find · ? Help · Esc Quit · : All commands".into()
         } else {
             format!(
-                "↑↓ Move · {} · Esc Quit · : All commands · ←→ Tree · / Find · f Refresh · r Rescan · ? Help · n New workspace",
+                "↑↓ Move · {} · Esc Quit · : All commands · / Find · ←→ Tree · ? Help",
                 areas.hint(focus)
             )
         };
@@ -566,6 +686,19 @@ pub(crate) fn select<'a, T>(
             )?;
             if let Some(chosen) = chosen {
                 let (_, action, index) = commands[chosen];
+                if matches!(action, Action::Check | Action::Sync)
+                    && matches.get(state.cursor) != Some(&index)
+                {
+                    // The palette can target another row. Capture that row for the inline check.
+                    state.filter = None;
+                    state.cursor = items[..index]
+                        .iter()
+                        .filter(|row| state.visible(row))
+                        .count();
+                    focus = Focus::List;
+                    pending = Some((action, index));
+                    continue;
+                }
                 break (action, index);
             }
             previous.clear();
@@ -713,6 +846,20 @@ pub(crate) fn count_line(changed: usize, ahead: usize, behind: usize, style: &St
 mod tests {
     use super::*;
 
+    #[test]
+    fn shorter_check_panels_keep_the_selected_row_in_view() {
+        let tree = Tree {
+            width: 110,
+            rows: ["WORKSPACES", "demo", "alpha", "> beta", "TOOLS"]
+                .map(String::from)
+                .into(),
+            selected: 3,
+        };
+        assert_eq!(tree.visible(2), ["alpha", "> beta"]);
+        assert_eq!(tree.visible(8), tree.rows);
+        assert!(tree.visible(0).is_empty());
+    }
+
     fn row(kind: Kind, label: &str, actions: Vec<Button<Action>>) -> Row<()> {
         Row {
             label: label.into(),
@@ -827,8 +974,8 @@ mod tests {
             attention: Some("not the expected checkout".into()),
             advice: None,
         };
-        Diagnostic::apply(&mut diagnostics, update(1, vec![0]), "demo/alpha");
-        Diagnostic::apply(&mut diagnostics, update(0, Vec::new()), "");
+        Diagnostic::apply(&mut diagnostics, update(1, vec![0]), "demo/alpha", &style);
+        Diagnostic::apply(&mut diagnostics, update(0, Vec::new()), "", &style);
         assert_eq!(
             diagnostics[0].warnings,
             [

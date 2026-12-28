@@ -37,17 +37,23 @@ impl Session<'_> {
             let inspect = |detail: &dyn Fn(&str)| {
                 crate::workstation::inspect(archive, config, profile, mode, interactive, detail)
             };
-            if interactive {
-                // A question needs the line that the animation would use.
+            let activity = crate::activity::Activity::new(config, style, quiet);
+            if interactive && !args.brief {
                 inspect(&|_| {})?
+            } else if args.brief && (interactive && !args.dry() || !activity.enabled()) {
+                // A live region would erase questions about conflicts or plugin installs.
+                let label = if args.dry() {
+                    "Checking shared files"
+                } else {
+                    "Applying shared files"
+                };
+                stages(&style.cyan(label), inspect)?
             } else {
                 let scan = view
                     .browser
                     .as_ref()
                     .map(crate::picker::ScanBrowser::progress);
-                crate::activity::Activity::new(config, style, quiet)
-                    .with_scan(scan)
-                    .during("Shared files", inspect)?
+                activity.with_scan(scan).during("Shared files", inspect)?
             }
         };
         if !cancel.stopped() && project_destinations::agent(&profile.agents, "claude") {
@@ -82,4 +88,41 @@ impl Session<'_> {
         run.shared = crate::report::results(std::slice::from_ref(&audit), style);
         Ok(audit)
     }
+}
+
+/// Show slow steps even when a subprocess sends no progress of its own.
+fn stages<T>(label: &str, inspect: impl FnOnce(&dyn Fn(&str)) -> T) -> T {
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    println!("\n {label}");
+    std::thread::scope(|scope| {
+        let (send, receive) = mpsc::channel::<String>();
+        scope.spawn(move || {
+            let mut phase = String::new();
+            let mut start = Instant::now();
+            loop {
+                match receive.recv_timeout(Duration::from_secs(5)) {
+                    Ok(next) => {
+                        phase = next;
+                        start = Instant::now();
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        crate::terminal_prompt::when_idle(|| {
+                            println!(
+                                "     Still working · {phase} · {}s",
+                                start.elapsed().as_secs()
+                            )
+                        });
+                    }
+                }
+            }
+        });
+        inspect(&move |phase| {
+            println!("   {phase}");
+            let _ = send.send(phase.to_owned());
+        })
+    })
 }

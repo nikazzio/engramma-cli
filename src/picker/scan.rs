@@ -130,6 +130,7 @@ pub(crate) fn phase(text: impl Into<String>) {
 }
 
 pub(crate) struct ScanBrowser {
+    tree: Option<super::board::Tree>,
     worker: Option<(mpsc::Sender<()>, JoinHandle<()>)>,
     progress: ScanProgress,
     terminal: Terminal,
@@ -142,9 +143,20 @@ impl ScanBrowser {
         style: &Style,
         animate: bool,
     ) -> Result<Self> {
+        Self::with_tree(title, scope, style, animate, None)
+    }
+
+    pub(crate) fn with_tree(
+        title: &'static str,
+        scope: String,
+        style: &Style,
+        animate: bool,
+        tree: Option<super::board::Tree>,
+    ) -> Result<Self> {
         let terminal = Terminal::open(false)?;
         let mut file = terminal.file.try_clone()?;
-        let header = Header::new(title, &scope, "Scanning");
+        let mut header = Header::new(title, &scope, "Scanning");
+        header.tree = tree.clone();
         let progress = ScanProgress::default();
         progress.phase("Preparing".into());
         ACTIVE.set(Some(progress.clone()));
@@ -171,6 +183,7 @@ impl ScanBrowser {
                 }
             })?;
         Ok(Self {
+            tree,
             worker: Some((stop, worker)),
             progress,
             terminal,
@@ -197,7 +210,13 @@ impl ScanBrowser {
     ) -> Result<Option<A>> {
         self.finish_scan();
         self.terminal.enable_raw_input()?;
-        match super::findings::show(&mut self.terminal, report, cursor, style) {
+        match super::findings::show(
+            &mut self.terminal,
+            report,
+            cursor,
+            style,
+            self.tree.as_ref(),
+        ) {
             Err(error) if error.code == 130 => Ok(None),
             result => result,
         }
@@ -233,7 +252,21 @@ fn scan_rows(
         '·'
     };
     let room = height.saturating_sub(rows.len() + 1);
-    rows.extend(scan.rows(room, columns, marker, style));
+    if let Some(tree) = header.tree.as_ref().filter(|tree| tree.width == columns)
+        && let Some(split) = super::board::split_widths(columns)
+    {
+        super::frame::Body {
+            list: tree.visible(room),
+            detail: scan.rows(room, split.1, marker, style),
+            split: Some(split),
+            focus: super::frame::Focus::Detail,
+            page: room,
+            style,
+        }
+        .render(&mut rows);
+    } else {
+        rows.extend(scan.rows(room, columns, marker, style));
+    }
     rows.resize(height, String::new());
     rows[height - 1] = style.dim(&fit("Ctrl+C cancel", columns));
     rows

@@ -62,6 +62,7 @@ fn summary_rows(
 }
 
 pub(super) struct Header {
+    pub(super) tree: Option<super::board::Tree>,
     target: Option<(String, Option<String>)>,
     pub(super) title: String,
     scope: String,
@@ -76,6 +77,7 @@ impl Header {
 
     pub fn new(title: &str, scope: &str, overview: &str) -> Self {
         let mut header = Self {
+            tree: None,
             target: None,
             title: title.into(),
             scope: scope.into(),
@@ -301,13 +303,22 @@ pub(crate) struct Pane {
 }
 
 pub(super) fn pane_rows(panes: &[Pane], width: usize, style: &Style) -> Vec<String> {
+    pane_rows_with(panes, width, style, |name| style.title(name))
+}
+
+pub(super) fn pane_rows_with(
+    panes: &[Pane],
+    width: usize,
+    style: &Style,
+    heading: impl Fn(&str) -> String,
+) -> Vec<String> {
     let mut rows = Vec::new();
     for pane in panes {
         if !rows.is_empty() {
             rows.push(String::new());
         }
         if !pane.title.is_empty() {
-            rows.push(style.title(&fit(&pane.title, width)));
+            rows.push(heading(&fit(&pane.title, width)));
         }
         for (tone, text) in &pane.lines {
             if text.is_empty() {

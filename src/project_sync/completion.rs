@@ -14,7 +14,7 @@ use crate::{
     memory_report::MemoryReport,
     picker::ScanBrowser,
     style::Style,
-    workspace_checks::{Audit, AuditScope},
+    workspace_checks::{Audit, AuditScope, Status},
 };
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
@@ -258,6 +258,11 @@ impl Completion<'_> {
         if !crate::terminal_prompt::read(&prompt).is_ok_and(|answer| answer == "d") {
             return Ok(());
         }
+        if args.only_shared && self.retry_stamp.is_none() {
+            let report = preview.report(&self.view.heading.scope, false, None, style);
+            Preview::print_details(&report, style, crate::report::width(config), true);
+            return Ok(());
+        }
         show_results(
             None,
             preview,
@@ -408,6 +413,53 @@ impl Completion<'_> {
         Ok(())
     }
 
+    fn terminal_outcome(&self, run: &SyncRun) -> Option<String> {
+        let args = self.session.args;
+        if args.phase == Phase::Plan && !self.failures && args.brief {
+            return Some("Awaiting confirmation".into());
+        }
+        if !args.only_shared || args.dry() || !args.brief {
+            return None;
+        }
+        let items = || self.summaries.iter().flat_map(|audit| &audit.items);
+        let changes = self
+            .summaries
+            .iter()
+            .filter(|audit| matches!(audit.scope, AuditScope::Computer | AuditScope::Programs))
+            .flat_map(|audit| &audit.items)
+            .filter(|item| item.status == Status::Done)
+            .count();
+        let mut outcome = if changes > 0 {
+            format!("Applied {}", crate::report::plural(changes, "change"))
+        } else if run.archive_updated || run.archive_committed || run.delivery.push_confirmed {
+            "Archive updated".into()
+        } else if self.failures
+            || items().any(|i| {
+                matches!(
+                    i.status,
+                    Status::Warning | Status::Local | Status::Planned | Status::Skipped
+                )
+            })
+        {
+            return None;
+        } else {
+            "Already up to date".into()
+        };
+        if self.failures {
+            let problems = items()
+                .filter(|item| item.status == Status::Problem)
+                .count()
+                .max(1);
+            outcome.push_str(&format!(
+                " · {} to solve",
+                crate::report::plural(problems, "problem")
+            ));
+        } else if items().any(|item| matches!(item.status, Status::Warning | Status::Local)) {
+            outcome.push_str(" · with warnings");
+        }
+        Some(outcome)
+    }
+
     fn summary(&self, log: &mut RunLog, memory: &mut MemoryReport, run: &SyncRun) {
         let Session {
             args,
@@ -445,7 +497,7 @@ impl Completion<'_> {
             );
         }
         std::mem::take(memory).finish(log);
-        crate::report::summary_outcome(
+        crate::report::display_outcome(
             &self.summaries,
             style,
             log,
@@ -454,6 +506,7 @@ impl Completion<'_> {
             Some(self.elapsed),
             verbose && !args.screen(),
             width,
+            self.terminal_outcome(run),
         );
     }
 }

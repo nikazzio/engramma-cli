@@ -44,14 +44,14 @@ pub(crate) fn open<A: Copy>(
     cursor: &mut usize,
     style: &Style,
 ) -> Result<Option<A>> {
-    show(&mut Terminal::open(true)?, report, cursor, style)
+    show(&mut Terminal::open(true)?, report, cursor, style, None)
 }
 
 /// Opens the topic of a screen above it, in the same terminal.
 pub(super) fn help(terminal: &mut Terminal, title: &str, style: &Style) -> Result<()> {
     if title != "Help" {
         let (report, mut cursor) = crate::help::topic_report(title, style);
-        show(terminal, &report, &mut cursor, style)?;
+        show(terminal, &report, &mut cursor, style, None)?;
     }
     Ok(())
 }
@@ -61,6 +61,7 @@ pub(super) fn show<A: Copy>(
     report: &Report<'_, A>,
     position: &mut usize,
     style: &Style,
+    tree: Option<&super::board::Tree>,
 ) -> Result<Option<A>> {
     let findings = &report.findings;
     let deciding = !report.decision.is_empty();
@@ -136,7 +137,12 @@ pub(super) fn show<A: Copy>(
         // Never accept a decision when its effects have no room on the screen.
         let enough = !deciding || (page >= 3 && columns >= 24);
 
-        let split = pane_widths(columns);
+        let inline = tree.filter(|tree| tree.width == columns && page >= 4 && columns >= 75);
+        let split = if inline.is_some() {
+            super::board::split_widths(columns)
+        } else {
+            pane_widths(columns)
+        };
         let left = split.map_or(columns, |(left, _)| left);
         let right = split.map_or(columns, |(_, right)| right);
         let mut list = Vec::new();
@@ -170,13 +176,38 @@ pub(super) fn show<A: Copy>(
             ));
         }
         let first = (line_of_cursor + 1).saturating_sub(page);
-        let list = list.into_iter().skip(first).take(page).collect();
+        let mut list = list.into_iter().skip(first).take(page).collect();
+
+        if let Some(tree) = inline {
+            list = tree.visible(page);
+        }
 
         // The first panel title stays visible while the text scrolls.
         let mut panes = selected.map_or_else(Vec::new, |finding| finding.panes.clone());
-        let title = panes
+        let mut title = panes
             .first_mut()
             .map(|pane| std::mem::take(&mut pane.title));
+        if inline.is_some() {
+            if let Some(finding) = selected {
+                let location = title.take().unwrap_or_default();
+                title = Some(format!("{}/{} · {location}", cursor + 1, matches.len()));
+                let mut heading = finding.group.clone();
+                if let Some(text) = &filter {
+                    heading = format!("/ {text} · {heading}");
+                }
+                if attention_only {
+                    heading.push_str(" · Attention only");
+                }
+                if let Some(first) = panes.first_mut() {
+                    first.title = heading;
+                }
+            } else {
+                title = Some(format!(
+                    "No matches · / {}",
+                    filter.as_deref().unwrap_or_default()
+                ));
+            }
+        }
         let mut body = pane_rows(&panes, right, style);
         if !choices.is_empty() {
             let mut rows = choices
@@ -255,8 +286,9 @@ pub(super) fn show<A: Copy>(
             } else {
                 ""
             };
+            let movement = if inline.is_some() { "Finding" } else { "Move" };
             format!(
-                "↑↓ Move{} · ← Back · / Find{attention}",
+                "↑↓ {movement}{} · ← Back · / Find{attention}",
                 match areas.hint(focus) {
                     "" => String::new(),
                     hint => format!(" · {hint}"),

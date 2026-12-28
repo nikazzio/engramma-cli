@@ -1,5 +1,102 @@
 # Roadmap
 
+## Release plan
+
+Engramma should help someone resume work on another computer. Within five seconds of opening the dashboard, they should be able to identify what needs attention, where it belongs and which action is safe. This is a usability target to test on sample data.
+
+| Milestone | Question it should answer | Completion test |
+|---|---|---|
+| [Beta.13](https://github.com/nikazzio/engramma-cli/milestone/1) | What am I acting on? | Select one repository, check it, review its files and repeat a sync safely. |
+| [Beta.14](https://github.com/nikazzio/engramma-cli/milestone/2) | Where do I need to act? | Find the affected repository from Overview, reopen the finding after restart and identify a slow step. |
+| [Beta.15](https://github.com/nikazzio/engramma-cli/milestone/3) | What will this fix change? | Preview one repair, cancel or apply it, then verify the result and recovery path. |
+| [Beta.16](https://github.com/nikazzio/engramma-cli/milestone/4) | What changed on my other computer? | Start a session and see the relevant changes once. |
+| [Beta.17](https://github.com/nikazzio/engramma-cli/milestone/5) | Which configuration travels with me? | Sync two computers with different local overrides and preserve both. |
+| 0.1.0 | Can I rely on this every day? | Pass package, recovery and daily-use checks across supported platforms. |
+
+### Rules for every beta
+
+- **One operation per action.** The app and CLI use the same Rust operation, scope, confirmation rules and outcome. Cover each action in `tests/parity.bats` and classify each command in `tests/commands.bats`. Keep plain, piped and versioned JSON output usable without a terminal.
+- **Repeat safely.** With identical inputs and unchanged remotes, a second successful sync, setup or repair must propose no further changes. Compare managed file contents, modification times, links, branches and commit IDs across CLI → app and app → CLI runs. Logs, fetched references and diagnostic timestamps can advance. Test retries separately from intentional repeated actions such as adding a note.
+- **Protect work.** Preview the exact target and effects. Cancel without changing managed data. Revalidate before writing, preserve originals on failure and stop for a new decision when versions diverge. A retry of a failed push sends the existing commit.
+- **Test the experience.** Use isolated homes, fictitious archives and local remotes. Exercise wide terminals, 80×24 and 55×12 without color. Check keyboard navigation, long names, filtering, cancellation and return to the same selection. Use the compiled executable for recordings.
+
+### Beta.13 — Make scope and progress clear
+
+[PR #99](https://github.com/nikazzio/engramma-cli/pull/99) implements the first pass on [#94](https://github.com/nikazzio/engramma-cli/issues/94). The checklist covers release acceptance, including work still outside that PR.
+
+- [ ] Separate archive, computer, workspaces and tools visually. Distinguish project code from private archive edits. Keep global counts in the header and show the selected target's pending paths, checkout state and own run history in the panel. Show unknown state explicitly.
+- [ ] Keep the tree visible during checks when space permits. Retain the finding, its owner, impact and next step when returning to the row in the same session. For an unindexed Claude memory, name the note, the index path and an example link.
+- [ ] Scope archive review to the selection, including an explicit empty state. Require a wider review if a workspace commit would include hidden files. Explain when sending or receiving affects the whole archive.
+- [ ] In `eng sync shared`, name small changes in the plan and result, show the active phase and elapsed time during slow work, and give answers a separate line. Distinguish a plan awaiting approval, an unchanged run, an applied change and a partial failure. Lead details with changes and unresolved work.
+- [ ] Show release lookup, download, verification, unpacking and installation in both update interfaces. Name the failing step and keep static progress readable in a pipe or with `--plain`. [#98](https://github.com/nikazzio/engramma-cli/issues/98)
+- [ ] Rehearse a workspace with two repositories, an unrelated archive edit and a slow plugin. Verify that a clean sibling stays clear, that backing out preserves the warning, and that repeating sync produces no managed changes. Review the terminal recordings before release.
+
+### Beta.14 — Find the next action from Overview
+
+Build on beta.13's scoped findings. Use the same evidence for Overview, the selected row and the CLI so that counts and suggested actions agree.
+
+- [ ] Open **Overview** outside a registered checkout. Keep direct entry on the current repository inside a checkout. Render local data immediately and scan in the background. Opening, filtering and navigating must never fetch, write managed files or approve an action.
+- [ ] Group actionable items by what they require. Show blocked work and decisions first, then available updates and unsaved context. Each row names its owner, cause, impact, age and next action. Count a finding once even when it appears at several levels.
+- [ ] Jump from a finding to its repository, scoped sync preview, archive diff or existing repair. Return to the same filter, selection and scroll position. Keep machine-wide actions explicitly labelled and separate from row actions.
+- [ ] Retain the latest findings locally across restarts, keyed by archive, workstation, target and check type. Store only the metadata needed to reconstruct a safe summary. Exclude note contents, credentials and private command output. Define retention and clear obsolete entries when a target disappears.
+- [ ] Distinguish local observations, last successful remote comparison, stale results and failed checks. A successful recheck clears resolved findings only for the scope it covered. A failed fetch leaves the last known state visible with its age. Recheck the affected scope after sync.
+- [ ] Measure startup, time to first useful result and sync phases for Git, filesystem work, agents, plugins and mise. Separate prompt wait time from execution. Expose timings on demand in both interfaces. Extend [the benchmark](scripts/benchmark.sh) from 2 and 20 repositories to a 50+ repository fixture. Record cold and warm runs before choosing performance budgets.
+- [ ] Test with 12 workspaces and 55 repositories. Ask a user to identify the blocked checkout and first safe action within five seconds. Restart offline, switch archives, fix one repository and confirm that unrelated findings survive. Inject a slow plugin and verify that the reported phase accounts for the wait.
+
+### Beta.15 — Preview repairs and recover from conflicts
+
+Start with native Claude memory. Offer a repair only when the target and proposed edit can be verified from current data.
+
+- [ ] Link one unlisted note from its repository's `MEMORY.md`. Show the exact patch and destination. Recognize existing references, preserve formatting and unrelated entries, and never delete a note as part of this repair.
+- [ ] Give each finding a preview, a manual alternative and a way to leave it unresolved. If a user dismisses a finding, keep that choice local, make it reversible and resurface it when the underlying evidence changes. Never hide a blocking conflict.
+- [ ] Extend existing conflict review with the affected paths or JSON keys, both versions, backup location and consequences of each choice. Keep the decision per file or key. Leave ambiguous cases for manual review.
+- [ ] Verify the reviewed inputs immediately before applying. Stop on concurrent edits, failed backups or changed destinations. After a successful repair, rerun the smallest relevant check and show what remains. Keep saving and sending separate from a local edit.
+- [ ] Exercise cancellation, interruption, a changed index, a missing note, a failed backup and a rejected push. Verify that a second repair adds no duplicate link, that unrelated keys survive and that the CLI and app produce the same result.
+
+### Beta.16 — Summarize changes at session start
+
+The session-start digest moves from beta.13. Optional session-end saves remain after 0.1.0. [#53](https://github.com/nikazzio/engramma-cli/issues/53)
+
+- [ ] Summarize changed instructions, notes, Claude memory and relevant shared files since the last successful comparison. Group by workspace and repository. Distinguish incoming changes from updates already applied.
+- [ ] Define the first-run baseline, output limit and how to inspect the full list. Respect `session_start` modes and memory preferences. Keep file contents and unrelated projects out of the digest.
+- [ ] Rehearse two computers. An unchanged session produces no repeated digest. An offline or interrupted run preserves the previous baseline so a later successful comparison still reports missed changes.
+
+### Beta.17 — Configure once, use everywhere
+
+The configuration work moves from beta.14 and uses the preview and recovery rules established in beta.15.
+
+- [ ] Declare MCP servers once for Claude Code, Codex and GitHub Copilot CLI. Preview changes per active agent, respect workstation filters and preserve hand-written entries and local secrets. [#51](https://github.com/nikazzio/engramma-cli/issues/51)
+- [ ] Record the origin, version and content hash of external skills. Report missing or modified skills in `eng check` and leave installation to the existing installers. [#55](https://github.com/nikazzio/engramma-cli/issues/55)
+- [ ] Review the remaining settings against demonstrated use cases. Document defaults, precedence, effective value and source for each addition. Test local overrides and removal of shared defaults. [#43](https://github.com/nikazzio/engramma-cli/issues/43)
+- [ ] Sync two isolated workstations with different agents and overrides. Confirm that a second sync makes no changes, a manually edited entry survives and a modified skill is reported before linking.
+
+### 0.1.0 — First stable release
+
+Freeze features after beta.17. Release when the following checks pass.
+
+- [ ] Resolve regressions from beta.13 through beta.17. Rehearse the full path from Overview to a confirmed repair, sync, restart and second sync.
+- [ ] Install, upgrade, recover and uninstall the published packages from scratch on each supported platform. Verify retained backups and archive separation. [#29](https://github.com/nikazzio/engramma-cli/issues/29)
+- [ ] Review the README, guides, command help and terminal recordings with a first-time user.
+- [ ] Run the release candidate on the maintainer's computers for several weeks without serious problems. Keep the remaining backlog below out of the stable release.
+
+## Later work
+
+1. **Save at the end of a session.** Verify timing and recovery before enabling optional session-end saves. [#53](https://github.com/nikazzio/engramma-cli/issues/53)
+2. **Encrypt selected archive files.** Define key management and the behavior of diff and search. Integrate `age` with check, sync and save, and verify that missing keys preserve originals and prevent plaintext commits. [#56](https://github.com/nikazzio/engramma-cli/issues/56)
+3. **Extend agents and platforms.** Verify the build, installer and system commands on macOS. Verify native instruction and skill loading before adding the OpenCode and Gemini CLI adapters. [#59](https://github.com/nikazzio/engramma-cli/issues/59)
+4. **Workspace index and relationships.** Add a short index of the workspaces, declared relationships and a command that shows one workspace if agents with the search rule still miss context that the archive has. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
+5. **Animated mascot.** Add the companion and the scan transition to the context panel. [#76](https://github.com/nikazzio/engramma-cli/issues/76)
+
+## Terminal experience
+
+The command menu, interactive reports, scope selection and log history shipped in beta.8 via [#78](https://github.com/nikazzio/engramma-cli/issues/78). The settings editor [#75](https://github.com/nikazzio/engramma-cli/issues/75) uses the same navigation. The mascot and scan transition are tracked in [#76](https://github.com/nikazzio/engramma-cli/issues/76).
+
+## Future exploration
+
+- **More agent memory.** Study Codex memory formats and Copilot account selection and recovery after a partial push.
+- **Layered archives.** A team archive for shared rules and skills, with a personal archive on top.
+- **Sync operations.** Explore updating the Git checkout on its own when local archive notes are still under review.
+
 ## In use
 
 | Capability | Automated coverage |
@@ -38,7 +135,7 @@
 - [PR #70](https://github.com/nikazzio/engramma-cli/pull/70) builds static Linux packages for x86-64 and ARM64. [The Bash snapshot](https://github.com/nikazzio/engramma-cli/tree/archive/bash-beta6) preserves the previous implementation.
 - [Release acceptance](https://github.com/nikazzio/engramma-cli/issues/29) covers published packages and workstation rollout. An isolated Linux x86-64 installation passed the [beta.7](https://github.com/nikazzio/engramma-cli/releases/tag/v0.1.0-beta.7) to [beta.8](https://github.com/nikazzio/engramma-cli/releases/tag/v0.1.0-beta.8) upgrade, manual recovery from the retained backup and a second upgrade.
 
-## Release plan
+## Delivered through beta.12
 
 ### Beta.9 — Reliability and compatibility
 
@@ -104,41 +201,3 @@ Beta.11, in [#89](https://github.com/nikazzio/engramma-cli/pull/89), [#90](https
 - [x] Tell every active agent where the archive is on this computer and to search it before asking about an unknown project. Write the rule in the personal instructions of each agent. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
 - [x] Report in `eng check` the memories that their `MEMORY.md` does not list. [#54](https://github.com/nikazzio/engramma-cli/issues/54)
 - [x] Add a skill to the agent plugin that reviews the memories of one workspace on request, reports duplicates, contradictions and outdated entries with their files, and proposes corrections for the user to approve. [#54](https://github.com/nikazzio/engramma-cli/issues/54)
-
-### Beta.13 — Know where you are and what changed
-
-- [ ] Make the path, the workspace, the repository, the problems and the navigation clearer in the terminal app, starting from concrete cases met in daily use. Review confirmation, cancellation, filters and retry at standard width and at 55×12 without color. [#94](https://github.com/nikazzio/engramma-cli/issues/94)
-- [ ] Tell the agent at the start of a session which notes, instructions and memories changed, besides the number of commits. [#53](https://github.com/nikazzio/engramma-cli/issues/53)
-
-### Beta.14 — Configure once, use everywhere
-
-- [ ] Declare MCP servers once in the archive and apply them to every active agent, preserving workstation choices and entries written by hand. [#51](https://github.com/nikazzio/engramma-cli/issues/51)
-- [ ] Record origin, version and content hash of external skills, and report differences in `eng check`. Installation stays with the existing installers. [#55](https://github.com/nikazzio/engramma-cli/issues/55)
-- [ ] Choose which of the remaining settings are needed, and add those. [#43](https://github.com/nikazzio/engramma-cli/issues/43)
-
-### 0.1.0 — First stable release
-
-This release adds no features.
-
-- [ ] Fix the defects found while using beta.13 and beta.14.
-- [ ] Install, update and uninstall the published packages from scratch on each supported platform.
-- [ ] Review the README and the guides with the eyes of a new user.
-- [ ] Use the release candidate on the maintainer's computers for a few weeks without serious problems.
-
-## Later work
-
-1. **Save at the end of a session.** Verify timing and recovery before enabling optional session-end saves. [#53](https://github.com/nikazzio/engramma-cli/issues/53)
-2. **Encrypt selected archive files.** Define key management and the behavior of diff and search. Integrate `age` with check, sync and save, and verify that missing keys preserve originals and prevent plaintext commits. [#56](https://github.com/nikazzio/engramma-cli/issues/56)
-3. **Extend agents and platforms.** Verify the build, installer and system commands on macOS. Verify native instruction and skill loading before adding the OpenCode and Gemini CLI adapters. [#59](https://github.com/nikazzio/engramma-cli/issues/59)
-4. **Workspace index and relationships.** Add a short index of the workspaces, declared relationships and a command that shows one workspace if agents with the search rule still miss context that the archive has. [#39](https://github.com/nikazzio/engramma-cli/issues/39)
-5. **Animated mascot.** Add the companion and the scan transition to the context panel. [#76](https://github.com/nikazzio/engramma-cli/issues/76)
-
-## Terminal experience
-
-The command menu, interactive reports, scope selection and log history shipped in beta.8 via [#78](https://github.com/nikazzio/engramma-cli/issues/78). The settings editor [#75](https://github.com/nikazzio/engramma-cli/issues/75) uses the same navigation. The mascot and scan transition are tracked in [#76](https://github.com/nikazzio/engramma-cli/issues/76).
-
-## Future exploration
-
-- **More agent memory.** Study Codex memory formats and Copilot account selection and recovery after a partial push.
-- **Layered archives.** A team archive for shared rules and skills, with a personal archive on top.
-- **Sync operations.** Explore updating the Git checkout on its own when local archive notes are still under review.

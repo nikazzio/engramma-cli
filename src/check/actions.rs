@@ -10,7 +10,7 @@ pub(crate) enum CheckAction {
         repo: Option<String>,
     },
     /// Archive area to open, empty for all of them.
-    Review(String),
+    Review(String, Option<String>),
     Retry(crate::log::RecordedRetry),
     /// Workspace and repository whose address does not match the archive.
     Repair(String, String),
@@ -139,7 +139,11 @@ impl<'a> CheckCommands<'a> {
         }
         if archive {
             let area = item.owner.clone().unwrap_or_default();
-            buttons.push(self.button("a", "Review archive".into(), CheckAction::Review(area)));
+            buttons.push(self.button(
+                "a",
+                "Review archive".into(),
+                CheckAction::Review(area, self.repo.map(str::to_owned)),
+            ));
             buttons.extend(copy_last);
             if let Some(first) = buttons.first_mut()
                 && first.reason.is_none()

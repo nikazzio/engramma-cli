@@ -630,6 +630,15 @@ impl Preview {
         let report = self.steps(scope, target, style);
         println!("\n {}", style.title("Sync plan"));
         println!(" {}", (report.summary.0)(style, &report.summary.1));
+        Self::print_details(&report, style, width, self.verbose);
+    }
+
+    pub(super) fn print_details<A>(
+        report: &Report<'_, A>,
+        style: &Style,
+        width: usize,
+        verbose: bool,
+    ) {
         let mut group = "";
         // The full text has every step: it does not need the short one.
         for finding in &report.findings[1..] {
@@ -639,14 +648,14 @@ impl Preview {
             }
             let (tone, mark) = &finding.mark;
             println!("   {} {}", tone(style, mark), style.text(&finding.label));
-            if !finding.attention && !self.verbose {
+            if !finding.attention && !verbose {
                 continue;
             }
             for (tone, text) in finding.panes.iter().flat_map(|pane| &pane.lines) {
                 let known = text.is_empty()
                     || HEADINGS.contains(&text.as_str())
                     || finding.label.ends_with(text.as_str())
-                    || (text.starts_with(PATH) && !self.verbose);
+                    || (text.starts_with(PATH) && !verbose);
                 if !known {
                     for line in crate::report::wrap_words(text, width.saturating_sub(7)) {
                         println!("       {}", tone(style, &line));

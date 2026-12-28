@@ -515,6 +515,7 @@ fn print_differences(dir: &Path, area: &str, agents: &AgentProfile, style: &Styl
 
 #[derive(Clone, Copy)]
 enum Action {
+    WholeArchive,
     SaveAndSend,
     Save,
     /// Every part of the archive, each in its own commit.
@@ -579,6 +580,7 @@ pub(crate) fn app(
     style: &Style,
 ) -> Result<()> {
     let _scope = crate::picker::scope("Archive", None, None);
+    let mut focus = focus.filter(|(name, _)| !name.is_empty());
     let mut cursor = None;
     let mut notice = None;
     let mut last: Option<(Line, String)> = None;
@@ -593,30 +595,57 @@ pub(crate) fn app(
             .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
         let overview = Overview::load(archive, profile.agents.claude_memory)?;
         let (items, entries) = screen::rows(&overview, last.as_ref(), style);
-        let mut position = cursor.take().unwrap_or_else(|| {
-            focus
-                .and_then(|(workspace, repo)| {
-                    let matches = |entry: &Entry| match repo {
-                        Some(repo) => archive_overview::in_repo(&entry.path, workspace, repo),
-                        None => archive_overview::area(&entry.path) == workspace,
-                    };
-                    entries.iter().position(matches)
-                })
-                .unwrap_or_default()
+        let matches = |path: &str| match focus {
+            Some((workspace, Some(repo))) => archive_overview::in_repo(path, workspace, repo),
+            Some((workspace, None)) => archive_overview::area(path) == workspace,
+            None => true,
+        };
+        let (items, entries): (Vec<_>, Vec<_>) = items
+            .into_iter()
+            .zip(entries)
+            .filter(|(_, entry)| matches!(entry.side, Side::Log) || matches(&entry.path))
+            .unzip();
+        let mut position = cursor.take().unwrap_or_default();
+        let title = match focus {
+            Some((workspace, Some(repo))) => format!("Archive · {workspace}/{repo}"),
+            Some((workspace, None)) => format!("Archive · {workspace}"),
+            None => "Archive".into(),
+        };
+        // A save commits an entire area. Never offer it over a partial review.
+        let partial = focus.is_some_and(|(workspace, _)| {
+            overview
+                .area_files(workspace)
+                .iter()
+                .any(|file| !matches(&file.path))
         });
-
         let branch_snapshot = archive_changes(archive, "shared", &profile.agents)?;
         let host = overview.host();
         let buttons = |index: usize| {
             let entry = entries.get(index);
             let can_save = entry.is_some_and(|entry| snapshots.contains_key(entry.area.as_str()));
-            screen::buttons(
+            let mut buttons = screen::buttons(
                 &overview,
                 entry,
-                can_save,
-                snapshots.len() > 1 && overview.savable().count() == snapshots.len(),
+                can_save && !partial,
+                focus.is_none()
+                    && snapshots.len() > 1
+                    && overview.savable().count() == snapshots.len(),
                 branch_snapshot.push_stamp.is_some(),
-            )
+            );
+            if focus.is_some() {
+                buttons.retain(|button| {
+                    matches!(
+                        button.action,
+                        Action::Save | Action::SaveAndSend | Action::Refresh
+                    )
+                });
+                buttons.push(crate::picker::Button::new(
+                    "a",
+                    "Whole archive",
+                    Action::WholeArchive,
+                ));
+            }
+            buttons
         };
         let load = |index: usize| match entries[index].side {
             Side::Steps => alignment_steps(archive, &overview),
@@ -628,9 +657,19 @@ pub(crate) fn app(
             _ => difference(archive, &entries[index]),
         };
         let view = Review {
-            title: "Archive",
-            hint: "Compare the files, then choose what to save, send or receive.",
-            empty: "Everything is saved and sent",
+            title: &title,
+            hint: if partial {
+                "Saving includes other workspace files. Press a to review the whole archive."
+            } else if focus.is_some() {
+                "Selected files only · a Whole archive · Sending pushes all saved commits."
+            } else {
+                "Compare the files, then choose what to save, send or receive."
+            },
+            empty: if focus.is_some() {
+                "No changes for this selection"
+            } else {
+                "Everything is saved and sent"
+            },
             sides: ("Before", "Now"),
             flow: &|columns| overview.flow(columns, style),
             items: &items,
@@ -643,6 +682,11 @@ pub(crate) fn app(
         };
         cursor = Some(position);
         let outcome = match action {
+            Action::WholeArchive => {
+                focus = None;
+                cursor = None;
+                continue;
+            }
             Action::Refresh => {
                 notice = Some(crate::receive::app(archive, config, host, true, style)?);
                 continue;

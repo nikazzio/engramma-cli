@@ -1,6 +1,6 @@
 # Terminal app
 
-Run `eng app` in an interactive terminal. The dashboard lists the archive, your workspaces and their repositories. Opening it reads local data only. `eng app sync` and `eng app check` open the same tree.
+Run `eng app` in an interactive terminal. The dashboard groups the archive, computer-wide commands, workspaces and tools. Section headings appear when there is room. Opening it reads local data only. `eng app sync` and `eng app check` open the same tree.
 
 Inside a registered checkout, the app opens with that repository selected. Engramma checks the checkout location and its origin. Ambiguous or unrelated checkouts start on the archive. Explicit sections such as `eng app log` open directly.
 
@@ -26,7 +26,7 @@ Every screen has the same parts: a list on the left, its details on the right an
 | `!` | In a report, show only what needs attention |
 | `?` | Help |
 
-Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **Everything on this computer** covers the shared files and every workspace present, for both check and sync. **Shared files**, the row below it, covers only what every computer uses: rules, agent settings, skills and programs.
+Commands with shortcuts show the key beside the label. The line under the bar names the suggested next step and its reason. Select a workspace to target all its repositories. **All workspaces + shared** covers the shared files and every workspace present, for both check and sync. **Shared files**, the row below it, covers only what every computer uses: rules, agent settings, skills and programs.
 
 Press `:` on the dashboard to list every command of the selected row and of the whole app, such as **Sync studio/catalog-api**, **Settings** or **Help**. Type to filter and press Enter to run one. It does the same as its button or shortcut, with the same confirmations. Esc clears the filter, then goes back to the same row. While you type in the filter of the tree, `:` is text.
 
@@ -40,7 +40,7 @@ The app and the CLI run the same operations on the same files.
 | Sync, before you apply | `eng sync <ws> [--repo <repo>] --dry-run` |
 | Apply sync | `eng sync <ws> [--repo <repo>]`, then `y`, or `--yes` |
 | Use registered address | `eng repair <ws> <repo>` |
-| Sync, on Everything on this computer | `eng sync` |
+| Sync, on All workspaces + shared | `eng sync` |
 | Sync, on Shared files | `eng sync shared` |
 | Choose version | `eng conflicts <ws>` or `eng conflicts shared` |
 | Archive differences | `eng diff <ws> --patch` |
@@ -74,13 +74,13 @@ In a window with at least 24 rows and 76 columns, the header of every screen sho
 
 At 76 columns or wider, the details show the facts for the selected row: checkout changes, archive files to save, programs to install, and the latest recorded check and sync. Repository counts use local Git references. ASCII icons are available in Settings.
 
-Select **Everything on this computer** for the sum:
+Select **All workspaces + shared** for the sum:
 
 - **Needs attention** names each place with a problem and its reason, such as a checkout that points to another address or programs to install. It comes from the local scan and shows its age. Press `r` to scan again.
 - **Last runs** shows the outcome and the age of the latest check and sync. When a run did not cover everything, its target follows.
 - **Run history** counts how many recorded runs ended well, without warnings, failures or something left to solve. Previews stay out. It appears when the window has room for it.
 
-A workspace, a repository and **Shared files** show their own last check and sync. A run that is no longer recorded, or never was, reads `not in the run history`. The `logs_keep` setting decides how many runs stay.
+A workspace, a repository and **Shared files** show the last check and sync run specifically for that selection. For example, a check of all of `studio` can report five problems without assigning those five to each repository. The workspace and computer panels name the affected checkouts and show their local changes and pending commits. If neither operation has a recorded run for the selection, the panel says so. The `logs_keep` setting decides how many runs stay.
 
 ## Save, send and sync
 
@@ -114,7 +114,7 @@ From a source checkout, run `make app`. It builds the current code and opens the
 
 ## Add workspaces and repositories
 
-Press `n`, or choose **New workspace** on **Everything on this computer**. Enter the name, then the directory of the code relative to the workspaces root. The directory is optional: the screen shows the one that Enter keeps. When a name is invalid or already in use, the screen gives the reason and you can correct it there.
+Press `n`, or choose **New workspace** on **All workspaces + shared**. Enter the name, then the directory of the code relative to the workspaces root. The directory is optional: the screen shows the one that Enter keeps. When a name is invalid or already in use, the screen gives the reason and you can correct it there.
 
 Select a workspace and press `+`. Enter the Git address, then the main branch. The branch is optional: without it, sync uses `develop` if it exists, otherwise `main`.
 
@@ -128,7 +128,11 @@ After an update, read the release notes and close the app from the same screen. 
 
 ## Review the archive
 
-Press `a`. The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared files. The details show the previous text beside the current one. Narrow panels use one column.
+Press `a` on a repository, workspace or **Shared files** to see changes for that selection. An empty list means that the selection has no changes. The top banner always counts the entire archive.
+
+Choose **Whole archive** with `a` again, or start from **Archive**, to see every file and the commands to send or receive commits. Saving commits a whole workspace. If another file in the workspace would be included, open **Whole archive** to review it before saving.
+
+The header compares this computer with the remote. The list groups the files to save, to send and to receive, including the shared files. The details show the previous text beside the current one. Narrow panels use one column.
 
 The buttons act on the area of the selected file, such as one workspace or the shared files:
 
@@ -177,7 +181,11 @@ The results start from the same totals, then list one row per repository and one
 
 ## Check and read past runs
 
-Select a workspace or repository and press `c`, or select **Shared files** for what every computer uses. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. The results are grouped by severity, and the last groups list what passed and the log.
+Select a workspace or repository and press `c`, or select **Shared files** for what every computer uses. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. In a wide terminal the tree stays on the left while progress and results appear on the right. Use Up and Down to move through findings, `/` to search and Tab to scroll long explanations. A narrow terminal uses the full screen for the report. The results are grouped by severity, and the last groups list what passed and the log.
+
+Press Left or Esc to return to the tree. **Last check · findings** keeps the explanations and next steps on the checked row during this app session. Workspace and computer checks also update findings on the repositories they inspect. Archive-wide findings such as pending pushes appear on the Archive row. A new check of a row replaces its previous findings. After closing the app, use **Logs** to find earlier runs.
+
+For example, if Claude Code might miss `deploy.md` in `studio/catalog-api`, open `workspaces/studio/memory/catalog-api/MEMORY.md` in the archive. Add `[Deployment notes](deploy.md)` if the note is still relevant, then press `c` again.
 
 Each finding explains the problem and how to solve it:
 

@@ -359,6 +359,29 @@ fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {
                 }
 }
 
+/// Keep each diagnostic with its owner and next step after leaving the report.
+pub(crate) fn check_lines(
+    audits: &[Audit],
+    style: &Style,
+    mut record: impl FnMut(&Audit, &Notice, &[crate::picker::Line]),
+) {
+    for (status, heading, tone) in DIAGNOSTICS {
+        for audit in audits {
+            for item in audit.items.iter().filter(|item| bucket(item) == status) {
+                let mut lines = Vec::new();
+                lines.push((tone, format!("{heading} · {}", notice_place(audit, item))));
+                lines.push((Style::text, style.message(&item.message)));
+                if let Some(step) = &item.suggestion {
+                    lines.push((Style::command as TextStyle, format!("  {step}")));
+                } else if let Some(step) = remedy(item, status).into_iter().next() {
+                    lines.push(step);
+                }
+                record(audit, item, &lines);
+            }
+        }
+    }
+}
+
 /// App report: one row per finding, with what the app can run and what is manual.
 pub(crate) fn check_findings(
     browser: ScanBrowser,
@@ -407,11 +430,7 @@ pub(crate) fn check_findings(
             // A missing checkout explains the findings that follow it.
             items.sort_by_key(|item| !absent(item));
             for item in items {
-                let place = match (&item.owner, &item.repo) {
-                    (Some(owner), _) => owner.clone(),
-                    (None, Some(repo)) => format!("{}/{repo}", audit.name),
-                    (None, None) => audit.name.clone(),
-                };
+                let place = notice_place(audit, item);
                 let message = style.message(&item.message);
                 let buttons = commands.buttons(audit, item, status);
                 let path = item.repo.as_ref().map_or_else(
@@ -442,7 +461,12 @@ pub(crate) fn check_findings(
                 }
                 if let Some(step) = &item.suggestion {
                     panes.push(Pane {
-                        title: "From the shell".into(),
+                        title: if item.runnable {
+                            "From the shell"
+                        } else {
+                            "Next step"
+                        }
+                        .into(),
                         lines: vec![(Style::command, step.clone())],
                     });
                 }
@@ -900,6 +924,23 @@ pub(crate) fn summary_outcome(
     verbose: bool,
     width: usize,
 ) {
+    display_outcome(
+        audits, style, log, dry, failed, elapsed, verbose, width, None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn display_outcome(
+    audits: &[Audit],
+    style: &Style,
+    log: &mut RunLog,
+    dry: bool,
+    failed: bool,
+    elapsed: Option<Duration>,
+    verbose: bool,
+    width: usize,
+    terminal_outcome: Option<String>,
+) {
     let problems = count(audits, Status::Problem);
     let (outcome, icon) = if failed {
         (
@@ -927,6 +968,8 @@ pub(crate) fn summary_outcome(
     if crate::picker::in_app() {
         return;
     }
+    // History reads the stable outcome above, independently of terminal wording.
+    let outcome = terminal_outcome.unwrap_or(outcome);
     if verbose {
         let prefix = if failed { "done: " } else { "" };
         let row = format!(" {prefix}{outcome}{elapsed}");

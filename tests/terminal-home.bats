@@ -13,7 +13,7 @@ teardown() {
 @test "eng app opens the dashboard and Escape restores the terminal" {
 	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"Everything on this computer"*"Shared files"*"demo"*"Not here"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
+	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All workspaces + shared"*"Shared files"*"demo"*"Not here"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
 	[[ "$output" != *"Inspect workspace status"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
@@ -241,7 +241,7 @@ teardown() {
 	'
 	[ "$status" -eq 0 ]
 	# The workspace panel appears on highlight, before expanding the branch.
-	[[ "$output" == *"Everything on this computer"*"2 of 2 repos cloned"*"[ Sync  s ]"* ]]
+	[[ "$output" == *"All workspaces + shared"*"2 of 2 repos cloned"*"[ Sync  s ]"* ]]
 	[[ "$output" == *"Dashboard › demo"*"develop · ● 1 local change"*"Notes · Memory"*">[ Sync  s ]"* ]]
 	[[ "$output" != *"local-file"* ]]
 }
@@ -536,7 +536,7 @@ scanned_app() {
 	' _ "$@"
 }
 
-@test "Everything on this computer sums what needs attention and the recorded runs" {
+@test "All workspaces + shared sums what needs attention and the recorded runs" {
 	"$SYNC" sync --yes demo >/dev/null
 	git -C "$WORKSPACE/alpha" remote set-url origin "$(remote_path beta)"
 	rm -rf "$XDG_STATE_HOME/engramma/logs"
@@ -560,13 +560,16 @@ scanned_app() {
 	[[ "$output" == *"checkouts and programs: nothing found"* ]]
 	[[ "$output" == *"Check    not in the run history"*"Sync     not in the run history"*"Run history"*"not in the run history"* ]]
 	[[ "$output" != *"ended well"* ]]
-	# A check of everything covers the shared files as a sync of everything does.
+	# A wider check cannot describe the shared files alone.
 	run "$SYNC" check --local
 	run_in_terminal 110 '/shared\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
-	[[ "$output" == *"> Shared files"*"Check    "*"just now"*"Sync     not in the run history"* ]]
+	[[ "$output" == *"> Shared files"*"No check or sync recorded for shared files."* ]]
+	run "$SYNC" check shared --local
+	run_in_terminal 110 '/shared\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
+	[[ "$output" == *"> Shared files"*"Check    "*"just now"* ]]
 }
 
-@test "Everything on this computer reports settings that are not valid and an unavailable archive" {
+@test "All workspaces + shared reports settings that are not valid and an unavailable archive" {
 	"$SYNC" sync --yes demo >/dev/null
 	mkdir -p "$XDG_CONFIG_HOME/engramma"
 	printf 'theme = "pink"\n' >"$XDG_CONFIG_HOME/engramma/config.toml"
@@ -583,7 +586,7 @@ scanned_app() {
 	[[ "$output" != *"nothing found"* ]]
 }
 
-@test "Everything on this computer reports an archive with new commits on both sides" {
+@test "All workspaces + shared reports an archive with new commits on both sides" {
 	git -C "$ENGRAMMA_DIR" init -q
 	git -C "$ENGRAMMA_DIR" add -A
 	git -C "$ENGRAMMA_DIR" commit -qm archive
@@ -674,4 +677,60 @@ scanned_app() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"scanned just now"*"▲ demo · "* ]]
 	[[ "$output" != *"Code     ▲"* && "$output" != *"nothing found"* ]]
+}
+
+@test "repository review never falls back to another repository's changes" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	echo "alpha only" >>"$NOTES/repo-notes/alpha.md"
+	run_in_terminal 120 '\033[B\033[B\033[B\033[C\033[B\033[Ba\033[D\033[D\033\033' 'stty rows 36; timeout 9 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Archive · demo/beta"*"No changes for this selection"*"Whole archive"* ]]
+	[[ "$output" != *"alpha only"* && "$output" != *"Save demo here only"* ]]
+}
+
+@test "dashboard keeps the check tree and remembers the memory warning for its repository" {
+	"$SYNC" sync --yes demo >/dev/null
+	echo "Example" >"$NOTES/memory/alpha/topic.md"
+	cd "$WORKSPACE/alpha"
+	run_in_terminal 160 'c\033[D\033[B\033[A\033[D\033\033' 'stty rows 48; timeout 10 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"THIS COMPUTER"*"WORKSPACES"*"TOOLS"* ]]
+	[[ "$output" == *"Check results"*"> alpha"*"↑↓ Finding"*"Last check · findings"*"demo/alpha"*"Claude Code may miss"*"[Topic](topic.md)"* ]]
+	[[ "${output##*> beta}" == *"Last check · findings"*"Claude Code may miss"*"> alpha"* ]]
+}
+
+@test "the command palette highlights the actual check target while the tree stays in view" {
+	run_in_terminal 126 ':check shared files\n\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Check results"*"Complete check · Shared files"*"> Shared files"*"↑↓ Finding"* ]]
+}
+
+@test "workspace checks attach memory findings to the owning repository only" {
+	"$SYNC" sync --yes demo >/dev/null
+	echo Example >"$NOTES/memory/alpha/topic.md"
+	run_in_terminal 150 '\033[B\033[B\033[Bc\033[D\033[C\033[B\033[B\033[A\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Check results"*"Dashboard › demo › beta"*"Dashboard › demo › alpha"* ]]
+	local beta="${output##*Dashboard › demo › beta}"
+	[[ "${beta%%Dashboard › demo › alpha*}" != *"Claude Code may miss"* ]]
+	local alpha="${beta#*Dashboard › demo › alpha}"
+	[[ "${alpha%%Dashboard › demo*}" == *"Last check · findings"*"Claude Code may miss"*"[Topic](topic.md)"* ]]
+}
+
+@test "an archive commit to send does not give a clean checkout a check badge" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" sync --yes demo >/dev/null
+	git -C "$ENGRAMMA_DIR" commit --allow-empty -qm unrelated
+	cd "$WORKSPACE/alpha"
+	run_in_terminal 150 'c\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Check results"*"1 commit to send"*"Quit Engramma?"* ]]
+	[[ "${output##*Check results}" != *"Last check · findings"*"Sync solves · archive"* ]]
 }

@@ -102,6 +102,8 @@ pub(super) fn bar<A>(
     }
     let mut row = String::new();
     let mut used = 0;
+    // Keep multi-key confirmations visually distinct from shortcut bars.
+    let shortcuts = style.uses_color() && buttons.iter().all(|button| button.key.width() == 1);
     for (index, button) in buttons.iter().enumerate() {
         let focused = focus == Focus::Actions(index);
         let key = if button.key.is_empty() {
@@ -110,11 +112,16 @@ pub(super) fn bar<A>(
             format!("  {}", button.key)
         };
         let room = columns.saturating_sub(key.width() + 6);
-        let text = format!(
-            "{}[ {}{key} ]",
-            if focused { ">" } else { " " },
-            fit(&button.label, room)
-        );
+        let name = fit(&button.label, room);
+        let text = if shortcuts {
+            format!(
+                "{} {}  {name}   ",
+                if focused { ">" } else { " " },
+                button.key
+            )
+        } else {
+            format!("{}[ {name}{key} ]", if focused { ">" } else { " " })
+        };
         if used > 0 && used + text.width() + 1 > columns {
             rows.push(std::mem::take(&mut row));
             used = 0;
@@ -126,6 +133,13 @@ pub(super) fn bar<A>(
         used += text.width();
         row.push_str(&if focused {
             style.focus(&text)
+        } else if shortcuts {
+            let name = if button.reason.is_some() {
+                style.ok(&name)
+            } else {
+                style.text(&name)
+            };
+            format!(" {} {name}   ", style.focus(&format!(" {} ", button.key)))
         } else if button.reason.is_some() {
             style.ok(&text)
         } else {

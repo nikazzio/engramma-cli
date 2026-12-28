@@ -182,9 +182,12 @@ Run `eng sync studio`. Engramma contacts the remotes and starts from the plan at
    ▲ skip       1 repo      studio/web
 
  Apply sync to studio?  [y] yes · [n] no · [d] details
+ > y
 ```
 
 Answer `y` to apply it, or `d` to open the details: the same screen as in the terminal app, where you can also apply the sync. When it ends, the results have the same form, and `d` opens their details. With `--yes` nothing waits for an answer at the end.
+
+For `eng sync shared`, the short plan and results list actions and problems first, then name up to four changes. `Awaiting confirmation` means you can still cancel. The result distinguishes applied changes, an unchanged computer and a partial failure such as a rejected push. Press `d` to print the full list in the shell. A failed push with a retry option opens the interactive report. During a slow step, watch the phase name and elapsed time. Type answers on the line beginning with `>` and press Enter.
 
 Add `-v`, or set `density = "detailed"`, for the complete text. `--plain`, `progress = "plain"`, a pipe and JSON always have it. It follows the order of execution: receive the archive, apply the shared files when they are part of the sync, update the code, save the archive, send it. The plan also lists what sync leaves alone and how to solve it. The plan names the files that arrive, and the workspaces of the archive left out because they are not on this computer. When both sides changed the same file, it says so and gives the Git command that aligns them: the sync then saves your version here and sends nothing. Without a remote, the archive stays on this computer.
 

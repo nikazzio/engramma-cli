@@ -31,6 +31,7 @@ struct Issue {
 pub(crate) struct Brief {
     rows: Vec<Row>,
     issues: Vec<Issue>,
+    shared_details: Vec<Line>,
     /// Something changes, changed or needs a look.
     pub(crate) notable: bool,
 }
@@ -71,6 +72,15 @@ impl Brief {
             if let Some(step) = &issue.step {
                 for line in crate::report::wrap_words(step, width.saturating_sub(4)) {
                     lines.push((Style::command, format!("  > {line}")));
+                }
+            }
+        }
+        // Long paths wrap. Show every action and problem before the files.
+        if !self.shared_details.is_empty() {
+            lines.push((Style::repo, "Shared file changes".into()));
+            for (tone, detail) in &self.shared_details {
+                for line in crate::report::wrap_words(detail, width.saturating_sub(2)) {
+                    lines.push((*tone, format!("  {line}")));
                 }
             }
         }
@@ -428,6 +438,17 @@ impl Preview {
                 names(&warned.iter().map(String::as_str).collect::<Vec<_>>()),
             );
         }
+        issues.extend(
+            self.shared
+                .iter()
+                .flatten()
+                .filter(|item| matches!(item.status, Status::Warning | Status::Local))
+                .map(|item| Issue {
+                    place: item.area.map_or("shared files", Area::label).into(),
+                    message: style.message(&item.message),
+                    step: item.suggestion.clone().or_else(|| item.by_hand.clone()),
+                }),
+        );
         let notable = notable_changes || !quiet_rows.is_empty();
         let same = repos(&|repo| matches!(repo.action, Action::RemoteCheck | Action::Unchanged));
         let mut rest = quiet_rows;
@@ -466,8 +487,30 @@ impl Preview {
             });
         }
         rows.extend(rest);
+        let mut shared_details = self
+            .shared
+            .iter()
+            .flatten()
+            .filter(|item| item.status == changed)
+            .take(4)
+            .map(|item| {
+                let message = style.message(&item.message);
+                let detail = match item.area {
+                    Some(area) => format!("{} · {message}", area.label()),
+                    None => message,
+                };
+                (Style::text as TextStyle, detail)
+            })
+            .collect::<Vec<_>>();
+        if shared > shared_details.len() {
+            shared_details.push((
+                Style::dim,
+                format!("+ {} more", shared - shared_details.len()),
+            ));
+        }
         Brief {
             rows,
+            shared_details,
             issues,
             notable,
         }
