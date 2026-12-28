@@ -16,15 +16,35 @@ use actions::{CheckAction, CheckTargets};
 use arguments::Arguments;
 use serde_json::json;
 
+struct Dashboard<'a> {
+    tree: &'a crate::picker::board::Tree,
+    findings: &'a mut Vec<crate::picker::Line>,
+    unattended: bool,
+}
+
 pub(crate) fn app_report(
     explicit: Option<&str>,
     words: &[&str],
+    tree: &crate::picker::board::Tree,
+    findings: &mut Vec<crate::picker::Line>,
     config: &Config,
     style: &Style,
 ) -> Result<()> {
     loop {
         // Finish the check (including its log and terminal guard) before starting sync.
-        match run_once(explicit, words, config, style, false, false, false) {
+        match run_once(
+            explicit,
+            words,
+            config,
+            style,
+            false,
+            false,
+            Some(Dashboard {
+                tree,
+                findings,
+                unattended: false,
+            }),
+        ) {
             Ok(Some((archive, action))) => match action {
                 CheckAction::Sync { names, repo } => crate::project_sync::app_preview(
                     &archive,
@@ -46,9 +66,12 @@ pub(crate) fn app_report(
                         crate::picker::plan::acknowledge("Repair origin", vec![line], style)?;
                     }
                 }
-                CheckAction::Review(workspace) => {
-                    crate::review::app(&archive, Some((&workspace, None)), config, style)?
-                }
+                CheckAction::Review(workspace, repo) => crate::review::app(
+                    &archive,
+                    Some((&workspace, repo.as_deref())),
+                    config,
+                    style,
+                )?,
                 CheckAction::Retry(run) => {
                     if !crate::log::confirm_retry(run.id(), style)? {
                         continue;
@@ -76,6 +99,8 @@ pub(crate) fn after_sync(
     explicit: Option<&str>,
     workspace: Option<&str>,
     repo: Option<&str>,
+    tree: &crate::picker::board::Tree,
+    findings: &mut Vec<crate::picker::Line>,
     config: &Config,
     style: &Style,
 ) -> Result<crate::picker::Line> {
@@ -85,7 +110,19 @@ pub(crate) fn after_sync(
     }
     // The sync has just contacted the remotes.
     words.extend(["--local", "--browse"]);
-    match run_once(explicit, &words, config, style, false, false, true) {
+    match run_once(
+        explicit,
+        &words,
+        config,
+        style,
+        false,
+        false,
+        Some(Dashboard {
+            tree,
+            findings,
+            unattended: true,
+        }),
+    ) {
         Err(error) if error.code != 1 || !error.message.is_empty() => Err(error),
         _ => Ok(crate::log::LastRuns::read().after_sync(style)),
     }
@@ -123,7 +160,7 @@ pub(crate) fn run(
         style,
         json_output,
         non_interactive,
-        false,
+        None,
     )
     .map(|_| ())
 }
@@ -135,8 +172,7 @@ fn run_once(
     style: &Style,
     json_output: bool,
     non_interactive: bool,
-    // Records the outcome without opening the report.
-    unattended: bool,
+    dashboard: Option<Dashboard<'_>>,
 ) -> Result<Option<(std::path::PathBuf, CheckAction)>> {
     let interactive = crate::terminal_prompt::interactive(non_interactive);
     let Arguments {
@@ -267,11 +303,12 @@ fn run_once(
         } else {
             names.join(" · ")
         };
-        Some(crate::picker::ScanBrowser::open(
+        Some(crate::picker::ScanBrowser::with_tree(
             "Check diagnostics",
             format!("{source} · {selection}"),
             style,
             progress.enabled(),
+            dashboard.as_ref().map(|view| view.tree.clone()),
         )?)
     } else {
         None
@@ -425,7 +462,15 @@ fn run_once(
                 repo,
                 actions,
             };
-            let scope_label = format!("{source} · {scope}");
+            let scope_label = match (names.as_slice(), repo) {
+                (["shared"], _) => format!("{source} · Shared files"),
+                ([name], None) if !check_computer => format!("{source} · {name} · {scope}"),
+                _ => format!("{source} · {scope}"),
+            };
+            let unattended = dashboard.is_some_and(|view| {
+                *view.findings = crate::report::check_lines(audits, style);
+                view.unattended
+            });
             let browse_result = if unattended {
                 drop(browser);
                 Ok(None)

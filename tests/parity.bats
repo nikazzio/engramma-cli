@@ -466,3 +466,52 @@ settings_theme() {
 		"$SYNC" save >/dev/null
 	done
 }
+
+@test "repository review isolates the diff and requires whole archive review for a mixed save" {
+	echo "alpha edit" >>"$NOTES/repo-notes/alpha.md"
+	echo "workspace edit" >>"$NOTES/docs/guide.md"
+	run "$SYNC" diff demo --patch
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"workspace edit"*"alpha edit"* ]]
+	app '\033[B\033[B\033[B\033[C\033[Ba\033[D\033[D\033\033'
+	[[ "$output" == *"Archive · demo/alpha"*"Whole archive"* ]]
+	[[ "$output" == *"alpha edit"* && "$output" != *"workspace edit"* && "$output" != *"Save demo"* ]]
+	app '\033[B\033[B\033[B\033[C\033[Baa\033[D\033[D\033\033'
+	[[ "$output" == *"Whole archive"*"workspace edit"*"Save demo"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" diff --name-only | wc -l)" -eq 2 ]
+}
+
+# Compare managed content and inode/mtime, ignoring run logs and fetched Git metadata.
+managed_state() {
+	git -C "$ENGRAMMA_DIR" rev-parse HEAD
+	git -C "$TEST_ROOT/archive.git" rev-parse HEAD
+	git -C "$ENGRAMMA_DIR" status --porcelain
+	for repo in alpha beta; do
+		git -C "$WORKSPACE/$repo" rev-parse HEAD
+		git -C "$WORKSPACE/$repo" status --porcelain
+	done
+	find "$ENGRAMMA_DIR" "$HOME" -name .git -prune -o -path "$XDG_STATE_HOME/engramma/logs" -prune -o \( -type l -o -type f \) -printf '%p %i %T@ %l\n' | sort
+}
+
+@test "repeating a sync from the CLI and dashboard preserves managed files links and commits" {
+	mkdir -p "$ENGRAMMA_DIR/shared/claude"
+	echo rules >"$ENGRAMMA_DIR/shared/claude/CLAUDE.md"
+	echo '{"theme":"light"}' >"$ENGRAMMA_DIR/shared/claude/settings.json"
+	archive_links 'claude/CLAUDE.md ${CLAUDE_HOME}/CLAUDE.md' 'claude/settings.json ${CLAUDE_HOME}/settings.json merge'
+	mkdir -p "$WORKSPACE"
+	"$SYNC" sync --yes >/dev/null
+	[ -L "$ENGRAMMA_CLAUDE_HOME/CLAUDE.md" ]
+	echo "Local work" >"$WORKSPACE/alpha/draft"
+	managed_state >"$TEST_ROOT/before"
+	app '\033[Bs\033[C\n\033[D\033\033'
+	[[ "$output" == *"Sync results"*"nothing"*"changed"* ]]
+	managed_state >"$TEST_ROOT/after"
+	diff -u "$TEST_ROOT/before" "$TEST_ROOT/after"
+	for name in shared demo; do
+		run "$SYNC" sync "$name" --yes --json
+		[ "$status" -eq 0 ]
+		"$PYTHON" -c 'import json,sys; data=json.load(sys.stdin); assert not data["changes"] and not any(r["status"]=="done" for r in data["shared"])' <<<"$output"
+		managed_state >"$TEST_ROOT/after"
+		diff -u "$TEST_ROOT/before" "$TEST_ROOT/after"
+	done
+}

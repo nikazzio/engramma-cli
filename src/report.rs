@@ -8,7 +8,7 @@ use crate::{
 use std::path::Path;
 mod summary;
 pub(crate) use summary::{
-    browse_findings, check_findings, json_problems, results, summary, summary_details,
+    browse_findings, check_findings, check_lines, json_problems, results, summary, summary_details,
     summary_outcome,
 };
 use unicode_width::UnicodeWidthStr;

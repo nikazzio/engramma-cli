@@ -18,6 +18,7 @@ use crate::{
 };
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Target {
     Archive,
     Local,
@@ -218,18 +219,73 @@ fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
 /// Label and command of the runs that each row reports.
 const RUNS: [(&str, &str); 2] = [("Check", "check"), ("Sync", "sync")];
 
-fn notes_line(count: usize, style: &Style) -> Line {
-    if count == 0 {
-        fact("Archive", (Style::ok, format!("{} saved", style.ok_icon())))
+/// Keep archive changes and historical results separate from live checkout facts.
+fn context_panels(
+    row: &mut Row<Target>,
+    files: Option<&[File]>,
+    runs: &crate::log::LastRuns,
+    style: &Style,
+) -> usize {
+    let (area, repo, scope) = match &row.target {
+        Target::Repo(name, repo) => (name.as_str(), Some(repo.as_str()), "this repository"),
+        Target::Workspace(name) => (name.as_str(), None, "this workspace"),
+        Target::Shared => ("shared", None, "shared files"),
+        _ => unreachable!(),
+    };
+    let relevant = files
+        .unwrap_or_default()
+        .iter()
+        .filter(|file| repo.is_none_or(|repo| in_repo(&file.path, area, repo)))
+        .collect::<Vec<_>>();
+    let count = relevant.len();
+    let mut lines: Vec<Line> = Vec::new();
+    if files.is_none() {
+        lines.push((Style::warn, "Archive status unavailable".into()));
+    } else if count == 0 {
+        lines.push((Style::dim, "No files to save".into()));
     } else {
-        fact(
-            "Archive",
-            (
-                Style::warn,
-                format!("{} {} to save", style.present(), plural(count, "file")),
-            ),
-        )
+        row.badges.push((Style::warn, format!("{count} unsaved")));
+        let prefix = format!("workspaces/{area}/");
+        lines.push((
+            Style::warn,
+            format!("{} {} to save", style.present(), plural(count, "file")),
+        ));
+        for file in relevant.iter().take(4) {
+            let path = file.path.strip_prefix(&prefix).unwrap_or(&file.path);
+            lines.push((
+                Style::text,
+                format!("  {:<9} {}", file.change.name(), crate::log::sanitize(path)),
+            ));
+        }
+        if count > 4 {
+            lines.push((
+                Style::dim,
+                format!("  + {} more · a Review archive", count - 4),
+            ));
+        }
     }
+    row.panes.push(Pane {
+        title: format!("Archive · {scope}"),
+        lines,
+    });
+    let mut history: Vec<Line> = RUNS
+        .into_iter()
+        .filter_map(|(label, command)| {
+            runs.scoped_line(command, area, repo, style)
+                .map(|line| fact(label, line))
+        })
+        .collect();
+    if history.is_empty() {
+        history.push((
+            Style::dim,
+            format!("No check or sync recorded for {scope}."),
+        ));
+    }
+    row.panes.push(Pane {
+        title: "Last runs".into(),
+        lines: history,
+    });
+    count
 }
 
 fn workspace_actions() -> Vec<Button<Action>> {
@@ -289,13 +345,16 @@ fn dashboard(
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>();
         let mut local = row(
-            "Everything on this computer",
+            "All workspaces + shared",
             Target::Local,
             Kind::Local,
             "Everything on this computer",
             vec![(
                 Style::dim,
-                "The shared files and the workspaces present.".into(),
+                format!(
+                    "Includes shared files and {} present here. Absent workspaces are skipped.",
+                    plural(present.len(), "workspace")
+                ),
             )],
         );
         local.panes.push(Pane {
@@ -338,16 +397,19 @@ fn dashboard(
                 "Rules, agent settings, skills and programs of every computer.".into(),
             )],
         );
-        shared.panes[0].lines.extend(
-            RUNS.map(|(label, command)| fact(label, runs.line(command, "shared", None, style))),
+        let pending = context_panels(
+            &mut shared,
+            overview.map(|o| o.area_files("shared")),
+            &runs,
+            style,
         );
-        rows.push(shared.with_actions(
-            vec![
-                Button::new("s", "Sync", Action::Sync),
-                Button::new("c", "Check", Action::Check),
-            ],
-            None,
-        ));
+        let suggestion = (pending > 0).then(|| {
+            (
+                Action::Review,
+                format!("{} to save", plural(pending, "file")),
+            )
+        });
+        rows.push(shared.with_actions(target_actions(), suggestion));
         for (name, work) in catalog {
             let parent = rows.len();
             let files = overview.map_or(&[][..], |overview| overview.area_files(name));
@@ -360,8 +422,8 @@ fn dashboard(
             let here = count(CheckoutState::Cloned);
             let missing = count(CheckoutState::Missing);
             let present = work.directory.is_dir();
-            let mut lines = vec![
-                (Style::file as TextStyle, config::short(&work.directory)),
+            let lines = vec![
+                (Style::dim as TextStyle, config::short(&work.directory)),
                 fact(
                     "Code",
                     if present {
@@ -380,16 +442,12 @@ fn dashboard(
                         )
                     },
                 ),
-                notes_line(files.len(), style),
             ];
-            for (label, command) in RUNS {
-                lines.push(fact(label, runs.line(command, name, None, style)));
-            }
             let mut item = row(
                 name,
                 Target::Workspace(name.clone()),
                 Kind::Workspace,
-                name,
+                &format!("Workspace · {name}"),
                 lines,
             );
             if !present {
@@ -397,6 +455,7 @@ fn dashboard(
             } else if missing > 0 {
                 item.badges = vec![(Style::dim, format!("{}{missing}", style.absent()))];
             }
+            context_panels(&mut item, overview.map(|_| files), &runs, style);
             // A workspace just created has only new files.
             let created = !files.is_empty() && files.iter().all(|file| file.untracked);
             let advice = if states.is_empty() && created {
@@ -434,7 +493,7 @@ fn dashboard(
                 rows.push(repository(
                     (name, work, repo, state),
                     dir,
-                    files,
+                    overview.map(|_| files),
                     &runs,
                     style,
                 ));
@@ -472,20 +531,26 @@ fn dashboard(
 fn repository(
     (name, work, repo, state): (&str, &Workspace, &ProjectRepository, CheckoutState),
     archive: &Path,
-    files: &[File],
+    files: Option<&[File]>,
     runs: &crate::log::LastRuns,
     style: &Style,
 ) -> Row<Target> {
     let notes = archive.join("workspaces").join(name);
     let mut lines = vec![(
-        Style::file as TextStyle,
+        Style::dim as TextStyle,
         config::short(&work.directory.join(&repo.folder)),
     )];
     // For any other state the background scan adds this line, the badge and the advice.
     if state == CheckoutState::Missing {
         lines.push(fact(
             "Code",
-            (Style::dim, format!("{} not cloned", style.absent())),
+            (
+                Style::dim,
+                format!(
+                    "{} not cloned · Sync to create this checkout",
+                    style.absent()
+                ),
+            ),
         ));
     }
     if let Some(branch) = &repo.branch {
@@ -494,11 +559,6 @@ fn repository(
             (Style::text, format!("{branch} configured")),
         ));
     }
-    let pending = files
-        .iter()
-        .filter(|file| in_repo(&file.path, name, &repo.folder))
-        .count();
-    lines.push(notes_line(pending, style));
     let context = [
         (
             "Notes",
@@ -514,19 +574,17 @@ fn repository(
     if !context.is_empty() {
         lines.push(fact("Context", (Style::text, context.join(" · "))));
     }
-    for (label, command) in RUNS {
-        lines.push(fact(
-            label,
-            runs.line(command, name, Some(&repo.folder), style),
-        ));
-    }
     let mut item = row(
         &repo.folder,
         Target::Repo(name.to_owned(), repo.folder.clone()),
         Kind::Repository,
-        &format!("{name} / {}", repo.folder),
+        &format!("Repository · {name} / {}", repo.folder),
         lines,
     );
+    if state == CheckoutState::Missing {
+        item.badges = vec![(Style::dim, format!("{} Not cloned", style.absent()))];
+    }
+    let pending = context_panels(&mut item, files, runs, style);
     let advice = match state {
         CheckoutState::Missing => Some((Action::Sync, "not cloned yet".into())),
         _ => (pending > 0).then(|| {
@@ -536,9 +594,6 @@ fn repository(
             )
         }),
     };
-    if state == CheckoutState::Missing {
-        item.badges = vec![(Style::dim, format!("{} Not cloned", style.absent()))];
-    }
     item.with_actions(target_actions(), advice)
 }
 
@@ -549,6 +604,7 @@ pub(super) fn home(
     detect_checkout: bool,
 ) -> Result<()> {
     let mut home = State::default();
+    let mut checks = std::collections::BTreeMap::<Target, Vec<Line>>::new();
     // The row to select in the next tree, such as one that was just added.
     let mut reveal = None;
     let mut first = detect_checkout;
@@ -596,6 +652,19 @@ pub(super) fn home(
             known,
         );
 
+        for row in &mut items {
+            if let Some(lines) = checks.get(&row.target).filter(|lines| !lines.is_empty()) {
+                row.panes.insert(
+                    1,
+                    Pane {
+                        title: "Last check · findings".into(),
+                        lines: lines.clone(),
+                    },
+                );
+                row.badges
+                    .push((Style::warn, format!("{} Check", style.warning_icon())));
+            }
+        }
         if first
             && !broken
             && let Some((i, j)) = current(&catalog)
@@ -658,6 +727,7 @@ pub(super) fn home(
             (Action::Review, target) => {
                 let focus = match target {
                     Target::Workspace(name) => Some((name.as_str(), None)),
+                    Target::Shared => Some(("shared", None)),
                     Target::Repo(name, repo) => Some((name.as_str(), Some(repo.as_str()))),
                     _ => None,
                 };
@@ -682,8 +752,15 @@ pub(super) fn home(
                     )
                     .and_then(|applied| {
                         if applied {
-                            home.notice =
-                                Some(check::after_sync(explicit, name, repo, &config, &style)?);
+                            home.notice = Some(check::after_sync(
+                                explicit,
+                                name,
+                                repo,
+                                &home.tree,
+                                checks.entry(scope.clone()).or_default(),
+                                &config,
+                                &style,
+                            )?);
                         }
                         Ok(())
                     })
@@ -694,7 +771,14 @@ pub(super) fn home(
                         args.extend(["--repo", repo]);
                     }
                     args.push("--browse");
-                    check::app_report(explicit, &args, &config, &style)
+                    check::app_report(
+                        explicit,
+                        &args,
+                        &home.tree,
+                        checks.entry(scope.clone()).or_default(),
+                        &config,
+                        &style,
+                    )
                 }
             }
         };
@@ -722,7 +806,7 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                     let update = board::Update {
                         index: EVERYTHING,
                         lines: Vec::new(),
-                        ..unavailable(&message, &style)
+                        ..unavailable(&message)
                     };
                     if tx.send(update).is_err() {
                         break;
@@ -761,12 +845,10 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
             let mut update = match checkout::validate(&path, &url) {
                 Ok(None) => checkout_summary(&path, &style),
                 Ok(Some(checkout::Problem::DifferentOrigin(_))) => {
-                    unavailable("points to another repository address", &style)
+                    unavailable("points to another repository address")
                 }
-                Ok(Some(checkout::Problem::MissingOrigin)) => {
-                    unavailable("has no origin address", &style)
-                }
-                _ => unavailable("not the expected checkout", &style),
+                Ok(Some(checkout::Problem::MissingOrigin)) => unavailable("has no origin address"),
+                _ => unavailable("not the expected checkout"),
             };
             update.index = index;
             update.parents = vec![parent, EVERYTHING];
@@ -809,15 +891,12 @@ fn missing_programs(
     })
 }
 
-fn unavailable(message: &str, style: &Style) -> board::Update {
+fn unavailable(message: &str) -> board::Update {
     board::Update {
         index: 0,
         parents: Vec::new(),
         advice: None,
-        lines: vec![fact(
-            "Code",
-            (Style::warn, format!("{} {message}", style.warning_icon())),
-        )],
+        lines: Vec::new(),
         changed: 0,
         ahead: 0,
         behind: 0,
@@ -833,21 +912,28 @@ fn checkout_summary(path: &Path, style: &Style) -> board::Update {
         behind,
     }) = checkout::counts(path)
     else {
-        return unavailable("status unavailable", style);
+        return unavailable("status unavailable");
     };
     let clean = changed + ahead + behind == 0;
     let counts = board::count_line(changed, ahead, behind, style);
+    let mut lines = vec![fact(
+        "Code",
+        (
+            if clean { Style::ok } else { Style::warn },
+            format!("{branch} · {counts}"),
+        ),
+    )];
+    if changed + ahead > 0 {
+        lines.push((
+            Style::dim,
+            "Sync leaves local edits and unpublished code commits here.".into(),
+        ));
+    }
     board::Update {
         index: 0,
         parents: Vec::new(),
         advice: None,
-        lines: vec![fact(
-            "Code",
-            (
-                if clean { Style::ok } else { Style::warn },
-                format!("{branch} · {counts}"),
-            ),
-        )],
+        lines,
         changed,
         ahead,
         behind,

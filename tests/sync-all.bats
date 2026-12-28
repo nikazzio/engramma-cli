@@ -138,7 +138,7 @@ json() {
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
 	run_in_terminal 130 '\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Everything on this computer"*"Apply the shared files"*"Apply sync to everything on this computer"*"Sync results"* ]]
+	[[ "$output" == *"All workspaces + shared"*"Apply the shared files"*"Apply sync to everything on this computer"*"Sync results"* ]]
 	[ -L "$HOME/.claude/CLAUDE.md" ]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	sent shared/claude/CLAUDE.md | grep -q "New shared rule"
@@ -657,4 +657,35 @@ short_sync() {
 	git -C "$ENGRAMMA_DIR" rev-parse HEAD >"$ENGRAMMA_DIR/.git/MERGE_HEAD"
 	short_sync 'demo --dry-run'
 	[[ "$output" == *"archive"*"blocked"*"unfinished merge"* && "$output" != *"send "* ]]
+}
+
+@test "short shared sync names the changes and puts input on a separate line" {
+	unset ENGRAMMA_VERBOSE
+	run_in_terminal 150 'd\ny\nd\n' 'stty rows 40; timeout 14 "$SYNC" --color never sync shared'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync plan"*"shared files"*"Apply sync to the shared files?"*"[d] details"*$'\n     > '*"Applying shared files"*"Sync results"*"shared files"* ]]
+	[[ "$output" != *"[d] details y"* && "$output" != *$'\e[?1049h'* ]]
+	[[ "$output" == *"Apply the shared files to this computer"*"CLAUDE.md"*"Sync results"*"[Enter] close"*"CLAUDE.md"* ]]
+	[ -L "$HOME/.claude/CLAUDE.md" ]
+}
+
+@test "a slow shared plugin check names the phase and elapsed time" {
+	unset ENGRAMMA_VERBOSE
+	mkdir -p "$TEST_ROOT/bin"
+	cat >"$TEST_ROOT/bin/claude" <<'STUB'
+#!/bin/sh
+if [ "$*" = "plugin marketplace list --json" ]; then
+	sleep 6
+	echo '[{"name":"team"}]'
+else
+	echo '[]'
+fi
+STUB
+	chmod +x "$TEST_ROOT/bin/claude"
+	export PATH="$TEST_ROOT/bin:$PATH"
+	archive_table requires 'claude = ""'
+	echo '{"extraKnownMarketplaces":{"team":{"autoUpdate":true}}}' >"$HOME/.claude/settings.json"
+	run_in_terminal 120 'n\n' 'timeout 15 "$SYNC" --color never sync shared'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Still working · Claude Code plugins and marketplaces · 5s"*"Sync plan"*"Nothing changed"* ]]
 }

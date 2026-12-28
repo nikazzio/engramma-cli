@@ -347,22 +347,21 @@ impl LastRuns {
         }
     }
 
-    pub(crate) fn line(
+    pub(crate) fn scoped_line(
         &self,
         command: &str,
         workspace: &str,
         repo: Option<&str>,
         style: &Style,
-    ) -> picker::Line {
-        let target = repo.map(|repo| format!("{workspace}/{repo}"));
+    ) -> Option<picker::Line> {
+        let target = repo.map_or_else(
+            || workspace.to_owned(),
+            |repo| format!("{workspace}/{repo}"),
+        );
         self.0
             .iter()
-            .find(|run| {
-                run.command == command
-                    && (run.covers(workspace)
-                        || target.as_ref().is_some_and(|target| run.covers(target)))
-            })
-            .map_or_else(not_recorded, |run| run.line(style))
+            .find(|run| run.command == command && run.scope.len() == 1 && run.covers(&target))
+            .map(|run| run.line(style))
     }
 
     /// Most recent run of a command on any target. It names what the run covered,
@@ -890,9 +889,24 @@ Workspace scope · studio, docs
             latest("sync", &["demo", "second"]),
             "! partially completed · 2 days ago · demo and 1 more"
         );
-        assert_eq!(
-            runs.line("check", "shared", None, &style).1,
-            "not in the run history"
+        assert!(runs.scoped_line("check", "shared", None, &style).is_none());
+        for repo in [None, Some("alpha"), Some("beta")] {
+            assert!(runs.scoped_line("sync", "demo", repo, &style).is_none());
+        }
+        let workspace = self::runs(&[
+            "Engramma · check\nWorkspace scope · demo\nRun outcome · Partially completed\n",
+        ]);
+        assert!(
+            workspace
+                .scoped_line("check", "demo", None, &style)
+                .unwrap()
+                .1
+                .contains("partially completed")
+        );
+        assert!(
+            workspace
+                .scoped_line("check", "demo", Some("alpha"), &style)
+                .is_none()
         );
         assert_eq!(LastRuns(Vec::new()).history().1, "not in the run history");
     }

@@ -250,7 +250,12 @@ pub(crate) fn run(
         let interactive = crate::terminal_prompt::interactive(non_interactive);
         let question = format!("Apply sync to {scope}?");
         let answer = match &screen {
-            Some(screen) => approve(&question, screen, style)?,
+            Some(screen) => approve(
+                &question,
+                screen,
+                style,
+                args.only_shared.then(|| crate::report::width(config)),
+            )?,
             None if crate::terminal_prompt::approved(&question, interactive)? => {
                 preview::Decision::Apply
             }
@@ -284,10 +289,22 @@ pub(crate) fn run(
     }
 }
 
-/// The question after a short plan. The details are the screen of the app, with the
-/// same buttons.
-fn approve(question: &str, screen: &PlanScreen, style: &Style) -> Result<preview::Decision> {
+/// Shared-only plans have no repository repair actions and can stay in the shell.
+fn approve(
+    question: &str,
+    screen: &PlanScreen,
+    style: &Style,
+    inline_width: Option<usize>,
+) -> Result<preview::Decision> {
     let mut cursor = 0;
+    let details = |cursor: &mut usize| {
+        if let Some(width) = inline_width {
+            preview::Preview::print_details(&screen.report, style, width, true);
+            Ok(None)
+        } else {
+            crate::picker::findings::open(&screen.report, cursor, style)
+        }
+    };
     loop {
         println!();
         if screen.blocked {
@@ -298,8 +315,7 @@ fn approve(question: &str, screen: &PlanScreen, style: &Style) -> Result<preview
                 style.command("[Enter]")
             );
             if crate::terminal_prompt::read(&prompt)? == "d"
-                && let Some(preview::Decision::Repair) =
-                    crate::picker::findings::open(&screen.report, &mut cursor, style)?
+                && let Some(preview::Decision::Repair) = details(&mut cursor)?
             {
                 return Ok(preview::Decision::Repair);
             }
@@ -315,7 +331,7 @@ fn approve(question: &str, screen: &PlanScreen, style: &Style) -> Result<preview
         match crate::terminal_prompt::read(&prompt)?.as_str() {
             "y" | "yes" => return Ok(preview::Decision::Apply),
             "d" => {
-                let choice = crate::picker::findings::open(&screen.report, &mut cursor, style)?;
+                let choice = details(&mut cursor)?;
                 // Cancel closes the details: the question is still there.
                 if let Some(decision) = choice
                     && decision != preview::Decision::Cancel

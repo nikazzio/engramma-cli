@@ -37,9 +37,19 @@ pub(crate) fn wait(terminal: &File, cancel: &Cancellation) -> Result<()> {
     }
 }
 
+// A slow shared-file operation may be reporting progress on another thread.
+static PROMPT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(crate) fn when_idle(write: impl FnOnce()) {
+    if let Ok(_guard) = PROMPT.try_lock() {
+        write();
+    }
+}
+
 pub(crate) fn read(prompt: &str) -> Result<String> {
+    let _guard = PROMPT.lock().unwrap_or_else(|error| error.into_inner());
     let mut tty = File::options().read(true).write(true).open("/dev/tty")?;
-    write!(tty, "     {prompt} ")?;
+    write!(tty, "     {prompt}\n     > ")?;
     tty.flush()?;
     if let Err(error) = wait(&tty, &Cancellation::new()?) {
         writeln!(tty)?;

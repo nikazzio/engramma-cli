@@ -105,7 +105,7 @@ impl Banner {
             (Style::ok, format!("{} all saved", style.ok_icon()))
         };
         let first = vec![
-            (Style::title as super::TextStyle, "This computer  ".into()),
+            (Style::title as super::TextStyle, "Local archive  ".into()),
             (Style::text, format!("{} · {}   ", self.computer, self.path)),
             save,
         ];

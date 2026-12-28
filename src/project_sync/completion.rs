@@ -258,6 +258,11 @@ impl Completion<'_> {
         if !crate::terminal_prompt::read(&prompt).is_ok_and(|answer| answer == "d") {
             return Ok(());
         }
+        if args.only_shared && self.retry_stamp.is_none() {
+            let report = preview.report(&self.view.heading.scope, false, None, style);
+            Preview::print_details(&report, style, crate::report::width(config), true);
+            return Ok(());
+        }
         show_results(
             None,
             preview,

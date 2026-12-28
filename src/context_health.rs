@@ -136,9 +136,10 @@ fn memory(audit: &mut Audit, notes: &Path, selected: Option<&str>) {
         }
         let Ok(raw) = fs::read(&file) else { continue };
         let lines = String::from_utf8_lossy(&raw).lines().count();
+        let name = scope.file_name().unwrap_or_default().to_string_lossy();
+        let repo = (name != "_workspace").then_some(name.as_ref());
         if lines > MEMORY_LINES || raw.len() > MEMORY_BYTES {
-            let name = scope.file_name().unwrap_or_default().to_string_lossy();
-            audit.notice(None, Status::Warning, format!(
+            audit.notice(repo, Status::Warning, format!(
                 "memory/{name}/MEMORY.md: {lines} lines ({}), over Claude Code's startup limit (200 lines / 25 KB)",
                 human_bytes(raw.len() as u64)
             ));
@@ -147,18 +148,17 @@ fn memory(audit: &mut Audit, notes: &Path, selected: Option<&str>) {
         let index = String::from_utf8_lossy(&raw);
         let missing = unlisted(&scope, &index);
         if !missing.is_empty() {
-            let name = scope.file_name().unwrap_or_default().to_string_lossy();
             audit.notice(
-                None,
+                repo,
                 Status::Warning,
                 format!(
-                    "memory/{name}/MEMORY.md does not list {}: Claude Code may never read {}",
-                    missing.join(", "),
-                    if missing.len() == 1 { "it" } else { "them" }
+                    "Claude Code may miss {}. Missing from the index at memory/{name}/MEMORY.md.",
+                    missing.join(", ")
                 ),
             );
             audit.suggest(format!(
-                "add one line for each file to memory/{name}/MEMORY.md, or delete the memories that are no longer needed"
+                "In the archive, edit workspaces/{}/memory/{name}/MEMORY.md. Add a link for each relevant note, for example [Topic]({}). Then check again.",
+                audit.name, missing[0].replace(' ', "%20")
             ));
         }
     }
@@ -503,11 +503,17 @@ mod tests {
         let mut found = audit(dir.path());
         memory(&mut found, dir.path(), None);
         assert_eq!(found.items.len(), 1);
+        assert_eq!(found.items[0].repo.as_deref(), Some("api"));
         assert!(
             found.items[0]
-                .message
-                .starts_with("memory/api/MEMORY.md does not list api.md:")
+                .suggestion
+                .as_ref()
+                .unwrap()
+                .contains("[Topic](api.md)")
         );
+        assert!(found.items[0].message.contains(
+            "Claude Code may miss api.md. Missing from the index at memory/api/MEMORY.md."
+        ));
     }
 
     #[test]

@@ -206,6 +206,29 @@ impl Preview {
                 plural(shared, "change"),
                 "shared files".into(),
             );
+            for item in self
+                .shared
+                .iter()
+                .flatten()
+                .filter(|item| item.status == changed)
+                .take(4)
+            {
+                let message = style.message(&item.message);
+                let detail = match item.area {
+                    Some(area) => format!("{} · {message}", area.label()),
+                    None => message,
+                };
+                add(Style::text, " ", "", String::new(), detail);
+            }
+            if shared > 4 {
+                add(
+                    Style::dim,
+                    " ",
+                    "",
+                    String::new(),
+                    format!("+ {} more", shared - 4),
+                );
+            }
         }
         let repos = |wanted: &dyn Fn(&Repo) -> bool| {
             self.all_repos()
@@ -428,6 +451,17 @@ impl Preview {
                 names(&warned.iter().map(String::as_str).collect::<Vec<_>>()),
             );
         }
+        issues.extend(
+            self.shared
+                .iter()
+                .flatten()
+                .filter(|item| matches!(item.status, Status::Warning | Status::Local))
+                .map(|item| Issue {
+                    place: item.area.map_or("shared files", Area::label).into(),
+                    message: style.message(&item.message),
+                    step: item.suggestion.clone().or_else(|| item.by_hand.clone()),
+                }),
+        );
         let notable = notable_changes || !quiet_rows.is_empty();
         let same = repos(&|repo| matches!(repo.action, Action::RemoteCheck | Action::Unchanged));
         let mut rest = quiet_rows;

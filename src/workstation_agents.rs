@@ -123,6 +123,7 @@ pub(crate) fn run(
         claude_rule(audit, archive, profile, &claude_home.join("rules"))?;
         skills(audit, archive, profile, &claude_home.join("skills"), "")?;
         if (declared.requires("claude") || explicit) && crate::agents::installed("claude") {
+            activity("Claude Code plugins and marketplaces");
             crate::agent_plugins::claude(
                 audit,
                 archive,
@@ -159,6 +160,7 @@ pub(crate) fn run(
             " (~/.agents)",
         )?;
         codex_config(audit, archive, profile, &codex_home.join("config.toml"))?;
+        activity("Codex plugins and integrations");
         crate::agent_plugins::codex(audit, &declared.codex, &codex_home, interactive)?;
     }
     audit.mark_area(start, crate::workspace_checks::Area::Codex);
