@@ -256,7 +256,7 @@ fn scan_rows(
         && let Some(split) = super::board::split_widths(columns)
     {
         super::frame::Body {
-            list: tree.rows.clone(),
+            list: tree.visible(room),
             detail: scan.rows(room, split.1, marker, style),
             split: Some(split),
             focus: super::frame::Focus::Detail,

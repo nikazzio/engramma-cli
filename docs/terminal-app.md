@@ -183,7 +183,7 @@ The results start from the same totals, then list one row per repository and one
 
 Select a workspace or repository and press `c`, or select **Shared files** for what every computer uses. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. In a wide terminal the tree stays on the left while progress and results appear on the right. Use Up and Down to move through findings, `/` to search and Tab to scroll long explanations. A narrow terminal uses the full screen for the report. The results are grouped by severity, and the last groups list what passed and the log.
 
-Press Left or Esc to return to the tree. **Last check · findings** keeps the explanations and next steps on the checked row during this app session. A new check of that row replaces them. After closing the app, use **Logs** to find earlier runs.
+Press Left or Esc to return to the tree. **Last check · findings** keeps the explanations and next steps on the checked row during this app session. Workspace and computer checks also update findings on the repositories they inspect. Archive-wide findings such as pending pushes appear on the Archive row. A new check of a row replaces its previous findings. After closing the app, use **Logs** to find earlier runs.
 
 For example, if Claude Code might miss `deploy.md` in `studio/catalog-api`, open `workspaces/studio/memory/catalog-api/MEMORY.md` in the archive. Add `[Deployment notes](deploy.md)` if the note is still relevant, then press `c` again.
 

@@ -1,5 +1,6 @@
 use super::{Next, workspace};
 use crate::report::plural;
+use crate::workspace_checks::{Audit, AuditScope};
 use crate::{
     Error, Result, archive,
     archive_overview::{File, Overview, in_repo},
@@ -16,7 +17,10 @@ use crate::{
     style::Style,
     workspace_picker::{CheckoutState, repo_status},
 };
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Target {
@@ -28,6 +32,51 @@ enum Target {
     Section(&'static str),
     Setup,
     Problem(String),
+}
+
+/// Keep the summary on the checked row and copy repository findings to their
+/// owners. A broader check supersedes older findings for the repos it inspected.
+fn remember_check(
+    checks: &mut BTreeMap<Target, Vec<Line>>,
+    scope: &Target,
+    audits: &[Audit],
+    style: &Style,
+) {
+    checks.remove(scope);
+    for audit in audits {
+        match audit.scope {
+            AuditScope::Archive => {
+                checks.remove(&Target::Archive);
+            }
+            AuditScope::Workspace if !matches!(scope, Target::Repo(..)) => {
+                checks.retain(
+                    |target, _| !matches!(target, Target::Repo(name, _) if *name == audit.name),
+                );
+            }
+            _ => {}
+        }
+    }
+    let mut append = |target, lines: &[Line]| {
+        let saved = checks.entry(target).or_default();
+        if !saved.is_empty() {
+            saved.push((Style::text, String::new()));
+        }
+        saved.extend_from_slice(lines);
+    };
+    crate::report::check_lines(audits, style, |audit, item, lines| {
+        // Ahead/behind and fetch failures concern the archive branch as a whole.
+        if audit.scope == AuditScope::Archive && item.owner.is_none() {
+            append(Target::Archive, lines);
+            return;
+        }
+        append(scope.clone(), lines);
+        if audit.scope == AuditScope::Workspace
+            && let Some(repo) = &item.repo
+            && !matches!(scope, Target::Repo(..))
+        {
+            append(Target::Repo(audit.name.clone(), repo.clone()), lines);
+        }
+    });
 }
 
 type Catalog = Vec<(String, Workspace)>;
@@ -278,7 +327,11 @@ fn context_panels(
     if history.is_empty() {
         history.push((
             Style::dim,
-            format!("No check or sync recorded for {scope}."),
+            if repo.is_some() {
+                "No check or sync run for this repository alone.".into()
+            } else {
+                format!("No check or sync recorded for {scope}.")
+            },
         ));
     }
     row.panes.push(Pane {
@@ -604,7 +657,7 @@ pub(super) fn home(
     detect_checkout: bool,
 ) -> Result<()> {
     let mut home = State::default();
-    let mut checks = std::collections::BTreeMap::<Target, Vec<Line>>::new();
+    let mut checks = BTreeMap::<Target, Vec<Line>>::new();
     // The row to select in the next tree, such as one that was just added.
     let mut reveal = None;
     let mut first = detect_checkout;
@@ -741,6 +794,8 @@ pub(super) fn home(
                     Target::Repo(n, r) => (Some(n.as_str()), Some(r.as_str())),
                     _ => unreachable!(),
                 };
+                let mut record =
+                    |audits: &[Audit]| remember_check(&mut checks, scope, audits, &style);
                 if matches!(action, Action::Sync) {
                     session.section("Sync");
                     project_sync::app_preview(
@@ -757,7 +812,7 @@ pub(super) fn home(
                                 name,
                                 repo,
                                 &home.tree,
-                                checks.entry(scope.clone()).or_default(),
+                                &mut record,
                                 &config,
                                 &style,
                             )?);
@@ -771,14 +826,7 @@ pub(super) fn home(
                         args.extend(["--repo", repo]);
                     }
                     args.push("--browse");
-                    check::app_report(
-                        explicit,
-                        &args,
-                        &home.tree,
-                        checks.entry(scope.clone()).or_default(),
-                        &config,
-                        &style,
-                    )
+                    check::app_report(explicit, &args, &home.tree, &mut record, &config, &style)
                 }
             }
         };

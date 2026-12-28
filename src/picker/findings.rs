@@ -179,7 +179,7 @@ pub(super) fn show<A: Copy>(
         let mut list = list.into_iter().skip(first).take(page).collect();
 
         if let Some(tree) = inline {
-            list = tree.rows.clone();
+            list = tree.visible(page);
         }
 
         // The first panel title stays visible while the text scrolls.

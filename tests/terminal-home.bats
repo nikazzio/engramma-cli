@@ -706,3 +706,31 @@ scanned_app() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Check results"*"Complete check · Shared files"*"> Shared files"*"↑↓ Finding"* ]]
 }
+
+@test "workspace checks attach memory findings to the owning repository only" {
+	"$SYNC" sync --yes demo >/dev/null
+	echo Example >"$NOTES/memory/alpha/topic.md"
+	run_in_terminal 150 '\033[B\033[B\033[Bc\033[D\033[C\033[B\033[B\033[A\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Check results"*"Dashboard › demo › beta"*"Dashboard › demo › alpha"* ]]
+	local beta="${output##*Dashboard › demo › beta}"
+	[[ "${beta%%Dashboard › demo › alpha*}" != *"Claude Code may miss"* ]]
+	local alpha="${beta#*Dashboard › demo › alpha}"
+	[[ "${alpha%%Dashboard › demo*}" == *"Last check · findings"*"Claude Code may miss"*"[Topic](topic.md)"* ]]
+}
+
+@test "an archive commit to send does not give a clean checkout a check badge" {
+	git -C "$ENGRAMMA_DIR" init -q
+	git -C "$ENGRAMMA_DIR" add .
+	git -C "$ENGRAMMA_DIR" commit -qm initial
+	git clone -q --bare "$ENGRAMMA_DIR" "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" remote add origin "$TEST_ROOT/archive.git"
+	git -C "$ENGRAMMA_DIR" push -qu origin HEAD
+	"$SYNC" sync --yes demo >/dev/null
+	git -C "$ENGRAMMA_DIR" commit --allow-empty -qm unrelated
+	cd "$WORKSPACE/alpha"
+	run_in_terminal 150 'c\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Check results"*"1 commit to send"*"Quit Engramma?"* ]]
+	[[ "${output##*Check results}" != *"Last check · findings"*"Sync solves · archive"* ]]
+}

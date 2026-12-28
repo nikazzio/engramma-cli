@@ -325,18 +325,29 @@ impl LastRuns {
     }
 
     /// Outcome of the most recent sync and of the check that followed it.
-    pub(crate) fn after_sync(&self, style: &Style) -> picker::Line {
+    pub(crate) fn after_sync(&self, checked: &[String], style: &Style) -> picker::Line {
+        // Other terminals can finish work while this app is showing the report.
+        if checked.is_empty() {
+            return not_recorded();
+        }
         let mut attention = false;
         let outcomes = ["sync", "check"]
             .iter()
             .filter_map(|command| {
-                let run = self.0.iter().find(|run| run.command == *command)?;
+                let run = self.0.iter().find(|run| {
+                    run.command == *command
+                        && run.scope.len() == checked.len()
+                        && checked.iter().all(|name| run.covers(name))
+                })?;
                 let (outcome, warned) = run.outcome.as_ref()?;
                 attention |= warned;
                 Some(format!("{command} {outcome}"))
             })
             .collect::<Vec<_>>()
             .join(" · ");
+        if outcomes.is_empty() {
+            return not_recorded();
+        }
         if attention {
             (
                 Style::warn,
@@ -909,6 +920,30 @@ Workspace scope · studio, docs
                 .is_none()
         );
         assert_eq!(LastRuns(Vec::new()).history().1, "not in the run history");
+    }
+
+    #[test]
+    fn post_sync_notice_excludes_other_targets() {
+        let style = Style::test();
+        let runs = runs(&[
+            "engramma  sync\nWorkspace scope · shared\nRun outcome · Completed\n",
+            "engramma  check\nWorkspace scope · demo/beta\nRun outcome · Failed\n",
+            "engramma  sync\nWorkspace scope · demo, shared\nRun outcome · Failed\n",
+            "engramma  check\nWorkspace scope · demo/alpha\n o all in place  · 0s\n",
+            "engramma  sync\nWorkspace scope · demo/alpha\nRun outcome · Completed\n",
+        ]);
+        assert_eq!(
+            runs.after_sync(&["demo/alpha".into()], &style).1,
+            "o Last sync completed · check all in place"
+        );
+        assert_eq!(
+            runs.after_sync(&["demo".into()], &style).1,
+            "not in the run history"
+        );
+        assert_eq!(
+            runs.after_sync(&["demo".into(), "shared".into()], &style).1,
+            "! Last sync failed"
+        );
     }
 
     #[test]

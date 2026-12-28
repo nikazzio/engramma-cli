@@ -77,7 +77,16 @@ fn section(label: &str, width: usize, style: &Style) -> String {
 #[derive(Clone, Default)]
 pub(crate) struct Tree {
     pub(super) width: usize,
-    pub(super) rows: Vec<String>,
+    rows: Vec<String>,
+    selected: usize,
+}
+
+impl Tree {
+    /// A check can have fewer rows than the dashboard, especially after resizing.
+    pub(super) fn visible(&self, page: usize) -> Vec<String> {
+        let start = (self.selected + 1).saturating_sub(page);
+        self.rows.iter().skip(start).take(page).cloned().collect()
+    }
 }
 
 #[derive(Default)]
@@ -444,6 +453,7 @@ pub(crate) fn select<'a, T>(
             .max(1);
 
         let mut list: Vec<String> = Vec::new();
+        let mut selected_line = 0;
         {
             let filtering = state.filter.is_some();
             let group = |position: usize| match items[matches[position]].kind {
@@ -484,6 +494,9 @@ pub(crate) fn select<'a, T>(
                     list.push(section(group(position), left, style));
                 }
                 let active = position == state.cursor;
+                if active {
+                    selected_line = list.len() + usize::from(status);
+                }
                 let prefix = match &row.location {
                     Some((name, _)) if row.kind == Kind::Workspace => {
                         match (state.expanded.contains(name), style.ascii_icons()) {
@@ -596,6 +609,7 @@ pub(crate) fn select<'a, T>(
         state.tree = Tree {
             width: columns,
             rows: list.clone(),
+            selected: selected_line,
         };
         if let Some(command) = pending.take() {
             break command;
@@ -831,6 +845,20 @@ pub(crate) fn count_line(changed: usize, ahead: usize, behind: usize, style: &St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shorter_check_panels_keep_the_selected_row_in_view() {
+        let tree = Tree {
+            width: 110,
+            rows: ["WORKSPACES", "demo", "alpha", "> beta", "TOOLS"]
+                .map(String::from)
+                .into(),
+            selected: 3,
+        };
+        assert_eq!(tree.visible(2), ["alpha", "> beta"]);
+        assert_eq!(tree.visible(8), tree.rows);
+        assert!(tree.visible(0).is_empty());
+    }
 
     fn row(kind: Kind, label: &str, actions: Vec<Button<Action>>) -> Row<()> {
         Row {

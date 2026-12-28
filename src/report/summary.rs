@@ -360,14 +360,15 @@ fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {
 }
 
 /// Keep each diagnostic with its owner and next step after leaving the report.
-pub(crate) fn check_lines(audits: &[Audit], style: &Style) -> Vec<crate::picker::Line> {
-    let mut lines = Vec::new();
+pub(crate) fn check_lines(
+    audits: &[Audit],
+    style: &Style,
+    mut record: impl FnMut(&Audit, &Notice, &[crate::picker::Line]),
+) {
     for (status, heading, tone) in DIAGNOSTICS {
         for audit in audits {
             for item in audit.items.iter().filter(|item| bucket(item) == status) {
-                if !lines.is_empty() {
-                    lines.push((Style::text as TextStyle, String::new()));
-                }
+                let mut lines = Vec::new();
                 lines.push((tone, format!("{heading} · {}", notice_place(audit, item))));
                 lines.push((Style::text, style.message(&item.message)));
                 if let Some(step) = &item.suggestion {
@@ -375,10 +376,10 @@ pub(crate) fn check_lines(audits: &[Audit], style: &Style) -> Vec<crate::picker:
                 } else if let Some(step) = remedy(item, status).into_iter().next() {
                     lines.push(step);
                 }
+                record(audit, item, &lines);
             }
         }
     }
-    lines
 }
 
 /// App report: one row per finding, with what the app can run and what is manual.

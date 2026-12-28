@@ -18,15 +18,16 @@ use serde_json::json;
 
 struct Dashboard<'a> {
     tree: &'a crate::picker::board::Tree,
-    findings: &'a mut Vec<crate::picker::Line>,
-    unattended: bool,
+    findings: &'a mut dyn FnMut(&[Audit]),
+    /// After sync, collect the exact scope instead of opening another report.
+    post_sync_scope: Option<&'a mut Vec<String>>,
 }
 
 pub(crate) fn app_report(
     explicit: Option<&str>,
     words: &[&str],
     tree: &crate::picker::board::Tree,
-    findings: &mut Vec<crate::picker::Line>,
+    findings: &mut dyn FnMut(&[Audit]),
     config: &Config,
     style: &Style,
 ) -> Result<()> {
@@ -42,7 +43,7 @@ pub(crate) fn app_report(
             Some(Dashboard {
                 tree,
                 findings,
-                unattended: false,
+                post_sync_scope: None,
             }),
         ) {
             Ok(Some((archive, action))) => match action {
@@ -100,7 +101,7 @@ pub(crate) fn after_sync(
     workspace: Option<&str>,
     repo: Option<&str>,
     tree: &crate::picker::board::Tree,
-    findings: &mut Vec<crate::picker::Line>,
+    findings: &mut dyn FnMut(&[Audit]),
     config: &Config,
     style: &Style,
 ) -> Result<crate::picker::Line> {
@@ -110,6 +111,7 @@ pub(crate) fn after_sync(
     }
     // The sync has just contacted the remotes.
     words.extend(["--local", "--browse"]);
+    let mut checked = Vec::new();
     match run_once(
         explicit,
         &words,
@@ -120,11 +122,11 @@ pub(crate) fn after_sync(
         Some(Dashboard {
             tree,
             findings,
-            unattended: true,
+            post_sync_scope: Some(&mut checked),
         }),
     ) {
         Err(error) if error.code != 1 || !error.message.is_empty() => Err(error),
-        _ => Ok(crate::log::LastRuns::read().after_sync(style)),
+        _ => Ok(crate::log::LastRuns::read().after_sync(&checked, style)),
     }
 }
 
@@ -468,8 +470,19 @@ fn run_once(
                 _ => format!("{source} · {scope}"),
             };
             let unattended = dashboard.is_some_and(|view| {
-                *view.findings = crate::report::check_lines(audits, style);
-                view.unattended
+                (view.findings)(audits);
+                let Some(checked) = view.post_sync_scope else {
+                    return false;
+                };
+                if let Some(repo) = repo {
+                    checked.push(format!("{}/{repo}", names[0]));
+                } else {
+                    checked.extend(names.iter().map(|name| name.to_string()));
+                    if check_computer && names != ["shared"] {
+                        checked.push("shared".into());
+                    }
+                }
+                true
             });
             let browse_result = if unattended {
                 drop(browser);
