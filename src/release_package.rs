@@ -80,22 +80,22 @@ pub(crate) fn unpack_from(
         Package::Installed => format!("{version} (installed version check)"),
         Package::Source => format!("source {version}"),
     };
-    let (checksums, mut file) = progress.step(
+    let (checksum, mut file) = progress.step(
         &format!("Downloading {label}"),
         &format!("Downloaded {label}"),
         || {
             let checksums = download(&format!("{base}/SHA256SUMS"), 20)?;
+            let checksum = checksum_for(&checksums, &filename)?;
             let mut file = tempfile::tempfile_in(directory)?;
             file.write_all(&download(&format!("{base}/{filename}"), 60)?)?;
             file.rewind()?;
-            Ok((checksums, file))
+            Ok((checksum, file))
         },
     )?;
     progress.step(
         &format!("Verifying {label}"),
         &format!("Verified {label}"),
         || {
-            let checksum = checksum_for(&checksums, &filename)?;
             if digest(&file)? != checksum {
                 return Err(Error::fail("Release checksum mismatch"));
             }
@@ -138,21 +138,22 @@ pub(crate) fn digest(file: &File) -> io::Result<String> {
 }
 
 fn checksum_for(checksums: &[u8], filename: &str) -> Result<String> {
-    let text =
-        std::str::from_utf8(checksums).map_err(|_| Error::fail("Invalid release checksums"))?;
+    let invalid = || Error::fail(format!("Invalid SHA256SUMS entry for {filename}"));
+    let text = std::str::from_utf8(checksums).map_err(|_| invalid())?;
     let mut matches = text.lines().filter_map(|line| {
         let (hash, name) = line.split_once("  ")?;
-        (name == filename
-            && hash.len() == 64
-            && hash
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
-        .then_some(hash)
+        (name == filename).then_some(hash)
     });
     let expected = matches
         .next()
-        .filter(|_| matches.next().is_none())
-        .ok_or_else(|| Error::fail("Release checksum mismatch"))?;
+        .filter(|hash| {
+            matches.next().is_none()
+                && hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+        .ok_or_else(invalid)?;
     Ok(expected.to_owned())
 }
 

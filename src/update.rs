@@ -21,7 +21,11 @@ use std::{
 #[derive(Clone, Copy)]
 pub(crate) enum Progress<'a> {
     App,
-    Shell(&'a config::Config, &'a Style),
+    Shell {
+        config: &'a config::Config,
+        style: &'a Style,
+        non_interactive: bool,
+    },
 }
 
 impl Progress<'_> {
@@ -36,8 +40,12 @@ impl Progress<'_> {
                 picker::phase(active);
                 operation()
             }
-            Self::Shell(config, style) => {
-                let activity = crate::activity::Activity::new(config, style, false);
+            Self::Shell {
+                config,
+                style,
+                non_interactive,
+            } => {
+                let activity = crate::activity::Activity::new(config, style, non_interactive);
                 if activity.enabled() {
                     let result = activity.during(active, |_| operation());
                     if result.is_ok() {
@@ -54,7 +62,7 @@ impl Progress<'_> {
             if !error.interrupted() {
                 let separator = match self {
                     Self::App => "\n",
-                    Self::Shell(..) => " — ",
+                    Self::Shell { .. } => " — ",
                 };
                 error.message = format!("{active}{separator}{}", error.message);
             }
@@ -301,6 +309,7 @@ pub(crate) fn run(
     words: &[&str],
     config: &config::Config,
     style: &Style,
+    non_interactive: bool,
 ) -> Result<()> {
     let is_dry = |word: &&str| matches!(*word, "-n" | "--dry-run");
     let dry = words.iter().any(is_dry);
@@ -319,7 +328,12 @@ pub(crate) fn run(
         ));
     }
     let cancel = Cancellation::new()?;
-    run_update(explicit, config, style, dry, &cancel).map_err(|error| {
+    let progress = Progress::Shell {
+        config,
+        style,
+        non_interactive,
+    };
+    run_update(explicit, config, style, dry, &cancel, progress).map_err(|error| {
         cancel.check().err().unwrap_or_else(|| {
             Error::fail(format!(
                 " {} Update stopped: {}",
@@ -336,8 +350,9 @@ fn run_update(
     style: &Style,
     dry: bool,
     cancel: &Cancellation,
+    progress: Progress<'_>,
 ) -> Result<()> {
-    let installation = Installation::open(explicit, Progress::Shell(config, style))?;
+    let installation = Installation::open(explicit, progress)?;
     let current = &installation.version;
     crate::report::command_title("update", current, style);
     if !dry && installation.interrupted()? {

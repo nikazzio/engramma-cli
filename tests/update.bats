@@ -124,6 +124,9 @@ installed_clone() {
 	run_in_terminal 80 '' 'timeout 10 "$SYNC" update --plain --dry-run'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Checking published releases"*"would update"* && "$output" != *$'\e'* && "$output" != *"Downloading"* ]]
+	run_in_terminal 110 '' 'timeout 10 "$SYNC" --color always update --non-interactive --dry-run'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Checking published releases"*"would update"* && "$output" != *"Checked published releases"* ]]
 	run_in_terminal 110 '' 'timeout 12 "$SYNC" --color always update'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Found $PUBLISHED_VERSION"*"Downloaded $PUBLISHED_VERSION"*"Verified $PUBLISHED_VERSION"*"Unpacked $PUBLISHED_VERSION"*"Downloaded $INSTALLED_VERSION"*"Updated Engramma to $PUBLISHED_VERSION"* ]]
@@ -144,4 +147,19 @@ installed_clone() {
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Verifying $PUBLISHED_VERSION"*"Update stopped: Unpacking $PUBLISHED_VERSION"* && "$output" != *$'\e'* ]]
 	[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
+}
+
+@test "update rejects a missing or ambiguous checksum before requesting the package" {
+	fake_releases
+	local package="$TEST_ROOT/releases/v$PUBLISHED_VERSION"
+	local entry
+	entry="$(cat "$package/SHA256SUMS")"
+	rm "$package"/*.tar.gz
+	for manifest in "" "$entry"$'\n'"$entry"; do
+		printf '%s\n' "$manifest" >"$package/SHA256SUMS"
+		run "$PROGRAM/bin/eng" update --plain
+		[ "$status" -eq 1 ]
+		[[ "$output" == *"Invalid SHA256SUMS"*"engramma-$PUBLISHED_VERSION"* && "$output" != *"Cannot download"* ]]
+		[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
+	done
 }
