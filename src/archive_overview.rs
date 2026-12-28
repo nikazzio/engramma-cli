@@ -75,6 +75,7 @@ pub(crate) struct Branch {
     pub(crate) incoming: Vec<File>,
 }
 
+#[derive(Default)]
 pub(crate) struct Overview {
     /// Files to save by area: a workspace name, `shared`, or `other`.
     pub(crate) local: BTreeMap<String, Vec<File>>,
@@ -332,64 +333,6 @@ impl Overview {
             )),
         }
         lines
-    }
-
-    /// Two rows with this computer on the left and the remote on the right.
-    pub(crate) fn flow(&self, columns: usize, style: &Style) -> Vec<Vec<Line>> {
-        let save = self.to_save();
-        let here = format!("This computer  {} {save} to save", style.present());
-        let pad = " ".repeat(here.chars().count());
-        let tone: TextStyle = if save > 0 { Style::warn } else { Style::text };
-        let Some(branch) = &self.branch else {
-            return vec![
-                vec![(tone, here)],
-                vec![(
-                    Style::warn,
-                    "No remote configured. Changes stay on this computer.".into(),
-                )],
-            ];
-        };
-        if columns < 72 {
-            return vec![
-                vec![(tone, here)],
-                vec![(
-                    Style::text,
-                    format!(
-                        "{} {} {} · {} {} · {}",
-                        branch.host,
-                        style.ahead(),
-                        branch.ahead,
-                        style.behind(),
-                        branch.behind,
-                        self.freshness()
-                    ),
-                )],
-            ];
-        }
-        let (send, receive) = if style.ascii_icons() {
-            (
-                format!("   --- ^ {:<3} -->   ", branch.ahead),
-                format!("   <-- v {:<3} ---   ", branch.behind),
-            )
-        } else {
-            (
-                format!("   ─── ↑ {:<3} ──▶   ", branch.ahead),
-                format!("   ◀── ↓ {:<3} ───   ", branch.behind),
-            )
-        };
-        let active = |count, tone: TextStyle| if count > 0 { tone } else { Style::rule };
-        vec![
-            vec![
-                (tone, here),
-                (active(branch.ahead, Style::warn), send),
-                (Style::text, format!("{}  {}", branch.host, branch.name)),
-            ],
-            vec![
-                (Style::text, pad),
-                (active(branch.behind, Style::cyan), receive),
-                (Style::dim, self.freshness()),
-            ],
-        ]
     }
 }
 

@@ -9,8 +9,6 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
-pub(crate) const TITLE: &str = "At a glance";
-
 /// Names shown before a row counts them by workspace.
 const NAMES: usize = 3;
 
@@ -89,20 +87,15 @@ impl Brief {
 
     pub(crate) fn finding<A>(&self, style: &Style, dry: bool) -> Finding<A> {
         Finding {
-            group: TITLE.into(),
+            group: String::new(),
             mark: (Style::dim, style.preview().into()),
-            label: if dry {
-                "Proposed changes"
-            } else {
-                "What changed"
-            }
-            .into(),
+            label: if dry { "Summary" } else { "What changed" }.into(),
             attention: false,
             panes: vec![Pane {
                 title: if dry {
-                    "What Sync will do"
+                    "Planned actions"
                 } else {
-                    "What Sync did"
+                    "Completed actions"
                 }
                 .into(),
                 // The details take the right part of a wide screen.
@@ -185,6 +178,7 @@ impl Preview {
         &self,
         target: Option<&Target<'_>>,
         delivered: Delivered,
+        retry: bool,
         style: &Style,
     ) -> Brief {
         let mut rows = Vec::new();
@@ -292,13 +286,19 @@ impl Preview {
                 change,
                 style.done_icon(),
                 word("link", "linked"),
-                plural(linked.len(), "workspace"),
+                if self.repo_only {
+                    "local context".into()
+                } else {
+                    plural(linked.len(), "workspace")
+                },
                 names(&linked),
             );
         }
         if let Some(target) = target {
-            send(target, style, &mut add);
-        } else if delivered.failed {
+            if !self.repo_only {
+                send(target, style, &mut add);
+            }
+        } else if delivered.failed && !retry {
             add(
                 Style::error,
                 style.error_icon(),
@@ -314,7 +314,7 @@ impl Preview {
                 "archive".into(),
                 String::new(),
             );
-        } else if delivered.saved {
+        } else if delivered.saved && !retry {
             add(
                 change,
                 style.done_icon(),
@@ -387,11 +387,16 @@ impl Preview {
             message: workspace.reason.clone(),
             step: None,
         }));
-        issues.extend(self.archive_problems.iter().map(|item| Issue {
-            place: "archive".into(),
-            message: item.message.trim().to_owned(),
-            step: item.suggestion.clone(),
-        }));
+        issues.extend(
+            self.archive_problems
+                .iter()
+                .filter(|item| !retry || self.unsent.as_ref() != Some(&item.message))
+                .map(|item| Issue {
+                    place: "archive".into(),
+                    message: item.message.trim().to_owned(),
+                    step: item.suggestion.clone(),
+                }),
+        );
         if !issues.is_empty() {
             let found = issues.iter().map(|issue| issue.place.as_str());
             let mut found = found.collect::<Vec<_>>();
@@ -611,7 +616,7 @@ fn send(target: &Target<'_>, style: &Style, add: &mut Add<'_>) {
             style.ahead(),
             "send",
             plural(commits, "commit"),
-            format!("to {}", target.overview.host()),
+            format!("private archive to {}", target.overview.host()),
         );
     }
 }

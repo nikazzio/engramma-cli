@@ -8,7 +8,11 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 
 ## Terminal home
 
-Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Enter opens or closes a workspace. Right inspects its files. Space expands the selected difference. Tab moves to the command bar and Enter runs a command. Each command also has a shortcut: `s` syncs, `c` checks, `a` reviews the archive and `f` refreshes its remote state. `:` lists all commands. Press Esc twice to quit.
+Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Right expands a closed workspace and enters the file list on an open workspace. Enter toggles the workspace.
+
+In the file list, Space opens a full-screen diff. Up and Down scroll. Left and Right switch files. Space or Esc returns to the selected file. Press Esc again to return to the tree.
+
+Press `s` to preview a sync, `c` to check a target or `v` to revisit its last check. Press `a` for **Archive actions**. Up and Down change the preview. Enter opens confirmation before a save, send or receive. Press `f` on the dashboard to refresh the archive. Tab moves to the command bar. Press `:` for all commands or Esc twice on the dashboard to quit.
 
 `eng app sync` and `eng app check` open the same tree. A sync shows its effects on code and archive first. Nothing changes until you choose **Apply sync**.
 
@@ -86,20 +90,23 @@ eng sync studio --repo catalog-api --dry-run
 eng sync studio --repo catalog-api
 ```
 
-Use the repository’s folder from `workspace.toml`. Sync can receive the shared archive, then updates the selected checkout and links its repository notes, files, skills, and memory. The local commit is limited to that repository’s archive data. A push can still carry earlier commits on the same archive branch. Use a workspace sync to apply shared workspace links and context.
+Use the repository’s folder from `workspace.toml`. Engramma clones or updates that checkout and links its local notes, files, skills and memory. Both `check --repo` and `sync --repo` contact only the selected project remote. Repository sync leaves the archive index, commits and remote unchanged. Local context can still change, for example when Engramma links memory for this repository.
+
+Use `eng receive` to get newer archive files first. Use `eng sync` to sync all workspaces present and the shared files, or `eng save studio` to save workspace edits and push pending archive commits. A push includes earlier commits from other workspaces.
 
 ## Operation effects
 
 | Operation | Network | Local writes | Commit and push |
 |---|---|---|---|
-| `sync --dry-run` | Archive and selected repositories unless `--local` | Git references when fetched and a log | None |
+| `sync --dry-run` | Selected repositories unless `--local`. Also the archive unless scoped to one repository or offline. | Git references when fetched and a log | None |
 | `receive --dry-run` | Archive | Git references | None |
 | `receive` | Archive | Git references and archive fast-forward when possible | None |
 | Status | None | None | None |
 | `eng`, `check --local` | None | Log | None |
-| `check` | Archive and repositories, references only | Git references and log | None |
+| `check` | Project references in scope. Archive references unless scoped to one repository. | Git references and log | None |
 | Setup | Archive and installation services as needed | Workstation and merged archive settings | None |
 | Sync of the shared files | Archive and installation services as needed | Workstation and merged archive settings | Shared files commit and archive branch push |
+| Repository sync | Selected project only | Checkout, links and local context for that repository | None |
 | Workspace sync | Archive and selected repositories | Project checkouts and references, workspace links and memory | Workspace commit and archive branch push |
 | Save | Archive push | Archive index and branch | Scoped commit and push, including earlier pending commits |
 | Init, new, add | None | Archive or `workspace.toml` | Init creates the first commit |
@@ -237,7 +244,7 @@ eng list --json | jq -r '.workspaces[].repos[] | select(.cloned | not) | .url'
 
 `eng sync studio --repo catalog-api --dry-run --json` previews a single checkout. `reference_state` is `refreshed` when the archive remote was contacted, otherwise `local`. The possible checkout actions are `clone`, `update_checkout`, `skip_checkout`, `blocked` and `check_remote`. Workspace findings include planned context changes and diagnostics. The preview can write a log. This format applies to workspace previews. It leaves stdout empty when a usage or preflight error prevents the preview.
 
-`eng sync studio --repo catalog-api --json --yes` applies the normal sync for the selected checkout. Its result separates `checkout_outcome` from the workspace findings and reports the archive commit and push separately. `archive.push` can be `not_started`, `confirmed`, `failed` or `unconfirmed`. A push failure can leave completed checkout updates and a local archive commit. The `log` field identifies the written run log when available. `log_id` is set in sync results and previews for runs in the default local history.
+`eng sync studio --repo catalog-api --json --yes` updates only that checkout and its local context. The result reports `archive.commit_created` as `false` and `archive.push` as `not_started`. For wider syncs, `archive.push` can be `not_started`, `confirmed`, `failed` or `unconfirmed`. A push failure can leave completed checkout updates and a local archive commit. The `log` field identifies the written run log when available. `log_id` is set in sync results and previews for runs in the default local history.
 
 A status is one of `fine`, `done`, `info`, `planned`, `skipped`, `warning`, `local` (work only on this computer), `problem` (counted in the exit status), or `error`.
 

@@ -33,6 +33,32 @@ pub(crate) struct Item {
 }
 
 impl Item {
+    pub fn detail_title(&self) -> &str {
+        if self.has_patch()
+            && let Some((_, path)) = self.title.split_once("  ")
+        {
+            path
+        } else {
+            &self.title
+        }
+    }
+
+    pub fn archive_selection(&self) -> Option<(Direction, String)> {
+        let (_, path, _) = self.file.as_ref()?;
+        (self.source == "Archive")
+            .then(|| (self.direction, archive_overview::area(path).to_owned()))
+    }
+
+    pub fn section(&self, style: &Style) -> String {
+        match (self.source.as_str(), self.direction) {
+            ("Archive", Direction::Local) => "Unsaved archive files".into(),
+            ("Archive", Direction::Incoming) => "Archive files to receive".into(),
+            ("Archive", Direction::Outgoing) => "Archive files to send".into(),
+            (_, Direction::Local) => format!("Uncommitted edits · {}", self.source),
+            _ => self.heading(style),
+        }
+    }
+
     pub fn heading(&self, style: &Style) -> String {
         let (icon, name) = match self.direction {
             Direction::Blocked => (style.error_icon(), "Blocked"),
@@ -44,9 +70,6 @@ impl Item {
         format!("{icon} {name} · {}", self.source)
     }
 
-    pub fn automatic(&self) -> bool {
-        self.source != "Archive" && self.direction == Direction::Incoming
-    }
     pub fn has_patch(&self) -> bool {
         self.file.is_some()
     }
@@ -221,6 +244,17 @@ impl Request {
                 archive_overview::Change::Deleted => "D",
                 archive_overview::Change::Unmerged => "U",
             };
+            let change = match file.change {
+                archive_overview::Change::Added => "Added",
+                archive_overview::Change::Modified => "Modified",
+                archive_overview::Change::Deleted => "Deleted",
+                archive_overview::Change::Unmerged => "Unmerged",
+            };
+            let location = match direction {
+                Direction::Incoming => "on the remote",
+                Direction::Outgoing => "in a local commit",
+                _ => "on this computer",
+            };
             self.items.push(Item {
                 direction,
                 source: source.into(),
@@ -228,7 +262,7 @@ impl Request {
                     "{mark}  {}",
                     log::sanitize(&file.path).replace(['\n', '\t'], " ")
                 ),
-                description: description.into(),
+                description: format!("{change} {location}\n{description}"),
                 file: Some((root.to_owned(), file.path.clone(), file.untracked)),
             });
         };
@@ -251,7 +285,7 @@ impl Request {
                     if code {
                         "Local commits · Sync never pushes project code."
                     } else {
-                        "Saved commits · sending updates the whole archive branch."
+                        "Sending includes all pending archive commits."
                     },
                 );
             }
@@ -261,9 +295,9 @@ impl Request {
                 file,
                 Direction::Local,
                 if code {
-                    "Working tree · Sync leaves local edits in place."
+                    "Sync leaves local edits in place."
                 } else {
-                    "Not saved yet · review before committing."
+                    "Not saved yet."
                 },
             );
         }
@@ -314,8 +348,14 @@ impl Request {
                 ),
             }
         }
-        self.items
-            .sort_by_key(|item| (item.direction, item.source == "Archive"));
+        let archive_only = self.items.iter().all(|item| item.source == "Archive");
+        self.items.sort_by_key(|item| {
+            (
+                archive_only && item.direction != Direction::Local,
+                item.direction,
+                item.source == "Archive",
+            )
+        });
         self.items
     }
 }

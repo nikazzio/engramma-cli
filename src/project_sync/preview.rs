@@ -204,6 +204,7 @@ struct Workspace {
 pub(super) use brief::{Brief, Delivered};
 
 pub(super) struct Preview {
+    repo_only: bool,
     dry: bool,
     pub(super) verified_current: bool,
     verbose: bool,
@@ -285,9 +286,10 @@ impl Target<'_> {
 }
 
 impl Preview {
-    pub(super) fn new(dry: bool, verbose: bool) -> Self {
+    pub(super) fn new(args: &super::Arguments<'_>, verbose: bool) -> Self {
         Self {
-            dry,
+            dry: args.dry(),
+            repo_only: !args.syncs_archive(),
             verified_current: false,
             verbose,
             repos: Vec::new(),
@@ -333,10 +335,10 @@ impl Preview {
         let place = format!("{}/{}", audit.name, repo.folder);
         let path = config::short(&audit.directory.join(&repo.folder));
         let tone = action.tone();
-        let mut lines: Vec<(TextStyle, String)> = vec![
-            (Style::file, format!("{PATH}{path}")),
-            (tone, action.label().into()),
-        ];
+        let mut lines: Vec<(TextStyle, String)> = vec![(Style::file, format!("{PATH}{path}"))];
+        if self.dry || action != Action::Changed {
+            lines.push((tone, action.label().into()));
+        }
         if self.dry && clone {
             lines.push((
                 tone,
@@ -350,7 +352,12 @@ impl Preview {
         }
         if !clone {
             for item in git_items {
-                append_notice(&mut lines, item, self.verbose);
+                if !self.dry && item.status == Status::Done && item.message.starts_with("cloned ·")
+                {
+                    lines.push((Style::ok, item.message.clone()));
+                } else {
+                    append_notice(&mut lines, item, self.verbose);
+                }
             }
         }
         let mut files = Vec::new();
@@ -456,7 +463,13 @@ impl Preview {
             ));
         }
         self.workspaces.push(Workspace {
-            name: audit.name.clone(),
+            name: if self.repo_only {
+                repos
+                    .first()
+                    .map_or_else(|| audit.name.clone(), |repo| repo.place.clone())
+            } else {
+                audit.name.clone()
+            },
             lines,
             attention,
             repos,
@@ -499,11 +512,11 @@ impl Preview {
 
     /// The results in the shell. The screen opens with the same rows.
     pub(super) fn results(&self, style: &Style) -> Brief {
-        self.brief(None, self.delivered, style)
+        self.brief(None, self.delivered, false, style)
     }
 
     pub(super) fn plan(&self, target: &Target<'_>, style: &Style) -> Brief {
-        self.brief(Some(target), Delivered::default(), style)
+        self.brief(Some(target), Delivered::default(), false, style)
     }
 
     pub(super) fn programs(&mut self, audit: &Audit) {
@@ -667,19 +680,10 @@ impl Preview {
         let mut report = self.steps(scope, target, style, true);
         let quiet = self.verified_current
             && !target.local
-            && target.refreshed
+            && self.repo_only
             && !target.blocked
             && !target.changed
-            && !target.merging
-            && !target.paused()
             && target.notes.is_empty()
-            && target.files.is_empty()
-            && target.commits() == 0
-            && target
-                .overview
-                .branch
-                .as_ref()
-                .is_some_and(|b| b.behind == 0)
             && self.branches.is_empty()
             && self.shared.is_none()
             && self.programs.is_empty()
@@ -696,10 +700,8 @@ impl Preview {
             let first = &mut report.findings[0];
             first.label = target.name.into();
             first.panes[0].title = "Already up to date".into();
-            first.panes[0].lines = vec![(
-                Style::text,
-                "No code, context or archive changes to apply.".into(),
-            )];
+            first.panes[0].lines =
+                vec![(Style::text, "Code and local context are up to date.".into())];
         }
         // Start from the row that needs a decision.
         let mut cursor = report
@@ -791,33 +793,39 @@ impl Preview {
             choices: Vec::new(),
         };
         let mut glance = self.plan(target, style).finding(style, true);
+        if self.repo_only {
+            glance.panes[0].title = "Checkout and local context".into();
+        }
         let lines = &mut glance.panes[0].lines;
         if let Some(branch) = &target.overview.branch {
             if branch.ahead > 0 && !paused && !target.merging {
                 lines.push((
                     Style::warn,
                     format!(
-                        "{} Sends the entire archive branch, including other workspaces.",
+                        "{} Archive push includes all pending commits across workspaces.",
                         style.ahead()
                     ),
                 ));
             }
-            for (files, icon) in [
-                (&branch.incoming, style.behind()),
-                (&branch.outgoing, style.ahead()),
+            for (files, icon, direction) in [
+                (&branch.incoming, style.behind(), "Incoming archive files"),
+                (&branch.outgoing, style.ahead(), "Outgoing archive files"),
             ] {
-                for file in files {
-                    lines.push((
-                        Style::file,
-                        format!("{icon} Archive · {}", crate::log::sanitize(&file.path)),
-                    ));
+                if !files.is_empty() {
+                    lines.push((Style::repo, format!("{icon} {direction}")));
+                    for file in files {
+                        lines.push((
+                            Style::file,
+                            format!("  {}", crate::log::sanitize(&file.path)),
+                        ));
+                    }
                 }
             }
         }
         for (_, mark, file) in &target.files {
             lines.push((
                 Style::file,
-                format!("{mark} Save · {}", crate::log::sanitize(file)),
+                format!("{mark} Save to archive · {}", crate::log::sanitize(file)),
             ));
         }
         self.code_files(lines, style);
@@ -961,91 +969,89 @@ impl Preview {
                 vec![(Style::command, "eng sync <workspace>".into())],
             ));
         }
-        let archive = if concise {
-            group(format!("Save locally · {}", plural(save, "file")))
-        } else {
-            group(format!(
-                "Save the archive on this computer · {}",
-                if save == 0 {
-                    "no files".into()
-                } else {
-                    format!("commit {}", plural(save, "file"))
-                }
-            ))
-        };
-        if target.merging {
-            let mut item = row(
-                archive.clone(),
-                (Style::error, style.error_icon().into()),
-                MERGING.into(),
-                Vec::new(),
-            );
-            item.attention = true;
-            findings.push(item);
-        }
-        for (tone, mark, path) in &target.files {
-            findings.push(row(
-                archive.clone(),
-                (*tone, (*mark).into()),
-                if concise {
-                    path.strip_prefix("workspaces/").unwrap_or(path).into()
-                } else {
-                    path.clone()
-                },
-                vec![
-                    (Style::file, path.clone()),
-                    (
-                        Style::text,
-                        "Compare it in Archive before syncing to read the difference.".into(),
-                    ),
-                ],
-            ));
-        }
-        if save == 0 && !concise {
-            findings.push(row(
-                archive,
-                (Style::dim, style.ok_icon().into()),
-                "Nothing to save".into(),
-                Vec::new(),
-            ));
-        }
-        let commits = target.commits();
-        let send_title = if concise {
-            format!("Send archive to {host}")
-        } else {
-            format!("Send the archive to {host} · push")
-        };
-        let (send, mark, label, detail): (String, TextStyle, String, &str) = if !remote {
-            (
-                group("Nothing is sent".into()),
-                Style::warn,
-                "No remote configured".into(),
-                "The archive stays on this computer.",
-            )
-        } else if paused {
-            (
-                group(send_title),
-                Style::warn,
-                "Paused: both sides have new commits".into(),
-                "Open Archive to read how to align them.",
-            )
-        } else if commits > 0 {
-            (
-                group(send_title),
-                Style::repo,
-                plural(commits, "commit"),
-                "A push delivers the entire archive branch, including commits from other workspaces.",
-            )
-        } else {
-            (group(send_title), Style::dim, "Nothing to send".into(), "")
-        };
-        if !concise || commits > 0 || paused || !remote {
-            findings.push(row(
-                send,
-                (mark, style.ahead().into()),
-                label,
-                vec![(Style::text, detail.into())],
-            ));
+        if !self.repo_only {
+            let archive = if concise {
+                group(format!("Save to archive · {}", plural(save, "file")))
+            } else {
+                group(format!(
+                    "Save the archive on this computer · {}",
+                    if save == 0 {
+                        "no files".into()
+                    } else {
+                        format!("commit {}", plural(save, "file"))
+                    }
+                ))
+            };
+            if target.merging {
+                let mut item = row(
+                    archive.clone(),
+                    (Style::error, style.error_icon().into()),
+                    MERGING.into(),
+                    Vec::new(),
+                );
+                item.attention = true;
+                findings.push(item);
+            }
+            for (tone, mark, path) in &target.files {
+                findings.push(row(
+                    archive.clone(),
+                    (*tone, (*mark).into()),
+                    if concise {
+                        path.strip_prefix("workspaces/").unwrap_or(path).into()
+                    } else {
+                        path.clone()
+                    },
+                    vec![
+                        (Style::file, path.clone()),
+                        (
+                            Style::text,
+                            "Compare it in Archive before syncing to read the difference.".into(),
+                        ),
+                    ],
+                ));
+            }
+            if save == 0 && !concise {
+                findings.push(row(
+                    archive,
+                    (Style::dim, style.ok_icon().into()),
+                    "Nothing to save".into(),
+                    Vec::new(),
+                ));
+            }
+            let commits = target.commits();
+            let send_title = format!("Push private archive to {host}");
+            let (send, mark, label, detail): (String, TextStyle, String, &str) = if !remote {
+                (
+                    group("Nothing is sent".into()),
+                    Style::warn,
+                    "No remote configured".into(),
+                    "The archive stays on this computer.",
+                )
+            } else if paused {
+                (
+                    group(send_title),
+                    Style::warn,
+                    "Paused: both sides have new commits".into(),
+                    "Open Archive to read how to align them.",
+                )
+            } else if commits > 0 {
+                (
+                    group(send_title),
+                    Style::repo,
+                    plural(commits, "commit"),
+                    "All pending archive commits go to the remote, including those from other workspaces. Project code stays local.",
+                )
+            } else {
+                (group(send_title), Style::dim, "Nothing to send".into(), "")
+            };
+            if !concise || commits > 0 || paused || !remote {
+                findings.push(row(
+                    send,
+                    (mark, style.ahead().into()),
+                    label,
+                    vec![(Style::text, detail.into())],
+                ));
+            }
         }
         if !self.programs.is_empty() {
             findings.extend(self.program_rows(&group("Install programs with mise".into()), style));
@@ -1078,11 +1084,16 @@ impl Preview {
                     plural(skipped, "repo")
                 ),
             )
+        } else if self.repo_only && !target.local {
+            (
+                Style::text,
+                format!("{} · No archive pull, commit or push.", target.name),
+            )
         } else {
             (
                 Style::text,
                 format!(
-                    "Nothing changes until you apply{}. {scope}",
+                    "Review before applying{}. {scope}",
                     if target.local {
                         ". Last known state of the remotes"
                     } else {
@@ -1144,11 +1155,21 @@ impl Preview {
                 plural(workspace.repos.len(), "repo")
             );
             for repo in &workspace.repos {
+                let cloned = repo.cloned && repo.action == Action::Changed;
+                let label = if cloned {
+                    "Cloned"
+                } else {
+                    repo.action.label()
+                };
                 findings.push(Finding {
                     group: group.clone(),
                     mark: (repo.action.tone(), repo.action.icon(style).into()),
-                    label: format!("{} · {}", repo.place, repo.action.label()),
-                    attention: !matches!(repo.action, Action::RemoteCheck | Action::Unchanged),
+                    label: format!("{} · {label}", repo.place),
+                    attention: matches!(
+                        repo.action,
+                        Action::Blocked | Action::Skipped | Action::Unverified
+                    ) || self.dry
+                        && matches!(repo.action, Action::Clone | Action::Update),
                     panes: vec![Pane {
                         title: repo.place.clone(),
                         lines: repo.lines.clone(),
@@ -1175,6 +1196,10 @@ impl Preview {
         findings
     }
 
+    pub(super) fn is_preview(&self) -> bool {
+        self.dry
+    }
+
     /// Results of a real sync, or the static preview opened from the CLI.
     pub(super) fn report(
         &self,
@@ -1185,10 +1210,7 @@ impl Preview {
     ) -> Report<'static, Choice> {
         let buttons = || {
             if retry {
-                vec![
-                    Button::new("p", "Send recorded commits", Choice::Retry)
-                        .suggested("the push failed"),
-                ]
+                vec![Button::new("p", "Send recorded commits", Choice::Retry)]
             } else {
                 Vec::new()
             }
@@ -1235,7 +1257,11 @@ impl Preview {
                     .as_ref()
                     .is_some_and(|(_, attention)| *attention);
             let (tone, icon) = status_mark(attention, style);
-            let outcome = if attention {
+            let outcome = if self.delivered.failed && retry {
+                "Archive push failed · Commits kept locally"
+            } else if self.delivered.failed {
+                "Archive push unconfirmed"
+            } else if attention {
                 "Needs attention"
             } else {
                 "Sync complete"
@@ -1256,10 +1282,19 @@ impl Preview {
             title: title(self.dry),
             summary,
             findings: {
-                let mut glance = self.results(style).finding(style, false);
+                let mut glance = self
+                    .brief(None, self.delivered, retry, style)
+                    .finding(style, false);
                 self.code_files(&mut glance.panes[0].lines, style);
                 glance.buttons = buttons();
-                findings.insert(0, glance);
+                if !self.dry && self.repo_only && findings.len() == 1 {
+                    findings[0].group = "Results".into();
+                    if self.deleted_branches > 0 || !self.archive_notes.is_empty() {
+                        findings[0].panes.extend(glance.panes);
+                    }
+                } else {
+                    findings.insert(0, glance);
+                }
                 findings
             },
             decision: Vec::new(),

@@ -94,6 +94,7 @@ enum SelectionOutcome {
     /// Correct the address of this `workspace/repo` before syncing.
     Repair(String),
     Changed,
+    Applied(crate::picker::Line),
 }
 
 #[derive(Default)]
@@ -270,7 +271,7 @@ pub(crate) fn run(
                 {
                     let archive = archive::select(explicit)?;
                     if let Some((tone, line)) =
-                        crate::repair::app(&archive, workspace, repo, config, style)?
+                        crate::repair::app(&archive, workspace, repo, None, config, style)?
                     {
                         println!(" {}", tone(style, &line));
                     }
@@ -429,7 +430,7 @@ fn select_and_sync(
     preview_and_apply(&archive, base, config, style).map(|_| ())
 }
 
-/// Returns whether the user applied the sync.
+/// Return the result the user closed, including any retry made on that screen.
 pub(crate) fn app_preview(
     archive: &Path,
     names: Vec<&str>,
@@ -437,7 +438,7 @@ pub(crate) fn app_preview(
     tree: &crate::picker::board::Tree,
     config: &Config,
     style: &Style,
-) -> Result<bool> {
+) -> Result<Option<crate::picker::Line>> {
     let base = Arguments {
         tree: Some(tree),
         names,
@@ -453,7 +454,7 @@ fn preview_and_apply(
     base: Arguments<'_>,
     config: &Config,
     style: &Style,
-) -> Result<bool> {
+) -> Result<Option<crate::picker::Line>> {
     let _scope = crate::picker::scope("Sync", base.names.first().copied(), base.repo);
     let mut updated_preview = false;
     loop {
@@ -475,14 +476,16 @@ fn preview_and_apply(
             SelectionOutcome::Confirmed(plan, _) => plan,
             SelectionOutcome::Repair(name) => {
                 // Read the plan again: the repaired checkout can take part now.
-                if let Some((workspace, repo)) = name.split_once('/')
-                    && let Some(line) = crate::repair::app(archive, workspace, repo, config, style)?
-                {
-                    crate::picker::plan::acknowledge("Repair origin", vec![line], style)?;
+                if let Some((workspace, repo)) = name.split_once('/') {
+                    let result =
+                        crate::repair::app(archive, workspace, repo, base.tree, config, style)?;
+                    if let (None, Some(line)) = (base.tree, result) {
+                        crate::picker::plan::acknowledge("Repair origin", vec![line], style)?;
+                    }
                 }
                 continue;
             }
-            _ => return Ok(false),
+            _ => return Ok(None),
         };
         let result = run_selected(
             None,
@@ -496,10 +499,11 @@ fn preview_and_apply(
             style,
             false,
         )?;
-        if !matches!(result, SelectionOutcome::Changed) {
-            return Ok(true);
+        match result {
+            SelectionOutcome::Changed => updated_preview = true,
+            SelectionOutcome::Applied(line) => return Ok(Some(line)),
+            _ => return Ok(None),
         }
-        updated_preview = true;
     }
 }
 
@@ -644,7 +648,10 @@ fn run_selected(
                 .map(|line| (Style::text as crate::picker::TextStyle, line))
                 .collect();
             crate::picker::plan::acknowledge("Sync results", lines, style)?;
-            return Ok(run.selection);
+            return Ok(SelectionOutcome::Applied((
+                Style::warn,
+                "Last sync interrupted".into(),
+            )));
         }
         for line in &interrupted {
             eprintln!("{line}");
@@ -732,7 +739,8 @@ impl Session<'_> {
                 config.get("threads").parse().unwrap_or(3)
             }
         });
-        let fetched = self.receive(&activity, previous.as_deref(), log, memory, run, quiet)?;
+        let fetched = args.syncs_archive()
+            && self.receive(&activity, previous.as_deref(), log, memory, run, quiet)?;
         run.references_refreshed = fetched;
         cancel.check()?;
         let Selected {
@@ -759,11 +767,13 @@ impl Session<'_> {
             run.selection = SelectionOutcome::Changed;
             return Ok(());
         }
-        let (profile, global_received) = self.load_profile(previous.as_deref(), log, run, quiet)?;
-        let verbose = crate::report::verbose(config, args.verbose);
-        let width = crate::report::width(config);
         let jobs = &plan.jobs;
         run.record_selection(jobs);
+        let verbose = crate::report::verbose(config, args.verbose);
+        let width = crate::report::width(config);
+        let heading = Heading::new(args, jobs.len(), run.repositories.len());
+        let mut view = View::open(&heading, args, style, activity.enabled(), verbose)?;
+        let (profile, global_received) = self.load_profile(previous.as_deref(), log, run, quiet)?;
         let names = jobs.iter().map(|job| job.name.as_str()).collect::<Vec<_>>();
         let log_scope = if let (Some(name), Some(repo)) = (names.first(), args.repo) {
             vec![format!("{name}/{repo}")]
@@ -783,8 +793,6 @@ impl Session<'_> {
         cancel.check()?;
         let mode = if args.dry() { Mode::Dry } else { Mode::Apply };
         self.archive_notes(run, log, quiet, planning, global_received, verbose)?;
-        let heading = Heading::new(args, jobs.len(), run.repositories.len());
-        let mut view = View::open(&heading, args, style, activity.enabled(), verbose)?;
         let shared = args
             .shared
             // A question of the shared files needs the terminal also in a short sync.
@@ -851,12 +859,11 @@ impl Session<'_> {
             failures = true;
             summaries.push(skipped);
         }
-        if !args.dry() {
+        if !args.dry() && args.syncs_archive() {
             let selection = archive_sync::Selection {
                 archive,
                 shared: args.shared,
                 workspaces: &names,
-                repo: args.repo,
                 claude_memory: profile.agents.claude_memory,
             };
             if let Some(item) =

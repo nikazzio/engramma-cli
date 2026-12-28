@@ -6,7 +6,8 @@ use crate::{
     git::Repository,
     picker::{
         Line, Pane,
-        changes::{self, Diff, Review},
+        changes::{self, Diff},
+        findings::{self, Report},
         plan,
     },
     storage::Snapshot,
@@ -407,7 +408,6 @@ pub(crate) fn diff_json(dir: &Path, area: &str, agents: &AgentProfile, patch: bo
             let lines = patch.then(|| {
                 let entry = Entry {
                     side,
-                    area: area.into(),
                     path: file.path.clone(),
                 };
                 difference(dir, &entry)
@@ -485,7 +485,6 @@ fn print_differences(dir: &Path, area: &str, agents: &AgentProfile, style: &Styl
         );
         let entry = Entry {
             side,
-            area: area.into(),
             path: file.path.clone(),
         };
         for line in difference(dir, &entry) {
@@ -527,20 +526,13 @@ enum Action {
 
 #[derive(Clone, Copy)]
 enum Side {
-    Local {
-        untracked: bool,
-    },
+    Local { untracked: bool },
     Outgoing,
     Incoming,
-    /// Guidance shown before the files when both histories moved on.
-    Steps,
-    /// Log of the operation that just finished.
-    Log,
 }
 
 struct Entry {
     side: Side,
-    area: String,
     path: String,
 }
 
@@ -561,7 +553,6 @@ fn difference(archive: &Path, entry: &Entry) -> Vec<Diff> {
         Side::Local { untracked: false } => args.extend(["HEAD", "--", &pathspec]),
         Side::Outgoing => args.extend(["@{upstream}...HEAD", "--", &pathspec]),
         Side::Incoming => args.extend(["HEAD...@{upstream}", "--", &pathspec]),
-        Side::Steps | Side::Log => return Vec::new(),
     }
     // With --no-index Git exits with 1 when it finds a difference.
     match git.command(&args).env("GIT_OPTIONAL_LOCKS", "0").output() {
@@ -572,19 +563,25 @@ fn difference(archive: &Path, entry: &Entry) -> Vec<Diff> {
     }
 }
 
-/// Opens the whole archive with the first file of the requested target selected.
+/// Offer actions for the selected group. Whole-branch operations need an explicit archive view.
 pub(crate) fn app(
     archive: &Path,
     focus: Option<(&str, Option<&str>)>,
+    tree: &crate::picker::board::Tree,
     config: &config::Config,
     style: &Style,
 ) -> Result<()> {
-    let _scope = crate::picker::scope("Archive", None, None);
+    let _scope = crate::picker::scope("Archive actions", None, None);
+    let mut current_tree = tree.clone();
     let mut focus = focus.filter(|(name, _)| !name.is_empty());
-    let mut cursor = None;
-    let mut notice = None;
+    let mut cursor = 0;
+    let mut notice: Option<Line> = None;
     let mut last: Option<(Line, String)> = None;
     loop {
+        if notice.is_some() {
+            crate::app::refresh_tree(&mut current_tree, archive, config, style);
+        }
+        let tree = &current_tree;
         let profile = crate::profile::ComputerProfile::load(archive, config, style)?;
         // Take the snapshots before listing the files. Whatever changes from here
         // on makes the save stop, so nothing unseen can be committed.
@@ -594,22 +591,10 @@ pub(crate) fn app(
             .map(|(area, _)| Ok((area.to_owned(), snapshot(archive, area, &profile.agents)?)))
             .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
         let overview = Overview::load(archive, profile.agents.claude_memory)?;
-        let (items, entries) = screen::rows(&overview, last.as_ref(), style);
         let matches = |path: &str| match focus {
             Some((workspace, Some(repo))) => archive_overview::in_repo(path, workspace, repo),
             Some((workspace, None)) => archive_overview::area(path) == workspace,
             None => true,
-        };
-        let (items, entries): (Vec<_>, Vec<_>) = items
-            .into_iter()
-            .zip(entries)
-            .filter(|(_, entry)| matches!(entry.side, Side::Log) || matches(&entry.path))
-            .unzip();
-        let mut position = cursor.take().unwrap_or_default();
-        let title = match focus {
-            Some((workspace, Some(repo))) => format!("Archive · {workspace}/{repo}"),
-            Some((workspace, None)) => format!("Archive · {workspace}"),
-            None => "Archive".into(),
         };
         // A save commits an entire area. Never offer it over a partial review.
         let partial = focus.is_some_and(|(workspace, _)| {
@@ -620,200 +605,206 @@ pub(crate) fn app(
         });
         let branch_snapshot = archive_changes(archive, "shared", &profile.agents)?;
         let host = overview.host();
-        let buttons = |index: usize| {
-            let entry = entries.get(index);
-            let can_save = entry.is_some_and(|entry| snapshots.contains_key(entry.area.as_str()));
-            let mut buttons = screen::buttons(
-                &overview,
-                entry,
-                can_save && !partial,
-                focus.is_none()
-                    && snapshots.len() > 1
-                    && overview.savable().count() == snapshots.len(),
-                branch_snapshot.push_stamp.is_some(),
+        use crate::inspect::Direction;
+        use crate::report::plural;
+        let selection = tree.archive_selection.as_ref();
+        let area = focus
+            .map(|(name, _)| name)
+            .or_else(|| selection.map(|(_, name)| name.as_str()))
+            .or_else(|| snapshots.keys().next().map(String::as_str));
+        let local = focus.is_some() || selection.is_none_or(|(dir, _)| *dir == Direction::Local);
+        let mut rows = Vec::new();
+        let branch = overview.branch.as_ref();
+        let can_push = branch_snapshot.push_stamp.is_some();
+        let send_all = can_push && branch.is_some_and(|b| b.behind == 0);
+        let selected = area.filter(|name| local && !partial && snapshots.contains_key(*name));
+        if let Some(name) = selected {
+            rows.push(screen::save(&overview, Some(name), false, style));
+        }
+        if let Some((workspace, repo)) = focus {
+            let target = repo.map_or_else(
+                || workspace.to_owned(),
+                |repo| format!("{workspace}/{repo}"),
             );
-            if focus.is_some() {
-                buttons.retain(|button| {
-                    matches!(
-                        button.action,
-                        Action::Save | Action::SaveAndSend | Action::Refresh
-                    )
-                });
-                buttons.push(crate::picker::Button::new(
-                    "a",
-                    "Whole archive",
-                    Action::WholeArchive,
-                ));
+            let reason = if partial {
+                "A save would include other files in this workspace."
+            } else if selected.is_none() {
+                "No files available to save for this selection."
+            } else {
+                "Sending and receiving affect the entire archive."
+            };
+            rows.push(screen::row(
+                Action::WholeArchive,
+                "Open whole archive".into(),
+                vec![Pane {
+                    title: target,
+                    lines: vec![
+                        (Style::text, reason.into()),
+                        (
+                            Style::dim,
+                            "Opens all archive actions without changing files.".into(),
+                        ),
+                    ],
+                }],
+                style,
+            ));
+        } else {
+            if let Some(b) = branch
+                && !overview.diverged()
+                && selected.is_none()
+            {
+                if b.ahead > 0 && can_push {
+                    rows.push(screen::row(
+                        Action::Send,
+                        format!("Send {}", plural(b.ahead, "saved commit")),
+                        vec![sending("", &overview, b.ahead)],
+                        style,
+                    ));
+                } else if b.behind > 0 {
+                    let effects = Pane {
+                        title: format!("Receive from {host}"),
+                        lines: vec![(Style::text, "Updates the whole archive, including linked notes and rules. Project code stays unchanged.".into())],
+                    };
+                    rows.push(screen::row(
+                        Action::Receive,
+                        format!("Receive {}", plural(b.behind, "commit")),
+                        vec![effects],
+                        style,
+                    ));
+                }
             }
-            buttons
-        };
-        let load = |index: usize| match entries[index].side {
-            Side::Steps => alignment_steps(archive, &overview),
-            Side::Log => last
-                .iter()
-                .flat_map(|(_, log)| log.lines())
-                .map(|line| Diff::Note(line.into()))
-                .collect(),
-            _ => difference(archive, &entries[index]),
-        };
-        let view = Review {
-            title: &title,
-            hint: if partial {
-                "Saving includes other workspace files. Press a to review the whole archive."
-            } else if focus.is_some() {
-                "Selected files only · a Whole archive · Sending pushes all saved commits."
+            if !snapshots.is_empty()
+                && snapshots.len() == overview.savable().count()
+                && (send_all || snapshots.len() > 1 || selected.is_none())
+            {
+                let single = selected.filter(|_| snapshots.len() == 1);
+                rows.push(screen::save(&overview, single, send_all, style));
+            }
+        }
+        if branch.is_some() {
+            rows.push(screen::row(
+                Action::Refresh,
+                "Refresh".into(),
+                vec![Pane {
+                    title: format!("Check {host} for new commits"),
+                    lines: vec![(
+                        Style::text,
+                        "Updates remote counts. Leaves local files unchanged.".into(),
+                    )],
+                }],
+                style,
+            ));
+        }
+        if overview.diverged() && focus.is_none() {
+            let lines = alignment_steps(archive, &overview);
+            for row in &mut rows {
+                row.panes.push(Pane {
+                    title: "Sending paused · Both sides have new commits".into(),
+                    lines: lines.clone(),
+                });
+            }
+        }
+        if let Some((line, log)) = &last {
+            rows.push(crate::picker::Finding {
+                group: "Last operation".into(),
+                mark: (Style::dim, style.preview().into()),
+                label: "Read the log".into(),
+                attention: false,
+                panes: vec![Pane {
+                    title: line.1.clone(),
+                    lines: log
+                        .lines()
+                        .map(|text| (Style::text as crate::picker::TextStyle, text.into()))
+                        .collect(),
+                }],
+                buttons: Vec::new(),
+                choices: Vec::new(),
+            });
+        }
+        let summary = notice.take().unwrap_or_else(|| {
+            if overview.diverged() {
+                (Style::warn, "Diverged · Sending is paused.".into())
+            } else if rows.is_empty() {
+                (
+                    Style::dim,
+                    "No available actions. No remote configured.".into(),
+                )
+            } else if overview.to_save() == 0 && branch.is_some_and(|b| b.ahead + b.behind == 0) {
+                (Style::ok, "Everything is saved and sent.".into())
             } else {
-                "Compare the files, then choose what to save, send or receive."
-            },
-            empty: if focus.is_some() {
-                "No changes for this selection"
-            } else {
-                "Everything is saved and sent"
-            },
-            sides: ("Before", "Now"),
-            flow: &|columns| overview.flow(columns, style),
-            items: &items,
-            buttons: &buttons,
-            load: &load,
+                (
+                    Style::dim,
+                    "Preview · Select an action to see its effects.".into(),
+                )
+            }
+        });
+        let report = Report {
+            title: "Archive actions",
+            summary,
+            findings: rows,
+            decision: Vec::new(),
+            choosing: false,
         };
-        let Some((action, index)) = changes::review(&view, &mut position, notice.take(), style)?
-        else {
+        let Some(action) = findings::reopen(&report, &mut cursor, style, tree)? else {
             return Ok(());
         };
-        cursor = Some(position);
-        let outcome = match action {
+        let row = &report.findings[cursor];
+        match action {
             Action::WholeArchive => {
                 focus = None;
-                cursor = None;
+                cursor = 0;
                 continue;
             }
             Action::Refresh => {
                 notice = Some(crate::receive::app(archive, config, host, true, style)?);
                 continue;
             }
-            Action::Receive => {
-                let count = overview.branch.as_ref().map_or(0, |branch| branch.behind);
-                let effects = Pane {
-                    title: format!(
-                        "Receive {} from {host} · fast-forward",
-                        crate::report::plural(count, "commit")
-                    ),
-                    lines: vec![
-                        (
-                            Style::text,
-                            "Updates the whole archive on this computer. A part of it would leave the archive between two versions.".into(),
-                        ),
-                        (
-                            Style::text,
-                            "Project code stays as it is. Linked notes and rules change at once.".into(),
-                        ),
-                    ],
-                };
-                if !plan::confirm("Receive", &[effects], "Receive the archive", style)? {
-                    continue;
-                }
-                let line = crate::receive::app(archive, config, host, false, style)?;
-                last = crate::log::latest().map(|log| (line.clone(), log));
-                notice = Some(line);
-                continue;
-            }
+            _ if !plan::archive(tree, &row.label, &row.panes, style)? => continue,
+            _ => {}
+        }
+        if matches!(action, Action::Receive) {
+            let line = crate::receive::app(archive, config, host, false, style)?;
+            last = crate::log::latest().map(|log| (line.clone(), log));
+            notice = Some(line);
+            continue;
+        }
+        let screen = crate::picker::ScanBrowser::with_tree(
+            "Archive actions",
+            row.label.clone(),
+            style,
+            true,
+            Some(tree.clone()),
+        )?;
+        let outcome = match action {
             Action::SaveAndSend | Action::Save => {
-                let send = matches!(action, Action::SaveAndSend);
-                let area = &entries[index].area;
-                let files = overview.area_files(area);
-                let mut panes = vec![saving(&files.iter().collect::<Vec<_>>())];
-                let mut label = format!("Save {area} on this computer only");
-                if send {
-                    let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
-                    panes.push(sending("2. ", &overview, ahead + 1));
-                    label = format!("Save {area} and send to {host}");
-                } else {
-                    panes.push(Pane {
-                        title: format!("Nothing is sent to {host}"),
-                        lines: vec![(
-                            Style::text,
-                            "The commit stays on this computer until you send it.".into(),
-                        )],
-                    });
-                }
-                let title = if send { "Save and send" } else { "Save here" };
-                if !plan::confirm(title, &panes, &label, style)? {
-                    continue;
-                }
-                let save = if send {
+                let area = selected.expect("a scoped save has a reviewed group");
+                let save = if matches!(action, Action::SaveAndSend) {
                     crate::save::reviewed_workspace
                 } else {
                     crate::save::reviewed_locally
                 };
-                let screen = progress(title, format!("{area} · {host}"), style)?;
-                let outcome = save(archive, area, &snapshots[area.as_str()], config, style);
-                drop(screen);
-                outcome
+                save(archive, area, &snapshots[area], config, style)
             }
             Action::SaveEverything => {
-                let send = overview.branch.is_some() && !overview.diverged();
-                let files = overview.savable().flat_map(|(_, files)| files);
-                let mut panes = vec![saving(&files.collect::<Vec<_>>())];
-                panes[0].lines.push((
-                    Style::dim,
-                    format!("{} commits, one for each part.", snapshots.len()),
-                ));
-                let mut label = "Save everything on this computer only".to_owned();
-                if send {
-                    let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
-                    panes.push(sending("2. ", &overview, ahead + snapshots.len()));
-                    label = format!("Save everything and send to {host}");
-                }
-                let title = if send { "Save and send" } else { "Save here" };
-                if !plan::confirm(title, &panes, &label, style)? {
-                    continue;
-                }
-                let screen = progress(title, format!("everything · {host}"), style)?;
                 let reviewed = snapshots
                     .iter()
                     .map(|(area, changes)| (area.as_str(), changes))
                     .collect();
-                let outcome =
-                    crate::save::reviewed_everything(archive, &reviewed, send, config, style);
-                drop(screen);
-                outcome
+                crate::save::reviewed_everything(archive, &reviewed, send_all, config, style)
             }
             Action::Send => {
-                let ahead = overview.branch.as_ref().map_or(0, |branch| branch.ahead);
-                if !plan::confirm(
-                    "Send commits",
-                    &[sending("", &overview, ahead)],
-                    &format!("Send to {host}"),
-                    style,
-                )? {
-                    continue;
-                }
-                let screen = progress("Send commits", host.into(), style)?;
-                let outcome = crate::save::retry_push(
-                    archive,
-                    config,
-                    style,
-                    Some(("shared", &branch_snapshot)),
-                );
-                drop(screen);
-                outcome
+                crate::save::retry_push(archive, config, style, Some(("shared", &branch_snapshot)))
             }
+            _ => unreachable!(),
         };
+        drop(screen);
         let committed = !matches!(action, Action::Send)
             && Repository::new(archive).probe(&["rev-parse", "HEAD"])? != branch_snapshot.head;
-        let sent = overview.branch.is_some() && !overview.diverged();
+        let sent = send_all;
         let line = screen::result(action, outcome, committed, sent, host, style);
         last = crate::log::latest().map(|log| (line.clone(), log));
         notice = Some(line);
     }
-}
-
-fn progress(
-    title: &'static str,
-    scope: String,
-    style: &Style,
-) -> Result<crate::picker::ScanBrowser> {
-    crate::picker::ScanBrowser::open(title, scope, style, true)
 }
 
 fn saving(files: &[&File]) -> Pane {
@@ -833,7 +824,7 @@ fn saving(files: &[&File]) -> Pane {
     }
     Pane {
         title: format!(
-            "1. Save on this computer · commit {}",
+            "Save on this computer · {}",
             crate::report::plural(files.len(), "file")
         ),
         lines,
@@ -849,29 +840,30 @@ fn sending(step: &str, overview: &Overview, commits: usize) -> Pane {
         ),
         lines: vec![(
             Style::text,
-            "A push delivers the whole archive branch, including commits from other workspaces."
+            "This sends all pending archive commits across workspaces. Project code stays local."
                 .into(),
         )],
     }
 }
 
-fn alignment_steps(archive: &Path, overview: &Overview) -> Vec<Diff> {
+fn alignment_steps(archive: &Path, overview: &Overview) -> Vec<Line> {
+    let note = |text| (Style::text as crate::picker::TextStyle, text);
     let command = |words: &str| {
-        Diff::Note(format!(
+        note(format!(
             "   git -C {} {words}",
             crate::style::shell_path(archive)
         ))
     };
     let mut lines = Vec::new();
     let mut step = 0;
-    let mut add = |text: String, lines: &mut Vec<Diff>| {
+    let mut add = |text: String, lines: &mut Vec<Line>| {
         step += 1;
-        lines.push(Diff::Note(String::new()));
-        lines.push(Diff::Note(format!("{step}. {text}")));
+        lines.push(note(String::new()));
+        lines.push(note(format!("{step}. {text}")));
     };
     if overview.to_save() > 0 {
         add(
-            "Save the files listed on the left. They stay on this computer.".into(),
+            "Save pending files locally. They stay on this computer.".into(),
             &mut lines,
         );
     }
@@ -886,8 +878,8 @@ fn alignment_steps(archive: &Path, overview: &Overview) -> Vec<Diff> {
             "Git may ask you to choose the text for the files changed on both sides:".into(),
             &mut lines,
         );
-        lines.extend(both.iter().map(|path| Diff::Note(format!("   {path}"))));
-        lines.push(Diff::Note("   To go back to where you started:".into()));
+        lines.extend(both.iter().map(|path| note(format!("   {path}"))));
+        lines.push(note("   To go back to where you started:".into()));
         lines.push(command("rebase --abort"));
     }
     add("Return here and send the archive.".into(), &mut lines);

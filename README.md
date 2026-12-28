@@ -34,14 +34,16 @@ Run `eng` for a quick local check or `eng check` to compare with the remotes. Op
 | Key | On the dashboard |
 |---|---|
 | Enter | Expand or collapse a workspace. |
-| → | Inspect files for this selection. Use ↑ and ↓ to choose a file, → to scroll its diff and Space to expand it. |
-| `s` | Preview a sync. Choose **Apply sync** to proceed. |
-| `c` | Check the selected target and see what sync can fix. |
-| `a` | Review archive changes, save a local commit or send saved commits. |
+| → | Expand a closed workspace. Press again to inspect files, or press once on a repository. Use ↑ and ↓ to choose a file, then Space to open its diff. Inside the diff, ← and → switch files. Esc returns to the selected file. |
+| `s` | Preview a sync. On a repository, sync only its checkout and local context. |
+| `c` | Check the selected target. Press `v` on the same row to revisit the results. |
+| `a` | Open Archive actions. Select an operation to preview its scope. Enter opens confirmation for writes. |
 | `f` | Refresh the archive’s remote state. |
 | `n` `+` | Add a workspace, or a repository to the selected workspace. |
 | `:` | List all commands and type to find one. |
 | `?` | Open offline help. |
+
+**Repository sync** uses local notes, files, skills and memory. It leaves archive commits on this computer. Select **All workspaces + shared** or run `eng sync` to exchange changes with the private archive remote.
 
 **↓ Incoming** comes from the last fetched remote. **↑ Outgoing** means commits already saved here. Engramma sends archive commits only. Project code stays local until you push it yourself. **● Local** marks unsaved edits. **▲** means something needs attention.
 

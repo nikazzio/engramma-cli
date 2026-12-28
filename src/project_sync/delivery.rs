@@ -87,6 +87,14 @@ impl Session<'_> {
         let mut archive_notes = Vec::new();
         let has_upstream = git.has_upstream()?;
         run.archive_has_upstream = Some(has_upstream);
+        if !self.args.syncs_archive() {
+            if !quiet {
+                println!(
+                    "   Repository only · Uses local context. No archive pull, commit or push."
+                );
+            }
+            return Ok(());
+        }
         if !has_upstream {
             archive_notes.push(crate::workspace_checks::Notice::no_upstream());
         } else if fetched && git.commit_count("HEAD..@{upstream}")? == 0 {
@@ -169,7 +177,6 @@ impl Session<'_> {
             ..
         } = *self;
         let git = Repository::new(archive);
-        let selection_memory = selection.claude_memory;
         cancel.check()?;
         let scan = browser.map(crate::picker::ScanBrowser::progress);
         if let Some(scan) = &scan {
@@ -214,15 +221,16 @@ impl Session<'_> {
         );
         cancel.check()?;
         if let Err(error) = sent {
-            let mut item = crate::check::archive::inspect(
-                archive,
-                config,
-                None,
-                crate::check::archive::Part::Everything,
-                selection_memory,
-                None,
-            )?;
-            item.name = "archive".into();
+            // Report this operation's failures, not unrelated unsaved files.
+            let mut item = Audit {
+                scope: crate::workspace_checks::AuditScope::Archive,
+                mode: crate::workspace_checks::Mode::Apply,
+                name: "archive".into(),
+                directory: archive.to_owned(),
+                items: Vec::new(),
+                repos: Vec::new(),
+                memory: Vec::new(),
+            };
             if args.json() {
                 run.archive_findings
                     .push(crate::log::sanitize(&error.message));

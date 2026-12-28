@@ -264,6 +264,7 @@ pub(crate) fn app(
     archive: &Path,
     name: &str,
     repo: &str,
+    tree: Option<&picker::board::Tree>,
     config: &Config,
     style: &Style,
 ) -> Result<Option<Line>> {
@@ -274,46 +275,50 @@ pub(crate) fn app(
     if !blocked.repairable() {
         return Err(refuse(&blocked, name, repo));
     }
-    let mut lines = addresses(&blocked)
-        .into_iter()
-        .map(|(label, address)| {
-            (
-                Style::text as picker::TextStyle,
-                format!("{label:<13}{address}"),
-            )
-        })
-        .collect::<Vec<_>>();
-    lines.push((Style::text, String::new()));
-    lines.push((
-        Style::text,
-        match separate_push(&blocked)? {
-            Some(push) => format!(
-                "The folder will fetch from the registered address. Pushes still go to {push}, which was set separately. Files, branches and commits stay as they are."
-            ),
-            None => "The folder will fetch from and push to the registered address. Files, branches and commits stay as they are.".into(),
+    let mut lines = Vec::new();
+    for (label, address) in addresses(&blocked) {
+        lines.push((Style::dim as picker::TextStyle, label.to_owned()));
+        lines.push((Style::file, address));
+    }
+    let effect = match separate_push(&blocked)? {
+        Some(push) => format!("Fetch from the registered address. Pushes still go to {push}."),
+        None => "Use the registered address for future fetches and pushes.".into(),
+    };
+    let mut panes = [
+        Pane {
+            title: format!("{name}/{repo} · Git origin"),
+            lines,
         },
-    ));
-    lines.push((
-        Style::text,
-        "Engramma first verifies that both addresses hold the same project.".into(),
-    ));
-    let panes = [Pane {
-        title: format!("Use the registered address for {name}/{repo}"),
-        lines,
-    }];
-    if !picker::plan::confirm("Repair origin", &panes, "Use registered address", style)? {
+        Pane {
+            title: "Change origin?".into(),
+            lines: vec![
+                (Style::text, effect),
+                (
+                    Style::dim,
+                    "Engramma checks the project first. Files and commits stay unchanged.".into(),
+                ),
+            ],
+        },
+    ];
+    if !picker::plan::repair(tree, &panes, Some("Use registered address"), style)? {
         return Ok(None);
     }
     let cancel = Cancellation::new()?;
-    let screen = picker::ScanBrowser::open("Repair origin", "One checkout".into(), style, true)?;
+    let screen = picker::ScanBrowser::with_tree(
+        "Repair origin",
+        format!("{name}/{repo}"),
+        style,
+        true,
+        tree.cloned(),
+    )?;
     let outcome = archive::lock(archive)
         .and_then(|_lock| recorded(name, repo, config, || apply(&blocked, &cancel)));
     drop(screen);
-    Ok(Some(match outcome {
+    let result: Line = match outcome {
         Ok(()) => (
             Style::ok,
             format!(
-                "{} {name}/{repo} uses the registered address. Sync can update it now.",
+                "{} {name}/{repo} uses the registered address.",
                 style.ok_icon()
             ),
         ),
@@ -322,5 +327,14 @@ pub(crate) fn app(
             Style::warn,
             format!("{} {}", style.warning_icon(), error.message),
         ),
-    }))
+    };
+    if tree.is_some() {
+        panes[0].title = format!("{name}/{repo} · Before repair");
+        panes[1] = Pane {
+            title: "Repair result".into(),
+            lines: vec![result.clone()],
+        };
+        picker::plan::repair(tree, &panes, None, style)?;
+    }
+    Ok(Some(result))
 }

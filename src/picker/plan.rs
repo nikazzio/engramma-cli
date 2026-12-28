@@ -13,7 +13,7 @@ pub(crate) fn confirm(title: &str, panes: &[Pane], apply: &str, style: &Style) -
         Button::new("Esc", "Cancel", false),
         Button::new("", apply, true),
     ];
-    show(title, panes, &buttons, style)
+    show(title, panes, &buttons, style, None)
 }
 
 /// Shows an outcome that needs to be read before going on.
@@ -27,10 +27,69 @@ pub(crate) fn acknowledge(title: &str, lines: Vec<super::Line>, style: &Style) -
 
 /// An outcome with its own panels. The button names what comes next.
 pub(crate) fn outcome(title: &str, panes: &[Pane], next: &str, style: &Style) -> Result<()> {
-    show(title, panes, &[Button::new("Esc", next, false)], style).map(|_| ())
+    show(
+        title,
+        panes,
+        &[Button::new("Esc", next, false)],
+        style,
+        None,
+    )
+    .map(|_| ())
 }
 
-fn show(title: &str, panes: &[Pane], buttons: &[Button<bool>], style: &Style) -> Result<bool> {
+pub(crate) fn archive(
+    tree: &super::board::Tree,
+    label: &str,
+    effects: &[Pane],
+    style: &Style,
+) -> Result<bool> {
+    let mut panes = vec![Pane {
+        title: "Confirm archive action".into(),
+        lines: vec![(Style::text, label.into())],
+    }];
+    panes.extend_from_slice(effects);
+    let buttons = [
+        Button::new("Esc", "Cancel", false),
+        Button::new("", label, true),
+    ];
+    show(
+        "Confirm archive action",
+        &panes,
+        &buttons,
+        style,
+        Some(tree),
+    )
+}
+
+/// Keep the same comparison alongside the decision and its result.
+pub(crate) fn repair(
+    tree: Option<&super::board::Tree>,
+    panes: &[Pane],
+    apply: Option<&str>,
+    style: &Style,
+) -> Result<bool> {
+    let mut buttons = vec![Button::new(
+        "Esc",
+        if apply.is_some() {
+            "Cancel"
+        } else {
+            "Continue"
+        },
+        false,
+    )];
+    if let Some(label) = apply {
+        buttons.push(Button::new("", label, true));
+    }
+    show("Repair origin", panes, &buttons, style, tree)
+}
+
+fn show(
+    title: &str,
+    panes: &[Pane],
+    buttons: &[Button<bool>],
+    style: &Style,
+    tree: Option<&super::board::Tree>,
+) -> Result<bool> {
     let mut terminal = Terminal::open(true)?;
     let header = Header::new(title, " ", " ");
     let mut previous = Vec::new();
@@ -45,7 +104,24 @@ fn show(title: &str, panes: &[Pane], buttons: &[Button<bool>], style: &Style) ->
         }
         let commands = bar(buttons, Focus::Actions(chosen), height, columns, style);
         let page = height.saturating_sub(rows.len() + commands.len() + 1);
-        let body = pane_rows(panes, columns, style);
+        let sidebar = super::board::Tree::sidebar(tree, columns, page);
+        let body = if let Some((_, nav)) = sidebar {
+            let middle = (columns - nav - 6) / 2;
+            let left = pane_rows(&panes[..1], middle, style);
+            let right = pane_rows(&panes[1..], columns - nav - middle - 6, style);
+            (0..left.len().max(right.len()))
+                .map(|i| {
+                    super::layout::beside(
+                        left.get(i).map_or("", String::as_str),
+                        middle,
+                        right.get(i).map_or("", String::as_str),
+                        style,
+                    )
+                })
+                .collect::<Vec<_>>()
+        } else {
+            pane_rows(panes, columns, style)
+        };
         // Never accept a write when its effects have no room on the screen.
         let enough = page >= 3 && columns >= 24;
         if enough {
@@ -57,7 +133,11 @@ fn show(title: &str, panes: &[Pane], buttons: &[Button<bool>], style: &Style) ->
                 .cloned()
                 .collect::<Vec<_>>();
             shown.resize(page, String::new());
-            rows.extend(shown);
+            if let Some((tree, nav)) = sidebar {
+                rows.extend(tree.beside(nav, &shown, page, style));
+            } else {
+                rows.extend(shown);
+            }
             rows.extend(commands);
         } else {
             chosen = 0;
@@ -69,7 +149,9 @@ fn show(title: &str, panes: &[Pane], buttons: &[Button<bool>], style: &Style) ->
             ""
         };
         rows.push(style.dim(&fit(
-            &if enough {
+            &if enough && buttons.len() == 1 {
+                format!("{more}Enter or Esc Continue")
+            } else if enough {
                 format!("{more}←→ Choose · Enter Confirm · Esc Cancel")
             } else {
                 "Enlarge the terminal to continue · Esc Cancel".into()

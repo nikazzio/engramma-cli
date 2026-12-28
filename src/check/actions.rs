@@ -87,7 +87,6 @@ impl<'a> CheckCommands<'a> {
         }
     }
 
-    /// The first button is the one to press. Its reason says why.
     pub(crate) fn buttons(
         &mut self,
         audit: &Audit,
@@ -98,15 +97,10 @@ impl<'a> CheckCommands<'a> {
         let archive = audit.scope == AuditScope::Archive && status != Status::Warning;
         if item.fix == Some(Fix::Conflicts) {
             let action = CheckAction::Conflicts(audit.target().to_owned());
-            buttons.push(
-                self.button("v", "Choose version".into(), action)
-                    .suggested("the same file has two versions"),
-            );
+            buttons.push(self.button("v", "Choose version".into(), action));
         }
         if archive && let Some(retry) = self.retry {
-            buttons.push(
-                Button::new("p", "Send recorded commits", retry).suggested("the push failed"),
-            );
+            buttons.push(Button::new("p", "Send recorded commits", retry));
         }
         let command = item
             .by_hand
@@ -119,10 +113,7 @@ impl<'a> CheckCommands<'a> {
         let wrong_address = item.fix == Some(Fix::Repair);
         if wrong_address && let Some(repo) = item.repo.as_deref().or(self.repo) {
             let action = CheckAction::Repair(audit.name.clone(), repo.to_owned());
-            buttons.push(
-                self.button("o", "Use registered address".into(), action)
-                    .suggested("then sync can update this repo"),
-            );
+            buttons.push(self.button("o", "Use registered address".into(), action));
         } else if let Some((names, repo)) = self.target(audit, item) {
             let label = match (names.as_slice(), &repo) {
                 ([name], Some(repo)) => format!("Sync {name}/{repo}"),
@@ -131,11 +122,7 @@ impl<'a> CheckCommands<'a> {
                 (names, _) => format!("Sync {}", names.join(", ")),
             };
             let button = self.button("s", label, CheckAction::Sync { names, repo });
-            buttons.push(if item.fix == Some(Fix::Sync) {
-                button.suggested("sync solves this")
-            } else {
-                button
-            });
+            buttons.push(button);
         }
         if archive {
             let area = item.owner.clone().unwrap_or_default();
@@ -145,11 +132,6 @@ impl<'a> CheckCommands<'a> {
                 CheckAction::Review(area, self.repo.map(str::to_owned)),
             ));
             buttons.extend(copy_last);
-            if let Some(first) = buttons.first_mut()
-                && first.reason.is_none()
-            {
-                first.reason = Some("next step".into());
-            }
         }
         buttons.push(Button::new("c", "Check again", self.again));
         buttons

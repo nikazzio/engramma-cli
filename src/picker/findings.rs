@@ -47,6 +47,21 @@ pub(crate) fn open<A: Copy>(
     show(&mut Terminal::open(true)?, report, cursor, style, None)
 }
 
+pub(crate) fn reopen<A: Copy>(
+    report: &Report<'_, A>,
+    cursor: &mut usize,
+    style: &Style,
+    tree: &super::board::Tree,
+) -> Result<Option<A>> {
+    show(
+        &mut Terminal::open(true)?,
+        report,
+        cursor,
+        style,
+        Some(tree),
+    )
+}
+
 /// Opens the topic of a screen above it, in the same terminal.
 pub(super) fn help(terminal: &mut Terminal, title: &str, style: &Style) -> Result<()> {
     if title != "Help" {
@@ -119,7 +134,10 @@ pub(super) fn show<A: Copy>(
             .or(current)
             .unwrap_or_default()
             .min(choices.len().saturating_sub(1));
-        let commands = if choices.is_empty() {
+        let enter = buttons.first().filter(|button| button.key == "Enter");
+        let commands = if enter.is_some() || buttons.is_empty() && choices.is_empty() {
+            Vec::new()
+        } else if choices.is_empty() {
             bar(buttons, focus, height, columns, style)
         } else {
             let mut rows = bar::<A>(&[], focus, height, columns, style);
@@ -140,17 +158,9 @@ pub(super) fn show<A: Copy>(
         // Never accept a decision when its effects have no room on the screen.
         let enough = !deciding || (page >= 3 && columns >= 24);
 
-        let tree = tree.filter(|tree| tree.width == columns && page >= 4 && columns >= 75);
-        let side = tree.filter(|_| sync && columns >= 139);
-        let inline = tree.filter(|_| !sync);
-        let split = if inline.is_some() {
-            super::board::split_widths(columns)
-        } else {
-            pane_widths(columns)
-        };
-        let nav = side
-            .and_then(|_| super::board::split_widths(columns))
-            .map_or(0, |(left, _)| left);
+        let side = super::board::Tree::sidebar(tree, columns, page);
+        let split = pane_widths(columns);
+        let nav = side.map_or(0, |(_, width)| width);
         let split = if nav > 0 {
             let width = nav + 3 + (columns - nav - 6) * 2 / 5;
             Some((width, columns - width - 3))
@@ -190,22 +200,10 @@ pub(super) fn show<A: Copy>(
             ));
         }
         let first = (line_of_cursor + 1).saturating_sub(page);
-        let mut list = list.into_iter().skip(first).take(page).collect();
+        let mut list: Vec<_> = list.into_iter().skip(first).take(page).collect();
 
-        if let Some(tree) = inline {
-            list = tree.visible(page);
-        } else if let Some(tree) = side {
-            let tree = tree.visible(page);
-            list = (0..page)
-                .map(|i| {
-                    super::layout::beside(
-                        tree.get(i).map_or("", String::as_str),
-                        nav,
-                        list.get(i).map_or("", String::as_str),
-                        style,
-                    )
-                })
-                .collect();
+        if let Some((tree, width)) = side {
+            list = tree.beside(width, &list, page, style);
         }
 
         // The first panel title stays visible while the text scrolls.
@@ -213,26 +211,11 @@ pub(super) fn show<A: Copy>(
         let mut title = panes
             .first_mut()
             .map(|pane| std::mem::take(&mut pane.title));
-        if inline.is_some() {
-            if let Some(finding) = selected {
-                let location = title.take().unwrap_or_default();
-                title = Some(format!("{}/{} · {location}", cursor + 1, matches.len()));
-                let mut heading = finding.group.clone();
-                if let Some(text) = &filter {
-                    heading = format!("/ {text} · {heading}");
-                }
-                if attention_only {
-                    heading.push_str(" · Attention only");
-                }
-                if let Some(first) = panes.first_mut() {
-                    first.title = heading;
-                }
-            } else {
-                title = Some(format!(
-                    "No matches · / {}",
-                    filter.as_deref().unwrap_or_default()
-                ));
-            }
+        if tree.is_some()
+            && matches!(report.title, "Check results" | "Last check")
+            && let Some(place) = title
+        {
+            title = Some(format!("{}/{} · {place}", cursor + 1, matches.len()));
         }
         let mut body = pane_rows(&panes, right, style);
         if !choices.is_empty() {
@@ -269,7 +252,7 @@ pub(super) fn show<A: Copy>(
         let areas = Areas {
             detail: selected.is_some()
                 && (split.is_none() || body.len() >= page || !choices.is_empty()),
-            actions: buttons.len(),
+            actions: if enter.is_some() { 0 } else { buttons.len() },
             first_action: if deciding { 0 } else { button::first(buttons) },
         };
         if (focus == Focus::Detail && !areas.detail)
@@ -299,6 +282,22 @@ pub(super) fn show<A: Copy>(
             "Enlarge the terminal to continue · Esc Cancel".to_owned()
         } else if focus == Focus::Detail && !choices.is_empty() {
             "↑↓ Choose · Enter Apply · ← Back".into()
+        } else if let Some(button) = enter {
+            if focus == Focus::Detail {
+                format!("↑↓ Scroll · Enter {} · Esc Back", button.label)
+            } else if split.is_none() {
+                "↑↓ Action · Enter Preview · Esc Back".into()
+            } else {
+                let more = if areas.detail { " · Tab Details" } else { "" };
+                format!("↑↓ Action · Enter {} · Esc Back{more}", button.label)
+            }
+        } else if has_log && matches.len() == 1 && filter.is_none() && focus == Focus::List {
+            if areas.detail {
+                "Esc Back · Tab Details"
+            } else {
+                "Esc Back"
+            }
+            .into()
         } else if hint {
             "Enter runs a command from the bar. Press Tab to reach it.".into()
         } else if filter.is_some() && focus == Focus::List {
@@ -312,9 +311,13 @@ pub(super) fn show<A: Copy>(
             } else {
                 ""
             };
-            let movement = if inline.is_some() { "Finding" } else { "Move" };
+            let movement = if tree.is_some() && !sync {
+                "Finding"
+            } else {
+                "Move"
+            };
             format!(
-                "↑↓ {movement}{} · ← Back · / Find{attention}",
+                "Esc Back · ↑↓ {movement}{} · / Find{attention}",
                 match areas.hint(focus) {
                     "" => String::new(),
                     hint => format!(" · {hint}"),
@@ -375,6 +378,16 @@ pub(super) fn show<A: Copy>(
             }
         } else if let Some(action) = button::pressed(buttons, &key) {
             return Ok(Some(action));
+        }
+        if let Some(button) = enter
+            && matches!(key, Key::Enter)
+            && filter.is_none()
+        {
+            if split.is_none() && focus == Focus::List {
+                focus = Focus::Detail;
+                continue;
+            }
+            return Ok(Some(button.action));
         }
         if let (Focus::Actions(index), Key::Enter) = (focus, &key) {
             if enough {

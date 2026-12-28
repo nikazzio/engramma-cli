@@ -1,4 +1,5 @@
 mod dashboard;
+pub(crate) use dashboard::refresh_tree;
 mod update;
 mod workspace;
 use crate::{Error, Result, config::Config, picker, style::Style};

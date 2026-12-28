@@ -636,7 +636,7 @@ php = "legacy site"' ]
 	[ "$(git -C "$TEST_ROOT/remotes/engramma.git" rev-parse main)" = "$saved" ]
 }
 
-@test "single repo sync accepts missing optional directories and records tracked deletions" {
+@test "single repo sync leaves tracked archive deletions for a wider sync" {
 	run "$SYNC" sync --yes demo --repo alpha --plain
 	[ "$status" -eq 0 ]
 	[[ "$output" != *"could not open directory"* ]]
@@ -647,10 +647,11 @@ php = "legacy site"' ]
 	[ "$status" -eq 0 ]
 	run git -C "$TEST_ROOT/remotes/engramma.git" ls-tree HEAD -- workspaces/demo/repo-notes/alpha.md
 	[ "$status" -eq 0 ]
-	[ -z "$output" ]
+	[ -n "$output" ]
+	[ ! -e "$NOTES/repo-notes/alpha.md" ]
 }
 
-@test "single repo sync updates one checkout and commits only its archive files" {
+@test "single repo sync updates one checkout and leaves archive changes uncommitted" {
 	"$SYNC" sync --yes demo >/dev/null
 	local beta_before="$(git -C "$WORKSPACE/beta" show-ref)"
 	git -C "$WORKSPACE/beta" remote set-url origin "$(remote_path alpha)"
@@ -670,8 +671,10 @@ php = "legacy site"' ]
 	[ "$(git -C "$WORKSPACE/beta" show-ref)" = "$beta_before" ]
 	[ ! -e "$(memory_dir_for "$WORKSPACE/beta")" ]
 	local archive="$TEST_ROOT/remotes/engramma.git"
-	[ "$(git -C "$archive" show HEAD:workspaces/demo/repo-notes/alpha.md)" = 'Selected note' ]
-	[ "$(git -C "$archive" show HEAD:workspaces/demo/memory/alpha/MEMORY.md)" = 'Selected memory' ]
+	[ "$(cat "$NOTES/repo-notes/alpha.md")" = 'Selected note' ]
+	[ "$(cat "$NOTES/memory/alpha/MEMORY.md")" = 'Selected memory' ]
+	[ "$(git -C "$archive" show HEAD:workspaces/demo/repo-notes/alpha.md)" != 'Selected note' ]
+	[ "$(git -C "$archive" rev-parse HEAD)" = "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" ]
 	refute git -C "$archive" cat-file -e HEAD:workspaces/demo/repo-notes/beta.md
 	refute git -C "$archive" cat-file -e HEAD:workspaces/demo/memory/beta/MEMORY.md
 	[ "$(git -C "$archive" show HEAD:workspaces/demo/docs/guide.md)" = guide ]

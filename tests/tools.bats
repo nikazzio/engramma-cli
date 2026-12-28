@@ -116,7 +116,7 @@ interrupt_download() {
 @test "a workspace sync plans and installs its own programs after sending the archive" {
 	echo "new note" >>"$NOTES/docs/guide.md"
 	run "$SYNC" sync demo --dry-run
-	[[ "$output" == *"Send the archive"*"Install programs with mise"*"demo · install php 8.3"* && "$output" != *"jq"* ]]
+	[[ "$output" == *"Push private archive"*"Install programs with mise"*"demo · install php 8.3"* && "$output" != *"jq"* ]]
 	[ ! -e "$FAKE_MISE_LOG" ]
 	run "$SYNC" sync demo --yes
 	[ "$status" -eq 0 ]

@@ -295,9 +295,17 @@ impl LastRun {
                 .map(|scope| scope.split(", ").map(str::to_owned).collect())
                 .unwrap_or_default(),
             age,
-            outcome: meta
-                .outcome
-                .map(|(outcome, attention)| (outcome.to_lowercase(), attention)),
+            outcome: meta.outcome.map(|(outcome, attention)| {
+                let mut text = outcome.to_lowercase();
+                if attention
+                    && body
+                        .lines()
+                        .any(|line| line == "Run summary · Archive push failed.")
+                {
+                    text.push_str(" · archive push failed");
+                }
+                (text, attention)
+            }),
         })
     }
 
@@ -322,40 +330,6 @@ impl LastRuns {
             LastRun::parse(&file_body(&path).ok()?, age)
         });
         Self(runs.collect())
-    }
-
-    /// Outcome of the most recent sync and of the check that followed it.
-    pub(crate) fn after_sync(&self, checked: &[String], style: &Style) -> picker::Line {
-        // Other terminals can finish work while this app is showing the report.
-        if checked.is_empty() {
-            return not_recorded();
-        }
-        let mut attention = false;
-        let outcomes = ["sync", "check"]
-            .iter()
-            .filter_map(|command| {
-                let run = self.0.iter().find(|run| {
-                    run.command == *command
-                        && run.scope.len() == checked.len()
-                        && checked.iter().all(|name| run.covers(name))
-                })?;
-                let (outcome, warned) = run.outcome.as_ref()?;
-                attention |= warned;
-                Some(format!("{command} {outcome}"))
-            })
-            .collect::<Vec<_>>()
-            .join(" · ");
-        if outcomes.is_empty() {
-            return not_recorded();
-        }
-        if attention {
-            (
-                Style::warn,
-                format!("{} Last {outcomes}", style.warning_icon()),
-            )
-        } else {
-            (Style::ok, format!("{} Last {outcomes}", style.ok_icon()))
-        }
     }
 
     pub(crate) fn scoped_line(
@@ -923,26 +897,21 @@ Workspace scope · studio, docs
     }
 
     #[test]
-    fn post_sync_notice_excludes_other_targets() {
+    fn dashboard_keeps_the_sync_result_separate_from_the_next_check() {
         let style = Style::test();
         let runs = runs(&[
-            "engramma  sync\nWorkspace scope · shared\nRun outcome · Completed\n",
-            "engramma  check\nWorkspace scope · demo/beta\nRun outcome · Failed\n",
-            "engramma  sync\nWorkspace scope · demo, shared\nRun outcome · Failed\n",
-            "engramma  check\nWorkspace scope · demo/alpha\n o all in place  · 0s\n",
-            "engramma  sync\nWorkspace scope · demo/alpha\nRun outcome · Completed\n",
+            "engramma  check\nWorkspace scope · demo\n o 1 to sync  · 0s\n",
+            "engramma  sync\nWorkspace scope · demo\nRun outcome · Failed\nRun summary · Archive push failed.\n",
         ]);
-        assert_eq!(
-            runs.after_sync(&["demo/alpha".into()], &style).1,
-            "o Last sync completed · check all in place"
+        assert!(
+            runs.scoped_line("sync", "demo", None, &style)
+                .unwrap()
+                .1
+                .contains("archive push failed")
         );
-        assert_eq!(
-            runs.after_sync(&["demo".into()], &style).1,
-            "not in the run history"
-        );
-        assert_eq!(
-            runs.after_sync(&["demo".into(), "shared".into()], &style).1,
-            "! Last sync failed"
+        assert!(
+            runs.scoped_line("sync", "demo", Some("alpha"), &style)
+                .is_none()
         );
     }
 

@@ -24,7 +24,11 @@ Engramma should help someone resume work on another computer. Within five second
 
 [PR #99](https://github.com/nikazzio/engramma-cli/pull/99) implements the first pass on [#94](https://github.com/nikazzio/engramma-cli/issues/94). [PR #100](https://github.com/nikazzio/engramma-cli/pull/100) is also merged. The remaining checklist tracks release acceptance.
 
-- [x] Inspect code and archive files by direction with Right or `eng diff <workspace> --repo <folder> --patch`. Keep private text behind an explicit action. Verify a clean repeat and a rejected push.
+- [x] Inspect code and archive files by direction with Right or `eng diff <workspace> --repo <folder> --patch`. Keep private text behind an explicit action.
+- [x] Use Space from the file list to open a diff, Left and Right to switch files and Esc to return to the selected file. Explain file markers in the detail column.
+- [x] Separate file inspection from **Archive actions**. Preview the selected operation, its commit scope and the remote destination before confirming a write.
+- [x] Refresh the tree before showing sync results. Show one row for a single checkout and keep Esc and the run log visible. Verify the clone of `labs/prototype` in the isolated demo.
+- [ ] After manual UX acceptance, update the terminal scenarios and recordings. Verify scope, a clean repeat, a rejected push, and returning from a diff or confirmation on narrow and wide terminals.
 - [ ] Separate archive, computer, workspaces and tools visually. Distinguish project code from private archive edits. Keep global counts in the header and show the selected target's pending paths, checkout state and own run history in the panel. Show unknown state explicitly.
 - [ ] Keep the tree visible during checks when space permits. Retain the finding, its owner, impact and next step when returning to the row in the same session. For an unindexed Claude memory, name the note, the index path and an example link.
 - [ ] Scope archive review to the selection, including an explicit empty state. Require a wider review if a workspace commit would include hidden files. Explain when sending or receiving affects the whole archive.
@@ -36,6 +40,7 @@ Engramma should help someone resume work on another computer. Within five second
 
 Build on beta.13's scoped findings. Use the same evidence for Overview, the selected row and the CLI so that counts and suggested actions agree.
 
+- [ ] After the column roles are stable, support dragging the dashboard dividers on terminals with mouse reporting. Keep keyboard navigation available, preserve minimum widths and remember proportions locally. Fall back to the automatic layout when space is limited.
 - [ ] Open **Overview** outside a registered checkout. Keep direct entry on the current repository inside a checkout. Render local data immediately and scan in the background. Opening, filtering and navigating must never fetch, write managed files or approve an action.
 - [ ] Group actionable items by what they require. Show blocked work and decisions first, then available updates and unsaved context. Each row names its owner, cause, impact, age and next action. Count a finding once even when it appears at several levels.
 - [ ] Jump from a finding to its repository, scoped sync preview, archive diff or existing repair. Return to the same filter, selection and scroll position. Keep machine-wide actions explicitly labelled and separate from row actions.

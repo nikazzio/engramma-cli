@@ -258,7 +258,7 @@ fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
         (behind > 0).then(|| format!("{} to receive", plural(behind, "commit")))
     };
     item.in_header = true;
-    let mut actions = vec![Button::new("a", "Review, save or send", Action::Review)];
+    let mut actions = vec![Button::new("a", "Archive actions", Action::Review)];
     if overview.branch.is_some() {
         actions.push(Button::new("f", "Refresh state", Action::Refresh));
     }
@@ -309,7 +309,7 @@ fn context_panels(
         if count > 4 {
             lines.push((
                 Style::dim,
-                format!("  + {} more · a Review archive", count - 4),
+                format!("  + {} more · a Archive actions", count - 4),
             ));
         }
     }
@@ -351,7 +351,7 @@ fn target_actions() -> Vec<Button<Action>> {
     vec![
         Button::new("s", "Sync", Action::Sync),
         Button::new("c", "Check", Action::Check),
-        Button::new("a", "Review archive", Action::Review),
+        Button::new("a", "Archive actions", Action::Review),
     ]
 }
 
@@ -658,6 +658,7 @@ pub(super) fn home(
 ) -> Result<()> {
     let mut home = State::default();
     let mut checks = BTreeMap::<Target, Vec<Line>>::new();
+    let mut reports = BTreeMap::<Target, check::LastCheck>::new();
     // The row to select in the next tree, such as one that was just added.
     let mut reveal = None;
     let mut first = detect_checkout;
@@ -706,6 +707,13 @@ pub(super) fn home(
         );
 
         for row in &mut items {
+            if reports
+                .get(&row.target)
+                .is_some_and(check::LastCheck::available)
+            {
+                row.actions
+                    .push(Button::new("v", "Last check", Action::LastCheck));
+            }
             if let Some(lines) = checks.get(&row.target).filter(|lines| !lines.is_empty()) {
                 row.panes.insert(
                     1,
@@ -812,7 +820,13 @@ pub(super) fn home(
                     Target::Repo(name, repo) => Some((name.as_str(), Some(repo.as_str()))),
                     _ => None,
                 };
-                review::app(archive.as_deref().unwrap(), focus, &config, &style)
+                review::app(
+                    archive.as_deref().unwrap(),
+                    focus,
+                    &home.tree,
+                    &config,
+                    &style,
+                )
             }
             (action, scope) => {
                 let (name, repo) = match scope {
@@ -824,7 +838,7 @@ pub(super) fn home(
                 };
                 let mut record =
                     |audits: &[Audit]| remember_check(&mut checks, scope, audits, &style);
-                if matches!(action, Action::Sync) {
+                let outcome = if matches!(action, Action::Sync) {
                     session.section("Sync");
                     project_sync::app_preview(
                         archive.as_deref().unwrap(),
@@ -834,20 +848,6 @@ pub(super) fn home(
                         &config,
                         &style,
                     )
-                    .and_then(|applied| {
-                        if applied {
-                            home.notice = Some(check::after_sync(
-                                explicit,
-                                name,
-                                repo,
-                                &home.tree,
-                                &mut record,
-                                &config,
-                                &style,
-                            )?);
-                        }
-                        Ok(())
-                    })
                 } else {
                     session.section("Check");
                     let mut args = name.into_iter().collect::<Vec<_>>();
@@ -855,8 +855,35 @@ pub(super) fn home(
                         args.extend(["--repo", repo]);
                     }
                     args.push("--browse");
-                    check::app_report(explicit, &args, &home.tree, &mut record, &config, &style)
-                }
+                    let last = reports.entry(scope.clone()).or_default();
+                    if action == Action::LastCheck && !last.reopen(&home.tree, &style)? {
+                        continue;
+                    }
+                    check::app_report(
+                        explicit,
+                        &args,
+                        &home.tree,
+                        &mut record,
+                        &config,
+                        &style,
+                        last,
+                    )
+                };
+                outcome.and_then(|result| {
+                    if let Some(line) = result {
+                        home.notice = Some(line);
+                        check::after_sync(
+                            explicit,
+                            name,
+                            repo,
+                            &home.tree,
+                            &mut record,
+                            &config,
+                            &style,
+                        )?;
+                    }
+                    Ok(())
+                })
             }
         };
         match result {
@@ -867,6 +894,26 @@ pub(super) fn home(
             _ => {}
         }
     }
+}
+
+/// Recompute local badges before showing results. Never fetch during a redraw.
+pub(crate) fn refresh_tree(tree: &mut board::Tree, dir: &Path, config: &Config, style: &Style) {
+    let Ok((catalog, problems)) = catalog(dir, config) else {
+        return;
+    };
+    let overview = crate::profile::ComputerProfile::load(dir, config, style)
+        .and_then(|profile| Overview::load(dir, profile.agents.claude_memory))
+        .ok();
+    let (items, jobs) = dashboard(
+        style,
+        &catalog,
+        Some(dir),
+        overview.as_ref(),
+        problems,
+        config.problems(),
+    );
+    let scan = scan_checkouts(jobs, *style);
+    tree.refresh(&items, scan.into_iter(), style);
 }
 
 // A fresh channel per visit keeps stale results out of the next dashboard.

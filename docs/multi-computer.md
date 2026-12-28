@@ -34,7 +34,7 @@ When Claude first creates memory for a new repository, sync the workspace on tha
 
 ## Receive changes
 
-Sync fast-forwards the archive when possible. If both the local and remote branches have unique commits, Engramma reports the divergence. Review and reconcile the archive with Git before retrying sync.
+A repository sync (`eng sync studio --repo catalog-api`) uses the local context and contacts only the project remote. Use `eng sync studio` or `eng sync` to exchange archive changes. These commands fast-forward the archive when possible. If both the local and remote branches have unique commits, Engramma reports the divergence. Review and reconcile the archive with Git before retrying sync.
 
 Run `eng sync` to bring everything on this computer in line: the shared files and the workspaces present. Name a workspace, or `shared`, to cover that part alone. Files already linked to the archive can reflect changes as soon as sync receives them.
 

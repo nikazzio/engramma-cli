@@ -51,13 +51,15 @@ impl Session<'_> {
         } else {
             false
         };
-        if quiet {
-            crate::removed_links::report_to(archive, !args.dry(), false, |line| {
-                log.line(line);
-                run.archive_findings.push(crate::log::sanitize(line));
-            })?;
-        } else {
-            crate::removed_links::report(archive, !args.dry(), false)?;
+        if args.syncs_archive() {
+            if quiet {
+                crate::removed_links::report_to(archive, !args.dry(), false, |line| {
+                    log.line(line);
+                    run.archive_findings.push(crate::log::sanitize(line));
+                })?;
+            } else {
+                crate::removed_links::report(archive, !args.dry(), false)?;
+            }
         }
         cancel.check()?;
         let profile = ComputerProfile::load(archive, config, style)?;

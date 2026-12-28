@@ -130,7 +130,7 @@ teardown() {
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 
-	run_in_terminal 110 '\033[B\033[B\033[B\n\033[Ba\033[C\033[D\033[D\033\033' 'timeout 6 "$SYNC" app sync'
+	run_in_terminal 110 '\033[B\033[B\033[B\n\033[Ba  \033[D\033[D\033\033' 'timeout 6 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$(terminal_text)" == *"To save · demo"*"> ~ repo-notes/alpha.md"*"Review without"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
@@ -167,7 +167,7 @@ teardown() {
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	"$SYNC" note demo alpha "Keep this edit local"
 
-	run_in_terminal 110 'ap\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
+	run_in_terminal 110 'a\033[Bp\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" app sync'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Send 1 saved commit"*"Send to remote · push 1 commit"*"Sent to remote."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
@@ -189,22 +189,22 @@ prepare_rejected_push() {
 
 }
 
-@test "app retry keeps the sync target visible and returns to the selected repository" {
+@test "app retry keeps the sync target visible and returns to the selected workspace" {
 	prepare_rejected_push
-	run_in_terminal 55 '\033[B\033[B\033[B\n\033[Bs\033[C\np\033[C\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
+	run_in_terminal 55 '\033[B\033[B\033[Bs\033[C\np\033[C\n\033[D\033[D\033[D\033\033' 'stty rows 12; timeout 10 "$SYNC" --color never app sync'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync results"*"demo/alpha"*"Send the commits of run"*"Archive push confirmed"*"> alpha"* ]]
+	[[ "$output" == *"Sync results"*"demo"*"Send the commits of run"*"Archive push confirmed"*"> demo"* ]]
 	[[ "$output" != *"warning: could not open directory"* && "$output" != *"save --push-only  "* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" ]
 }
 
 @test "sync results can retry a rejected push without repeating the checkout" {
 	prepare_rejected_push
-	run_in_terminal 120 '\033[B\n\033[C\np\033[C\n\033' 'timeout 9 "$SYNC" sync demo --select'
+	run_in_terminal 120 '\n\033[C\np\033[C\n\033' 'timeout 9 "$SYNC" sync demo --select'
 	[ "$status" -eq 1 ]
 	[[ "$output" == *"Sync results"*"Send recorded commits"*"Archive push confirmed"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
-	[ ! -e "$WORKSPACE/beta" ]
+	[ -d "$WORKSPACE/beta/.git" ]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" ]
 }
 
@@ -316,7 +316,7 @@ review_archive() {
 		{ printf "aw"; for ((i=0; i<200; i++)); do
 			if grep -q "1. Save on this computer" "$TEST_ROOT/frame" 2>/dev/null; then
 				echo "Unseen text" >>"$NOTES/repo-notes/alpha.md"
-				printf "\033[C\n\033[D\033\033"
+				printf "\033[C\n  \033[D\033\033"
 				break
 			fi
 			sleep 0.05
@@ -362,4 +362,15 @@ GIT
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 1 ]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
+}
+
+@test "sync results keep the rejected archive push visible after Back" {
+	prepare_rejected_push
+	local remote
+	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
+	run_in_terminal 150 '\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 36; timeout 12 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Sync results"*"Archive push failed"*"Dashboard"*"Archive push failed"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 1 ]
 }

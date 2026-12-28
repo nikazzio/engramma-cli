@@ -29,7 +29,6 @@ enum Level {
     #[default]
     Tree,
     Files,
-    Preview,
 }
 pub(super) struct Inspector {
     send: mpsc::Sender<(usize, Work)>,
@@ -93,12 +92,7 @@ impl Inspector {
         self.patch.clear();
         self.start(None);
     }
-    pub fn update(
-        &mut self,
-        selected: Option<usize>,
-        automatic: bool,
-        load: impl FnOnce(usize) -> Request,
-    ) {
+    pub fn update(&mut self, selected: Option<usize>, load: impl FnOnce(usize) -> Request) {
         if self.selected != selected {
             self.selected = selected;
             self.files.clear();
@@ -128,7 +122,7 @@ impl Inspector {
             && self.patch.is_empty()
             && let Some(item) = self.files.get(self.index)
             && item.has_patch()
-            && (self.active() || automatic && item.automatic())
+            && self.full
         {
             self.start(Some(Work::Patch(item.clone())));
         }
@@ -143,16 +137,27 @@ impl Inspector {
     pub fn busy(&self) -> bool {
         self.busy
     }
+    pub fn showing_diff(&self) -> bool {
+        self.full
+    }
     pub fn active(&self) -> bool {
         self.level != Level::Tree || self.full
     }
+    pub fn archive_selection(&self) -> Option<(Direction, String)> {
+        self.files.get(self.index)?.archive_selection()
+    }
+    fn can_expand(&self) -> bool {
+        self.files
+            .get(self.index)
+            .is_some_and(|item| item.has_patch())
+    }
     pub fn hint(&self) -> &'static str {
         if self.full {
-            "↑↓ Scroll · Space Restore · Esc Back"
-        } else if self.level == Level::Preview {
-            "↑↓ Scroll · Space Expand · ← Files · Esc Back"
+            "↑↓ Scroll · ←→ File · Space or Esc Back"
+        } else if !self.can_expand() {
+            "↑↓ File · Esc Tree"
         } else {
-            "↑↓ File · → Diff · Space Expand · ← Tree · Esc Back"
+            "↑↓ File · Space Open diff · Esc Tree"
         }
     }
     pub fn key(&mut self, key: &Key, page: usize) -> bool {
@@ -160,14 +165,26 @@ impl Inspector {
             return false;
         }
         if matches!(key, Key::Text(' ')) {
-            self.full = !self.full;
+            if self.level == Level::Files && self.can_expand() {
+                self.full = !self.full;
+            }
             return true;
         }
         if self.full {
-            if matches!(key, Key::Cancel | Key::Left) {
-                self.full = false
-            } else {
-                scroll(&mut self.offset, page, key)
+            match key {
+                Key::Cancel => self.full = false,
+                Key::Left | Key::Right => {
+                    let next = if matches!(key, Key::Left) {
+                        (0..self.index).rev().find(|&i| self.files[i].has_patch())
+                    } else {
+                        (self.index + 1..self.files.len()).find(|&i| self.files[i].has_patch())
+                    };
+                    if let Some(next) = next {
+                        self.index = next;
+                        self.reset_preview();
+                    }
+                }
+                _ => scroll(&mut self.offset, page, key),
             }
             return true;
         }
@@ -175,8 +192,7 @@ impl Inspector {
             (Level::Tree, Key::Right) => self.level = Level::Files,
             (Level::Tree, _) => return false,
             (Level::Files, Key::Left | Key::Cancel) => self.level = Level::Tree,
-            (Level::Files, Key::Right | Key::Enter | Key::Tab) => self.level = Level::Preview,
-            (Level::Preview, Key::Left | Key::Cancel | Key::BackTab) => self.level = Level::Files,
+            (Level::Files, Key::Right | Key::Enter) => {}
             (_, Key::Tab | Key::BackTab) => self.level = Level::Tree,
             (_, Key::Text(_) | Key::Help) => return false,
             (Level::Files, _) => {
@@ -190,7 +206,6 @@ impl Inspector {
                     self.reset_preview()
                 }
             }
-            (Level::Preview, _) => scroll(&mut self.offset, page, key),
         }
         true
     }
@@ -209,7 +224,7 @@ impl Inspector {
         let mut previous = String::new();
         let mut selected = 0;
         for (index, item) in self.files.iter().enumerate() {
-            let heading = item.heading(style);
+            let heading = item.section(style);
             if previous != heading {
                 let tone = match item.direction {
                     Direction::Blocked => Style::error,
@@ -222,7 +237,7 @@ impl Inspector {
                 previous = heading;
             }
             let active = index == self.index;
-            let prefix = if active { ">" } else { " " };
+            let prefix = if active && self.active() { ">" } else { " " };
             let mut label = fit(&format!("{prefix} {}", item.title), width);
             if label.ends_with('…')
                 && let Some((_, name)) = item.title.rsplit_once('/')
@@ -244,7 +259,7 @@ impl Inspector {
     fn detail(&mut self, width: usize, page: usize, style: &Style) -> Vec<String> {
         let Some(item) = self.files.get(self.index) else {
             return vec![
-                style.title("Preview"),
+                style.title("File details"),
                 style.dim(if self.busy {
                     "Reading changes…"
                 } else {
@@ -252,9 +267,10 @@ impl Inspector {
                 }),
             ];
         };
-        let mut lines = vec![style.title(&fit(&item.heading(style), width))];
-        if item.has_patch() && fit(&item.title, width.saturating_sub(9)) != item.title {
-            for line in crate::report::wrap_words(&item.title, width) {
+        let mut lines = vec![style.title(&fit(&item.section(style), width))];
+        let name = item.detail_title();
+        if item.has_patch() && fit(name, width) != name {
+            for line in crate::report::wrap_words(name, width) {
                 lines.push(style.file(&fit(&line, width)));
             }
         }
@@ -263,7 +279,7 @@ impl Inspector {
                 lines.push(style.text(&fit(&text, width)))
             }
         }
-        if item.has_patch() {
+        if self.full {
             lines.push(style.horizontal_rule(width));
         }
         if self.busy {
@@ -274,19 +290,27 @@ impl Inspector {
             Direction::Outgoing => ("Base", "Committed"),
             _ => ("HEAD", "Local"),
         };
-        if item.has_patch() && !self.active() && !item.automatic() {
-            lines.push(style.command(&fit("→ Inspect file · Space Expand", width)));
-        } else {
+        if self.full {
             lines.extend(changes::render(&self.patch, width, labels, style));
         }
-        let title = format!("{}/{} · {}", self.index + 1, self.files.len(), item.title);
+        let title = if self.full {
+            let count = |files: &[Item]| files.iter().filter(|file| file.has_patch()).count();
+            format!(
+                "Diff {}/{} · {}",
+                count(&self.files[..=self.index]),
+                count(&self.files),
+                name
+            )
+        } else {
+            name.to_owned()
+        };
         window(
             Some(title),
             &lines,
             &mut self.offset,
             page,
             width,
-            if self.full || self.level == Level::Preview {
+            if self.full {
                 Focus::Detail
             } else {
                 Focus::List
@@ -305,46 +329,43 @@ impl Inspector {
     ) {
         let (width, page) = size;
         let (left, right) = widths.unwrap_or((0, width));
-        if self.full || widths.is_none() && self.level == Level::Preview {
+        if self.full {
             let mut shown = self.detail(width, page, style);
             shown.resize(page, String::new());
             rows.extend(shown);
             return;
         }
-        let mut files = self.list(right, page, style);
         if widths.is_none() {
+            let mut files = self.list(right, page, style);
             files.resize(page, String::new());
             rows.extend(files);
         } else {
-            let mut middle = Vec::new();
-            if !self.active() {
-                let keep = facts
-                    .iter()
-                    .take_while(|line| !line.is_empty())
-                    .count()
-                    .min(page.saturating_sub(4))
-                    .min(5);
-                middle.extend_from_slice(&facts[..keep]);
-                middle.push(String::new());
-                middle.append(&mut files);
-                middle.push(String::new());
-                middle.extend_from_slice(&facts[keep..]);
+            // Reserve the same rows for the selected target as focus moves into its files.
+            let keep = facts
+                .iter()
+                .take_while(|line| !line.is_empty())
+                .count()
+                .min(page.saturating_sub(4))
+                .min(5);
+            let mut middle = facts[..keep].to_vec();
+            middle.push(String::new());
+            middle.extend(self.list(right, page.saturating_sub(middle.len()), style));
+            middle.push(String::new());
+            middle.extend_from_slice(&facts[keep..]);
+            let preview_width = width.saturating_sub(left + right + 6);
+            let preview = if preview_width > 0 {
+                self.detail(preview_width, page, style)
             } else {
-                middle = files;
-            }
-            let preview = self.detail(
-                width - right - 3 - if left > 0 { left + 3 } else { 0 },
-                page,
-                style,
-            );
+                Vec::new()
+            };
             for i in 0..page {
                 let line = |v: &[String]| v.get(i).cloned().unwrap_or_default();
-                let content = beside(&line(&middle), right, &line(&preview), style);
-                rows.push(if left == 0 {
-                    content
+                let content = if preview_width > 0 {
+                    beside(&line(&middle), right, &line(&preview), style)
                 } else {
-                    beside(&line(tree), left, &content, style)
-                });
+                    line(&middle)
+                };
+                rows.push(beside(&line(tree), left, &content, style));
             }
         }
     }

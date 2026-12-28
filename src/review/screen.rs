@@ -1,192 +1,77 @@
-//! Presentation of the archive review. Save and send use the snapshots held by the caller.
-use super::{Action, Entry, Side};
+//! The same effects appear in the action preview and the final confirmation.
+use super::{Action, Overview, saving, sending};
 use crate::{
     Result,
-    archive_overview::{Change, File, OTHER, Overview},
-    picker::{Button, Line, changes::Item},
+    picker::{Button, Finding, Line, Pane},
+    report::plural,
     style::Style,
 };
 
-pub(super) fn rows(
-    overview: &Overview,
-    last: Option<&(Line, String)>,
+pub(super) fn row(
+    action: Action,
+    label: String,
+    panes: Vec<Pane>,
     style: &Style,
-) -> (Vec<Item>, Vec<Entry>) {
-    let both = overview.both_sides();
-    let mut entries = Vec::new();
-    let mut items = Vec::new();
-    if overview.diverged() {
-        items.push(Item {
-            group: format!("{} Needs your decision", style.warning_icon()),
-            mark: (Style::warn, style.suggestion().into()),
-            label: "How to align the archive".into(),
-            title: format!("New commits here and on {}", overview.host()),
-            note: Some((Style::ok, "Sending is paused. Nothing is lost.".into())),
-        });
-        entries.push(Entry {
-            side: Side::Steps,
-            area: String::new(),
-            path: String::new(),
-        });
-    }
-    let mut add = |file: &File, side: Side, area: &str, group: String| {
-        let inside = file
-            .path
-            .strip_prefix("workspaces/")
-            .and_then(|path| path.strip_prefix(area))
-            .and_then(|path| path.strip_prefix('/'));
-        items.push(Item {
-            group,
-            mark: (file.change.tone(), file.change.mark().into()),
-            label: match side {
-                Side::Local { .. } => inside.unwrap_or(&file.path).into(),
-                _ => file
-                    .path
-                    .strip_prefix("workspaces/")
-                    .unwrap_or(&file.path)
-                    .into(),
-            },
-            title: file.path.clone(),
-            note: if file.change == Change::Unmerged {
-                Some((
-                    Style::error,
-                    "Unfinished merge. Complete it with Git before saving.".into(),
-                ))
-            } else if both.contains(file.path.as_str()) {
-                Some((
-                    Style::warn,
-                    format!(
-                        "{} Changed here and on {}",
-                        style.warning_icon(),
-                        overview.host()
-                    ),
-                ))
-            } else {
-                None
-            },
-        });
-        entries.push(Entry {
-            side,
-            area: area.into(),
-            path: file.path.clone(),
-        });
+) -> Finding<Action> {
+    let key = match action {
+        Action::WholeArchive => "Open",
+        Action::Refresh => "Refresh",
+        _ => "Open confirmation",
     };
-    for (area, files) in &overview.local {
-        let name = if area == OTHER {
-            "other files, commit with Git"
-        } else {
-            area
-        };
-        for file in files {
-            let side = Side::Local {
-                untracked: file.untracked,
-            };
-            add(
-                file,
-                side,
-                area,
-                format!("{} To save · {name}", style.present()),
-            );
-        }
+    Finding {
+        group: "Archive actions".into(),
+        mark: (Style::dim, style.preview().into()),
+        label,
+        attention: false,
+        panes,
+        buttons: vec![Button::new("Enter", key, action)],
+        choices: Vec::new(),
     }
-    if let Some(branch) = &overview.branch {
-        for file in &branch.outgoing {
-            let group = format!("{} To send · {}", style.ahead(), branch.ahead);
-            add(file, Side::Outgoing, "", group);
-        }
-        for file in &branch.incoming {
-            let group = format!("{} To receive · {}", style.behind(), branch.behind);
-            add(file, Side::Incoming, "", group);
-        }
-    }
-    if let Some(((tone, text), _)) = last {
-        items.push(Item {
-            group: "Last operation".into(),
-            mark: (*tone, style.preview().into()),
-            label: "Read the log".into(),
-            title: text.clone(),
-            note: None,
-        });
-        entries.push(Entry {
-            side: Side::Log,
-            area: String::new(),
-            path: String::new(),
-        });
-    }
-
-    (items, entries)
 }
 
-pub(super) fn buttons(
+pub(super) fn save(
     overview: &Overview,
-    entry: Option<&Entry>,
-    can_save: bool,
-    // More than one part can be saved, and all of them were read.
-    everything: bool,
-    has_destination: bool,
-) -> Vec<Button<Action>> {
-    // A diverged branch cannot be sent. Saving still protects the files.
-    let host = overview.host();
-    let sends = overview.branch.is_some() && !overview.diverged();
-    let can_send = overview
-        .branch
-        .as_ref()
-        .filter(|branch| branch.ahead > 0 && branch.behind == 0)
-        .filter(|_| has_destination);
-
-    let mut buttons = Vec::new();
-    if let Some(entry) = entry
-        && can_save
-    {
-        let area = &entry.area;
-        if sends {
-            buttons.push(
-                Button::new("w", format!("Save {area} and send"), Action::SaveAndSend)
-                    .suggested("only here for now"),
-            );
-        }
-        let local = Button::new("l", format!("Save {area} here only"), Action::Save);
-        buttons.push(if sends {
-            local
-        } else {
-            local.suggested("not saved yet")
-        });
-    }
-    if everything {
-        let label = if sends {
-            "Save everything and send"
-        } else {
-            "Save everything here only"
-        };
-        buttons.push(Button::new("e", label, Action::SaveEverything));
-    }
-    if let Some(branch) = &overview.branch
-        && branch.behind > 0
-        && !overview.diverged()
-    {
-        buttons.push(
-            Button::new("g", format!("Receive from {host}"), Action::Receive).suggested(format!(
-                "{} waiting",
-                crate::report::plural(branch.behind, "commit")
-            )),
-        );
-    }
-    if let Some(branch) = can_send {
-        let label = format!(
-            "Send {}",
-            crate::report::plural(branch.ahead, "saved commit")
-        );
-        let send = Button::new("p", label, Action::Send);
-        buttons.push(if buttons.is_empty() {
-            send.suggested(format!("not on {host} yet"))
-        } else {
-            send
-        });
-    }
-    if overview.branch.is_some() {
-        buttons.push(Button::new("f", "Refresh state", Action::Refresh));
-    }
-    buttons
+    area: Option<&str>,
+    send: bool,
+    style: &Style,
+) -> Finding<Action> {
+    let groups = overview
+        .savable()
+        .filter(|(name, _)| area.is_none_or(|selected| selected == *name))
+        .collect::<Vec<_>>();
+    let files = groups
+        .iter()
+        .flat_map(|(_, files)| files.iter())
+        .collect::<Vec<_>>();
+    let mut panes = vec![saving(&files)];
+    panes[0].lines.insert(
+        0,
+        (
+            Style::text,
+            format!(
+                "Create {} in the private archive.",
+                plural(groups.len(), "commit")
+            ),
+        ),
+    );
+    let name = area.unwrap_or("everything");
+    let label = if send {
+        panes[0].title.insert_str(0, "1. ");
+        let ahead = overview.branch.as_ref().map_or(0, |b| b.ahead);
+        panes.push(sending("2. ", overview, ahead + groups.len()));
+        format!("Save {name} and send")
+    } else {
+        panes[0]
+            .lines
+            .insert(1, (Style::text, "Nothing will be sent.".into()));
+        format!("Save {name} locally")
+    };
+    let action = match (area, send) {
+        (None, _) => Action::SaveEverything,
+        (Some(_), true) => Action::SaveAndSend,
+        (Some(_), false) => Action::Save,
+    };
+    row(action, label, panes, style)
 }
 
 pub(super) fn result(

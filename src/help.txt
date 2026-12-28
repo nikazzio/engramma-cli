@@ -91,7 +91,8 @@ Options
   --uninstall          with detach all: also remove the untouched installation files
                        that Engramma recorded on this computer
   -v, --verbose        also show the checks that passed
-  --repo <folder>      with check or sync of a workspace: use only the given repo
+  --repo <folder>      check or sync one checkout and its local context only
+                       No archive pull, commit or push.
   --path <dir>         with sync of a single workspace: where its repos live on this
                        computer (saved in ~/.config/engramma/paths)
   -j, --jobs <n>       with sync: how many repos to clone or update at once

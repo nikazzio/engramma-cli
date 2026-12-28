@@ -2,7 +2,7 @@
 use super::CheckAction;
 use crate::{
     Result, archive,
-    archive_overview::{OTHER, Overview, in_repo},
+    archive_overview::{OTHER, Overview},
     cancellation::Cancellation,
     config::{self, Config, Workspace},
     git::Repository,
@@ -17,7 +17,7 @@ use std::path::Path;
 pub(crate) enum Part<'a> {
     Everything,
     /// Workspaces, or the shared files alone.
-    Named(&'a [&'a str], Option<&'a str>),
+    Named(&'a [&'a str]),
     /// Programs install from the lists: only what arrives matters.
     Tools,
 }
@@ -26,8 +26,7 @@ impl Part<'_> {
     fn sync(self) -> String {
         match self {
             Self::Everything => "eng sync".into(),
-            Self::Named(names, Some(repo)) => format!("eng sync {} --repo {repo}", names.join(" ")),
-            Self::Named(names, None) => format!("eng sync {}", names.join(" ")),
+            Self::Named(names) => format!("eng sync {}", names.join(" ")),
             Self::Tools => "eng sync tools".into(),
         }
     }
@@ -123,14 +122,10 @@ pub(crate) fn inspect(
     }
     let paths = config::workspace_paths()?;
     for (area, files) in &overview.local {
-        let count = match part {
-            Part::Named(names, _) if !names.contains(&area.as_str()) => continue,
-            Part::Named(_, Some(repo)) => files
-                .iter()
-                .filter(|file| in_repo(&file.path, area, repo))
-                .count(),
-            _ => files.len(),
-        };
+        if matches!(part, Part::Named(names) if !names.contains(&area.as_str())) {
+            continue;
+        }
+        let count = files.len();
         if count == 0 {
             continue;
         }
@@ -166,10 +161,7 @@ pub(crate) fn inspect(
             || Workspace::directory(&dir.join("workspaces").join(area), area, config, &paths)
                 .is_ok_and(|directory| directory.is_dir());
         if present {
-            let command = match part {
-                Part::Named(_, Some(_)) => part.sync(),
-                _ => format!("eng sync {area}"),
-            };
+            let command = format!("eng sync {area}");
             audit.items.push(sync(message, Some(area), command));
         } else {
             // The complete sync leaves out a workspace without a folder here.

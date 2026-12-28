@@ -190,6 +190,10 @@ impl ScanBrowser {
         })
     }
 
+    pub(crate) fn set_tree(&mut self, tree: &super::board::Tree) {
+        self.tree = Some(tree.clone());
+    }
+
     pub(crate) fn progress(&self) -> ScanProgress {
         self.progress.clone()
     }
@@ -252,18 +256,45 @@ fn scan_rows(
         '·'
     };
     let room = height.saturating_sub(rows.len() + 1);
-    if let Some(tree) = header.tree.as_ref().filter(|tree| tree.width == columns)
+    if let Some((tree, nav)) = super::board::Tree::sidebar(
+        header.tree.as_ref().filter(|tree| tree.triple),
+        columns,
+        room,
+    ) {
+        let middle = (columns - nav - 6) / 2;
+        let progress = scan.rows(room, columns - nav - middle - 6, marker, style);
+        let panel = (0..room)
+            .map(|i| {
+                super::layout::beside(
+                    tree.facts.get(i).map_or("", String::as_str),
+                    middle,
+                    progress.get(i).map_or("", String::as_str),
+                    style,
+                )
+            })
+            .collect::<Vec<_>>();
+        rows.extend(tree.beside(nav, &panel, room, style));
+    } else if let Some(tree) = header.tree.as_ref().filter(|tree| tree.width == columns)
         && let Some(split) = super::board::split_widths(columns)
     {
-        super::frame::Body {
-            list: tree.visible(room),
-            detail: scan.rows(room, split.1, marker, style),
-            split: Some(split),
-            focus: super::frame::Focus::Detail,
-            page: room,
-            style,
+        // A short activity panel leaves the selection and its facts in place.
+        let panel = (room / 3).clamp(3, 6);
+        let page = room.saturating_sub(panel + 1);
+        if page >= 4 {
+            super::frame::Body {
+                list: tree.visible(page),
+                detail: tree.facts.clone(),
+                split: Some(split),
+                focus: super::frame::Focus::List,
+                page,
+                style,
+            }
+            .render(&mut rows);
+            rows.push(style.brand_rule(columns));
+            rows.extend(scan.rows(panel, columns, marker, style));
+        } else {
+            rows.extend(scan.rows(room, columns, marker, style));
         }
-        .render(&mut rows);
     } else {
         rows.extend(scan.rows(room, columns, marker, style));
     }

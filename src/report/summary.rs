@@ -314,49 +314,18 @@ pub(crate) fn browse_findings(
 
 fn remedy(item: &Notice, status: Status) -> Vec<(TextStyle, String)> {
     use crate::workspace_checks::Fix;
-    match (item.fix, status) {
-                    (Some(Fix::Sync), _) => vec![(
-                        Style::ok,
-                        "Sync solves this. It shows every change before applying it.".into(),
-                    )],
-                    (Some(Fix::Repair), _) => vec![
-                        (
-                            Style::text,
-                            "Sync leaves this folder alone, because it could update the wrong project.".into(),
-                        ),
-                        (
-                            Style::ok,
-                            "Same project at another address: use the registered address here.".into(),
-                        ),
-                        (
-                            Style::text,
-                            "Another project: move the folder elsewhere, then sync clones the registered one.".into(),
-                        ),
-                        (
-                            Style::text,
-                            "Wrong address in the archive: correct workspace.toml of this workspace.".into(),
-                        ),
-                    ],
-                    (Some(Fix::Conflicts), _) => vec![
-                        (
-                            Style::text,
-                            "The archive and this computer have different versions of the same file. Sync cannot know which one is right.".into(),
-                        ),
-                        (
-                            Style::ok,
-                            "Compare them and choose one. Both are saved before the change.".into(),
-                        ),
-                    ],
-                    (None, Status::Local) => vec![(
-                        Style::text,
-                        "Work that exists only here. Sync leaves it alone. Commit or push it when you are ready.".into(),
-                    )],
-                    (None, Status::Problem) => vec![(
-                        Style::warn,
-                        "Sync does not solve this. It needs a change from you.".into(),
-                    )],
-                    _ => Vec::new(),
-                }
+    let advice = match (item.fix, status) {
+        (Some(Fix::Sync), _) => "Sync previews the changes before applying them.",
+        (Some(Fix::Repair), _) => {
+            "Check both Git addresses. Change origin only if they identify the same project."
+        }
+        (Some(Fix::Conflicts), _) => {
+            "Compare the versions and choose one. Engramma backs up both first."
+        }
+        (None, Status::Local) => "Sync leaves local work alone.",
+        _ => return Vec::new(),
+    };
+    vec![(Style::text, advice.into())]
 }
 
 /// Keep each diagnostic with its owner and next step after leaving the report.
@@ -390,6 +359,7 @@ pub(crate) fn check_findings(
     targets: CheckTargets<'_>,
     log: Option<crate::picker::Finding<usize>>,
     style: &Style,
+    last: Option<&mut crate::check::LastCheck>,
 ) -> crate::Result<Option<CheckAction>> {
     use crate::picker::{Button, Finding, Pane};
     let missing = targets.missing;
@@ -447,6 +417,7 @@ pub(crate) fn check_findings(
                     lines,
                 }];
                 let how = remedy(item, status);
+                let advised = !how.is_empty();
                 if !how.is_empty() {
                     panes.push(Pane {
                         title: "How to solve it".into(),
@@ -459,7 +430,9 @@ pub(crate) fn check_findings(
                         lines: vec![(Style::command, command.clone())],
                     });
                 }
-                if let Some(step) = &item.suggestion {
+                if let Some(step) = &item.suggestion
+                    && (!advised || item.runnable)
+                {
                     panes.push(Pane {
                         title: if item.runnable {
                             "From the shell"
@@ -473,7 +446,12 @@ pub(crate) fn check_findings(
                 findings.push(Finding {
                     group: format!("{icon} {heading} · {count}"),
                     mark: (tone, icon.into()),
-                    label: format!("{place} · {message}"),
+                    label: format!(
+                        "{place} · {}",
+                        message
+                            .strip_prefix(&format!("{place}: "))
+                            .unwrap_or(&message)
+                    ),
                     attention: true,
                     panes,
                     buttons,
@@ -587,7 +565,11 @@ pub(crate) fn check_findings(
         decision: Vec::new(),
         choosing: false,
     };
-    let choice = browser.findings(&report, &mut 0, style)?;
+    let mut cursor = 0;
+    let choice = browser.findings(&report, &mut cursor, style)?;
+    if let Some(last) = last {
+        last.remember(report, cursor);
+    }
     Ok(choice.map(|index| commands.actions.swap_remove(index)))
 }
 

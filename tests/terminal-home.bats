@@ -255,7 +255,7 @@ teardown() {
 @test "sync shows every effect in order on one screen" {
 	run_in_terminal 100 '\033[B\033[B\033[B\n\033[Bs\t\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync preview"*"Code and links"*"demo/alpha · Clone"*"Nothing is sent"*"│"*"> alpha"* ]]
+	[[ "$output" == *"Sync preview"*"Code and links"*"demo/alpha · Clone"*"│"*"> alpha"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
@@ -263,16 +263,16 @@ teardown() {
 	run_in_terminal 80 '\033[B\033[B\033[B\n\033[Bcs\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	local scope="demo › alpha"
-	[[ "$output" == *"$scope"*"Check results"*"Sync demo/alpha"*"sync solves this"*"$scope"*"Sync preview"*"demo/alpha · Clone"*"Check results"*"Sync demo/alpha"* ]]
+	[[ "$output" == *"$scope"*"Check results"*"Sync demo/alpha"*"Check again"*"$scope"*"Sync preview"*"demo/alpha · Clone"*"Check results"*"Sync demo/alpha"* ]]
 	[[ "$output" != *"Sync demo/beta"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
-@test "Check rechecks after an explicitly confirmed checkout and keeps its target" {
+@test "Check refreshes the checkout without replacing the sync result" {
 	run_in_terminal 100 '\033[B\033[B\033[B\n\033[Bcs\033[C\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Sync demo/alpha"*"demo › alpha › Sync preview"*"Apply sync to demo/alpha"*"Sync results"*"Check results"*"> alpha"* ]]
-	[[ "${output##*Sync results}" != *"sync solves this"*"not cloned"* ]]
+	[[ "$output" == *"Sync demo/alpha"*"demo › alpha › Sync preview"*"Apply sync to demo/alpha"*"Sync results"*"Sync complete"*"> alpha"* ]]
+	[[ "${output##*Sync results}" != *"Check results"* ]]
 	[ -d "$WORKSPACE/alpha/.git" ]
 	[ ! -e "$WORKSPACE/beta" ]
 }
@@ -312,7 +312,7 @@ run_sync_keys() {
 @test "typing on the sync screen never leaves Cancel or applies the change" {
 	run_sync_keys 80 '\033[B\033[B\033[B\n\033[Bsapply\022\n\033\033' 18
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"entire archive branch"* || "$output" == *"No remote configured"* ]]
+	[[ "$output" == *"No archive pull, commit or push."* ]]
 	[[ "$output" == *">[ Cancel"*"Apply sync to demo/alpha"*"> alpha"* ]]
 	[[ "$output" != *">[ Apply sync"* ]]
 	[ ! -e "$WORKSPACE" ]
@@ -346,7 +346,7 @@ run_sync_keys() {
 	git -C "$ENGRAMMA_DIR" commit -qm initial
 	echo change >>"$NOTES/repo-notes/alpha.md"
 	cp -R "$NOTES" "$ENGRAMMA_DIR/workspaces/second"
-	run_in_terminal 120 '\033[B\033[B\033[Ba\033[D\n\033[B\033[B\033[B\033\033' 'stty rows 32; timeout 9 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[B\033[B\033[Ba  \033[D\n\033[B\033[B\033[B\033\033' 'stty rows 32; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 file to save"*"To save · demo"*"> ~ repo-notes/alpha.md"*"+ change"*"> beta"*"▸ > second"* ]]
 }
@@ -354,7 +354,7 @@ run_sync_keys() {
 @test "sample app opens isolated data with the archive and its difference ready to review" {
 	# The script belongs to the source checkout, not to the packaged program.
 	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
-	run_in_terminal 120 'a\033[D\033\033' 'stty rows 35; ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"'
+	run_in_terminal 120 'a  \033[D\033\033' 'stty rows 35; ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"'
 	[ "$status" -eq 0 ]
 	[[ "$(terminal_text)" == *"3 to save"*"1 to send"*"GitHub"*"example/notes · main"*"To save · shared"*"To save · studio"*"To send · 1"*"+ Run focused tests first."* ]]
 }
@@ -402,7 +402,7 @@ run_sync_keys() {
 	local remote
 	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
 
-	run_in_terminal 110 'a\033[Bl\033[C\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
+	run_in_terminal 150 'a\033[Bl\033[C\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Diverged"*"How to align the archive"*"pull --rebase"*"rebase --abort"*"Changed here and on remote"*"[ Save demo"*"Saved on this computer."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]
@@ -528,7 +528,7 @@ scanned_app() {
 		{
 			printf "%b" "$3"
 			for attempt in {1..300}; do
-				grep -q "scanned just now" "$HOME/frame" 2>/dev/null && break
+				grep -q "Local scan" "$HOME/frame" 2>/dev/null && break
 				sleep .02
 			done
 			printf "%b" "$4"
@@ -557,7 +557,7 @@ scanned_app() {
 	rm -rf "$XDG_STATE_HOME/engramma/logs"
 	scanned_app 110 34 '\033[B' '\033\033'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"checkouts and programs: nothing found"* ]]
+	[[ "$output" == *"No checkout or program issues"* ]]
 	[[ "$output" == *"Check    not in the run history"*"Sync     not in the run history"*"Run history"*"not in the run history"* ]]
 	[[ "$output" != *"ended well"* ]]
 	# A wider check cannot describe the shared files alone.
@@ -630,7 +630,7 @@ scanned_app() {
 	past_run 2026-04-20-100000 '4 days ago' 'engramma  check\nWorkspace scope · demo, shared\n ✔ all in place  · 1s\n'
 	scanned_app 55 12 '\033[B\t' '\033[B\033[B\033[B\033[B\033[B\033[B\033[B\033[D\033\033'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Needs attention · scanned"*"Last runs"*"Check    ✔ all in place · 4 days ago"* ]]
+	[[ "$output" == *"Local scan"*"Last runs"*"Check    ✔ all in place · 4 days ago"* ]]
 	[[ "$output" != *"Run history"* && "$output" != *"ended well"* && "$output" != *$'\e[38;'* ]]
 }
 
@@ -675,7 +675,7 @@ scanned_app() {
 	printf '\377' >"$NOTES/workspace.toml"
 	scanned_app 110 34 '\033[B' '\033\033'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"scanned just now"*"▲ demo · "* ]]
+	[[ "$output" == *"Local scan"*"▲ demo · "* ]]
 	[[ "$output" != *"Code     ▲"* && "$output" != *"nothing found"* ]]
 }
 
@@ -732,6 +732,6 @@ scanned_app() {
 	cd "$WORKSPACE/alpha"
 	run_in_terminal 150 'c\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Check results"*"1 commit to send"*"Quit Engramma?"* ]]
+	[[ "$output" == *"Check results"*"Quit Engramma?"* ]]
 	[[ "${output##*Check results}" != *"Last check · findings"*"Sync solves · archive"* ]]
 }
