@@ -510,6 +510,7 @@ PY
 	printf '%s' "$output" >"$TEST_ROOT/shell"
 	run_in_terminal 140 '\033[Bs\033[D\033[D\033\033' 'stty rows 40; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
+	[[ "${output##*Sync preview}" == *"At a glance"*"1 commit"*"away"*"Shared file changes"* ]]
 	printf '%s' "${output##*Sync preview}" >"$TEST_ROOT/app"
 	glance "$TEST_ROOT/shell" >"$TEST_ROOT/shell.rows"
 	glance "$TEST_ROOT/app" >"$TEST_ROOT/app.rows"
@@ -664,6 +665,8 @@ short_sync() {
 	run_in_terminal 150 'd\ny\nd\n' 'stty rows 40; timeout 14 "$SYNC" --color never sync shared'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync plan"*"shared files"*"Apply sync to the shared files?"*"[d] details"*$'\n     > '*"Applying shared files"*"Sync results"*"shared files"* ]]
+	[[ "$output" == *"Awaiting confirmation"*"Sync results"*"Applied "* ]]
+	[[ "$output" != *"dry run finished"* && "$output" != *"all in place"* ]]
 	[[ "$output" != *"[d] details y"* && "$output" != *$'\e[?1049h'* ]]
 	[[ "$output" == *"Apply the shared files to this computer"*"CLAUDE.md"*"Sync results"*"[Enter] close"*"CLAUDE.md"* ]]
 	[ -L "$HOME/.claude/CLAUDE.md" ]
@@ -688,4 +691,22 @@ STUB
 	run_in_terminal 120 'n\n' 'timeout 15 "$SYNC" --color never sync shared'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Still working · Claude Code plugins and marketplaces · 5s"*"Sync plan"*"Nothing changed"* ]]
+}
+
+@test "short shared sync distinguishes a repeat from partial delivery" {
+	unset ENGRAMMA_VERBOSE
+	short_sync 'shared --yes'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Applied "*"changes"* ]]
+	short_sync 'shared --yes'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Already up to date"* && "$output" != *"Applied "* ]]
+	echo more >>"$SHARED/claude/CLAUDE.md"
+	rm "$HOME/.claude/CLAUDE.md"
+	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
+	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
+	short_sync 'shared --yes'
+	[ "$status" -eq 1 ]
+	[[ "$output" == *"not sent"*"Applied 1 change"*"problem to solve"* ]]
+	[ -L "$HOME/.claude/CLAUDE.md" ]
 }

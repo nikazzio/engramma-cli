@@ -923,6 +923,23 @@ pub(crate) fn summary_outcome(
     verbose: bool,
     width: usize,
 ) {
+    display_outcome(
+        audits, style, log, dry, failed, elapsed, verbose, width, None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn display_outcome(
+    audits: &[Audit],
+    style: &Style,
+    log: &mut RunLog,
+    dry: bool,
+    failed: bool,
+    elapsed: Option<Duration>,
+    verbose: bool,
+    width: usize,
+    terminal_outcome: Option<String>,
+) {
     let problems = count(audits, Status::Problem);
     let (outcome, icon) = if failed {
         (
@@ -950,6 +967,8 @@ pub(crate) fn summary_outcome(
     if crate::picker::in_app() {
         return;
     }
+    // History reads the stable outcome above, independently of terminal wording.
+    let outcome = terminal_outcome.unwrap_or(outcome);
     if verbose {
         let prefix = if failed { "done: " } else { "" };
         let row = format!(" {prefix}{outcome}{elapsed}");
