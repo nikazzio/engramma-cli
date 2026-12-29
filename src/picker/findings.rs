@@ -97,7 +97,10 @@ pub(super) fn show<A: Copy>(
     // Position among the values. None starts from the one in use.
     let mut option: Option<usize> = None;
     let sync = matches!(report.title, "Sync preview" | "Sync results");
-    let has_log = sync && findings.iter().any(|finding| finding.group == "Log");
+    let log = findings
+        .iter()
+        .find(|finding| sync && finding.group == "Log");
+    let mut return_from_log = None;
     let can_filter = findings.iter().any(|finding| finding.attention);
     loop {
         let size @ (height, width) = terminal.size();
@@ -112,7 +115,7 @@ pub(super) fn show<A: Copy>(
             .iter()
             .enumerate()
             .filter(|(_, finding)| {
-                (!has_log || finding.group != "Log" || !query.is_empty())
+                (!sync || finding.group != "Log" || !query.is_empty())
                     && (!attention_only || finding.attention)
                     && format!("{} {}", finding.group, finding.label)
                         .to_lowercase()
@@ -121,9 +124,14 @@ pub(super) fn show<A: Copy>(
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         cursor = cursor.min(matches.len().saturating_sub(1));
-        let selected = matches.get(cursor).map(|&index| &findings[index]);
+        let reading_log = return_from_log.is_some();
+        let selected = if reading_log {
+            log
+        } else {
+            matches.get(cursor).map(|&index| &findings[index])
+        };
         *position = matches.get(cursor).copied().unwrap_or_default();
-        let buttons = if deciding {
+        let buttons = if deciding && !reading_log {
             report.decision.as_slice()
         } else {
             selected.map_or(&[][..], |finding| finding.buttons.as_slice())
@@ -211,7 +219,9 @@ pub(super) fn show<A: Copy>(
         let mut title = panes
             .first_mut()
             .map(|pane| std::mem::take(&mut pane.title));
-        if tree.is_some()
+        if reading_log {
+            title = Some("Sync log".into());
+        } else if tree.is_some()
             && matches!(report.title, "Check results" | "Last check")
             && let Some(place) = title
         {
@@ -251,7 +261,7 @@ pub(super) fn show<A: Copy>(
         }
         let areas = Areas {
             detail: selected.is_some()
-                && (split.is_none() || body.len() >= page || !choices.is_empty()),
+                && (reading_log || split.is_none() || body.len() >= page || !choices.is_empty()),
             actions: if enter.is_some() { 0 } else { buttons.len() },
             first_action: if deciding { 0 } else { button::first(buttons) },
         };
@@ -278,7 +288,9 @@ pub(super) fn show<A: Copy>(
         }
         .render(&mut rows);
         rows.extend(commands);
-        let footer = if !enough {
+        let footer = if reading_log {
+            "↑↓ Scroll · Esc Back to results".into()
+        } else if !enough {
             "Enlarge the terminal to continue · Esc Cancel".to_owned()
         } else if focus == Focus::Detail && !choices.is_empty() {
             "↑↓ Choose · Enter Apply · ← Back".into()
@@ -291,7 +303,7 @@ pub(super) fn show<A: Copy>(
                 let more = if areas.detail { " · Tab Details" } else { "" };
                 format!("↑↓ Action · Enter {} · Esc Back{more}", button.label)
             }
-        } else if has_log && matches.len() == 1 && filter.is_none() && focus == Focus::List {
+        } else if log.is_some() && matches.len() == 1 && filter.is_none() && focus == Focus::List {
             if areas.detail {
                 "Esc Back · Tab Details"
             } else {
@@ -326,7 +338,7 @@ pub(super) fn show<A: Copy>(
         } else {
             areas.hint(focus).into()
         };
-        let footer = if has_log && filter.is_none() {
+        let footer = if log.is_some() && !reading_log && filter.is_none() {
             format!("l Read the log · {footer}")
         } else {
             footer
@@ -342,12 +354,20 @@ pub(super) fn show<A: Copy>(
             continue;
         }
         hint = false;
-        if has_log && filter.is_none() && matches!(key, Key::Text('l')) {
-            filter = Some("Read the log".into());
-            cursor = 0;
+        if let Some((previous_focus, previous_offset)) = return_from_log {
+            if matches!(key, Key::Left | Key::Cancel) {
+                focus = previous_focus;
+                offset = previous_offset;
+                return_from_log = None;
+            } else {
+                scroll(&mut offset, page, &key);
+            }
+            continue;
+        }
+        if log.is_some() && filter.is_none() && matches!(key, Key::Text('l')) {
+            return_from_log = Some((focus, offset));
+            focus = Focus::Detail;
             offset = 0;
-            attention_only = false;
-            focus = Focus::List;
             continue;
         }
         if deciding && matches!(key, Key::Cancel) {

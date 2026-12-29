@@ -33,6 +33,19 @@ pub(crate) struct Item {
 }
 
 impl Item {
+    pub fn owner(&self) -> String {
+        if let Some(repo) = self.source.strip_prefix("Code · ") {
+            return format!("REPO  {repo}");
+        }
+        let path = self.detail_title();
+        match archive_overview::workspace_file(path) {
+            Some((workspace, Some(repo))) => format!("REPO  {workspace}/{repo}"),
+            Some((workspace, None)) => format!("WORKSPACE  {workspace}"),
+            None if crate::archive::shared_path(path) => "SHARED FILES".into(),
+            None => "ARCHIVE".into(),
+        }
+    }
+
     pub fn detail_title(&self) -> &str {
         if self.has_patch()
             && let Some((_, path)) = self.title.split_once("  ")

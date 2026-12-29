@@ -12,9 +12,9 @@ The dashboard shows the tree, the selected target’s files and the details of t
 |---|---|
 | Up, Down | Move the `>` marker, or scroll the details |
 | Tab, Shift+Tab | Go to the details, the command bar and back to the list |
-| Right | Expand a closed workspace. Otherwise open its files or the selected repository’s files. Inside a diff, move to the next file |
+| Right | Expand a closed workspace. Enter the file list only when it has rows. Inside a diff, move to the next file |
 | Space | In the file list, open a full-screen diff. Press again to return to the current file |
-| `l` | Read the log from Sync results |
+| `l` | Open the read-only run log from Sync results. Scroll with Up and Down. Esc returns to the same result |
 | `v` | Reopen the last check on this row during the current session |
 | Left | In a diff, move to the previous file. In the file list, return to the tree |
 | Esc | Go back. On the dashboard, press Esc twice to quit |
@@ -72,7 +72,7 @@ At 140 columns and 18 rows, the tree, file list and details fit side by side. At
 
 In the sample app, expand **platform** with Right and select **gateway**. The first file is an incoming change to `README.md`. Press Right and Down to select the outgoing archive note. Press Space to read the diff. Left and Right switch between files with a diff. Up and Down scroll the text. Press Esc to return to the file list and Esc again to return to the tree. Select **worker** to compare its current and registered Git addresses. Press `c` to check the mismatch before deciding whether to repair it.
 
-The detail column spells out the type of change and where it happened. Large patches, binary files and potentially sensitive files may show an explanation instead of the diff. File markers mean added (`A`), modified (`M`), deleted (`D`) or unmerged (`U`).
+The detail column identifies the owner above the file path. **REPO** shows the workspace and repository together. **WORKSPACE** covers workspace-wide files, including workspace memory. **SHARED FILES** applies across workspaces. The lines below explain what changed and where. Large patches, binary files and potentially sensitive files may show an explanation instead of the diff. File markers mean added (`A`), modified (`M`), deleted (`D`) or unmerged (`U`).
 
 ## Read the state at a glance
 

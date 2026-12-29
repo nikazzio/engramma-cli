@@ -99,18 +99,22 @@ pub(crate) fn area(path: &str) -> &str {
     }
 }
 
+/// A workspace file can belong to one checkout or to the workspace as a whole.
+pub(crate) fn workspace_file(path: &str) -> Option<(&str, Option<&str>)> {
+    let (workspace, relative) = path.strip_prefix("workspaces/")?.split_once('/')?;
+    let repo = relative
+        .split_once('/')
+        .and_then(|(directory, rest)| match directory {
+            "repo-notes" if !rest.contains('/') => rest.strip_suffix(".md"),
+            "repo-files" | "skills" | "memory" => rest.split_once('/').map(|(repo, _)| repo),
+            _ => None,
+        })
+        .filter(|name| !name.is_empty() && *name != "_workspace");
+    Some((workspace, repo))
+}
+
 pub(crate) fn in_repo(path: &str, workspace: &str, repo: &str) -> bool {
-    let Some(path) = path
-        .strip_prefix("workspaces/")
-        .and_then(|path| path.strip_prefix(workspace))
-        .and_then(|path| path.strip_prefix('/'))
-    else {
-        return false;
-    };
-    path == format!("repo-notes/{repo}.md")
-        || ["repo-files", "skills", "memory"]
-            .iter()
-            .any(|dir| path.starts_with(&format!("{dir}/{repo}/")))
+    workspace_file(path) == Some((workspace, Some(repo)))
 }
 
 fn name_status(git: &Repository<'_>, range: &str) -> Result<Vec<File>> {

@@ -131,8 +131,11 @@ impl Inspector {
         // A direction heading per file at most, plus the two separators.
         self.files.len().max(1) * 2 + 2
     }
+    pub fn has_items(&self) -> bool {
+        !self.files.is_empty()
+    }
     pub fn loaded(&self) -> bool {
-        !self.files.is_empty() || !self.busy
+        self.has_items() || !self.busy
     }
     pub fn busy(&self) -> bool {
         self.busy
@@ -189,7 +192,12 @@ impl Inspector {
             return true;
         }
         match (self.level, key) {
-            (Level::Tree, Key::Right) => self.level = Level::Files,
+            (Level::Tree, Key::Right) => {
+                // Consume Right even on an empty list so the command bar cannot take focus.
+                if self.has_items() {
+                    self.level = Level::Files;
+                }
+            }
             (Level::Tree, _) => return false,
             (Level::Files, Key::Left | Key::Cancel) => self.level = Level::Tree,
             (Level::Files, Key::Right | Key::Enter) => {}
@@ -198,9 +206,6 @@ impl Inspector {
             (Level::Files, _) => {
                 let old = self.index;
                 scroll(&mut self.index, page, key);
-                if self.files.is_empty() && self.busy {
-                    return true;
-                }
                 self.index = self.index.min(self.files.len().saturating_sub(1));
                 if old != self.index {
                     self.reset_preview()
@@ -267,12 +272,35 @@ impl Inspector {
                 }),
             ];
         };
-        let mut lines = vec![style.title(&fit(&item.section(style), width))];
         let name = item.detail_title();
-        if item.has_patch() && fit(name, width) != name {
-            for line in crate::report::wrap_words(name, width) {
-                lines.push(style.file(&fit(&line, width)));
+        let mut lines = Vec::new();
+        if self.full {
+            lines.push(style.title(&fit(&item.section(style), width)));
+        } else {
+            for part in crate::report::wrap_words(&item.owner(), width) {
+                lines.push(style.repo(&fit(&part, width)));
             }
+            lines.push(style.horizontal_rule(width));
+        }
+        if !self.full || fit(name, width) != name {
+            for part in crate::report::wrap_words(name, width) {
+                lines.push(style.file(&fit(&part, width)));
+            }
+        }
+        if !self.full && item.has_patch() {
+            let category = match item.direction {
+                Direction::Incoming => "Incoming",
+                Direction::Outgoing => "Outgoing",
+                _ => "Local edits",
+            };
+            lines.push(style.dim(&fit(
+                &if item.source == "Archive" {
+                    item.section(style)
+                } else {
+                    format!("Project code · {category}")
+                },
+                width,
+            )));
         }
         for line in item.description.lines() {
             for text in crate::report::wrap_words(line, width) {
@@ -293,28 +321,23 @@ impl Inspector {
         if self.full {
             lines.extend(changes::render(&self.patch, width, labels, style));
         }
-        let title = if self.full {
-            let count = |files: &[Item]| files.iter().filter(|file| file.has_patch()).count();
-            format!(
-                "Diff {}/{} · {}",
-                count(&self.files[..=self.index]),
-                count(&self.files),
-                name
-            )
-        } else {
-            name.to_owned()
-        };
+        if !self.full {
+            return lines;
+        }
+        let count = |files: &[Item]| files.iter().filter(|file| file.has_patch()).count();
+        let title = format!(
+            "Diff {}/{} · {}",
+            count(&self.files[..=self.index]),
+            count(&self.files),
+            name
+        );
         window(
             Some(title),
             &lines,
             &mut self.offset,
             page,
             width,
-            if self.full {
-                Focus::Detail
-            } else {
-                Focus::List
-            },
+            Focus::Detail,
             style,
         )
     }

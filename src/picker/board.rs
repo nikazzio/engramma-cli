@@ -782,8 +782,14 @@ pub(crate) fn select<'a, T>(
             "Enter Open · / Find · ? Help · Esc Quit · : All commands".into()
         } else {
             format!(
-                "↑↓ Move · → {} · ← Back · {} · Esc Quit · : All commands · / Find · ? Help",
-                if closed_workspace { "Expand" } else { "Files" },
+                "↑↓ Move{} · ← Back · {} · Esc Quit · : All commands · / Find · ? Help",
+                if closed_workspace {
+                    " · → Expand"
+                } else if inspector.has_items() {
+                    " · → Files"
+                } else {
+                    ""
+                },
                 areas.hint(focus),
             )
         };

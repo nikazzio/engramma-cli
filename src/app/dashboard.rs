@@ -768,7 +768,7 @@ pub(super) fn home(
                     if workspace == Some(name.as_str())
                         || matches!(target, Target::Local) && work.directory.is_dir()
                     {
-                        request.code(work, repo, workspace.is_none().then_some(name.as_str()));
+                        request.code(work, repo, Some(name.as_str()));
                     }
                 }
                 request
