@@ -273,7 +273,14 @@ type_in_terminal() {
 		command="$1"
 		shift
 		{ while (($#)); do wait_for "$1"; printf "$2"; shift 2; done; wait_for "[ -e \"$TEST_ROOT/ended\" ]"; } |
-			{ script -qefc "stty cols 110; exec env --default-signal=INT $command" "$TEST_ROOT/frame"; code=$?; touch "$TEST_ROOT/ended"; exit "$code"; }' _ "$@"
+			{ script -qefc "stty cols ${TEST_COLUMNS:-110}; exec env --default-signal=INT $command" "$TEST_ROOT/frame"; code=$?; touch "$TEST_ROOT/ended"; exit "$code"; }' _ "$@"
+}
+
+# Wait for the asynchronous file list before moving focus or opening private text.
+type_in_app() {
+	# shellcheck disable=SC2016 # expanded by the inner bash
+	TEST_COLUMNS=150 type_in_terminal 'timeout 18 "$SYNC" --color never app' "$@"
+	[ "$status" -eq 0 ]
 }
 
 # Condition of type_in_terminal: the terminal has shown the text, one or more times.

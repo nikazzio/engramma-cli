@@ -128,7 +128,7 @@ impl<'a> CheckCommands<'a> {
             let area = item.owner.clone().unwrap_or_default();
             buttons.push(self.button(
                 "a",
-                "Review archive".into(),
+                "Archive actions".into(),
                 CheckAction::Review(area, self.repo.map(str::to_owned)),
             ));
             buttons.extend(copy_last);
@@ -220,7 +220,7 @@ mod tests {
         let sentence: fn(&mut Audit) = |audit| audit.suggest("eng save demo · eng save other");
         assert_eq!(
             labels(AuditScope::Archive, sentence),
-            ["Review archive", "Check again"]
+            ["Archive actions", "Check again"]
         );
         assert_eq!(
             labels(AuditScope::Workspace, sentence),

@@ -154,6 +154,19 @@ struct ArchiveHistory {
 }
 
 impl ArchiveChanges {
+    /// Resolve the exact commit approved by the user, even if a later fetch moves the ref.
+    pub(crate) fn receive_target(&self, git: &Repository<'_>) -> Result<String> {
+        let changed =
+            || Error::fail("Archive changed. Nothing received. Review the updated preview.");
+        let history = self.history.as_ref().ok_or_else(changed)?;
+        if self.head.as_ref() != Some(&git.read(&["rev-parse", "HEAD"])?)
+            || history.upstream != git.read(&["rev-parse", "@{upstream}"])?
+        {
+            return Err(changed());
+        }
+        Ok(String::from_utf8_lossy(&history.upstream).trim().to_owned())
+    }
+
     pub(crate) fn same_branch(&self, other: &Self) -> bool {
         self.push_stamp == other.push_stamp
             && self.head == other.head
@@ -579,7 +592,13 @@ pub(crate) fn app(
     let mut last: Option<(Line, String)> = None;
     loop {
         if notice.is_some() {
-            crate::app::refresh_tree(&mut current_tree, archive, config, style);
+            crate::app::refresh_tree(
+                &mut current_tree,
+                archive,
+                config,
+                style,
+                &Default::default(),
+            );
         }
         let tree = &current_tree;
         let profile = crate::profile::ComputerProfile::load(archive, config, style)?;
@@ -590,6 +609,7 @@ pub(crate) fn app(
             .filter(|(_, files)| files.iter().all(|file| file.change != Change::Unmerged))
             .map(|(area, _)| Ok((area.to_owned(), snapshot(archive, area, &profile.agents)?)))
             .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
+        let branch_snapshot = archive_changes(archive, "shared", &profile.agents)?;
         let overview = Overview::load(archive, profile.agents.claude_memory)?;
         let matches = |path: &str| match focus {
             Some((workspace, Some(repo))) => archive_overview::in_repo(path, workspace, repo),
@@ -603,7 +623,6 @@ pub(crate) fn app(
                 .iter()
                 .any(|file| !matches(&file.path))
         });
-        let branch_snapshot = archive_changes(archive, "shared", &profile.agents)?;
         let host = overview.host();
         use crate::inspect::Direction;
         use crate::report::plural;
@@ -626,7 +645,11 @@ pub(crate) fn app(
                 || workspace.to_owned(),
                 |repo| format!("{workspace}/{repo}"),
             );
-            let reason = if partial {
+            let has_files = overview
+                .area_files(workspace)
+                .iter()
+                .any(|file| matches(&file.path));
+            let reason = if partial && has_files {
                 "A save would include other files in this workspace."
             } else if selected.is_none() {
                 "No files available to save for this selection."
@@ -660,7 +683,11 @@ pub(crate) fn app(
                         vec![sending("", &overview, b.ahead)],
                         style,
                     ));
-                } else if b.behind > 0 {
+                } else if b.behind > 0
+                    && branch_snapshot.history.as_ref().is_some_and(|history| {
+                        history.behind == b.behind as u64 && history.ahead == 0
+                    })
+                {
                     let effects = Pane {
                         title: format!("Receive from {host}"),
                         lines: vec![(Style::text, "Updates the whole archive, including linked notes and rules. Project code stays unchanged.".into())],
@@ -756,14 +783,14 @@ pub(crate) fn app(
                 continue;
             }
             Action::Refresh => {
-                notice = Some(crate::receive::app(archive, config, host, true, style)?);
+                notice = Some(crate::receive::app(archive, config, host, None, style)?);
                 continue;
             }
             _ if !plan::archive(tree, &row.label, &row.panes, style)? => continue,
             _ => {}
         }
         if matches!(action, Action::Receive) {
-            let line = crate::receive::app(archive, config, host, false, style)?;
+            let line = crate::receive::app(archive, config, host, Some(&branch_snapshot), style)?;
             last = crate::log::latest().map(|log| (line.clone(), log));
             notice = Some(line);
             continue;
@@ -808,20 +835,19 @@ pub(crate) fn app(
 }
 
 fn saving(files: &[&File]) -> Pane {
-    const SHOWN: usize = 8;
-    let mut lines = files
+    let lines = files
         .iter()
-        .take(SHOWN)
         .map(|file| {
             (
                 file.change.tone(),
-                format!("{} {}", file.change.mark(), file.path),
+                format!(
+                    "{} {}",
+                    file.change.mark(),
+                    crate::log::sanitize(&file.path)
+                ),
             )
         })
         .collect::<Vec<Line>>();
-    if files.len() > SHOWN {
-        lines.push((Style::dim, format!("+ {} more", files.len() - SHOWN)));
-    }
     Pane {
         title: format!(
             "Save on this computer · {}",

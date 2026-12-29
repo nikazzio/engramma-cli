@@ -38,7 +38,7 @@ pub(crate) struct Row<T> {
 
 impl<T> Row<T> {
     /// Target of the row in a sentence, empty for the whole computer.
-    fn place(&self) -> String {
+    pub(crate) fn place(&self) -> String {
         match (&self.location, self.kind) {
             (Some((name, Some(repo))), _) => format!("{name}/{repo}"),
             (Some((name, None)), _) => name.clone(),
@@ -76,9 +76,10 @@ fn section(label: &str, width: usize, style: &Style) -> String {
 /// Keep the dashboard visible during checks and syncs at the same width.
 #[derive(Clone, Default)]
 pub(crate) struct Tree {
-    pub(super) width: usize,
+    pub(crate) width: usize,
     rows: Vec<String>,
     slots: Vec<Slot>,
+    cache: std::collections::BTreeMap<String, Update>,
     pub(super) facts: Vec<String>,
     pub(super) triple: bool,
     pub archive_selection: Option<(crate::inspect::Direction, String)>,
@@ -94,6 +95,10 @@ struct Slot {
 }
 
 impl Tree {
+    pub fn cached<T>(&self, row: &Row<T>) -> Option<Update> {
+        self.cache.get(&row.place()).cloned()
+    }
+
     /// Replace the badges without moving the cursor or reopening collapsed workspaces.
     pub fn refresh<T>(
         &mut self,
@@ -107,6 +112,7 @@ impl Tree {
         let mut diagnostics: Vec<_> = items.iter().map(|_| Diagnostic::default()).collect();
         for update in updates {
             let place = items[update.index].place();
+            self.cache.insert(place.clone(), update.clone());
             Diagnostic::apply(&mut diagnostics, update, &place, style);
         }
         for slot in &self.slots {
@@ -198,6 +204,7 @@ impl State {
 }
 
 /// Local Git facts for one checkout, sent by the background scan.
+#[derive(Clone)]
 pub(crate) struct Update {
     pub index: usize,
     /// Rows that add this checkout to their own totals.
@@ -457,6 +464,7 @@ pub(crate) fn select<'a, T>(
     let mut focus = Focus::List;
     let mut offset = 0usize;
     let mut pending = None;
+    let mut cache = std::collections::BTreeMap::new();
     let (action, index) = loop {
         let (height, width) = terminal.size();
         let columns = width.saturating_sub(1);
@@ -464,7 +472,9 @@ pub(crate) fn select<'a, T>(
             match scan.try_recv() {
                 Ok(update) => {
                     let index = update.index;
-                    Diagnostic::apply(&mut diagnostics, update, &items[index].place(), style);
+                    let place = items[index].place();
+                    cache.insert(place.clone(), update.clone());
+                    Diagnostic::apply(&mut diagnostics, update, &place, style);
                     let row = &mut items[index];
                     // What the archive says about a workspace comes before its programs.
                     let open = row.kind == Kind::Repository || row.suggestion.is_none();
@@ -738,6 +748,7 @@ pub(crate) fn select<'a, T>(
             width: if split { columns } else { 0 },
             rows: list.clone(),
             slots,
+            cache: Default::default(),
             facts: detail.clone(),
             triple,
             archive_selection: inspector.archive_selection(),
@@ -979,6 +990,7 @@ pub(crate) fn select<'a, T>(
             }
         }
     };
+    state.tree.cache = cache;
     Ok(Some((action, &items[index].target)))
 }
 
@@ -1020,6 +1032,7 @@ mod tests {
         let tree = Tree {
             triple: false,
             slots: Vec::new(),
+            cache: Default::default(),
             archive_selection: None,
             width: 110,
             rows: ["WORKSPACES", "demo", "alpha", "> beta", "TOOLS"]

@@ -783,7 +783,7 @@ pub(super) fn home(
                 archive.as_deref().unwrap(),
                 &config,
                 overview.as_ref().map_or("remote", Overview::host),
-                true,
+                None,
                 &style,
             )
             .map(|notice| home.notice = Some(notice)),
@@ -897,7 +897,16 @@ pub(super) fn home(
 }
 
 /// Recompute local badges before showing results. Never fetch during a redraw.
-pub(crate) fn refresh_tree(tree: &mut board::Tree, dir: &Path, config: &Config, style: &Style) {
+pub(crate) fn refresh_tree(
+    tree: &mut board::Tree,
+    dir: &Path,
+    config: &Config,
+    style: &Style,
+    affected: &std::collections::BTreeSet<&str>,
+) {
+    if tree.width == 0 {
+        return;
+    }
     let Ok((catalog, problems)) = catalog(dir, config) else {
         return;
     };
@@ -912,8 +921,30 @@ pub(crate) fn refresh_tree(tree: &mut board::Tree, dir: &Path, config: &Config, 
         problems,
         config.problems(),
     );
-    let scan = scan_checkouts(jobs, *style);
-    tree.refresh(&items, scan.into_iter(), style);
+    // Only the checkouts touched by the operation can invalidate their cached counts.
+    // The dashboard will resume its normal background scan when the report closes.
+    let mut cached = Vec::new();
+    let mut fresh = Vec::new();
+    for job in jobs {
+        let (index, parents) = match &job {
+            ScanJob::Checkout { index, parent, .. } => (*index, vec![*parent, EVERYTHING]),
+            ScanJob::Programs { index, parents, .. } => (*index, parents.clone()),
+            ScanJob::Known(_) => {
+                fresh.push(job);
+                continue;
+            }
+        };
+        let row = &items[index];
+        if affected.contains(row.place().as_str()) {
+            fresh.push(job);
+        } else if let Some(mut update) = tree.cached(row) {
+            update.index = index;
+            update.parents = parents;
+            cached.push(update);
+        }
+    }
+    let scan = scan_checkouts(fresh, *style);
+    tree.refresh(&items, cached.into_iter().chain(scan), style);
 }
 
 // A fresh channel per visit keeps stale results out of the next dashboard.

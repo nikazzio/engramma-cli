@@ -146,7 +146,7 @@ After an update, read the release notes and close the app from the same screen. 
 
 To inspect files, select **Archive**, press Right and use Up and Down. Space opens the diff. The global counts in the header cover the entire archive.
 
-To plan an operation, press `a`. **Archive actions** lists the available operations. Up and Down change the preview. In a single pane, press Enter to see the preview. Before a save, send or receive, Enter opens a confirmation with **Cancel** selected. Press Esc to go back without applying it.
+To plan an operation, press `a`. **Archive actions** lists the available operations. Up and Down change the preview. In a single pane, press Enter to see the preview. Before a save, send or receive, Enter opens a confirmation with **Cancel** selected. Press Esc to go back without applying it. The save preview lists every file. In the confirmation, scroll with Up and Down to review long lists. If the remote changes during Receive, the app stops and shows an updated preview before applying any new commits.
 
 | Selection | What the action affects |
 |---|---|
@@ -183,7 +183,7 @@ A repository that points to an unexpected address is skipped, and the others go 
 
 If receiving the archive changes the selected repositories or their destinations, the app asks for a new confirmation before touching the checkouts. After you close the results, the dashboard keeps the sync outcome visible while a local check updates the badges.
 
-The tree refreshes before the results appear. A single repository result shows its outcome and path directly. Wider runs include a summary, repository rows and archive delivery. Esc returns to the dashboard. Press `l` to read the run log. After a rejected push, `p` sends the recorded commits again. When repositories have finished branches, sync asks about all of them once at the end of the run. Every branch of the list starts selected: Space keeps one, Enter opens the confirmation and Esc keeps them all. In the shell, `eng sync` prints the same list: `y` deletes the branches, `n` keeps them and `c` opens this selection.
+The tree refreshes before the results appear. Only the selected checkouts are scanned again. A single repository result shows its outcome and path directly. Wider runs include a summary, repository rows and archive delivery. Esc returns to the dashboard. Press `l` to read the run log. After a rejected push, `p` sends the recorded commits again. When repositories have finished branches, sync asks about all of them once at the end of the run. Every branch of the list starts selected: Space keeps one, Enter opens the confirmation and Esc keeps them all. In the shell, `eng sync` prints the same list: `y` deletes the branches, `n` keeps them and `c` opens this selection.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-app.png">

@@ -81,6 +81,7 @@ fn receive(
     config: &Config,
     style: &Style,
     refresh_only: bool,
+    approved: Option<&crate::review::ArchiveChanges>,
     cancel: &Cancellation,
 ) -> Result<Outcome> {
     let _lock = archive::lock(archive)?;
@@ -110,7 +111,10 @@ fn receive(
         &mut memory,
         &crate::activity::Activity::new(config, style, true),
         cancel,
-        true,
+        approved.map_or(
+            archive_sync::ReceiveMode::Quiet,
+            archive_sync::ReceiveMode::Reviewed,
+        ),
     );
     memory.finish(&mut log);
     let outcome = result.and_then(|reached| {
@@ -165,7 +169,14 @@ pub(crate) fn run(
     };
     let archive = archive::locate(explicit)?;
     crate::archive_format::check_receivable(&archive)?;
-    let outcome = receive(&archive, config, style, refresh_only, &Cancellation::new()?)?;
+    let outcome = receive(
+        &archive,
+        config,
+        style,
+        refresh_only,
+        None,
+        &Cancellation::new()?,
+    )?;
     let claude_memory = match ComputerProfile::load(&archive, config, style) {
         Ok(profile) => profile.agents.claude_memory,
         // The waiting commits can make the archive readable: list them.
@@ -217,9 +228,10 @@ pub(crate) fn app(
     archive: &Path,
     config: &Config,
     host: &str,
-    refresh_only: bool,
+    approved: Option<&crate::review::ArchiveChanges>,
     style: &Style,
 ) -> Result<Line> {
+    let refresh_only = approved.is_none();
     let cancel = Cancellation::new()?;
     let screen = picker::ScanBrowser::open(
         if refresh_only { "Refresh" } else { "Receive" },
@@ -231,7 +243,7 @@ pub(crate) fn app(
         style,
         true,
     )?;
-    let outcome = receive(archive, config, style, refresh_only, &cancel);
+    let outcome = receive(archive, config, style, refresh_only, approved, &cancel);
     drop(screen);
     match outcome {
         Ok(outcome) => Ok(outcome.line(host, style)),

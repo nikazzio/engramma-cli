@@ -47,8 +47,19 @@ impl Session<'_> {
             })?
         } else {
             let start = Instant::now();
-            let receive =
-                archive_sync::receive(archive, config, log, memory, activity, cancel, quiet);
+            let receive = archive_sync::receive(
+                archive,
+                config,
+                log,
+                memory,
+                activity,
+                cancel,
+                if quiet {
+                    archive_sync::ReceiveMode::Quiet
+                } else {
+                    archive_sync::ReceiveMode::Shell
+                },
+            );
             if git.probe(&["rev-parse", "HEAD"])?.as_deref() != previous {
                 run.archive_updated = true;
                 run.changed.push("Archive updated from the remote".into());
@@ -243,6 +254,16 @@ impl Session<'_> {
             }
             for reason in reasons {
                 item.notice(None, Status::Problem, reason);
+            }
+            if !quiet
+                && let Ok(ahead) = git.commit_count("@{upstream}..HEAD")
+                && ahead > 0
+            {
+                item.notice(
+                    None,
+                    Status::Planned,
+                    format!("{} to send", crate::report::plural(ahead, "commit")),
+                );
             }
             if args.json() || args.screen() || args.brief {
                 crate::report::log_audit(&item, log);

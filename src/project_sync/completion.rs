@@ -547,7 +547,7 @@ fn show_results(
         if let Some(tree) = updated.as_mut()
             && !preview.is_preview()
         {
-            crate::app::refresh_tree(tree, archive, config, style);
+            crate::app::refresh_tree(tree, archive, config, style, &preview.affected());
             if let Some(browser) = browser.as_mut() {
                 browser.set_tree(tree);
             }

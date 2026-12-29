@@ -534,11 +534,11 @@ PY
 			wait_for "no · "; printf "d\n"
 			wait_for "Summary"; printf "\033[C\n"
 			wait_for "close"; printf "d\n"
-			wait_for "demo/alpha · Changed"; printf "\033"
+			wait_for "demo/alpha · Cloned"; printf "\033"
 		} | timeout 25 script -qefc "stty rows 40 cols 140; \"$SYNC\" --color never sync demo" "$TEST_ROOT/frame"'
 	[ "$status" -eq 0 ]
 	[ -d "$WORKSPACE/alpha/.git" ]
-	[[ "$output" == *"Sync results"*"cloned"*"2 repos"*"[d] details · [Enter] close"*"What changed"*"demo/alpha · Changed"* ]]
+	[[ "$output" == *"Sync results"*"cloned"*"2 repos"*"[d] details · [Enter] close"*"What changed"*"demo/alpha · Cloned"* ]]
 }
 
 @test "a short sync names every problem with its next step and never waits after --yes" {

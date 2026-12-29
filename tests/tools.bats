@@ -480,5 +480,5 @@ EOF
 	echo "new note" >>"$NOTES/docs/guide.md"
 	run_in_terminal 140 '' 'stty rows 40; { sleep 2; printf "/Shared fil"; sleep 1; printf "\033"; sleep 0.3; printf "/demo"; sleep 1; printf "\033"; sleep 0.3; printf "\033"; } | timeout 20 script -qec "stty rows 40 cols 140; \"$SYNC\" --color never app" /dev/null'
 	[[ "$output" == *"Shared files"*"1 program to install"*"Sync · 1 program to install"* ]]
-	[[ "$output" == *"Review archive · "*"to save"* ]]
+	[[ "$output" == *"Archive actions · "*"to save"* ]]
 }

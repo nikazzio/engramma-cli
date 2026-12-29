@@ -1196,6 +1196,18 @@ impl Preview {
         findings
     }
 
+    pub(super) fn affected(&self) -> std::collections::BTreeSet<&str> {
+        self.workspaces
+            .iter()
+            .flat_map(|workspace| {
+                workspace
+                    .repos
+                    .iter()
+                    .map(|repo| repo.place.as_str())
+                    .chain(std::iter::once(workspace.name.as_str()))
+            })
+            .collect()
+    }
     pub(super) fn is_preview(&self) -> bool {
         self.dry
     }

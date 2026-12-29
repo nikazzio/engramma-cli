@@ -346,17 +346,18 @@ run_sync_keys() {
 	git -C "$ENGRAMMA_DIR" commit -qm initial
 	echo change >>"$NOTES/repo-notes/alpha.md"
 	cp -R "$NOTES" "$ENGRAMMA_DIR/workspaces/second"
-	run_in_terminal 120 '\033[B\033[B\033[Ba  \033[D\n\033[B\033[B\033[B\033\033' 'stty rows 32; timeout 9 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[B\033[B\033[Ba\033[D\n\033[B\033[B\033[B\033\033' 'stty rows 32; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"1 file to save"*"To save · demo"*"> ~ repo-notes/alpha.md"*"+ change"*"> beta"*"▸ > second"* ]]
+	[[ "$output" == *"1 file to save"*"Save demo locally"*"repo-notes/alpha.md"*"> beta"*"▸ > second"* ]]
 }
 
 @test "sample app opens isolated data with the archive and its difference ready to review" {
 	# The script belongs to the source checkout, not to the packaged program.
 	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
-	run_in_terminal 120 'a  \033[D\033\033' 'stty rows 35; ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"'
+	TEST_COLUMNS=150 type_in_terminal 'env ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"' \
+		"$(shown 'Archive files to send')" '\033[C ' "$(shown 'Run focused tests first.')" ' \033[D\033\033'
 	[ "$status" -eq 0 ]
-	[[ "$(terminal_text)" == *"3 to save"*"1 to send"*"GitHub"*"example/notes · main"*"To save · shared"*"To save · studio"*"To send · 1"*"+ Run focused tests first."* ]]
+	[[ "$(terminal_text)" == *"3 to save"*"1 to send"*"GitHub"*"example/notes · main"*"Unsaved archive files"*"Archive files to send"*"+ Run focused tests first."* ]]
 }
 
 @test "f refreshes the archive state and a failed refresh keeps the previous age" {
@@ -402,9 +403,9 @@ run_sync_keys() {
 	local remote
 	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
 
-	run_in_terminal 150 'a\033[Bl\033[C\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
+	run_in_terminal 150 'a\n\033[C\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Diverged"*"How to align the archive"*"pull --rebase"*"rebase --abort"*"Changed here and on remote"*"[ Save demo"*"Saved on this computer."* ]]
+	[[ "$output" == *"Diverged"*"Sending paused"*"pull --rebase"*"changed on both sides"*"rebase --abort"*"Save demo locally"*"Saved on this computer."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 2 ]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
@@ -686,8 +687,8 @@ scanned_app() {
 	echo "alpha only" >>"$NOTES/repo-notes/alpha.md"
 	run_in_terminal 120 '\033[B\033[B\033[B\n\033[B\033[Ba\033[D\033[D\033\033' 'stty rows 36; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Archive · demo/beta"*"No changes for this selection"*"Whole archive"* ]]
-	[[ "$output" != *"alpha only"* && "$output" != *"Save demo here only"* ]]
+	[[ "$output" == *"Archive actions"*"demo/beta"*"Open whole archive"*"No files available to save"* ]]
+	[[ "$output" != *"alpha only"* && "$output" != *"Save demo locally"* ]]
 }
 
 @test "dashboard keeps the check tree and remembers the memory warning for its repository" {

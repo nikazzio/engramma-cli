@@ -8,6 +8,12 @@ use crate::{
 };
 use std::{os::unix::process::CommandExt, path::Path, process::Stdio};
 
+pub(crate) enum ReceiveMode<'a> {
+    Shell,
+    Quiet,
+    Reviewed(&'a crate::review::ArchiveChanges),
+}
+
 pub(crate) fn receive(
     archive: &Path,
     config: &Config,
@@ -15,8 +21,9 @@ pub(crate) fn receive(
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
     cancel: &crate::cancellation::Cancellation,
-    structured: bool,
+    mode: ReceiveMode<'_>,
 ) -> Result<bool> {
+    let structured = !matches!(mode, ReceiveMode::Shell);
     let git = Repository::new(archive);
     let message = |line: &str| {
         if crate::picker::in_app() {
@@ -48,7 +55,11 @@ pub(crate) fn receive(
         return Ok(false);
     }
     cancel.check()?;
-    let pending = git.commit_count("HEAD..@{upstream}")?;
+    let target = match mode {
+        ReceiveMode::Reviewed(snapshot) => snapshot.receive_target(&git)?,
+        _ => "@{upstream}".to_owned(),
+    };
+    let pending = git.commit_count(&format!("HEAD..{target}"))?;
     if pending == 0 {
         return Ok(true);
     }
@@ -61,7 +72,7 @@ pub(crate) fn receive(
         "--ff-only",
         "--no-overwrite-ignore",
         "--quiet",
-        "@{upstream}",
+        &target,
     ]);
     if structured {
         merge.stdout(Stdio::null());
