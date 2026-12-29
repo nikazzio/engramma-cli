@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.1.0-beta.13](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.12...v0.1.0-beta.13) (2026-12-29)
+
+
+### ✨ Features
+
+* inspect code and archive changes in place and explain sync outcomes ([f518520](https://github.com/nikazzio/engramma-cli/commit/f518520091357e75fbc8a09450bd8d7243b24b93))
+* inspect scoped code and archive changes and clarify sync outcomes ([382bfb1](https://github.com/nikazzio/engramma-cli/commit/382bfb1255a40e0aee7a8bda126bbe2882747810))
+* isolate repository sync and separate file inspection from archive actions ([d25395b](https://github.com/nikazzio/engramma-cli/commit/d25395bfc92212f6f0423a208bd6f4769adb101e))
+* scope dashboard checks and archive reviews and clarify shared sync ([b713094](https://github.com/nikazzio/engramma-cli/commit/b713094a0f3d2088f24491953c72022a742dffef))
+* scope dashboard checks and archive reviews and clarify shared sync ([482f7d6](https://github.com/nikazzio/engramma-cli/commit/482f7d6cdf9e5d11f268b15b78bfd08da54e439e))
+* show update progress and failing steps in the CLI and app ([c75627e](https://github.com/nikazzio/engramma-cli/commit/c75627e59a3d1cb2f2608e0101633d5ff8bedd1f))
+* show update progress and failing steps in the CLI and app ([e05d980](https://github.com/nikazzio/engramma-cli/commit/e05d9805865800e6c5228693df12a5a7f4218f33))
+
+
+### 🐛 Bug Fixes
+
+* keep archive findings, repository checks and sync feedback in scope ([dbf8b66](https://github.com/nikazzio/engramma-cli/commit/dbf8b6653b447cbf36123b0d30a85c4bc3fe8073))
+* keep focus on populated panes, show file ownership and open sync logs read-only ([86c6ed9](https://github.com/nikazzio/engramma-cli/commit/86c6ed9c55962d9cf876ca7bba2fae380be7a51b))
+* keep sync actions visible and distinguish shared sync outcomes ([b2d70b8](https://github.com/nikazzio/engramma-cli/commit/b2d70b88bd53e5e99662e382c3c025e8d0b52f72))
+* pin archive receives to reviewed commits and refresh only affected checkouts ([3e1f163](https://github.com/nikazzio/engramma-cli/commit/3e1f163692568ca4a5e1a4f9b56bc966e4c184a5))
+* validate release checksums before transfer and respect non-interactive updates ([7e75910](https://github.com/nikazzio/engramma-cli/commit/7e75910ba147d28c601e7e0613246ccb66be5edf))
+* verify remote state and pending branches before skipping sync approval ([bfdd641](https://github.com/nikazzio/engramma-cli/commit/bfdd6417cf7cf28f0a337aa4eca7a54e448f863d))
+
 ## [0.1.0-beta.12](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.11...v0.1.0-beta.12) (2026-12-27)
 
 
