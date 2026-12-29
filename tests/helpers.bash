@@ -280,6 +280,7 @@ type_in_terminal() {
 type_in_app() {
 	# shellcheck disable=SC2016 # expanded by the inner bash
 	TEST_COLUMNS=150 type_in_terminal 'timeout 18 "$SYNC" --color never app' "$@"
+	# shellcheck disable=SC2154 # set by the run command of Bats
 	[ "$status" -eq 0 ]
 }
 
