@@ -111,7 +111,12 @@ fn cell(number: usize, sign: &str, text: &str, width: usize) -> Vec<String> {
 
 const SIDE_BY_SIDE: usize = 64;
 
-fn render(diff: &[Diff], width: usize, (before, now): (&str, &str), style: &Style) -> Vec<String> {
+pub(super) fn render(
+    diff: &[Diff],
+    width: usize,
+    (before, now): (&str, &str),
+    style: &Style,
+) -> Vec<String> {
     let mut rows = Vec::new();
     // New and deleted files have one side only, so they use the whole width.
     let compared = diff.iter().any(|line| matches!(line, Diff::Same(..)))

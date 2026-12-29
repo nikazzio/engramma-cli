@@ -74,6 +74,12 @@ const SETTINGS: &[Setting] = &[
         description: "show the archive courier during interactive pushes",
     },
     Setting {
+        key: "layout",
+        default: "auto",
+        expected: "auto, compact, split or triple",
+        description: "dashboard columns for navigation, changes and preview",
+    },
+    Setting {
         key: "prune",
         default: "ask",
         expected: "ask or never",
@@ -123,7 +129,7 @@ impl Setting {
     fn shareable(&self) -> bool {
         !matches!(
             self.key,
-            "threads" | "icons" | "width" | "session_start" | "default_agents"
+            "threads" | "icons" | "width" | "layout" | "session_start" | "default_agents"
         )
     }
 
@@ -136,6 +142,7 @@ impl Setting {
 
     fn choices(&self) -> &'static [&'static str] {
         match self.key {
+            "layout" => &["auto", "compact", "split", "triple"],
             "parallel" | "courier" => &["true", "false"],
             "icons" => &["auto", "nerd", "unicode", "ascii"],
             "theme" => &["auto", "mocha", "light", "basic"],

@@ -76,7 +76,7 @@ failed_archive_run() {
 	"$SYNC" note demo alpha "Saved in the sync"
 	printf '#!/bin/sh\nexit 1\n' >"$push_remote/hooks/pre-receive"
 	chmod +x "$push_remote/hooks/pre-receive"
-	run bash -c 'stderr="$1"; shift; exec "$@" 2>"$stderr"' _ "$TEST_ROOT/retry.stderr" "$SYNC" sync --yes demo --repo alpha --json
+	run bash -c 'stderr="$1"; shift; exec "$@" 2>"$stderr"' _ "$TEST_ROOT/retry.stderr" "$SYNC" sync --yes demo --json
 	[ "$status" -eq 1 ]
 	run_id="$("$PYTHON" -c 'import json,sys; print(json.loads(sys.argv[1])["log_id"])' "$output")"
 	[ -f "$logs/$run_id.retry" ]
@@ -177,7 +177,7 @@ failed_archive_run() {
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	run_in_terminal 110 '\033[B\033[B\033[Bc/to save\ta\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app check'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"Review archive"*"To save · demo"*"Check results"* ]]
+	[[ "$output" == *"Archive actions"*"Save demo locally"*"Check results"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 	[ -f "$logs/$run_id.retry" ]
 }

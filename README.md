@@ -33,24 +33,31 @@ Run `eng` for a quick local check or `eng check` to compare with the remotes. Op
 
 | Key | On the dashboard |
 |---|---|
-| `s` | Preview a sync. Choose **Apply sync** to proceed. |
-| `c` | Check the selected target and see what sync can fix. |
-| `a` | Review archive changes, save a local commit or send saved commits. |
+| Enter | Expand or collapse a workspace. |
+| → | Expand a closed workspace. Press again to inspect files, or press once on a repository. Use ↑ and ↓ to choose a file, then Space to open its diff. Inside the diff, ← and → switch files. Esc returns to the selected file. |
+| `s` | Preview a sync. On a repository, sync only its checkout and local context. |
+| `c` | Check the selected target. Press `v` on the same row to revisit the results. |
+| `a` | Open Archive actions. Select an operation to preview its scope. Enter opens confirmation for writes. |
 | `f` | Refresh the archive’s remote state. |
 | `n` `+` | Add a workspace, or a repository to the selected workspace. |
 | `:` | List all commands and type to find one. |
 | `?` | Open offline help. |
 
+**Repository sync** uses local notes, files, skills and memory. It leaves archive commits on this computer. Select **All workspaces + shared** or run `eng sync` to exchange changes with the private archive remote.
+
+**↓ Incoming** comes from the last fetched remote. **↑ Outgoing** means commits already saved here. Engramma sends archive commits only. Project code stays local until you push it yourself. **● Local** marks unsaved edits. **▲** means something needs attention.
+
 Press Tab to reach the command bar. Press Esc twice on the dashboard to quit.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">
-  <img src="docs/assets/engramma-app.gif" alt="Select a repository, read the numbered effects of a sync, then compare archive files side by side.">
+  <img src="docs/assets/engramma-app.gif" alt="Inspect an incoming code change and an outgoing archive note, check a remote mismatch and preview a sync.">
 </picture>
 
 Run the same operations directly when you know what you want to do. In these examples, `studio` is the workspace and `catalog-api` is one of its repositories.
 
 ```bash
+eng diff studio --repo catalog-api --patch    # Inspect code and archive changes offline
 eng check studio                     # Find problems and new commits
 eng sync studio --repo catalog-api --dry-run  # Preview a single repository
 eng sync                             # Show the plan, ask, then bring everything here in line

@@ -410,7 +410,7 @@ findings() {
 	"$SYNC" sync --yes >/dev/null
 	echo "New note" >>"$NOTES/docs/guide.md"
 	run_in_terminal 130 '/demo\tcs\033[C\n\033[D\033\033\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
-	[[ "$output" == *"demo: 1 file to save and send"*"Sync solves this"*"[ Sync demo  s ]"*"Sync results"* ]]
+	[[ "$output" == *"demo: 1 file to save and send"*"Sync previews the changes"*"[ Sync demo  s ]"*"Sync results"* ]]
 	sent workspaces/demo/docs/guide.md | grep -q "New note"
 }
 
@@ -510,7 +510,7 @@ PY
 	printf '%s' "$output" >"$TEST_ROOT/shell"
 	run_in_terminal 140 '\033[Bs\033[D\033[D\033\033' 'stty rows 40; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "${output##*Sync preview}" == *"At a glance"*"1 commit"*"away"*"Shared file changes"* ]]
+	[[ "${output##*Sync preview}" == *"Summary"*"1 commit"*"away"*"Shared file changes"* ]]
 	printf '%s' "${output##*Sync preview}" >"$TEST_ROOT/app"
 	glance "$TEST_ROOT/shell" >"$TEST_ROOT/shell.rows"
 	glance "$TEST_ROOT/app" >"$TEST_ROOT/app.rows"
@@ -525,20 +525,20 @@ PY
 	unset ENGRAMMA_VERBOSE
 	run_in_terminal 140 'd\n\033[D\033[Dn\n' 'stty rows 40; timeout 12 "$SYNC" --color never sync demo'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"[d] details"*"Sync preview"*"At a glance"*"Apply sync to demo"*"[d] details"*"Nothing changed"* ]]
+	[[ "$output" == *"[d] details"*"Sync preview"*"Summary"*"Apply sync to demo"*"[d] details"*"Nothing changed"* ]]
 	[ ! -e "$WORKSPACE/alpha" ]
 	export TEST_ROOT
 	run env -u CI TERM=xterm-256color SHELL=/bin/bash bash -c '
 		wait_for() { for ((i = 0; i < 150; i++)); do grep -q "$1" "$TEST_ROOT/frame" 2>/dev/null && sleep 0.2 && return; sleep 0.1; done; }
 		{
 			wait_for "no · "; printf "d\n"
-			wait_for "At a glance"; printf "\033[C\n"
+			wait_for "Summary"; printf "\033[C\n"
 			wait_for "close"; printf "d\n"
-			wait_for "demo/alpha · Changed"; printf "\033"
+			wait_for "demo/alpha · Cloned"; printf "\033"
 		} | timeout 25 script -qefc "stty rows 40 cols 140; \"$SYNC\" --color never sync demo" "$TEST_ROOT/frame"'
 	[ "$status" -eq 0 ]
 	[ -d "$WORKSPACE/alpha/.git" ]
-	[[ "$output" == *"Sync results"*"cloned"*"2 repos"*"[d] details · [Enter] close"*"At a glance"*"demo/alpha · Changed"* ]]
+	[[ "$output" == *"Sync results"*"cloned"*"2 repos"*"[d] details · [Enter] close"*"What changed"*"demo/alpha · Cloned"* ]]
 }
 
 @test "a short sync names every problem with its next step and never waits after --yes" {

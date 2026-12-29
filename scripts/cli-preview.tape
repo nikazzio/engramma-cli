@@ -24,3 +24,13 @@ Wait+Screen@30s /dry run finished/
 Sleep 3s
 Screenshot docs/assets/engramma-cli.png
 Sleep 1s
+
+Hide
+Type "eng sync studio --yes --plain >/dev/null 2>&1; cd ~/workspace/studio/catalog-api && echo 'Review deployment settings' > checklist.txt && clear"
+Enter
+Wait+Line@30s /\$\s*$/
+Show
+Type "eng diff studio --repo catalog-api --patch"
+Enter
+Wait+Screen@30s /\+Review deployment settings/
+Sleep 3s

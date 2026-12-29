@@ -36,7 +36,7 @@ static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
 ).expect("constant placeholder pattern")
 });
 
-fn contains_secret(line: &[u8]) -> bool {
+pub(crate) fn contains_secret(line: &[u8]) -> bool {
     TOKENS.is_match(line)
         || DATABASE
             .captures_iter(line)

@@ -750,7 +750,7 @@ fn execute(
             &mut memory,
             &crate::activity::Activity::new(config, style, false),
             cancel,
-            false,
+            archive_sync::ReceiveMode::Shell,
         );
         if received.is_err() {
             interrupted(Some(cancel), command, &mut log)?;

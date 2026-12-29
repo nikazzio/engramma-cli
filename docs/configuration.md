@@ -40,6 +40,7 @@ color = "auto"                   # auto, always or never
 density = "compact"              # compact or detailed (as -v)
 width = 100                      # maximum width of the output lines
 progress = "live"                # interactive reports or plain lines
+layout = "auto"                  # dashboard columns
 courier = false                  # optional animated archive delivery indicator
 prune = "ask"                    # ask or never, for finished branches
 fetch_timeout = 20               # seconds to wait for the archive remote
@@ -55,6 +56,7 @@ context_budget_bytes = 32768     # warning threshold for combined agent instruct
 | `threads` | `3` | a number from 1 | Repositories cloned or updated at the same time. `eng sync --jobs` overrides it for one run. |
 | `parallel` | `true` | `true`, `false` | `false` updates one repository at a time. |
 | `icons` | `auto` | `auto`, `nerd`, `unicode`, `ascii` | Result symbols. `auto` uses `unicode` in a terminal and `ascii` in pipes and logs. `nerd` needs a Nerd Font. |
+| `layout` | `auto` | `auto`, `compact`, `split`, `triple` | Choose dashboard columns. Auto shows the tree, changes and preview together at 140 columns and 18 rows. Triple allows this from 110 columns. Split uses two panes from 76 columns. Narrower windows use one pane at a time. |
 | `courier` | `false` | `true`, `false` | Animate a small courier during an interactive archive push. It reports delivery when Git confirms the branch. Plain output, pipes and non-animated terminals omit it. |
 | `theme` | `auto` | `auto`, `mocha`, `light`, `basic` | Colors. `auto` uses `mocha` on truecolor terminals and `basic` elsewhere. Use `light` for a light terminal background. |
 | `color` | `auto` | `auto`, `always`, `never` | Colors. `auto` uses them only in a terminal. `--color` for one run wins, then `ENGRAMMA_COLOR`, then `FORCE_COLOR` or `CLICOLOR_FORCE` (always) and `NO_COLOR` (never), then this setting. `--plain` and `--json` mean `never` unless `--color` is given. |
@@ -69,7 +71,7 @@ context_budget_bytes = 32768     # warning threshold for combined agent instruct
 | `logs_keep` | `20` | a number from 1 | Run logs kept in `~/.local/state/engramma/logs/`. |
 | `context_budget_bytes` | `32768` | bytes, from 1 | Warning threshold in `eng check` for combined shared, workspace, and repository instructions per enabled agent, imported files included (Codex uses `project_doc_max_bytes` from `~/.codex/config.toml`). |
 
-`threads`, `icons`, `width`, `session_start` and `default_agents` belong to each computer and cannot be shared. The archive has its own [list of agents](archive-format.md) for new computers.
+`threads`, `icons`, `width`, `layout`, `session_start` and `default_agents` belong to each computer and cannot be shared. The archive has its own [list of agents](archive-format.md) for new computers.
 
 Every key has an environment variable, `ENGRAMMA_` and the key in capitals, that overrides it for one shell or one command: `ENGRAMMA_THREADS=1 eng sync`, `ENGRAMMA_ICONS=ascii eng check`.
 
@@ -102,6 +104,7 @@ Paths may contain spaces. Keep the whole value on one line in the settings file 
    icons            nerd           ENGRAMMA_ICONS symbols of the results; auto: unicode in a terminal, ascii elsewhere
    theme            light          shared         colors; auto: mocha on truecolor terminals, basic elsewhere
    courier          false          default        show the archive courier during interactive pushes
+   layout           auto           default        dashboard columns for navigation, changes and preview
    workspaces_root  ~/workspace    default        where the directories of the workspaces are created
    logs_keep        20             default        how many run logs are kept
 ```

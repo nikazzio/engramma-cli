@@ -116,7 +116,7 @@ interrupt_download() {
 @test "a workspace sync plans and installs its own programs after sending the archive" {
 	echo "new note" >>"$NOTES/docs/guide.md"
 	run "$SYNC" sync demo --dry-run
-	[[ "$output" == *"Send the archive"*"Install programs with mise"*"demo · install php 8.3"* && "$output" != *"jq"* ]]
+	[[ "$output" == *"Push private archive"*"Install programs with mise"*"demo · install php 8.3"* && "$output" != *"jq"* ]]
 	[ ! -e "$FAKE_MISE_LOG" ]
 	run "$SYNC" sync demo --yes
 	[ "$status" -eq 0 ]
@@ -479,6 +479,6 @@ EOF
 	printf '[repos]\n"../x" = "https://example.com/x.git"\n' >"$ENGRAMMA_DIR/workspaces/broken/workspace.toml"
 	echo "new note" >>"$NOTES/docs/guide.md"
 	run_in_terminal 140 '' 'stty rows 40; { sleep 2; printf "/Shared fil"; sleep 1; printf "\033"; sleep 0.3; printf "/demo"; sleep 1; printf "\033"; sleep 0.3; printf "\033"; } | timeout 20 script -qec "stty rows 40 cols 140; \"$SYNC\" --color never app" /dev/null'
-	[[ "$output" == *"Shared files"*"1 program to install"*"Next step: Sync · 1 program to install"* ]]
-	[[ "$output" == *"Next step: Review archive · "*"to save"* ]]
+	[[ "$output" == *"Shared files"*"1 program to install"*"Sync · 1 program to install"* ]]
+	[[ "$output" == *"Archive actions · "*"to save"* ]]
 }

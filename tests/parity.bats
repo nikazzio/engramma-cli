@@ -51,8 +51,8 @@ incoming() {
 	[[ "$output" == *"already uses the registered address"* ]]
 
 	git -C "$WORKSPACE/alpha" remote set-url origin "$TEST_ROOT/fork.git"
-	app '\033[B\033[B\033[B\033[C\033[Bco\033[C\n\n\033[D\033\033'
-	[[ "$output" == *"different origin"*"How to solve it"*"uses the registered address"* ]]
+	app '\033[B\033[B\033[B\n\033[Bco\033[C\n\n\033[D\033\033'
+	[[ "$output" == *"different origin"*"How to solve it"*"Repair result"*"uses the registered address"* ]]
 	[ "$(git -C "$WORKSPACE/alpha" remote get-url origin)" = "$(remote_path alpha)" ]
 	[ "$(git -C "$WORKSPACE/alpha" rev-parse HEAD)" = "$head" ]
 }
@@ -106,7 +106,7 @@ incoming() {
 	[ ! -e "$WORKSPACE" ]
 
 	git -C "$ENGRAMMA_DIR" reset -q --hard "$head"
-	app 'ag\033[C\n\033[D\033\033'
+	app 'a\n\033[C\n\033[D\033\033'
 	[[ "$output" == *"Receive 1 commit"*"Received 1 commit"* ]]
 	grep -q "from the other computer" "$NOTES/docs/guide.md"
 	[ ! -e "$WORKSPACE" ]
@@ -138,7 +138,7 @@ incoming() {
 	[ "$status" -eq 2 ]
 
 	echo two >>"$NOTES/docs/guide.md"
-	app 'al\033[C\np\033[C\n\033[D\033\033'
+	app 'a\n\033[C\n\n\033[C\n\033[D\033\033'
 	[[ "$output" == *"Not sent to"*"Sent to remote."* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
 	[ "$(git -C "$ENGRAMMA_DIR" log -1 --format=%s)" = "$(git -C "$ENGRAMMA_DIR" log -1 --skip=1 --format=%s)" ]
@@ -151,7 +151,8 @@ incoming() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"workspaces/demo/docs/guide.md"*"1   guide"*"2 + New line"*"workspaces/demo/docs/new.md"*"1 + First"* ]]
 	[[ "$output" != *$'\033[31mred'* ]]
-	app 'a\033[D\033\033'
+	type_in_app "$(shown '→ Files')" '\033[C ' "$(shown 'New line')" ' \033[D\033\033'
+	[[ "$output" == *"Space Open diff"*"Space or Esc Back"* ]]
 	[[ "$output" == *"2 + New line"* ]]
 	mkdir -p "$ENGRAMMA_DIR/shared"
 	echo rule >"$ENGRAMMA_DIR/shared/rules.md"
@@ -271,7 +272,7 @@ settings_theme() {
 	local keys
 	for keys in s ':sync demo/alpha\n'; do
 		rm -rf "$WORKSPACE"
-		app "\033[B\033[B\033[B\033[C\033[B$keys\033[C\n\033[D\033\033"
+		app "\033[B\033[B\033[B\n\033[B$keys\033[C\n\033[D\033\033"
 		[[ "$output" == *"Sync preview"*"[ Apply sync to demo/alpha"*"Sync results"* ]]
 		[ -d "$WORKSPACE/alpha/.git" ]
 		[ ! -e "$WORKSPACE/beta" ]
@@ -316,8 +317,8 @@ settings_theme() {
 	cli="$(messages)"
 	[[ "$cli" == *"docs(demo)"* && "$cli" == *"docs(away)"* && "$cli" == *"chore(shared)"* ]]
 	edit two
-	app 'ae\033[C\n\033[D\033\033'
-	[[ "$output" == *"Save everything and send"*"3 commits, one for each part"*"Saved on this computer and sent"* ]]
+	app 'a\033[B\n\033[C\n\033[D\033\033'
+	[[ "$output" == *"Save everything and send"*"3 commits in the private archive"*"Saved on this computer and sent"* ]]
 	[ -z "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
 	[ "$(messages)" = "$cli" ]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-list --count HEAD)" -eq "$((before + 6))" ]
@@ -354,7 +355,7 @@ settings_theme() {
 	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "A  workspaces/demo/docs/key.md" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
 	edit two
-	app 'ae\033[C\n\033[D\033\033'
+	app 'a\033[B\n\033[C\n\033[D\033\033'
 	[[ "$output" == *"commit of demo failed: "*"key.md"* && "$output" != *"not sent to"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain)" = "A  workspaces/demo/docs/key.md" ]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" ]
@@ -474,11 +475,12 @@ settings_theme() {
 	run "$SYNC" diff demo --patch
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"workspace edit"*"alpha edit"* ]]
-	app '\033[B\033[B\033[B\033[C\033[Ba\033[D\033[D\033\033'
-	[[ "$output" == *"Archive · demo/alpha"*"Whole archive"* ]]
-	[[ "$output" == *"alpha edit"* && "$output" != *"workspace edit"* && "$output" != *"Save demo"* ]]
-	app '\033[B\033[B\033[B\033[C\033[Baa\033[D\033[D\033\033'
-	[[ "$output" == *"Whole archive"*"workspace edit"*"Save demo"* ]]
+	type_in_app true '\033[B\033[B\033[B\n\033[B' \
+		"$(shown 'REPO  demo/alpha')" '\033[C ' "$(shown 'alpha edit')" ' a\033[D\033[D\033\033'
+	[[ "$output" == *"alpha edit"*"demo/alpha"*"Open whole archive"*"other files"* ]]
+	[[ "$output" != *"workspace edit"* && "$output" != *"Save demo locally"* ]]
+	app '\033[B\033[B\033[B\n\033[Ba\n\033[D\033[D\033\033'
+	[[ "$output" == *"Open whole archive"*"Save demo locally"*"docs/guide.md"*"repo-notes/alpha.md"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" diff --name-only | wc -l)" -eq 2 ]
 }
 
@@ -515,4 +517,162 @@ managed_state() {
 		managed_state >"$TEST_ROOT/after"
 		diff -u "$TEST_ROOT/before" "$TEST_ROOT/after"
 	done
+}
+
+@test "Right and diff --repo show the same scoped files without changing the checkout" {
+	"$SYNC" sync --yes demo >/dev/null
+	echo "isolated alpha change" >"$WORKSPACE/alpha/sample.txt"
+	echo "private value" >"$WORKSPACE/alpha/.env.local"
+	echo "other repository" >>"$NOTES/repo-notes/beta.md"
+	echo "alpha note" >>"$NOTES/repo-notes/alpha.md"
+	cd "$WORKSPACE/alpha"
+	local before
+	before="$(git status --porcelain)"
+	run "$SYNC" diff demo --repo alpha --patch
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Local · Code · alpha"*"Preview hidden"*"sample.txt"*"+isolated alpha change"*"Local · Archive"*"+alpha note"* ]]
+	[[ "$output" != *"private value"* && "$output" != *"other repository"* ]]
+	type_in_app "$(shown 'sample.txt')" '\033[C\033[B ' \
+		"$(shown 'isolated alpha change')" ' \033[D\033\033'
+	[[ "$output" == *"REPO  demo/alpha"*"sample.txt"*"isolated alpha change"* ]]
+	[[ "$output" != *"private value"* && "$output" != *"other repository"* ]]
+	[ "$(git status --porcelain)" = "$before" ]
+}
+
+@test "an up-to-date repository has no Apply button and no new commit" {
+	"$SYNC" sync --yes demo >/dev/null
+	cd "$WORKSPACE/alpha"
+	local before
+	before="$(git rev-parse HEAD)"
+	app 's\n\033\033'
+	[[ "$output" == *"Already up to date"*"Code and local context are up to date."* ]]
+	[[ "$output" != *"Apply sync to"* ]]
+	[ "$(git rev-parse HEAD)" = "$before" ]
+}
+
+@test "incoming code and outgoing archive have different directions in app and CLI" {
+	"$SYNC" sync --yes demo >/dev/null
+	cd "$WORKSPACE/alpha"
+	git clone -qb develop "$(remote_path alpha)" "$TEST_ROOT/other"
+	echo 'from upstream' >"$TEST_ROOT/other/incoming.md"
+	git -C "$TEST_ROOT/other" add incoming.md
+	git -C "$TEST_ROOT/other" commit -qm incoming
+	git -C "$TEST_ROOT/other" push -q
+	git fetch -q
+	echo 'to archive' >>"$NOTES/repo-notes/alpha.md"
+	git -C "$ENGRAMMA_DIR" commit -qam outgoing
+	run "$SYNC" diff demo --repo alpha --patch
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Incoming · Code · alpha"*"incoming.md"*"+from upstream"*"Outgoing · Archive"*"+to archive"* ]]
+	[ ! -e incoming.md ]
+	local remote
+	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
+	app 's\033[C\n\033[D\033\033'
+	[[ "$output" == *"No archive pull, commit or push."*"Summary"*"incoming.md"*"Sync results"*"updated"*"1 repo"*"demo/alpha"* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]
+	[ "$(cat incoming.md)" = 'from upstream' ]
+}
+
+@test "a matching tip still offers sync for finished branches" {
+	"$SYNC" sync --yes demo >/dev/null
+	cd "$WORKSPACE/alpha"
+	git branch issue/done
+	app 's\n\033\033'
+	[[ "$output" == *"Finished branches remain"*"Apply sync to demo/alpha"* ]]
+	git rev-parse --verify refs/heads/issue/done
+}
+
+@test "a matching tip from a previous fetch cannot verify an unavailable remote" {
+	"$SYNC" sync --yes demo >/dev/null
+	cd "$WORKSPACE/alpha"
+	mv "$(remote_path alpha)" "$TEST_ROOT/unavailable.git"
+	app 's\n\033\033'
+	[[ "$output" == *"not compared with its remote"* ]]
+	[[ "$output" != *"No new commits"* ]]
+	[[ "$output" != *"Already up to date"* ]]
+}
+
+@test "Right expands the workspace before entering files and Left returns to the tree" {
+	type_in_app true '\033[B\033[B\033[B\033[C' "$(shown 'Code · demo/alpha')" '\033[C\033[D\033[B\033[D\033[D\033\033'
+	[[ "$output" == *"▾ > demo"*"Esc Tree"*"> alpha"*"▸ > demo"* ]]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "repository sync in the app and CLI leaves divergent archive refs, index and sibling files alone" {
+	incoming
+	echo local >>"$NOTES/docs/guide.md"
+	git -C "$ENGRAMMA_DIR" commit -qam pending
+	echo staged >>"$NOTES/repo-notes/beta.md"
+	git -C "$ENGRAMMA_DIR" add workspaces/demo/repo-notes/beta.md
+	echo unsaved >>"$NOTES/repo-notes/alpha.md"
+	archive_state() {
+		git -C "$ENGRAMMA_DIR" show-ref
+		git -C "$TEST_ROOT/archive.git" show-ref
+		git -C "$ENGRAMMA_DIR" ls-files --stage
+		cat "$NOTES"/repo-notes/{alpha,beta}.md "$NOTES/docs/guide.md"
+	}
+	archive_state >"$TEST_ROOT/before"
+	app '\033[B\033[B\033[B\033[C\033[Bs\033[C\n\033[D\033\033'
+	[[ "$output" == *"No archive pull, commit or push."*"Sync results"* ]]
+	[ -d "$WORKSPACE/alpha/.git" ]
+	archive_state >"$TEST_ROOT/after"
+	diff -u "$TEST_ROOT/before" "$TEST_ROOT/after"
+	run "$SYNC" sync demo --repo alpha --yes --json
+	[ "$status" -eq 0 ]
+	[[ "$output" == *'"commit_created": false'* && "$output" == *'"push": "not_started"'* ]]
+	[ ! -e "$WORKSPACE/beta" ]
+	archive_state >"$TEST_ROOT/after"
+	diff -u "$TEST_ROOT/before" "$TEST_ROOT/after"
+}
+
+@test "Last check reopens the selected finding without running another check" {
+	app '\033[Bc\033[B\033[Dv\033[D\033\033'
+	[[ "$output" == *"Check results"*"2/"*"Last check"*"Previous results"*"2/"*"Check again"* ]]
+	[ "$(find "$XDG_STATE_HOME/engramma/logs" -name '*.log' | wc -l)" -eq 1 ]
+}
+
+@test "reviewed receive stops when fetch discovers another commit" {
+	incoming
+	git -C "$ENGRAMMA_DIR" fetch -q
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	echo later >>"$TEST_ROOT/other-computer/workspaces/demo/docs/guide.md"
+	git -C "$TEST_ROOT/other-computer" commit -qam later
+	git -C "$TEST_ROOT/other-computer" push -q
+	app 'a\n\033[C\n\033[D\033\033'
+	[[ "$output" == *"Receive 1 commit"*"Archive changed. Nothing received"*"Receive 2 commits"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+	app 'a\n\033[C\n\033[D\033\033'
+	[[ "$output" == *"Received 2 commits"* ]]
+	[ "$(tail -1 "$NOTES/docs/guide.md")" = later ]
+}
+
+@test "save preview and confirmation include the ninth file and beyond" {
+	local i
+	for i in {01..10}; do echo "$i" >"$NOTES/docs/$i.md"; done
+	app 'a\n\033[D\033[D\033\033'
+	[[ "$output" == *"10 files"*"docs/10.md"*"10 files"*"docs/10.md"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" status --porcelain -uall | wc -l)" -eq 10 ]
+}
+
+@test "sync results keep the unrelated checkout out of the refresh and the log read-only" {
+	mkdir -p "$HOME/.local/bin" "$WORKSPACE"
+	git clone -q "$(remote_path beta)" "$WORKSPACE/beta"
+	export REAL_GIT="$(command -v git)" WORKSPACE
+	cat >"$HOME/.local/bin/git" <<'GIT'
+#!/usr/bin/env bash
+if [[ -d "$WORKSPACE/alpha/.git" && "$2" == "$WORKSPACE/beta" && ! -e "$TEST_ROOT/reported" ]]; then
+	touch "$TEST_ROOT/unrelated"
+fi
+exec "$REAL_GIT" "$@"
+GIT
+	chmod +x "$HOME/.local/bin/git"
+	type_in_app true '\033[B\033[B\033[B\n\033[B' \
+		"$(shown 'REPO  demo/alpha')" 's\033[C\n' \
+		"$(shown 'demo/alpha · Cloned') && touch \"\$TEST_ROOT/reported\"" 'l/abc' \
+		"$(shown 'Esc Back to results')" '\033[D\033[D\033\033'
+	[[ "$output" == *"demo/alpha · Cloned"*"Sync log"*"Esc Back to results"* ]]
+	[[ "$output" != *"/ abc"* ]]
+	[ -e "$TEST_ROOT/reported" ]
+	[ ! -e "$TEST_ROOT/unrelated" ]
 }

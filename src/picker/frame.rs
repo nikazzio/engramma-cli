@@ -157,10 +157,7 @@ pub(super) fn bar<A>(
                 .iter()
                 .find_map(|button| {
                     let reason = button.reason.as_ref()?;
-                    Some(style.ok(&fit(
-                        &format!("  Next step: {} · {reason}", button.label),
-                        columns,
-                    )))
+                    Some(style.ok(&fit(&format!("  {} · {reason}", button.label), columns)))
                 })
                 .unwrap_or_default(),
         );

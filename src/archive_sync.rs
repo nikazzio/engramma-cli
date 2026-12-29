@@ -8,6 +8,12 @@ use crate::{
 };
 use std::{os::unix::process::CommandExt, path::Path, process::Stdio};
 
+pub(crate) enum ReceiveMode<'a> {
+    Shell,
+    Quiet,
+    Reviewed(&'a crate::review::ArchiveChanges),
+}
+
 pub(crate) fn receive(
     archive: &Path,
     config: &Config,
@@ -15,8 +21,9 @@ pub(crate) fn receive(
     memory: &mut MemoryReport,
     activity: &crate::activity::Activity<'_>,
     cancel: &crate::cancellation::Cancellation,
-    structured: bool,
+    mode: ReceiveMode<'_>,
 ) -> Result<bool> {
+    let structured = !matches!(mode, ReceiveMode::Shell);
     let git = Repository::new(archive);
     let message = |line: &str| {
         if crate::picker::in_app() {
@@ -48,7 +55,11 @@ pub(crate) fn receive(
         return Ok(false);
     }
     cancel.check()?;
-    let pending = git.commit_count("HEAD..@{upstream}")?;
+    let target = match mode {
+        ReceiveMode::Reviewed(snapshot) => snapshot.receive_target(&git)?,
+        _ => "@{upstream}".to_owned(),
+    };
+    let pending = git.commit_count(&format!("HEAD..{target}"))?;
     if pending == 0 {
         return Ok(true);
     }
@@ -61,7 +72,7 @@ pub(crate) fn receive(
         "--ff-only",
         "--no-overwrite-ignore",
         "--quiet",
-        "@{upstream}",
+        &target,
     ]);
     if structured {
         merge.stdout(Stdio::null());
@@ -105,7 +116,6 @@ pub(crate) struct Selection<'a> {
     pub(crate) archive: &'a Path,
     pub(crate) shared: bool,
     pub(crate) workspaces: &'a [&'a str],
-    pub(crate) repo: Option<&'a str>,
     pub(crate) claude_memory: bool,
 }
 
@@ -160,47 +170,17 @@ pub(crate) fn send(
         return Ok(());
     }
     let mut paths = Vec::new();
-    let selected = selection.repo;
     for name in selection.workspaces {
-        if !selection.claude_memory && memory.excluded_worktree(log, archive, name, selected) {
+        if !selection.claude_memory && memory.excluded_worktree(log, archive, name, None) {
             progress.message(
-                format!(
-                    " Claude memory excluded from the save of {name}{}",
-                    selected.map_or_else(String::new, |repo| format!("/{repo}"))
-                ),
+                format!(" Claude memory excluded from the save of {name}"),
                 log,
             );
         }
         let base = format!("workspaces/{name}");
-        if let Some(repo) = selected {
-            for path in [
-                format!("{base}/repo-notes/{repo}.md"),
-                format!("{base}/repo-files/{repo}"),
-                format!("{base}/skills/{repo}"),
-                format!("{base}/memory/{repo}"),
-            ]
-            .into_iter()
-            .take(if selection.claude_memory { 4 } else { 3 })
-            {
-                let spec = format!(":(top,literal){path}");
-                // Git warns when scanning for untracked files under an absent
-                // directory. Still check the index for tracked deletions.
-                let mut status = vec!["status", "--porcelain"];
-                if let Some(parent) = Path::new(&path).parent()
-                    && !archive.join(parent).try_exists()?
-                {
-                    status.push("--untracked-files=no");
-                }
-                status.extend(["--", &spec]);
-                if !git.read(&status)?.is_empty() {
-                    paths.push(spec);
-                }
-            }
-        } else {
-            paths.push(base.clone());
-            if !selection.claude_memory {
-                paths.push(format!(":(exclude,literal){base}/memory"));
-            }
+        paths.push(base.clone());
+        if !selection.claude_memory {
+            paths.push(format!(":(exclude,literal){base}/memory"));
         }
     }
     if merging(&git)? {

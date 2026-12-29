@@ -16,11 +16,50 @@ use actions::{CheckAction, CheckTargets};
 use arguments::Arguments;
 use serde_json::json;
 
+/// Read-only snapshot of an explicit check. Never keep executable actions or log contents.
+#[derive(Default)]
+pub(crate) struct LastCheck {
+    report: Option<crate::picker::findings::Report<'static, usize>>,
+    cursor: usize,
+}
+
+impl LastCheck {
+    pub(crate) fn available(&self) -> bool {
+        self.report.is_some()
+    }
+
+    pub(crate) fn reopen(
+        &mut self,
+        tree: &crate::picker::board::Tree,
+        style: &Style,
+    ) -> Result<bool> {
+        let Some(report) = &self.report else {
+            return Ok(false);
+        };
+        Ok(crate::picker::findings::reopen(report, &mut self.cursor, style, tree)?.is_some())
+    }
+
+    pub(crate) fn remember(
+        &mut self,
+        mut report: crate::picker::findings::Report<'static, usize>,
+        cursor: usize,
+    ) {
+        report.title = "Last check";
+        report.summary.1 = format!("Previous results · {}", report.summary.1);
+        report.findings.retain(|row| row.group != "Log");
+        for row in &mut report.findings {
+            row.buttons = vec![crate::picker::Button::new("c", "Check again", 0)];
+        }
+        self.cursor = cursor.min(report.findings.len().saturating_sub(1));
+        self.report = Some(report);
+    }
+}
+
 struct Dashboard<'a> {
     tree: &'a crate::picker::board::Tree,
     findings: &'a mut dyn FnMut(&[Audit]),
-    /// After sync, collect the exact scope instead of opening another report.
-    post_sync_scope: Option<&'a mut Vec<String>>,
+    /// Only explicit checks open a report and replace the saved selection.
+    last: Option<&'a mut LastCheck>,
 }
 
 pub(crate) fn app_report(
@@ -30,7 +69,8 @@ pub(crate) fn app_report(
     findings: &mut dyn FnMut(&[Audit]),
     config: &Config,
     style: &Style,
-) -> Result<()> {
+    last: &mut LastCheck,
+) -> Result<Option<crate::picker::Line>> {
     loop {
         // Finish the check (including its log and terminal guard) before starting sync.
         match run_once(
@@ -43,33 +83,34 @@ pub(crate) fn app_report(
             Some(Dashboard {
                 tree,
                 findings,
-                post_sync_scope: None,
+                last: Some(last),
             }),
         ) {
             Ok(Some((archive, action))) => match action {
-                CheckAction::Sync { names, repo } => crate::project_sync::app_preview(
-                    &archive,
-                    names.iter().map(String::as_str).collect(),
-                    repo.as_deref(),
-                    config,
-                    style,
-                )
-                .map(|_| ())?,
+                CheckAction::Sync { names, repo } => {
+                    if let Some(result) = crate::project_sync::app_preview(
+                        &archive,
+                        names.iter().map(String::as_str).collect(),
+                        repo.as_deref(),
+                        tree,
+                        config,
+                        style,
+                    )? {
+                        return Ok(Some(result));
+                    }
+                }
                 CheckAction::Again => {}
                 CheckAction::Command(command) => crate::picker::copy(&command, style)?,
                 CheckAction::Conflicts(target) => {
                     crate::conflicts::app(&archive, &target, config, style)?
                 }
                 CheckAction::Repair(workspace, repo) => {
-                    if let Some(line) =
-                        crate::repair::app(&archive, &workspace, &repo, config, style)?
-                    {
-                        crate::picker::plan::acknowledge("Repair origin", vec![line], style)?;
-                    }
+                    crate::repair::app(&archive, &workspace, &repo, Some(tree), config, style)?;
                 }
                 CheckAction::Review(workspace, repo) => crate::review::app(
                     &archive,
                     Some((&workspace, repo.as_deref())),
+                    tree,
                     config,
                     style,
                 )?,
@@ -88,14 +129,14 @@ pub(crate) fn app_report(
                     crate::picker::plan::acknowledge("Send commits", vec![line], style)?
                 }
             },
-            Ok(None) => return Ok(()),
-            Err(error) if error.code == 1 && error.message.is_empty() => return Ok(()),
+            Ok(None) => return Ok(None),
+            Err(error) if error.code == 1 && error.message.is_empty() => return Ok(None),
             Err(error) => return Err(error),
         }
     }
 }
 
-/// Repeats the check for the synced target and reports the outcome in one line.
+/// Refresh dashboard findings locally without replacing the sync result.
 pub(crate) fn after_sync(
     explicit: Option<&str>,
     workspace: Option<&str>,
@@ -104,14 +145,13 @@ pub(crate) fn after_sync(
     findings: &mut dyn FnMut(&[Audit]),
     config: &Config,
     style: &Style,
-) -> Result<crate::picker::Line> {
+) -> Result<()> {
     let mut words = workspace.into_iter().collect::<Vec<_>>();
     if let Some(repo) = repo {
         words.extend(["--repo", repo]);
     }
     // The sync has just contacted the remotes.
     words.extend(["--local", "--browse"]);
-    let mut checked = Vec::new();
     match run_once(
         explicit,
         &words,
@@ -122,11 +162,11 @@ pub(crate) fn after_sync(
         Some(Dashboard {
             tree,
             findings,
-            post_sync_scope: Some(&mut checked),
+            last: None,
         }),
     ) {
         Err(error) if error.code != 1 || !error.message.is_empty() => Err(error),
-        _ => Ok(crate::log::LastRuns::read().after_sync(&checked, style)),
+        _ => Ok(()),
     }
 }
 
@@ -293,9 +333,11 @@ fn run_once(
             verbose,
         );
     }
-    let progress = crate::activity::Activity::new(config, style, json_output || !interactive);
+    let silent = dashboard.as_ref().is_some_and(|view| view.last.is_none());
+    let progress =
+        crate::activity::Activity::new(config, style, silent || json_output || !interactive);
     let cancel = crate::cancellation::Cancellation::new()?;
-    let browser = if browse {
+    let browser = if browse && !silent {
         let selection = if tools {
             "programs".into()
         } else if names.is_empty() {
@@ -381,17 +423,19 @@ fn run_once(
             verbose,
             width,
         };
-        inspection.computer(
-            if tools {
-                archive::Part::Tools
-            } else if check_computer && names != ["shared"] {
-                archive::Part::Everything
-            } else {
-                archive::Part::Named(&names, repo)
-            },
-            &mut actions,
-            &mut audits,
-        )?;
+        if repo.is_none() {
+            inspection.computer(
+                if tools {
+                    archive::Part::Tools
+                } else if check_computer && names != ["shared"] {
+                    archive::Part::Everything
+                } else {
+                    archive::Part::Named(&names)
+                },
+                &mut actions,
+                &mut audits,
+            )?;
+        }
         if !tools && names != ["shared"] {
             inspection.workspaces(&names, repo, &mut audits)?;
         }
@@ -452,6 +496,17 @@ fn run_once(
         outcome.json();
     } else {
         let audits = &outcome.audits;
+        let last = if let Some(view) = dashboard {
+            (view.findings)(audits);
+            if view.last.is_none() {
+                outcome.memory(&mut log, false);
+                outcome.summary(&mut log, false);
+                return Ok(None);
+            }
+            view.last
+        } else {
+            None
+        };
         if let Some(browser) = browser {
             cancel.check()?;
             let targets = CheckTargets {
@@ -469,27 +524,17 @@ fn run_once(
                 ([name], None) if !check_computer => format!("{source} · {name} · {scope}"),
                 _ => format!("{source} · {scope}"),
             };
-            let unattended = dashboard.is_some_and(|view| {
-                (view.findings)(audits);
-                let Some(checked) = view.post_sync_scope else {
-                    return false;
-                };
-                if let Some(repo) = repo {
-                    checked.push(format!("{}/{repo}", names[0]));
-                } else {
-                    checked.extend(names.iter().map(|name| name.to_string()));
-                    if check_computer && names != ["shared"] {
-                        checked.push("shared".into());
-                    }
-                }
-                true
-            });
-            let browse_result = if unattended {
-                drop(browser);
-                Ok(None)
-            } else if crate::picker::in_app() {
+            let browse_result = if crate::picker::in_app() {
                 let entry = log.path().and_then(|path| crate::log::finding(path, style));
-                crate::report::check_findings(browser, audits, &scope_label, targets, entry, style)
+                crate::report::check_findings(
+                    browser,
+                    audits,
+                    &scope_label,
+                    targets,
+                    entry,
+                    style,
+                    last,
+                )
             } else {
                 crate::report::browse_findings(
                     browser,

@@ -412,8 +412,8 @@ pub(crate) fn align(
     }
     let origin = format!("refs/remotes/origin/{default}");
     if audit.mode == Mode::Dry {
-        preview_alignment(audit, &git, name, &branch, &default, &origin)?;
-        return Ok(None);
+        let current = preview_alignment(audit, &git, name, &branch, &default, &origin)?;
+        return Ok(current.then_some(default));
     }
     let switched = branch != default;
     if switched && !switch_branch(&git, &default)? {
@@ -481,6 +481,11 @@ pub(crate) fn align(
             format!("{branch}, already up to date"),
         );
     }
+    if before != after
+        && let Some(item) = audit.items.last_mut()
+    {
+        item.comparison = Some((before, after));
+    }
     Ok(Some(default))
 }
 
@@ -491,10 +496,13 @@ fn preview_alignment(
     branch: &str,
     default: &str,
     origin: &str,
-) -> Result<()> {
+) -> Result<bool> {
     let local = format!("refs/heads/{default}");
     let local_head = git.probe(&["rev-parse", "--verify", "--quiet", &local])?;
     let remote_head = git.probe(&["rev-parse", "--verify", "--quiet", origin])?;
+    if branch == default && local_head.is_some() && local_head == remote_head {
+        return Ok(true);
+    }
     if branch != default && (local_head.is_some() || remote_head.is_some()) {
         audit.switched(
             repo,
@@ -519,6 +527,9 @@ fn preview_alignment(
                     crate::report::plural(count, "commit")
                 ),
             );
+            if let Some(item) = audit.items.last_mut() {
+                item.comparison = Some((local, origin.into()));
+            }
         } else if git
             .probe(&["merge-base", "--is-ancestor", origin, &local])?
             .is_none()
@@ -532,5 +543,5 @@ fn preview_alignment(
             );
         }
     }
-    Ok(())
+    Ok(false)
 }

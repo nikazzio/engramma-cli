@@ -112,7 +112,7 @@ _eng() {
 				check) words+=" -v --verbose --local --browse --select --repo --json" ;;
 				shared) words+=" -v --verbose --local --browse --json" ;;
 				list) words+=" --json" ;;
-				diff) words+=" --patch --json" ;;
+				diff) words+=" --patch --json --repo" ;;
 				receive | repair) words+=" -n --dry-run --json" ;;
 				update) words+=" -n --dry-run" ;;
 				conflicts) words+=" --keep" ;;

@@ -75,6 +75,7 @@ pub(crate) struct Branch {
     pub(crate) incoming: Vec<File>,
 }
 
+#[derive(Default)]
 pub(crate) struct Overview {
     /// Files to save by area: a workspace name, `shared`, or `other`.
     pub(crate) local: BTreeMap<String, Vec<File>>,
@@ -98,22 +99,34 @@ pub(crate) fn area(path: &str) -> &str {
     }
 }
 
+/// A workspace file can belong to one checkout or to the workspace as a whole.
+pub(crate) fn workspace_file(path: &str) -> Option<(&str, Option<&str>)> {
+    let (workspace, relative) = path.strip_prefix("workspaces/")?.split_once('/')?;
+    let repo = relative
+        .split_once('/')
+        .and_then(|(directory, rest)| match directory {
+            "repo-notes" if !rest.contains('/') => rest.strip_suffix(".md"),
+            "repo-files" | "skills" | "memory" => rest.split_once('/').map(|(repo, _)| repo),
+            _ => None,
+        })
+        .filter(|name| !name.is_empty() && *name != "_workspace");
+    Some((workspace, repo))
+}
+
 pub(crate) fn in_repo(path: &str, workspace: &str, repo: &str) -> bool {
-    let Some(path) = path
-        .strip_prefix("workspaces/")
-        .and_then(|path| path.strip_prefix(workspace))
-        .and_then(|path| path.strip_prefix('/'))
-    else {
-        return false;
-    };
-    path == format!("repo-notes/{repo}.md")
-        || ["repo-files", "skills", "memory"]
-            .iter()
-            .any(|dir| path.starts_with(&format!("{dir}/{repo}/")))
+    workspace_file(path) == Some((workspace, Some(repo)))
 }
 
 fn name_status(git: &Repository<'_>, range: &str) -> Result<Vec<File>> {
-    let output = git.read(&["diff", "--name-status", "--no-renames", "-z", range])?;
+    let output = git.read(&[
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--name-status",
+        "--no-renames",
+        "-z",
+        range,
+    ])?;
     let text = String::from_utf8_lossy(&output);
     let mut fields = text.split('\0');
     let mut files = Vec::new();
@@ -135,7 +148,7 @@ fn savable(area: &str) -> bool {
 impl Overview {
     /// Uses local Git data only. Never fetches.
     pub(crate) fn load(dir: &Path, claude_memory: bool) -> Result<Self> {
-        let git = Repository::new(dir);
+        let git = Repository::offline(dir);
         // Archives from before Git support have nothing to save or send.
         if git.root()?.is_none() {
             return Ok(Self {
@@ -304,7 +317,7 @@ impl Overview {
                 line(
                     branch.ahead,
                     style.ahead(),
-                    Style::warn,
+                    Style::repo,
                     format!("{} to send", plural(branch.ahead, "commit")),
                 ),
                 line(
@@ -325,71 +338,13 @@ impl Overview {
         }
         lines
     }
-
-    /// Two rows with this computer on the left and the remote on the right.
-    pub(crate) fn flow(&self, columns: usize, style: &Style) -> Vec<Vec<Line>> {
-        let save = self.to_save();
-        let here = format!("This computer  {} {save} to save", style.present());
-        let pad = " ".repeat(here.chars().count());
-        let tone: TextStyle = if save > 0 { Style::warn } else { Style::text };
-        let Some(branch) = &self.branch else {
-            return vec![
-                vec![(tone, here)],
-                vec![(
-                    Style::warn,
-                    "No remote configured. Changes stay on this computer.".into(),
-                )],
-            ];
-        };
-        if columns < 72 {
-            return vec![
-                vec![(tone, here)],
-                vec![(
-                    Style::text,
-                    format!(
-                        "{} {} {} · {} {} · {}",
-                        branch.host,
-                        style.ahead(),
-                        branch.ahead,
-                        style.behind(),
-                        branch.behind,
-                        self.freshness()
-                    ),
-                )],
-            ];
-        }
-        let (send, receive) = if style.ascii_icons() {
-            (
-                format!("   --- ^ {:<3} -->   ", branch.ahead),
-                format!("   <-- v {:<3} ---   ", branch.behind),
-            )
-        } else {
-            (
-                format!("   ─── ↑ {:<3} ──▶   ", branch.ahead),
-                format!("   ◀── ↓ {:<3} ───   ", branch.behind),
-            )
-        };
-        let active = |count, tone: TextStyle| if count > 0 { tone } else { Style::rule };
-        vec![
-            vec![
-                (tone, here),
-                (active(branch.ahead, Style::warn), send),
-                (Style::text, format!("{}  {}", branch.host, branch.name)),
-            ],
-            vec![
-                (Style::text, pad),
-                (active(branch.behind, Style::cyan), receive),
-                (Style::dim, self.freshness()),
-            ],
-        ]
-    }
 }
 
 /// One vocabulary for repositories and the archive: changed, to send, to receive.
 pub(crate) fn counters(changed: usize, ahead: usize, behind: usize, style: &Style) -> Vec<Line> {
     [
         (changed, style.present(), Style::warn as TextStyle),
-        (ahead, style.ahead(), Style::warn),
+        (ahead, style.ahead(), Style::repo),
         (behind, style.behind(), Style::cyan),
     ]
     .into_iter()

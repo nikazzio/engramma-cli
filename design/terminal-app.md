@@ -19,7 +19,7 @@ Build typed checkout states once per dashboard visit. Run local Git validation a
 
 The tall header names this computer, the archive folder, the remote and the counts between them. It is shared by every screen and needs 24 rows and 76 columns. A panel never repeats facts already in the header.
 
-All workspaces + shared holds the sum: what needs attention and where, the last check and sync, and how the recorded runs ended. Every fact comes from the local scan or the run logs and shows its age. State an absent fact in words, never as zero. An unfinished scan is not a clean one. Workspaces, repositories and the shared files show their own last runs. Never show note contents.
+All workspaces + shared holds the sum: what needs attention and where, the last check and sync, and how the recorded runs ended. Every fact comes from the local scan or the run logs and shows its age. State an absent fact in words, never as zero. An unfinished scan is not a clean one. Workspaces, repositories and the shared files show their own last runs. Keep note contents out of summaries and automatic previews. Show the selected patch only on an explicit inspection request.
 
 Opening the dashboard or moving the selection must never fetch, clone, push, apply settings, contact the release server or mark a review as read. Show absent workspaces explicitly and exclude them from the local scope.
 
@@ -29,8 +29,8 @@ Resolve the current Git root once. Compare the canonical checkout location with 
 
 The breadcrumb identifies the screen. A separate line shows the operation target throughout the workspace, preview, confirmation and results. Budget space for each name independently in narrow terminals. Highlight the current screen using the existing focus role. Keep explicit workspace and repository labels when color is off.
 
-- Use one structure on every screen: list, details, command bar. Tab moves between them. Left and Esc go back. Never open a full-screen copy of the details.
-- Up and Down move or scroll. Right opens a branch, and goes to the next part on other rows. Enter runs a command and opens or closes a workspace.
+- Use one structure on every screen: list, details, command bar. Tab moves between them. Left and Esc go back. Space temporarily expands the file diff and restores the previous focus.
+- Up and Down move or scroll. Right opens files for the selected scope and then the diff. Discard late inspection results when the selection changes. Enter runs a command and opens or closes a workspace.
 - Every command has a shortcut and an equivalent `eng` command. The bar states the suggested next step and its reason. Never evaluate text from a diagnostic as a shell command.
 - Use one vocabulary. Save is a commit on this computer. Send is a push. Refresh is a fetch. Show the Git word beside the plain one before a write.
 - Use one set of symbols for repositories and archive: changed, to send, to receive, attention, absent, clean.
@@ -45,7 +45,7 @@ The quick look uses local data. A check answers whether this computer matches th
 
 ## Confirmations and reports
 
-Show the effects of a write as numbered steps on one screen. The focus starts on Cancel and typed text has no effect. Hide the apply button when the steps do not fit or the sync is blocked.
+Show the effects of a write on one screen. Group the interactive plan by effect and omit empty transfers. Keep numbered steps in the full CLI plan. The focus starts on Cancel and typed text has no effect. Hide the apply button when the steps do not fit or the sync is blocked.
 
 Check, Sync, Logs, Settings and Help share one report. Each check finding says whether sync solves it, a decision is needed or the user has to act. A running operation lists its steps, and its log stays available in the result. Repeat the check after an action or a sync and report the recorded outcomes.
 

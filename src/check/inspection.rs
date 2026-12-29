@@ -52,7 +52,7 @@ impl Inspection<'_> {
             verbose,
             ..
         } = *self;
-        let shared = matches!(part, Part::Named(["shared"], _));
+        let shared = matches!(part, Part::Named(["shared"]));
         let check_computer = shared || matches!(part, Part::Everything);
         if show_details && check_computer {
             crate::report::section("THIS COMPUTER", style, width);

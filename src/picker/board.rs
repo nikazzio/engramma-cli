@@ -6,7 +6,7 @@ use super::{
     wait_for_key,
 };
 use crate::{Result, archive_overview::counters, report, style::Style};
-use std::{collections::BTreeSet, time::SystemTime};
+use std::collections::BTreeSet;
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -38,7 +38,7 @@ pub(crate) struct Row<T> {
 
 impl<T> Row<T> {
     /// Target of the row in a sentence, empty for the whole computer.
-    fn place(&self) -> String {
+    pub(crate) fn place(&self) -> String {
         match (&self.location, self.kind) {
             (Some((name, Some(repo))), _) => format!("{name}/{repo}"),
             (Some((name, None)), _) => name.clone(),
@@ -73,15 +73,97 @@ fn section(label: &str, width: usize, style: &Style) -> String {
     )
 }
 
-/// Frozen while a check owns the keyboard. Discard on a width change.
+/// Keep the dashboard visible during checks and syncs at the same width.
 #[derive(Clone, Default)]
 pub(crate) struct Tree {
-    pub(super) width: usize,
+    pub(crate) width: usize,
     rows: Vec<String>,
+    slots: Vec<Slot>,
+    cache: std::collections::BTreeMap<String, Update>,
+    pub(super) facts: Vec<String>,
+    pub(super) triple: bool,
+    pub archive_selection: Option<(crate::inspect::Direction, String)>,
     selected: usize,
 }
 
+#[derive(Clone)]
+struct Slot {
+    index: usize,
+    kind: Kind,
+    place: String,
+    label: String,
+}
+
 impl Tree {
+    pub fn cached<T>(&self, row: &Row<T>) -> Option<Update> {
+        self.cache.get(&row.place()).cloned()
+    }
+
+    /// Replace the badges without moving the cursor or reopening collapsed workspaces.
+    pub fn refresh<T>(
+        &mut self,
+        items: &[Row<T>],
+        updates: impl Iterator<Item = Update>,
+        style: &Style,
+    ) {
+        let Some((width, _)) = split_widths(self.width) else {
+            return;
+        };
+        let mut diagnostics: Vec<_> = items.iter().map(|_| Diagnostic::default()).collect();
+        for update in updates {
+            let place = items[update.index].place();
+            self.cache.insert(place.clone(), update.clone());
+            Diagnostic::apply(&mut diagnostics, update, &place, style);
+        }
+        for slot in &self.slots {
+            if let Some((index, row)) = items
+                .iter()
+                .enumerate()
+                .find(|(_, row)| row.kind == slot.kind && row.place() == slot.place)
+            {
+                let badges = diagnostics[index].combined(row, style);
+                self.rows[slot.index] = tree_row(
+                    &slot.label,
+                    &badges,
+                    width,
+                    slot.index == self.selected,
+                    slot.kind,
+                    style,
+                );
+            }
+        }
+    }
+
+    /// Reserve a dashboard column only when the two working panes still fit.
+    pub(super) fn sidebar(
+        tree: Option<&Self>,
+        columns: usize,
+        page: usize,
+    ) -> Option<(&Self, usize)> {
+        let tree = tree.filter(|tree| tree.width == columns && columns >= 109 && page >= 4)?;
+        Some((tree, split_widths(columns)?.0))
+    }
+
+    pub(super) fn beside(
+        &self,
+        width: usize,
+        panel: &[String],
+        page: usize,
+        style: &Style,
+    ) -> Vec<String> {
+        let tree = self.visible(page);
+        (0..page)
+            .map(|i| {
+                super::layout::beside(
+                    tree.get(i).map_or("", String::as_str),
+                    width,
+                    panel.get(i).map_or("", String::as_str),
+                    style,
+                )
+            })
+            .collect()
+    }
+
     /// A check can have fewer rows than the dashboard, especially after resizing.
     pub(super) fn visible(&self, page: usize) -> Vec<String> {
         let start = (self.selected + 1).saturating_sub(page);
@@ -122,6 +204,7 @@ impl State {
 }
 
 /// Local Git facts for one checkout, sent by the background scan.
+#[derive(Clone)]
 pub(crate) struct Update {
     pub index: usize,
     /// Rows that add this checkout to their own totals.
@@ -173,6 +256,18 @@ impl Diagnostic {
         row.advice = update.advice;
     }
 
+    fn combined<T>(&self, row: &Row<T>, style: &Style) -> Vec<Line> {
+        let mut badges = row.badges.clone();
+        let scan = self.badges(row.kind, style);
+        if badges.is_empty() || !scan.iter().any(|(_, mark)| mark == style.ok_icon()) {
+            badges.extend(
+                scan.into_iter()
+                    .filter(|(_, mark)| !row.badges.iter().any(|(_, old)| old == mark)),
+            );
+        }
+        badges
+    }
+
     fn badges(&self, kind: Kind, style: &Style) -> Vec<Line> {
         let mut badges = counters(self.changed, self.ahead, self.behind, style);
         if !self.warnings.is_empty() {
@@ -217,6 +312,7 @@ pub(crate) enum Action {
     Review,
     Open,
     Check,
+    LastCheck,
     Sync,
     NewWorkspace,
     AddRepository,
@@ -253,17 +349,18 @@ fn all_commands<T>(rows: &[Row<T>], selected: Option<usize>) -> Vec<(String, Act
     commands
 }
 
-/// What the local scan found, with its age. An unfinished scan is not a clean one.
-fn attention(warnings: &[String], scanned: Option<SystemTime>, style: &Style) -> Pane {
-    let title = match scanned {
-        Some(time) => format!("Needs attention · scanned {}", crate::status::age(time)),
-        None => "Needs attention · scan running".into(),
-    };
-    let lines = match (warnings, scanned) {
-        ([], None) => vec![(Style::dim as super::TextStyle, "not known yet".into())],
-        ([], Some(_)) => vec![(
+fn local_scan(warnings: &[String], scanning: bool, style: &Style) -> Pane {
+    let title = if scanning {
+        "Scanning local Git…"
+    } else {
+        "Local scan"
+    }
+    .into();
+    let lines = match (warnings, scanning) {
+        ([], true) => Vec::new(),
+        ([], false) => vec![(
             Style::ok as super::TextStyle,
-            format!("{} checkouts and programs: nothing found", style.ok_icon()),
+            format!("{} No checkout or program issues", style.ok_icon()),
         )],
         _ => warnings
             .iter()
@@ -353,18 +450,21 @@ pub(crate) fn select<'a, T>(
     state: &mut State,
     style: &Style,
     scan: std::sync::mpsc::Receiver<Update>,
+    layout: &str,
+    load: impl Fn(&T) -> crate::inspect::Request,
 ) -> Result<Option<(Action, &'a T)>> {
     let mut terminal = Terminal::open(true)?;
     let mut previous = Vec::new();
     let mut header = Header::new("Dashboard", " ", " ");
     let title = header.title.clone();
     let mut diagnostics: Vec<_> = items.iter().map(|_| Diagnostic::default()).collect();
+    let mut inspector = super::inspector::Inspector::new();
     let mut scanning = true;
-    let mut scanned = None;
     let mut quitting = false;
     let mut focus = Focus::List;
     let mut offset = 0usize;
     let mut pending = None;
+    let mut cache = std::collections::BTreeMap::new();
     let (action, index) = loop {
         let (height, width) = terminal.size();
         let columns = width.saturating_sub(1);
@@ -372,7 +472,9 @@ pub(crate) fn select<'a, T>(
             match scan.try_recv() {
                 Ok(update) => {
                     let index = update.index;
-                    Diagnostic::apply(&mut diagnostics, update, &items[index].place(), style);
+                    let place = items[index].place();
+                    cache.insert(place.clone(), update.clone());
+                    Diagnostic::apply(&mut diagnostics, update, &place, style);
                     let row = &mut items[index];
                     // What the archive says about a workspace comes before its programs.
                     let open = row.kind == Kind::Repository || row.suggestion.is_none();
@@ -384,11 +486,14 @@ pub(crate) fn select<'a, T>(
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     scanning = false;
-                    scanned = Some(SystemTime::now());
                 }
             }
         }
-        let widths = split_widths(columns);
+        let widths = if layout == "compact" {
+            None
+        } else {
+            split_widths(columns)
+        };
         let split = widths.is_some();
         let right = widths.map_or(columns, |(_, right)| right);
         let left = widths.map_or(columns, |(left, _)| left);
@@ -414,9 +519,23 @@ pub(crate) fn select<'a, T>(
         let selected = matches
             .get(state.cursor)
             .map(|&index| (index, &items[index]));
+        let inspectable = selected
+            .filter(|(_, row)| row.kind != Kind::Tool && !row.actions.is_empty())
+            .map(|(index, _)| index);
+        let triple = inspectable.is_some()
+            && focus == Focus::List
+            && height >= 18
+            && (layout == "auto" && columns >= 139 || layout == "triple" && columns >= 109);
+        inspector.update(inspectable, |index| load(&items[index].target));
+        let right = if triple { (right - 3) / 2 } else { right };
         let location = selected
             .and_then(|(_, row)| row.location.as_ref())
             .map(|(name, repo)| (name.as_str(), repo.as_deref()));
+        let closed_workspace = location.is_some_and(|(name, repo)| {
+            repo.is_none()
+                && !state.expanded.contains(name)
+                && selected.is_some_and(|(_, row)| row.kind == Kind::Workspace)
+        });
         header.title = match location {
             Some((name, Some(repo))) => format!("{title} › {name} › {repo}"),
             Some((name, None)) => format!("{title} › {name}"),
@@ -440,19 +559,24 @@ pub(crate) fn select<'a, T>(
         if height >= 7 {
             rows.push(style.brand_rule(columns));
         }
-        let commands = bar(
-            selected.map_or(&[][..], |(_, row)| row.actions.as_slice()),
-            focus,
-            height,
-            columns,
-            style,
-        );
-        let show_legend = height >= 26 && columns >= 75;
+        let commands = if inspector.showing_diff() {
+            Vec::new()
+        } else {
+            bar(
+                selected.map_or(&[][..], |(_, row)| row.actions.as_slice()),
+                focus,
+                height,
+                columns,
+                style,
+            )
+        };
+        let show_legend = !inspector.showing_diff() && height >= 26 && columns >= 75;
         let page = height
             .saturating_sub(rows.len() + commands.len() + 1 + usize::from(show_legend))
             .max(1);
 
         let mut list: Vec<String> = Vec::new();
+        let mut slots = Vec::new();
         let mut selected_line = 0;
         {
             let filtering = state.filter.is_some();
@@ -521,16 +645,18 @@ pub(crate) fn select<'a, T>(
                     None if row.kind == Kind::Shared => "  | ",
                     None => "",
                 };
-                let mut badges = row.badges.clone();
-                let scan = diagnostics[index].badges(row.kind, style);
-                if badges.is_empty() || !scan.iter().any(|(_, mark)| mark == style.ok_icon()) {
-                    badges.extend(
-                        scan.into_iter()
-                            .filter(|(_, mark)| !row.badges.iter().any(|(_, old)| old == mark)),
-                    );
+                let badges = diagnostics[index].combined(row, style);
+                let label = format!("{prefix}{} {}", if active { ">" } else { " " }, row.label);
+                if row.kind != Kind::Tool {
+                    slots.push(Slot {
+                        index: list.len() + usize::from(status),
+                        kind: row.kind,
+                        place: row.place(),
+                        label: label.clone(),
+                    });
                 }
                 list.push(tree_row(
-                    &format!("{prefix}{} {}", if active { ">" } else { " " }, row.label),
+                    &label,
                     &badges,
                     left,
                     active && focus == Focus::List,
@@ -555,6 +681,10 @@ pub(crate) fn select<'a, T>(
         if let Some((index, row)) = selected {
             // Local Git facts follow the path, before notes and past runs.
             let mut panes = row.panes.clone();
+            if triple && inspector.loaded() {
+                // The inspector already lists the individual archive changes.
+                panes.retain(|pane| !pane.title.starts_with("Archive · "));
+            }
             if row.in_header && header.tall(height, columns) {
                 panes.remove(0);
             }
@@ -562,7 +692,7 @@ pub(crate) fn select<'a, T>(
                 || (matches!(row.kind, Kind::Workspace | Kind::Repository)
                     && !diagnostics[index].warnings.is_empty())
             {
-                let mut attention = attention(&diagnostics[index].warnings, scanned, style);
+                let mut attention = local_scan(&diagnostics[index].warnings, scanning, style);
                 if !diagnostics[index].warnings.is_empty() {
                     attention.lines.push((
                         Style::command,
@@ -584,7 +714,11 @@ pub(crate) fn select<'a, T>(
             let required = panes.len();
             panes.extend(row.optional.iter().cloned());
             if let Some(first) = panes.first_mut() {
-                if !diagnostics[index].lines.is_empty() {
+                if !diagnostics[index].lines.is_empty()
+                    && !(triple
+                        && row.kind == Kind::Repository
+                        && !diagnostics[index].warnings.is_empty())
+                {
                     first
                         .lines
                         .splice(1..1, diagnostics[index].lines.iter().cloned());
@@ -598,7 +732,11 @@ pub(crate) fn select<'a, T>(
             }
         }
         let areas = Areas {
-            detail: selected.is_some() && (!split || body.len() >= page),
+            detail: selected.is_some()
+                && (!split
+                    || body.len() >= page
+                    || focus == Focus::Detail
+                    || triple && body.len() + inspector.rows_needed() >= page),
             actions: selected.map_or(0, |(_, row)| row.actions.len()),
             first_action: selected.map_or(0, |(_, row)| button::first(&row.actions)),
         };
@@ -607,22 +745,37 @@ pub(crate) fn select<'a, T>(
         }
         let detail = window(title, &body, &mut offset, page, right, focus, style);
         state.tree = Tree {
-            width: columns,
+            width: if split { columns } else { 0 },
             rows: list.clone(),
+            slots,
+            cache: Default::default(),
+            facts: detail.clone(),
+            triple,
+            archive_selection: inspector.archive_selection(),
             selected: selected_line,
         };
         if let Some(command) = pending.take() {
             break command;
         }
-        Body {
-            list,
-            detail,
-            split: widths,
-            focus,
-            page,
-            style,
+        if inspector.active() || triple {
+            let sizes = widths.map(|_| (left, right));
+            inspector.draw(&mut rows, &list, &detail, sizes, (columns, page), style);
+        } else {
+            let mut detail = detail;
+            if inspectable.is_some() && split && focus == Focus::List && detail.len() + 3 < page {
+                detail.push(String::new());
+                detail.extend(inspector.list(right, page - detail.len(), style));
+            }
+            Body {
+                list,
+                detail,
+                split: widths,
+                focus,
+                page,
+                style,
+            }
+            .render(&mut rows);
         }
-        .render(&mut rows);
         rows.extend(commands);
         if show_legend {
             rows.push(style.dim(&fit(&legend(style), columns)));
@@ -630,6 +783,8 @@ pub(crate) fn select<'a, T>(
 
         let footer = if quitting {
             "Quit Engramma?  Esc again to quit · Any other key stays".to_owned()
+        } else if inspector.active() {
+            inspector.hint().into()
         } else if focus != Focus::List {
             areas.hint(focus).into()
         } else if state.filter.is_some() {
@@ -638,8 +793,15 @@ pub(crate) fn select<'a, T>(
             "Enter Open · / Find · ? Help · Esc Quit · : All commands".into()
         } else {
             format!(
-                "↑↓ Move · {} · Esc Quit · : All commands · / Find · ←→ Tree · ? Help",
-                areas.hint(focus)
+                "↑↓ Move{} · ← Back · {} · Esc Quit · : All commands · / Find · ? Help",
+                if closed_workspace {
+                    " · → Expand"
+                } else if inspector.has_items() {
+                    " · → Files"
+                } else {
+                    ""
+                },
+                areas.hint(focus),
             )
         };
         let footer = fit(&footer, columns);
@@ -653,7 +815,7 @@ pub(crate) fn select<'a, T>(
                 style.dim(&footer)
             },
         )?;
-        let key = if scanning {
+        let key = if scanning || inspector.busy() {
             terminal.key()?
         } else {
             wait_for_key(&mut terminal, (height, width))?
@@ -669,7 +831,23 @@ pub(crate) fn select<'a, T>(
             quitting = false;
             continue;
         }
-        let typing = focus == Focus::List && state.filter.is_some();
+        let typing = focus == Focus::List && state.filter.is_some() && !inspector.active();
+        if focus == Focus::List
+            && !inspector.active()
+            && closed_workspace
+            && matches!(key, Key::Right)
+            && !typing
+            && let Some((name, _)) = location
+        {
+            state.expanded.insert(name.to_owned());
+            continue;
+        }
+        if focus == Focus::List
+            && (!typing || matches!(key, Key::Right))
+            && inspector.key(&key, page)
+        {
+            continue;
+        }
         if matches!(key, Key::Text(':')) && !typing {
             let commands = all_commands(items, selected.map(|(index, _)| index));
             let labels = commands
@@ -686,8 +864,10 @@ pub(crate) fn select<'a, T>(
             )?;
             if let Some(chosen) = chosen {
                 let (_, action, index) = commands[chosen];
-                if matches!(action, Action::Check | Action::Sync)
-                    && matches.get(state.cursor) != Some(&index)
+                if matches!(
+                    action,
+                    Action::Check | Action::LastCheck | Action::Sync | Action::Review
+                ) && matches.get(state.cursor) != Some(&index)
                 {
                     // The palette can target another row. Capture that row for the inline check.
                     state.filter = None;
@@ -719,10 +899,8 @@ pub(crate) fn select<'a, T>(
             continue;
         }
         offset = 0;
-        let workspace = selected.is_some_and(|(_, row)| row.kind == Kind::Workspace);
         let tool = selected.is_some_and(|(_, row)| row.actions.is_empty());
-        // Right opens a branch first and moves to the next area otherwise.
-        if !(matches!(key, Key::Right) && (workspace || tool)) && areas.travel(&mut focus, &key) {
+        if !(matches!(key, Key::Right) && tool) && areas.travel(&mut focus, &key) {
             continue;
         }
         match key {
@@ -765,7 +943,7 @@ pub(crate) fn select<'a, T>(
                     state.cursor = 0;
                 }
             }
-            Key::Text(ch) if state.filter.is_some() => {
+            Key::Text(ch) if typing => {
                 state.filter.as_mut().unwrap().push(ch);
                 state.cursor = 0;
             }
@@ -775,16 +953,14 @@ pub(crate) fn select<'a, T>(
                     continue;
                 };
                 match key {
-                    Key::Right | Key::Enter if row.kind == Kind::Workspace => {
+                    Key::Enter if row.kind == Kind::Workspace => {
                         if let Some((name, _)) = &row.location {
                             let opened = state.expanded.insert(name.clone());
                             if state.filter.take().is_some() {
                                 state.cursor =
                                     items[..index].iter().filter(|r| state.visible(r)).count();
-                            } else if !opened && matches!(key, Key::Enter) {
-                                state.expanded.remove(name);
                             } else if !opened {
-                                state.cursor += 1;
+                                state.expanded.remove(name);
                             }
                         }
                     }
@@ -814,6 +990,7 @@ pub(crate) fn select<'a, T>(
             }
         }
     };
+    state.tree.cache = cache;
     Ok(Some((action, &items[index].target)))
 }
 
@@ -824,7 +1001,11 @@ pub(crate) fn fact(label: &str, line: Line) -> Line {
 
 pub(crate) fn count_line(changed: usize, ahead: usize, behind: usize, style: &Style) -> String {
     let changes = if changed == 0 {
-        "clean".into()
+        if ahead + behind == 0 {
+            "clean".into()
+        } else {
+            "no local edits".into()
+        }
     } else {
         format!(
             "{} {}",
@@ -849,11 +1030,16 @@ mod tests {
     #[test]
     fn shorter_check_panels_keep_the_selected_row_in_view() {
         let tree = Tree {
+            triple: false,
+            slots: Vec::new(),
+            cache: Default::default(),
+            archive_selection: None,
             width: 110,
             rows: ["WORKSPACES", "demo", "alpha", "> beta", "TOOLS"]
                 .map(String::from)
                 .into(),
             selected: 3,
+            facts: Vec::new(),
         };
         assert_eq!(tree.visible(2), ["alpha", "> beta"]);
         assert_eq!(tree.visible(8), tree.rows);
@@ -984,8 +1170,11 @@ mod tests {
             ]
         );
         assert_eq!(diagnostics[1].warnings.len(), 1);
-        let text = |scanned| attention(&[], scanned, &style).lines.remove(0).1;
-        assert_eq!(text(None), "not known yet");
-        assert!(text(Some(SystemTime::now())).contains("nothing found"));
+        assert!(local_scan(&[], true, &style).lines.is_empty());
+        assert!(
+            local_scan(&[], false, &style).lines[0]
+                .1
+                .contains("No checkout")
+        );
     }
 }

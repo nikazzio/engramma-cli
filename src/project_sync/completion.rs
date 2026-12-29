@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    archive_overview::{self, Overview},
+    archive_overview::Overview,
     checkout::Blocked,
     config::{self, Config},
     log::RunLog,
@@ -35,7 +35,9 @@ impl Heading {
             ([workspace], None) => Some((*workspace).into()),
             _ => args.only_shared.then(|| SHARED.into()),
         };
-        let details = if args.only_shared {
+        let details = if args.repo.is_some() {
+            "checkout and local context".into()
+        } else if args.only_shared {
             "files, agents, plugins and programs".into()
         } else {
             preview::scope(workspaces, repositories)
@@ -62,6 +64,7 @@ pub(super) struct View<'a> {
     heading: &'a Heading,
     style: &'a Style,
     animate: bool,
+    tree: Option<crate::picker::board::Tree>,
     pub(super) browser: Option<ScanBrowser>,
     pub(super) preview: Option<Preview>,
 }
@@ -79,24 +82,26 @@ impl<'a> View<'a> {
             heading,
             style,
             animate,
+            tree: args.tree.cloned(),
             browser: None,
             preview: None,
         };
         if args.screen() {
             view.reopen()?;
         }
-        view.preview = collects.then(|| Preview::new(args.dry(), verbose));
+        view.preview = collects.then(|| Preview::new(args, verbose));
         Ok(view)
     }
 
     /// A question in the shell closes the screen for a while.
     pub(super) fn reopen(&mut self) -> Result<()> {
         let Heading { title, scope, .. } = self.heading;
-        self.browser = Some(ScanBrowser::open(
+        self.browser = Some(ScanBrowser::with_tree(
             title,
             scope.clone(),
             self.style,
             self.animate,
+            self.tree.clone(),
         )?);
         Ok(())
     }
@@ -181,7 +186,9 @@ impl Completion<'_> {
         } = *self.session;
         let mut screen = Ok(());
         if !args.dry() && (args.screen() || args.brief) {
-            self.add_archive_row(run);
+            if args.syncs_archive() {
+                self.add_archive_row(run);
+            }
             if args.screen() && self.view.browser.is_none() {
                 screen = self.view.reopen();
             }
@@ -196,12 +203,14 @@ impl Completion<'_> {
         } else if let Some(browser) = self.view.browser.take() {
             screen = show_results(
                 Some(browser),
+                args.tree,
                 &mut preview,
                 &self.view.heading.scope,
                 (!args.dry()).then_some(&*log),
                 self.retry_stamp.as_deref(),
                 (archive, config, style),
-            );
+            )
+            .map(|line| run.selection = SelectionOutcome::Applied(line));
         }
         if brief {
             let width = crate::report::width(config);
@@ -265,12 +274,14 @@ impl Completion<'_> {
         }
         show_results(
             None,
+            None,
             preview,
             &self.view.heading.scope,
             Some(log),
             self.retry_stamp.as_deref(),
             (archive, config, style),
         )
+        .map(|_| ())
     }
 
     fn add_archive_row(&mut self, run: &SyncRun) {
@@ -308,7 +319,12 @@ impl Completion<'_> {
             directory,
             ..
         } = *self.session;
-        let state = Overview::load(archive, self.claude_memory)?;
+        let repo_only = !args.syncs_archive();
+        let state = if repo_only {
+            Overview::default()
+        } else {
+            Overview::load(archive, self.claude_memory)?
+        };
         let jobs = &self.plan.jobs;
         let mut files = args
             .shared
@@ -316,10 +332,6 @@ impl Completion<'_> {
             .into_iter()
             .chain(jobs.iter().map(|job| job.name.as_str()))
             .flat_map(|area| state.area_files(area))
-            .filter(|file| {
-                args.repo
-                    .is_none_or(|repo| archive_overview::in_repo(&file.path, &jobs[0].name, repo))
-            })
             .map(|file| {
                 (
                     file.change.tone(),
@@ -372,7 +384,7 @@ impl Completion<'_> {
                 .find(|(_, checkout)| checkout.repairable())
                 .map(|(name, _)| name.as_str()),
             changed: matches!(args.phase, Phase::Confirm { updated: true }),
-            merging: git.root()?.is_some() && crate::archive_sync::merging(&git)?,
+            merging: !repo_only && git.root()?.is_some() && crate::archive_sync::merging(&git)?,
         };
         let scope = &self.view.heading.scope;
         let mut screen = None;
@@ -388,7 +400,7 @@ impl Completion<'_> {
                     println!("   {}", style.dim("Every step: add -v, or --browse\n"));
                 }
                 screen = Some(Box::new(super::PlanScreen {
-                    report: preview.steps(scope, &target, style),
+                    report: preview.steps(scope, &target, style, true),
                     repair: target.repair.map(str::to_owned),
                     blocked: target.blocked,
                 }));
@@ -521,32 +533,51 @@ fn print_brief(brief: &preview::Brief, style: &Style, width: usize) {
 /// Keeps the results open after a retry.
 fn show_results(
     mut browser: Option<crate::picker::ScanBrowser>,
+    tree: Option<&crate::picker::board::Tree>,
     preview: &mut preview::Preview,
     scope: &str,
     log: Option<&RunLog>,
     mut retry: Option<&str>,
     (archive, config, style): (&Path, &Config, &Style),
-) -> Result<()> {
+) -> Result<crate::picker::Line> {
     let mut notice = None;
     let mut cursor = 0;
+    let mut updated = tree.cloned();
     loop {
+        if let Some(tree) = updated.as_mut()
+            && !preview.is_preview()
+        {
+            crate::app::refresh_tree(tree, archive, config, style, &preview.affected());
+            if let Some(browser) = browser.as_mut() {
+                browser.set_tree(tree);
+            }
+        }
+        let tree = updated.as_ref();
         let mut report = preview.report(scope, retry.is_some(), notice.take(), style);
         report.findings.extend(
             log.and_then(RunLog::path)
                 .and_then(|path| crate::log::finding(path, style)),
         );
-        let choice = match browser.take() {
-            Some(browser) => browser.findings(&report, &mut cursor, style)?,
-            None => crate::picker::findings::open(&report, &mut cursor, style)?,
+        let choice = match (browser.take(), tree) {
+            (Some(browser), _) => browser.findings(&report, &mut cursor, style)?,
+            (None, Some(tree)) => {
+                crate::picker::findings::reopen(&report, &mut cursor, style, tree)?
+            }
+            (None, None) => crate::picker::findings::open(&report, &mut cursor, style)?,
         };
         let (Some(preview::Choice::Retry), Some(log), Some(stamp)) = (choice, log, retry) else {
-            return Ok(());
+            return Ok(report.summary);
         };
         if !crate::log::confirm_retry(log.id().unwrap_or("this run"), style)? {
             continue;
         }
-        let screen =
-            crate::picker::ScanBrowser::open("Send commits", "Archive".into(), style, true)?;
+        let screen = crate::picker::ScanBrowser::with_tree(
+            "Send commits",
+            "Archive".into(),
+            style,
+            true,
+            tree.cloned(),
+        )?;
         let result = crate::save::retry_recorded_push(archive, config, style, stamp);
         drop(screen);
         if result.is_ok() {

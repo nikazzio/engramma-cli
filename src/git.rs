@@ -8,11 +8,24 @@ use std::{
 
 pub(crate) struct Repository<'a> {
     directory: &'a Path,
+    offline: bool,
 }
 
 impl<'a> Repository<'a> {
     pub(crate) fn new(directory: &'a Path) -> Self {
-        Self { directory }
+        Self {
+            directory,
+            offline: false,
+        }
+    }
+
+    /// Background inspection never asks a partial clone for missing objects or
+    /// writes diagnostics over the active terminal.
+    pub(crate) fn offline(directory: &'a Path) -> Self {
+        Self {
+            directory,
+            offline: true,
+        }
     }
 
     pub(crate) fn command(&self, args: &[&str]) -> Command {
@@ -79,6 +92,9 @@ impl<'a> Repository<'a> {
     fn read_command(&self, args: &[&str]) -> Command {
         let mut command = self.command(args);
         command.env("GIT_OPTIONAL_LOCKS", "0");
+        if self.offline {
+            command.env("GIT_NO_LAZY_FETCH", "1");
+        }
         command
     }
 
@@ -89,7 +105,7 @@ impl<'a> Repository<'a> {
 
     pub(crate) fn read(&self, args: &[&str]) -> Result<Vec<u8>> {
         let mut command = self.read_command(args);
-        if !crate::picker::in_app() {
+        if !self.offline && !crate::picker::in_app() {
             command.stderr(Stdio::inherit());
         }
         let output = command.output()?;

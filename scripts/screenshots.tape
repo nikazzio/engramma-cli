@@ -7,8 +7,8 @@ Require ffmpeg
 
 Set Shell bash
 Set FontSize 16
-Set Width 1240
-Set Height 720
+Set Width 1560
+Set Height 840
 Set Padding 24
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 25ms
@@ -18,13 +18,24 @@ Type "unset CI NO_COLOR ENGRAMMA_ICONS; export TERM=xterm-256color COLORTERM=tru
 Enter
 Wait+Screen@60s /Esc Quit/
 Show
-Sleep 2500ms
+Sleep 1200ms
+Down@230ms 5
+Enter
+Down
+Wait+Screen@15s /Incoming .* Code/
+Sleep 1s
 Screenshot docs/assets/engramma-app.png
+Right
+Down
+Sleep 1800ms
+Left
+Down
+Sleep 1800ms
 
 # Open the workspace and move to the commands of one repository.
-Down@350ms 6
+Down
 Sleep 800ms
-Right
+Enter
 Sleep 800ms
 Down@350ms 2
 Sleep 1500ms

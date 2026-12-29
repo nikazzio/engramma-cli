@@ -12,7 +12,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     (
         "Appearance & output",
         &[
-            "theme", "icons", "color", "density", "width", "progress", "courier",
+            "theme", "icons", "color", "density", "width", "progress", "courier", "layout",
         ],
     ),
     ("Archive & workspaces", &["workspaces_root"]),

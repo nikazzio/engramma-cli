@@ -71,7 +71,7 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
     ("agents", "eng agents", Command::Agents),
     ("integrations", "eng integrations", Command::Integrations),
     (
-        "diff <workspace | shared> [--patch] [--json]",
+        "diff <workspace | shared> [--patch] [--json | --repo <folder>]",
         "eng diff studio --patch",
         Command::Diff,
     ),

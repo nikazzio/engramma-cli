@@ -258,7 +258,7 @@ fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
         (behind > 0).then(|| format!("{} to receive", plural(behind, "commit")))
     };
     item.in_header = true;
-    let mut actions = vec![Button::new("a", "Review, save or send", Action::Review)];
+    let mut actions = vec![Button::new("a", "Archive actions", Action::Review)];
     if overview.branch.is_some() {
         actions.push(Button::new("f", "Refresh state", Action::Refresh));
     }
@@ -309,7 +309,7 @@ fn context_panels(
         if count > 4 {
             lines.push((
                 Style::dim,
-                format!("  + {} more · a Review archive", count - 4),
+                format!("  + {} more · a Archive actions", count - 4),
             ));
         }
     }
@@ -351,7 +351,7 @@ fn target_actions() -> Vec<Button<Action>> {
     vec![
         Button::new("s", "Sync", Action::Sync),
         Button::new("c", "Check", Action::Check),
-        Button::new("a", "Review archive", Action::Review),
+        Button::new("a", "Archive actions", Action::Review),
     ]
 }
 
@@ -658,6 +658,7 @@ pub(super) fn home(
 ) -> Result<()> {
     let mut home = State::default();
     let mut checks = BTreeMap::<Target, Vec<Line>>::new();
+    let mut reports = BTreeMap::<Target, check::LastCheck>::new();
     // The row to select in the next tree, such as one that was just added.
     let mut reveal = None;
     let mut first = detect_checkout;
@@ -706,6 +707,13 @@ pub(super) fn home(
         );
 
         for row in &mut items {
+            if reports
+                .get(&row.target)
+                .is_some_and(check::LastCheck::available)
+            {
+                row.actions
+                    .push(Button::new("v", "Last check", Action::LastCheck));
+            }
             if let Some(lines) = checks.get(&row.target).filter(|lines| !lines.is_empty()) {
                 row.panes.insert(
                     1,
@@ -737,7 +745,35 @@ pub(super) fn home(
             plural(repos, "repo")
         );
         let scan = scan_checkouts(jobs, style);
-        let Some((action, item)) = board::select(&inventory, &mut items, &mut home, &style, scan)?
+        let Some((action, item)) = board::select(
+            &inventory,
+            &mut items,
+            &mut home,
+            &style,
+            scan,
+            &config.get("layout"),
+            |target| {
+                let (workspace, repo) = match target {
+                    Target::Workspace(n) => (Some(n.as_str()), None),
+                    Target::Repo(n, r) => (Some(n.as_str()), Some(r.as_str())),
+                    Target::Shared => (Some("shared"), None),
+                    _ => (None, None),
+                };
+                let Some(root) = archive.as_deref() else {
+                    return Default::default();
+                };
+                let mut request =
+                    crate::inspect::Request::archive(root, overview.as_ref(), workspace, repo);
+                for (name, work) in &catalog {
+                    if workspace == Some(name.as_str())
+                        || matches!(target, Target::Local) && work.directory.is_dir()
+                    {
+                        request.code(work, repo, Some(name.as_str()));
+                    }
+                }
+                request
+            },
+        )?
         else {
             return Ok(());
         };
@@ -747,7 +783,7 @@ pub(super) fn home(
                 archive.as_deref().unwrap(),
                 &config,
                 overview.as_ref().map_or("remote", Overview::host),
-                true,
+                None,
                 &style,
             )
             .map(|notice| home.notice = Some(notice)),
@@ -784,7 +820,13 @@ pub(super) fn home(
                     Target::Repo(name, repo) => Some((name.as_str(), Some(repo.as_str()))),
                     _ => None,
                 };
-                review::app(archive.as_deref().unwrap(), focus, &config, &style)
+                review::app(
+                    archive.as_deref().unwrap(),
+                    focus,
+                    &home.tree,
+                    &config,
+                    &style,
+                )
             }
             (action, scope) => {
                 let (name, repo) = match scope {
@@ -796,29 +838,16 @@ pub(super) fn home(
                 };
                 let mut record =
                     |audits: &[Audit]| remember_check(&mut checks, scope, audits, &style);
-                if matches!(action, Action::Sync) {
+                let outcome = if matches!(action, Action::Sync) {
                     session.section("Sync");
                     project_sync::app_preview(
                         archive.as_deref().unwrap(),
                         name.into_iter().collect(),
                         repo,
+                        &home.tree,
                         &config,
                         &style,
                     )
-                    .and_then(|applied| {
-                        if applied {
-                            home.notice = Some(check::after_sync(
-                                explicit,
-                                name,
-                                repo,
-                                &home.tree,
-                                &mut record,
-                                &config,
-                                &style,
-                            )?);
-                        }
-                        Ok(())
-                    })
                 } else {
                     session.section("Check");
                     let mut args = name.into_iter().collect::<Vec<_>>();
@@ -826,8 +855,35 @@ pub(super) fn home(
                         args.extend(["--repo", repo]);
                     }
                     args.push("--browse");
-                    check::app_report(explicit, &args, &home.tree, &mut record, &config, &style)
-                }
+                    let last = reports.entry(scope.clone()).or_default();
+                    if action == Action::LastCheck && !last.reopen(&home.tree, &style)? {
+                        continue;
+                    }
+                    check::app_report(
+                        explicit,
+                        &args,
+                        &home.tree,
+                        &mut record,
+                        &config,
+                        &style,
+                        last,
+                    )
+                };
+                outcome.and_then(|result| {
+                    if let Some(line) = result {
+                        home.notice = Some(line);
+                        check::after_sync(
+                            explicit,
+                            name,
+                            repo,
+                            &home.tree,
+                            &mut record,
+                            &config,
+                            &style,
+                        )?;
+                    }
+                    Ok(())
+                })
             }
         };
         match result {
@@ -838,6 +894,57 @@ pub(super) fn home(
             _ => {}
         }
     }
+}
+
+/// Recompute local badges before showing results. Never fetch during a redraw.
+pub(crate) fn refresh_tree(
+    tree: &mut board::Tree,
+    dir: &Path,
+    config: &Config,
+    style: &Style,
+    affected: &std::collections::BTreeSet<&str>,
+) {
+    if tree.width == 0 {
+        return;
+    }
+    let Ok((catalog, problems)) = catalog(dir, config) else {
+        return;
+    };
+    let overview = crate::profile::ComputerProfile::load(dir, config, style)
+        .and_then(|profile| Overview::load(dir, profile.agents.claude_memory))
+        .ok();
+    let (items, jobs) = dashboard(
+        style,
+        &catalog,
+        Some(dir),
+        overview.as_ref(),
+        problems,
+        config.problems(),
+    );
+    // Only the checkouts touched by the operation can invalidate their cached counts.
+    // The dashboard will resume its normal background scan when the report closes.
+    let mut cached = Vec::new();
+    let mut fresh = Vec::new();
+    for job in jobs {
+        let (index, parents) = match &job {
+            ScanJob::Checkout { index, parent, .. } => (*index, vec![*parent, EVERYTHING]),
+            ScanJob::Programs { index, parents, .. } => (*index, parents.clone()),
+            ScanJob::Known(_) => {
+                fresh.push(job);
+                continue;
+            }
+        };
+        let row = &items[index];
+        if affected.contains(row.place().as_str()) {
+            fresh.push(job);
+        } else if let Some(mut update) = tree.cached(row) {
+            update.index = index;
+            update.parents = parents;
+            cached.push(update);
+        }
+    }
+    let scan = scan_checkouts(fresh, *style);
+    tree.refresh(&items, cached.into_iter().chain(scan), style);
 }
 
 // A fresh channel per visit keeps stale results out of the next dashboard.
@@ -892,8 +999,19 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
             };
             let mut update = match checkout::validate(&path, &url) {
                 Ok(None) => checkout_summary(&path, &style),
-                Ok(Some(checkout::Problem::DifferentOrigin(_))) => {
-                    unavailable("points to another repository address")
+                Ok(Some(checkout::Problem::DifferentOrigin(actual))) => {
+                    let mut update = unavailable("points to another repository address");
+                    update.lines = vec![
+                        (
+                            Style::warn,
+                            format!("Current    {}", checkout::display_url(&actual)),
+                        ),
+                        (
+                            Style::text,
+                            format!("Registered {}", checkout::display_url(&url)),
+                        ),
+                    ];
+                    update
                 }
                 Ok(Some(checkout::Problem::MissingOrigin)) => unavailable("has no origin address"),
                 _ => unavailable("not the expected checkout"),
@@ -967,7 +1085,15 @@ fn checkout_summary(path: &Path, style: &Style) -> board::Update {
     let mut lines = vec![fact(
         "Code",
         (
-            if clean { Style::ok } else { Style::warn },
+            if clean {
+                Style::ok
+            } else if changed > 0 {
+                Style::warn
+            } else if behind > 0 {
+                Style::cyan
+            } else {
+                Style::repo
+            },
             format!("{branch} · {counts}"),
         ),
     )];

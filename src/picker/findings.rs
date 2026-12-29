@@ -47,6 +47,21 @@ pub(crate) fn open<A: Copy>(
     show(&mut Terminal::open(true)?, report, cursor, style, None)
 }
 
+pub(crate) fn reopen<A: Copy>(
+    report: &Report<'_, A>,
+    cursor: &mut usize,
+    style: &Style,
+    tree: &super::board::Tree,
+) -> Result<Option<A>> {
+    show(
+        &mut Terminal::open(true)?,
+        report,
+        cursor,
+        style,
+        Some(tree),
+    )
+}
+
 /// Opens the topic of a screen above it, in the same terminal.
 pub(super) fn help(terminal: &mut Terminal, title: &str, style: &Style) -> Result<()> {
     if title != "Help" {
@@ -81,6 +96,11 @@ pub(super) fn show<A: Copy>(
     let mut hint = false;
     // Position among the values. None starts from the one in use.
     let mut option: Option<usize> = None;
+    let sync = matches!(report.title, "Sync preview" | "Sync results");
+    let log = findings
+        .iter()
+        .find(|finding| sync && finding.group == "Log");
+    let mut return_from_log = None;
     let can_filter = findings.iter().any(|finding| finding.attention);
     loop {
         let size @ (height, width) = terminal.size();
@@ -95,7 +115,8 @@ pub(super) fn show<A: Copy>(
             .iter()
             .enumerate()
             .filter(|(_, finding)| {
-                (!attention_only || finding.attention)
+                (!sync || finding.group != "Log" || !query.is_empty())
+                    && (!attention_only || finding.attention)
                     && format!("{} {}", finding.group, finding.label)
                         .to_lowercase()
                         .contains(&query)
@@ -103,9 +124,14 @@ pub(super) fn show<A: Copy>(
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         cursor = cursor.min(matches.len().saturating_sub(1));
-        let selected = matches.get(cursor).map(|&index| &findings[index]);
+        let reading_log = return_from_log.is_some();
+        let selected = if reading_log {
+            log
+        } else {
+            matches.get(cursor).map(|&index| &findings[index])
+        };
         *position = matches.get(cursor).copied().unwrap_or_default();
-        let buttons = if deciding {
+        let buttons = if deciding && !reading_log {
             report.decision.as_slice()
         } else {
             selected.map_or(&[][..], |finding| finding.buttons.as_slice())
@@ -116,7 +142,10 @@ pub(super) fn show<A: Copy>(
             .or(current)
             .unwrap_or_default()
             .min(choices.len().saturating_sub(1));
-        let commands = if choices.is_empty() {
+        let enter = buttons.first().filter(|button| button.key == "Enter");
+        let commands = if enter.is_some() || buttons.is_empty() && choices.is_empty() {
+            Vec::new()
+        } else if choices.is_empty() {
             bar(buttons, focus, height, columns, style)
         } else {
             let mut rows = bar::<A>(&[], focus, height, columns, style);
@@ -137,13 +166,16 @@ pub(super) fn show<A: Copy>(
         // Never accept a decision when its effects have no room on the screen.
         let enough = !deciding || (page >= 3 && columns >= 24);
 
-        let inline = tree.filter(|tree| tree.width == columns && page >= 4 && columns >= 75);
-        let split = if inline.is_some() {
-            super::board::split_widths(columns)
+        let side = super::board::Tree::sidebar(tree, columns, page);
+        let split = pane_widths(columns);
+        let nav = side.map_or(0, |(_, width)| width);
+        let split = if nav > 0 {
+            let width = nav + 3 + (columns - nav - 6) * 2 / 5;
+            Some((width, columns - width - 3))
         } else {
-            pane_widths(columns)
+            split
         };
-        let left = split.map_or(columns, |(left, _)| left);
+        let left = split.map_or(columns, |(left, _)| left) - if nav > 0 { nav + 3 } else { 0 };
         let right = split.map_or(columns, |(_, right)| right);
         let mut list = Vec::new();
         let mut line_of_cursor = 0;
@@ -176,10 +208,10 @@ pub(super) fn show<A: Copy>(
             ));
         }
         let first = (line_of_cursor + 1).saturating_sub(page);
-        let mut list = list.into_iter().skip(first).take(page).collect();
+        let mut list: Vec<_> = list.into_iter().skip(first).take(page).collect();
 
-        if let Some(tree) = inline {
-            list = tree.visible(page);
+        if let Some((tree, width)) = side {
+            list = tree.beside(width, &list, page, style);
         }
 
         // The first panel title stays visible while the text scrolls.
@@ -187,26 +219,13 @@ pub(super) fn show<A: Copy>(
         let mut title = panes
             .first_mut()
             .map(|pane| std::mem::take(&mut pane.title));
-        if inline.is_some() {
-            if let Some(finding) = selected {
-                let location = title.take().unwrap_or_default();
-                title = Some(format!("{}/{} · {location}", cursor + 1, matches.len()));
-                let mut heading = finding.group.clone();
-                if let Some(text) = &filter {
-                    heading = format!("/ {text} · {heading}");
-                }
-                if attention_only {
-                    heading.push_str(" · Attention only");
-                }
-                if let Some(first) = panes.first_mut() {
-                    first.title = heading;
-                }
-            } else {
-                title = Some(format!(
-                    "No matches · / {}",
-                    filter.as_deref().unwrap_or_default()
-                ));
-            }
+        if reading_log {
+            title = Some("Sync log".into());
+        } else if tree.is_some()
+            && matches!(report.title, "Check results" | "Last check")
+            && let Some(place) = title
+        {
+            title = Some(format!("{}/{} · {place}", cursor + 1, matches.len()));
         }
         let mut body = pane_rows(&panes, right, style);
         if !choices.is_empty() {
@@ -242,8 +261,8 @@ pub(super) fn show<A: Copy>(
         }
         let areas = Areas {
             detail: selected.is_some()
-                && (split.is_none() || body.len() >= page || !choices.is_empty()),
-            actions: buttons.len(),
+                && (reading_log || split.is_none() || body.len() >= page || !choices.is_empty()),
+            actions: if enter.is_some() { 0 } else { buttons.len() },
             first_action: if deciding { 0 } else { button::first(buttons) },
         };
         if (focus == Focus::Detail && !areas.detail)
@@ -269,10 +288,28 @@ pub(super) fn show<A: Copy>(
         }
         .render(&mut rows);
         rows.extend(commands);
-        let footer = if !enough {
+        let footer = if reading_log {
+            "↑↓ Scroll · Esc Back to results".into()
+        } else if !enough {
             "Enlarge the terminal to continue · Esc Cancel".to_owned()
         } else if focus == Focus::Detail && !choices.is_empty() {
             "↑↓ Choose · Enter Apply · ← Back".into()
+        } else if let Some(button) = enter {
+            if focus == Focus::Detail {
+                format!("↑↓ Scroll · Enter {} · Esc Back", button.label)
+            } else if split.is_none() {
+                "↑↓ Action · Enter Preview · Esc Back".into()
+            } else {
+                let more = if areas.detail { " · Tab Details" } else { "" };
+                format!("↑↓ Action · Enter {} · Esc Back{more}", button.label)
+            }
+        } else if log.is_some() && matches.len() == 1 && filter.is_none() && focus == Focus::List {
+            if areas.detail {
+                "Esc Back · Tab Details"
+            } else {
+                "Esc Back"
+            }
+            .into()
         } else if hint {
             "Enter runs a command from the bar. Press Tab to reach it.".into()
         } else if filter.is_some() && focus == Focus::List {
@@ -286,9 +323,13 @@ pub(super) fn show<A: Copy>(
             } else {
                 ""
             };
-            let movement = if inline.is_some() { "Finding" } else { "Move" };
+            let movement = if tree.is_some() && !sync {
+                "Finding"
+            } else {
+                "Move"
+            };
             format!(
-                "↑↓ {movement}{} · ← Back · / Find{attention}",
+                "Esc Back · ↑↓ {movement}{} · / Find{attention}",
                 match areas.hint(focus) {
                     "" => String::new(),
                     hint => format!(" · {hint}"),
@@ -296,6 +337,11 @@ pub(super) fn show<A: Copy>(
             )
         } else {
             areas.hint(focus).into()
+        };
+        let footer = if log.is_some() && !reading_log && filter.is_none() {
+            format!("l Read the log · {footer}")
+        } else {
+            footer
         };
         terminal.draw_frame(
             &mut previous,
@@ -308,6 +354,22 @@ pub(super) fn show<A: Copy>(
             continue;
         }
         hint = false;
+        if let Some((previous_focus, previous_offset)) = return_from_log {
+            if matches!(key, Key::Left | Key::Cancel) {
+                focus = previous_focus;
+                offset = previous_offset;
+                return_from_log = None;
+            } else {
+                scroll(&mut offset, page, &key);
+            }
+            continue;
+        }
+        if log.is_some() && filter.is_none() && matches!(key, Key::Text('l')) {
+            return_from_log = Some((focus, offset));
+            focus = Focus::Detail;
+            offset = 0;
+            continue;
+        }
         if deciding && matches!(key, Key::Cancel) {
             return Ok(None);
         }
@@ -336,6 +398,16 @@ pub(super) fn show<A: Copy>(
             }
         } else if let Some(action) = button::pressed(buttons, &key) {
             return Ok(Some(action));
+        }
+        if let Some(button) = enter
+            && matches!(key, Key::Enter)
+            && filter.is_none()
+        {
+            if split.is_none() && focus == Focus::List {
+                focus = Focus::Detail;
+                continue;
+            }
+            return Ok(Some(button.action));
         }
         if let (Focus::Actions(index), Key::Enter) = (focus, &key) {
             if enough {

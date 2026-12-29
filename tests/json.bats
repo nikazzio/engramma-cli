@@ -110,7 +110,7 @@ json() {
 	[ ! -e "$WORKSPACE" ]
 }
 
-@test "sync JSON reports a confirmed archive push and the selected checkout" {
+@test "single repo sync JSON reports the checkout without archive delivery" {
 	git -C "$ENGRAMMA_DIR" init -q
 	git -C "$ENGRAMMA_DIR" add .
 	git -C "$ENGRAMMA_DIR" commit -qm initial
@@ -123,7 +123,7 @@ json() {
 
 	run_json sync --yes demo --repo alpha --json
 	[ "$status" -eq 0 ]
-	[ "$(json 'd["format"], d["version"], d["archive"]["commit_created"], d["archive"]["push"]')" = "('engramma.sync', 1, True, 'confirmed')" ]
+	[ "$(json 'd["format"], d["version"], d["archive"]["commit_created"], d["archive"]["push"]')" = "('engramma.sync', 1, False, 'not_started')" ]
 	[ "$(json '[(r["name"], r["checkout_outcome"]) for w in d["workspaces"] for r in w["repos"]]')" = "[('alpha', 'cloned')]" ]
 	[[ "$output" != *hook-output* ]]
 	[ ! -e "$WORKSPACE/beta" ]
@@ -140,7 +140,7 @@ json() {
 	printf '#!/bin/sh\nexit 1\n' >"$TEST_ROOT/archive.git/hooks/pre-receive"
 	chmod +x "$TEST_ROOT/archive.git/hooks/pre-receive"
 
-	run_json sync --yes demo --repo alpha --json
+	run_json sync --yes demo --json
 	[ "$status" -eq 1 ]
 	[ "$(json 'd["ok"], d["archive"]["commit_created"], d["archive"]["push"], d["remaining_repositories"]')" = "(False, True, 'failed', [])" ]
 	[ "$(json 'any("push failed" in item for item in d["archive"]["findings"])')" = True ]
