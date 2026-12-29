@@ -1,4 +1,4 @@
-# Record the terminal app on sample data: the tree, a sync preview and the archive review.
+# Record the terminal app on sample data: the tree, a repository sync preview and an archive diff.
 Output docs/assets/engramma-app.gif
 
 Require bash
@@ -22,41 +22,49 @@ Sleep 1200ms
 Down@230ms 5
 Enter
 Down
-Wait+Screen@15s /Incoming .* Code/
+Wait+Screen@15s /Project code .* Incoming/
 Sleep 1s
 Screenshot docs/assets/engramma-app.png
 Right
+Wait+Screen@15s /Space Open diff/
 Down
 Sleep 1800ms
 Left
 Down
 Sleep 1800ms
 
-# Open the workspace and move to the commands of one repository.
+# Select storefront and wait for its local changes.
 Down
 Sleep 800ms
 Enter
 Sleep 800ms
 Down@350ms 2
-Sleep 1500ms
-Tab
+Wait+Screen@15s /Unsaved archive files/
 Sleep 1500ms
 
 # Read the effects of a sync, then leave without applying it.
 Type "s"
 Wait+Screen@30s /Apply sync to studio\/storefront/
-Sleep 3500ms
+Wait+Screen@15s /No archive pull, commit or push/
+Sleep 2s
 Screenshot docs/assets/engramma-sync-preview.png
-Right
 Sleep 1500ms
 Escape
 Wait+Screen@30s /Esc Quit/
 Sleep 800ms
 
 # Compare the archive files side by side.
-Type "a"
+Wait+Screen@15s /Unsaved archive files/
+Right
+Wait+Screen@15s /Space Open diff/
+Down
+Sleep 1200ms
+Space
 Wait+Screen@30s /Staging uses port 9090/
 Sleep 4s
+Escape
+Wait+Screen@15s /Space Open diff/
+Sleep 800ms
 Escape
 Wait+Screen@30s /Esc Quit/
 Sleep 1500ms
