@@ -16,6 +16,10 @@ pub(super) const FIRST_BATCH: Duration = Duration::from_millis(600);
 pub(crate) enum Cause {
     Address,
     Blocked,
+    RemoteFailure,
+    ArchiveFailure,
+    MemoryIndex,
+    Context,
     Diverged,
     Missing,
     Incoming,
@@ -31,6 +35,7 @@ pub(crate) struct Issue {
     label: String,
     observed: SystemTime,
     archive_freshness: Option<String>,
+    remote: Option<crate::check_state::History>,
 }
 
 impl Issue {
@@ -40,7 +45,24 @@ impl Issue {
             label: label.into(),
             observed: SystemTime::now(),
             archive_freshness: None,
+            remote: None,
         }
+    }
+
+    pub fn context(context: crate::check_state::Context) -> Self {
+        let cause = if context.memory_index {
+            Cause::MemoryIndex
+        } else {
+            Cause::Context
+        };
+        let mut issue = Self::new(cause, context.label());
+        issue.observed = context.checked;
+        issue
+    }
+
+    pub fn with_remote(mut self, history: Option<crate::check_state::History>) -> Self {
+        self.remote = history;
+        self
     }
 
     pub fn with_archive_freshness(mut self, freshness: String) -> Self {
@@ -51,7 +73,11 @@ impl Issue {
     fn description(&self, width: usize, style: &Style) -> String {
         let (mark, tone): (_, crate::picker::TextStyle) = match self.cause {
             Cause::Address | Cause::Blocked => (style.error_icon(), Style::error),
-            Cause::Diverged => (style.warning_icon(), Style::warn),
+            Cause::Diverged
+            | Cause::ArchiveFailure
+            | Cause::RemoteFailure
+            | Cause::Context
+            | Cause::MemoryIndex => (style.warning_icon(), Style::warn),
             Cause::Missing | Cause::Programs => (style.absent(), Style::cyan),
             Cause::Incoming => (style.behind(), Style::cyan),
             Cause::Outgoing | Cause::Unpublished => (style.ahead(), Style::changed),
@@ -65,6 +91,12 @@ impl Issue {
             Cause::Address => {
                 "Sync will skip this checkout. Compare the addresses before changing it."
             }
+            Cause::MemoryIndex => "Claude may miss notes. Check again to see the affected files.",
+            Cause::Context => "Project instructions may be incomplete. Check again for details.",
+            Cause::ArchiveFailure => {
+                "Archive counts may be outdated. Refresh to check the remote without receiving files."
+            }
+            Cause::RemoteFailure => "Remote state unverified. Local references may be outdated.",
             Cause::Blocked => "Check this target before syncing.",
             Cause::Diverged => "Sending is blocked. Review both archive histories.",
             Cause::Missing => "Sync can create the checkout here.",
@@ -81,6 +113,10 @@ impl Issue {
 
     fn command(&self, kind: Kind) -> Option<(char, &'static str, Action)> {
         Some(match self.cause {
+            Cause::ArchiveFailure => ('f', "Refresh archive", Action::Refresh),
+            Cause::MemoryIndex | Cause::Context | Cause::RemoteFailure => {
+                ('c', "Check again", Action::Check)
+            }
             Cause::Address => ('o', "Review address", Action::Repair),
             Cause::Blocked | Cause::Programs
                 if matches!(kind, Kind::Shared | Kind::Repository | Kind::Workspace) =>
@@ -174,7 +210,14 @@ impl Overview {
                 self.cursor = index;
                 self.top = index.saturating_sub(line);
             } else if scanning.is_none() {
-                self.cursor = self.cursor.min(entries.len().saturating_sub(1));
+                // A recheck can turn a failed comparison into a known update.
+                // Keep the command bar on the same owner when its priority changes.
+                let line = self.cursor.saturating_sub(self.top);
+                self.cursor = entries
+                    .iter()
+                    .position(|entry| entry.kind == key.0 && entry.owner == key.1)
+                    .unwrap_or_else(|| self.cursor.min(entries.len().saturating_sub(1)));
+                self.top = self.cursor.saturating_sub(line);
                 self.pinned = entries.get(self.cursor).map(Entry::key);
             }
         }
@@ -298,19 +341,32 @@ impl View<'_> {
             for line in wrap_words(entry.issue.impact(entry.kind), width.max(1)) {
                 details.push(style.text(&fit(&line, width)));
             }
-            let source = if matches!(
-                entry.issue.cause,
-                Cause::Incoming | Cause::Diverged | Cause::Outgoing
-            ) {
-                "Local scan of Git refs"
+            if let Some(remote) = entry.issue.remote {
+                if let Some(failure) = remote.failure() {
+                    for line in wrap_words(&failure, width.max(1)) {
+                        details.push(style.warn(&fit(&line, width)));
+                    }
+                }
+                for line in wrap_words(&remote.summary(), width.max(1)) {
+                    details.push(style.dim(&fit(&line, width)));
+                }
             } else {
-                "Local scan"
-            };
-            let freshness = match &entry.issue.archive_freshness {
-                Some(age) => format!("Archive state · {age}"),
-                None => format!("{source} · {}", crate::status::age(entry.issue.observed)),
-            };
-            details.push(style.dim(&fit(&freshness, width)));
+                let source = if matches!(entry.issue.cause, Cause::MemoryIndex | Cause::Context) {
+                    "Last context check"
+                } else if matches!(
+                    entry.issue.cause,
+                    Cause::Incoming | Cause::Diverged | Cause::Outgoing
+                ) {
+                    "Local scan of Git refs"
+                } else {
+                    "Local scan"
+                };
+                let freshness = match &entry.issue.archive_freshness {
+                    Some(age) => format!("Archive state · {age}"),
+                    None => format!("{source} · {}", crate::status::age(entry.issue.observed)),
+                };
+                details.push(style.dim(&fit(&freshness, width)));
+            }
         } else if self.scanning.is_none() && count == 0 {
             list.push(style.dim(&fit(
                 if self.state.query.is_empty() {

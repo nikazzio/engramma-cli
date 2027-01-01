@@ -12,6 +12,7 @@ mod archive_push;
 mod archive_sync;
 mod cancellation;
 mod check;
+mod check_state;
 mod checkout;
 mod cli;
 mod config;

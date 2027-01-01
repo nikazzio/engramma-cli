@@ -22,7 +22,7 @@ endif
 
 # Opens this checkout's terminal app on sample data in a temporary home.
 # SAMPLE=incoming starts with a commit to receive, SAMPLE=diverged with new
-# commits on both sides of the archive.
+# commits on both sides of the archive. SAMPLE=offline restores a failed check.
 SAMPLE ?=
 app:
 	cargo build --locked

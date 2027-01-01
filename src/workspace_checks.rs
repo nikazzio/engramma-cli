@@ -78,6 +78,7 @@ pub(crate) struct Notice {
     /// Archive and computer versions of the same file.
     pub(crate) conflicts: Vec<(PathBuf, PathBuf)>,
     pub(crate) missing_checkout: bool,
+    pub(crate) memory_index: bool,
     pub(crate) section: Option<&'static str>,
     pub(crate) area: Option<Area>,
     pub(crate) repo: Option<String>,
@@ -132,6 +133,7 @@ impl Notice {
     pub(crate) fn new(repo: Option<&str>, status: Status, message: impl Into<String>) -> Self {
         Self {
             missing_checkout: false,
+            memory_index: false,
             fix: None,
             conflicts: Vec::new(),
             section: None,

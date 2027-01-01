@@ -76,7 +76,16 @@ printf 'Update\n' >>"$DEMO/colleague/README.md"
 commit "$DEMO/colleague" "Update from a colleague"
 git -C "$DEMO/colleague" push -q
 git -C "$HOME/workspace/platform/gateway" fetch -q
-git -C "$HOME/workspace/platform/worker" remote set-url origin https://example.com/other/worker.git
+if [[ "$mode" == offline ]]; then
+	# Simulate a previous session losing connectivity after a good check.
+	# Restore the local remote before startup so Check again can recover.
+	eng check platform --repo gateway --plain >/dev/null 2>&1 || true
+	mv "$DEMO/gateway.git" "$DEMO/disconnected.git"
+	eng check platform --repo gateway --plain >/dev/null 2>&1 || true
+	mv "$DEMO/disconnected.git" "$DEMO/gateway.git"
+else
+	git -C "$HOME/workspace/platform/worker" remote set-url origin https://example.com/other/worker.git
+fi
 mkdir -p "$HOME/workspace/labs"
 
 if [[ "$mode" == incoming ]]; then

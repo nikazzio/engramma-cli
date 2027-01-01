@@ -765,3 +765,14 @@ scanned_app() {
 	[[ "$output" != *"Reading changes"* && "$output" != *"Reading difference"* && "$output" != *"Scanning local Git"* ]]
 	[[ "$output" != *"Archive · this workspace"* && "$output" != *"Archive · this repository"* ]]
 }
+
+@test "offline sample reopens a failed check and recovers the incoming commit" {
+	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
+	TEST_COLUMNS=155 type_in_terminal 'env ENGRAMMA_COLOR=never ENG_TEST_BINARY="$SYNC" timeout 30 bash "$SAMPLE_APP" offline' \
+		"$(shown 'Check again')" 'c' "$(shown 'Check results')" '\033[D' \
+		"$(shown 'Preview sync')" '\033[D\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"platform / gateway"*"Check failed · 1 commit to receive"*"Check again"*"Check results"* ]]
+	local after="${output##*Check results}"
+	[[ "$after" == *"> platform / gateway"*"1 commit to receive"*"Preview sync"* && "$after" != *"Check failed"* ]]
+}

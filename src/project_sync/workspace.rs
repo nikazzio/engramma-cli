@@ -185,12 +185,24 @@ impl Batch<'_> {
                         started,
                     )
                 };
-                job.record_preparation(&git_results, run, log);
+                job.record_preparation(self.session.archive, &git_results, run, log);
                 cancel.check()?;
                 let inspect =
                     &|task: &str, detail: &str| report(&format!("check {task}"), detail, 0);
                 let inspection = Instant::now();
                 let mut audit = inspector.workspace_with_activity(&job.name, args.repo, inspect)?;
+                if !args.dry() && !cancel.stopped() {
+                    for repo in &job.repos {
+                        let _ = crate::check_state::Target {
+                            archive: self.session.archive,
+                            name: &format!("{}/{}", job.name, repo.folder),
+                            path: &job.directory.join(&repo.folder),
+                            url: &repo.url,
+                        }
+                        .key()
+                        .and_then(|key| key.record_context(&audit, &repo.folder));
+                    }
+                }
                 log_operation(
                     log,
                     &job.name,

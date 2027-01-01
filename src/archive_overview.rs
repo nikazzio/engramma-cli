@@ -67,6 +67,7 @@ pub(crate) struct File {
 
 pub(crate) struct Branch {
     /// GitHub when the remote is hosted there, otherwise a neutral name.
+    pub(crate) failed: Option<std::time::SystemTime>,
     pub(crate) host: &'static str,
     pub(crate) name: String,
     pub(crate) ahead: usize,
@@ -183,13 +184,7 @@ impl Overview {
                 untracked: code == "??",
             });
         }
-        let branch = if git.has_upstream()? {
-            let name = git.read(&["rev-parse", "--abbrev-ref", "@{upstream}"])?;
-            let name = String::from_utf8_lossy(&name).trim().to_owned();
-            let remote = name.split_once('/').map_or("origin", |(remote, _)| remote);
-            let url = git
-                .probe(&["config", "--get", &format!("remote.{remote}.url")])?
-                .unwrap_or_default();
+        let branch = if let Some((name, url)) = git.upstream_address()? {
             let ahead = git.commit_count("@{upstream}..HEAD")?;
             let behind = git.commit_count("HEAD..@{upstream}")?;
             let files = |count, range| {
@@ -200,6 +195,7 @@ impl Overview {
                 }
             };
             Some(Branch {
+                failed: crate::check_state::Key::archive_failure(dir, &name, &url),
                 host: if String::from_utf8_lossy(&url).contains("github.com") {
                     "GitHub"
                 } else {
@@ -290,6 +286,12 @@ impl Overview {
             badges.push((Style::warn, format!("{} No remote", style.warning_icon())));
         } else if self.diverged() {
             badges.push((Style::warn, format!("{} Diverged", style.warning_icon())));
+        } else if self
+            .branch
+            .as_ref()
+            .is_some_and(|branch| branch.failed.is_some())
+        {
+            badges.push((Style::warn, format!("{} Refresh", style.warning_icon())));
         } else if badges.is_empty() {
             badges.push((Style::ok, style.ok_icon().into()));
         }

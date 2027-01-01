@@ -233,6 +233,7 @@ impl Inspection<'_> {
             progress.during("New commits in the repositories", |detail| {
                 detail("git fetch");
                 repository_sync::refresh(
+                    dir,
                     &checkouts,
                     &probes,
                     config.get("threads").parse().unwrap_or(3),
@@ -257,18 +258,42 @@ impl Inspection<'_> {
                 inspector.workspace_with_activity(name, repo, activity)
             })?;
             for entry in &work.repos {
-                let failure = unreachable.get(&format!("{name}/{}", entry.folder));
+                let owner = format!("{name}/{}", entry.folder);
+                let failure = unreachable.get(&owner);
+                let target = crate::check_state::Target {
+                    archive: dir,
+                    name: &owner,
+                    path: &work.directory.join(&entry.folder),
+                    url: &entry.url,
+                };
+                cancel.check()?;
+                let history = target
+                    .key()
+                    .map(|key| {
+                        let _ = key.record_context(&audit, &entry.folder);
+                        key.read()
+                    })
+                    .unwrap_or_default();
                 if let Some(reason) = failure {
                     audit.notice(
                         Some(&entry.folder),
                         Status::Warning,
-                        format!("not compared with its remote: {reason}"),
+                        format!(
+                            "not compared with its remote: {reason}. {}",
+                            history.summary()
+                        ),
+                    );
+                } else if !refresh && let Some(message) = history.failure() {
+                    audit.notice(
+                        Some(&entry.folder),
+                        Status::Info,
+                        format!("{message}. {}", history.summary()),
                     );
                 }
                 repository_sync::incoming(
                     &mut audit,
                     entry,
-                    &work.directory.join(&entry.folder),
+                    target.path,
                     refresh && failure.is_none(),
                 )?;
             }

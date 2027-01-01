@@ -193,6 +193,8 @@ enum ScanJob {
         parents: Vec<usize>,
         path: PathBuf,
         url: String,
+        archive: PathBuf,
+        owner: String,
     },
     /// Programs of a workspace or of this computer.
     Programs {
@@ -269,12 +271,33 @@ fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
     } else {
         (behind > 0).then(|| format!("{} to receive", plural(behind, "commit")))
     };
+    let failed = overview
+        .branch
+        .as_ref()
+        .is_some_and(|branch| branch.failed.is_some());
+    if failed {
+        item.panes.push(Pane {
+            title: "Archive refresh failed".into(),
+            lines: vec![
+                (
+                    Style::warn,
+                    format!("Last known state · {}", overview.freshness()),
+                ),
+                (Style::command, "f  Refresh archive".into()),
+            ],
+        });
+    }
     item.in_header = true;
     let mut actions = vec![Button::new("a", "Archive actions", Action::Review)];
     if overview.branch.is_some() {
         actions.push(Button::new("f", "Refresh state", Action::Refresh));
     }
-    item.with_actions(actions, reason.map(|reason| (Action::Review, reason)))
+    let advice = if failed {
+        Some((Action::Refresh, "Check the archive remote again".into()))
+    } else {
+        reason.map(|reason| (Action::Review, reason))
+    };
+    item.with_actions(actions, advice)
 }
 
 /// Label and command of the runs that each row reports.
@@ -571,6 +594,8 @@ fn dashboard(
                         parents: vec![parent, everything],
                         path: work.directory.join(&repo.folder),
                         url: repo.url.clone(),
+                        archive: dir.to_owned(),
+                        owner: format!("{name}/{}", repo.folder),
                     });
                 }
                 let mut checkout = repository(
@@ -627,6 +652,17 @@ fn dashboard(
 
 fn archive_issues(rows: &mut [Row<Target>], archive: usize, overview: &Overview) {
     if let Some(branch) = &overview.branch {
+        if let Some(time) = branch.failed {
+            let age = if time.elapsed().is_ok_and(|age| age.as_secs() < 60) {
+                "under a minute ago".into()
+            } else {
+                crate::status::age(time)
+            };
+            rows[archive].issues.push(
+                Issue::new(Cause::ArchiveFailure, format!("Refresh failed · {age}"))
+                    .with_archive_freshness(overview.freshness()),
+            );
+        }
         let issue = if overview.diverged() {
             Some(Issue::new(
                 Cause::Diverged,
@@ -763,6 +799,7 @@ pub(super) fn home(
     let mut home = State::default();
     let mut checks = BTreeMap::<Target, Vec<CheckFinding>>::new();
     let mut reports = BTreeMap::<Target, check::LastCheck>::new();
+    let mut previous_archive = None;
     // The row to select in the next tree, such as one that was just added.
     let mut reveal = None;
     let mut first = true;
@@ -784,6 +821,11 @@ pub(super) fn home(
                 )
             });
         let archive = selected.ok();
+        if previous_archive != archive {
+            checks.clear();
+            reports.clear();
+            previous_archive.clone_from(&archive);
+        }
         let (catalog, mut problems) = archive
             .as_deref()
             .map(|dir| catalog(dir, &config))
@@ -1091,7 +1133,7 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
     std::thread::spawn(move || {
         let mut mise = None;
         for job in jobs {
-            let (index, parents, path, url) = match job {
+            let (index, parents, path, url, archive, owner) = match job {
                 ScanJob::Known(index, message) => {
                     let update = board::Update {
                         index,
@@ -1108,7 +1150,9 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                     parents,
                     path,
                     url,
-                } => (index, parents, path, url),
+                    archive,
+                    owner,
+                } => (index, parents, path, url, archive, owner),
                 ScanJob::Programs {
                     index,
                     parents,
@@ -1133,7 +1177,18 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                 }
             };
             let mut update = match checkout::validate(&path, &url) {
-                Ok(None) => checkout_summary(&path, &style),
+                Ok(None) => {
+                    let (remote, context) = crate::check_state::Target {
+                        archive: &archive,
+                        name: &owner,
+                        path: &path,
+                        url: &url,
+                    }
+                    .saved();
+                    let mut update = checkout_summary(&path, &style, remote);
+                    update.context = context;
+                    update
+                }
                 Ok(Some(checkout::Problem::DifferentOrigin(actual))) => {
                     let mut update = unavailable("points to another repository address");
                     update.advice = Some((Action::Repair, "Wrong Git address".into()));
@@ -1191,6 +1246,8 @@ fn missing_programs(
         changed: 0,
         ahead: 0,
         behind: 0,
+        context: None,
+        remote: None,
         attention: Some(text),
         advice: Some(advice),
     })
@@ -1205,11 +1262,17 @@ fn unavailable(message: &str) -> board::Update {
         changed: 0,
         ahead: 0,
         behind: 0,
+        context: None,
+        remote: None,
         attention: Some(message.into()),
     }
 }
 
-fn checkout_summary(path: &Path, style: &Style) -> board::Update {
+fn checkout_summary(
+    path: &Path,
+    style: &Style,
+    remote: crate::check_state::History,
+) -> board::Update {
     let Some(checkout::Counts {
         branch,
         changed,
@@ -1250,6 +1313,8 @@ fn checkout_summary(path: &Path, style: &Style) -> board::Update {
         changed,
         ahead,
         behind,
-        attention: None,
+        context: None,
+        remote: Some(remote),
+        attention: remote.failure(),
     }
 }

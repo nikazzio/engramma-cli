@@ -72,6 +72,19 @@ pub(crate) fn inspect(
         None => false,
     };
     let overview = Overview::load(dir, claude_memory)?;
+    if refresh.is_none()
+        && let Some(time) = overview.branch.as_ref().and_then(|branch| branch.failed)
+    {
+        audit.notice(
+            None,
+            Status::Info,
+            format!(
+                "Archive refresh failed · {}. Last known state · {}",
+                crate::status::age(time),
+                overview.freshness()
+            ),
+        );
+    }
     let suffix = if fetched { "" } else { " · last known state" };
     let sync = |message: String, owner: Option<&str>, command: String| {
         let mut item = Notice::new(None, Status::Planned, message);
