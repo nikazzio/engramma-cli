@@ -30,6 +30,7 @@ pub(crate) struct Issue {
     cause: Cause,
     label: String,
     observed: SystemTime,
+    archive_freshness: Option<String>,
 }
 
 impl Issue {
@@ -38,7 +39,13 @@ impl Issue {
             cause,
             label: label.into(),
             observed: SystemTime::now(),
+            archive_freshness: None,
         }
+    }
+
+    pub fn with_archive_freshness(mut self, freshness: String) -> Self {
+        self.archive_freshness = Some(freshness);
+        self
     }
 
     fn description(&self, width: usize, style: &Style) -> String {
@@ -299,10 +306,11 @@ impl View<'_> {
             } else {
                 "Local scan"
             };
-            details.push(style.dim(&fit(
-                &format!("{source} · {}", crate::status::age(entry.issue.observed)),
-                width,
-            )));
+            let freshness = match &entry.issue.archive_freshness {
+                Some(age) => format!("Archive state · {age}"),
+                None => format!("{source} · {}", crate::status::age(entry.issue.observed)),
+            };
+            details.push(style.dim(&fit(&freshness, width)));
         } else if self.scanning.is_none() && count == 0 {
             list.push(style.dim(&fit(
                 if self.state.query.is_empty() {

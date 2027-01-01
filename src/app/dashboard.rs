@@ -645,7 +645,9 @@ fn archive_issues(rows: &mut [Row<Target>], archive: usize, overview: &Overview)
         } else {
             None
         };
-        rows[archive].issues.extend(issue);
+        rows[archive]
+            .issues
+            .extend(issue.map(|issue| issue.with_archive_freshness(overview.freshness())));
     }
     let owners: BTreeMap<_, _> = rows
         .iter()

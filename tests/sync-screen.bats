@@ -340,7 +340,7 @@ exec "$REAL_GIT" "$@"
 GIT
 	chmod +x "$TEST_ROOT/shim/git"
 	export PATH="$TEST_ROOT/shim:$PATH"
-	run_in_terminal 160 'a\033[B\n\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 160 '\033[D\033[Ba\033[B\n\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Saved on this computer, not sent"*"A file changed while saving."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
@@ -351,12 +351,12 @@ GIT
 	review_archive
 	local objects
 	objects="$(find "$ENGRAMMA_DIR/.git/objects" -type f | sort)"
-	run_in_terminal 120 'a\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[D\033[Ba\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[ "$(find "$ENGRAMMA_DIR/.git/objects" -type f | sort)" = "$objects" ]
 	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
 
-	run_in_terminal 120 'a\n\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[D\033[Ba\n\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Nothing will be sent."*"Saved on this computer. Not sent to"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 1 ]
@@ -368,7 +368,7 @@ GIT
 	prepare_rejected_push
 	local remote
 	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
-	run_in_terminal 150 '\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 36; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 150 '\033[D\033[B\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 36; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync results"*"Archive push failed"*"Dashboard"*"Archive push failed"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]
