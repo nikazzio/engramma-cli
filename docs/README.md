@@ -54,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/nikazzio/engramma-cli/main/install.
 <div markdown="1">
 <p class="eng-eyebrow">Preview</p>
 
-**Review a sync.** In [the terminal app](terminal-app.md), select a repository and press `s`. In the shell, run `eng sync studio --dry-run`. Add `--local` to preview offline.
+**Find the next action.** Open [Overview](terminal-app.md#find-the-next-action) with `eng app` outside a checkout. Press Enter to open a repository and `s` to preview its sync. In the shell, run `eng sync studio --dry-run`. Add `--local` to preview offline.
 </div>
 
 <div markdown="1">

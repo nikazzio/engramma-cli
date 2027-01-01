@@ -22,32 +22,36 @@ Engramma should help someone resume work on another computer. Within five second
 
 ### Beta.13 — Make scope and progress clear
 
-[PR #99](https://github.com/nikazzio/engramma-cli/pull/99) implements the first pass on [#94](https://github.com/nikazzio/engramma-cli/issues/94). [PR #100](https://github.com/nikazzio/engramma-cli/pull/100) is also merged. The remaining checklist tracks release acceptance.
+Released as [v0.1.0-beta.13](https://github.com/nikazzio/engramma-cli/releases/tag/v0.1.0-beta.13). [PR #99](https://github.com/nikazzio/engramma-cli/pull/99), [PR #100](https://github.com/nikazzio/engramma-cli/pull/100) and [PR #102](https://github.com/nikazzio/engramma-cli/pull/102) shipped the dashboard, progress and inspector changes. See [#94](https://github.com/nikazzio/engramma-cli/issues/94) for the original cases and [PR #103](https://github.com/nikazzio/engramma-cli/pull/103) for the acceptance record.
 
 - [x] Inspect code and archive files by direction with Right or `eng diff <workspace> --repo <folder> --patch`. Keep private text behind an explicit action.
 - [x] Use Space from the file list to open a diff, Left and Right to switch files and Esc to return to the selected file. Explain file markers in the detail column.
 - [x] Separate file inspection from **Archive actions**. Preview the selected operation, its commit scope and the remote destination before confirming a write.
 - [x] Refresh the tree before showing sync results. Show one row for a single checkout and keep Esc and the run log visible. Verify the clone of `labs/prototype` in the isolated demo.
-- [ ] After manual UX acceptance, update the terminal scenarios and recordings. Verify scope, a clean repeat, a rejected push, and returning from a diff or confirmation on narrow and wide terminals.
-- [ ] Separate archive, computer, workspaces and tools visually. Distinguish project code from private archive edits. Keep global counts in the header and show the selected target's pending paths, checkout state and own run history in the panel. Show unknown state explicitly.
-- [ ] Keep the tree visible during checks when space permits. Retain the finding, its owner, impact and next step when returning to the row in the same session. For an unindexed Claude memory, name the note, the index path and an example link.
-- [ ] Scope archive review to the selection, including an explicit empty state. Require a wider review if a workspace commit would include hidden files. Explain when sending or receiving affects the whole archive.
-- [ ] In `eng sync shared`, name small changes in the plan and result, show the active phase and elapsed time during slow work, and give answers a separate line. Distinguish a plan awaiting approval, an unchanged run, an applied change and a partial failure. Lead details with changes and unresolved work.
-- [ ] Show release lookup, download, verification, unpacking and installation in both update interfaces. Name the failing step and keep static progress readable in a pipe or with `--plain`. [#98](https://github.com/nikazzio/engramma-cli/issues/98)
-- [ ] Rehearse a workspace with two repositories, an unrelated archive edit and a slow plugin. Verify that a clean sibling stays clear, that backing out preserves the warning, and that repeating sync produces no managed changes. Review the terminal recordings before release.
+- [x] Manual UX acceptance passed for the dashboard and terminal workflows in [PR #102](https://github.com/nikazzio/engramma-cli/pull/102).
+- [x] Verify sync scope, a clean repeat and a rejected push. Cancel a sync preview and return from a diff to the selected file at 155×42, 80×24 and 55×12.
+- [x] Separate archive, computer, workspaces and tools visually. Distinguish project code from private archive edits. Keep global counts in the header and show the selected target's pending paths, checkout state and own run history in the panel. Show unknown state explicitly.
+- [x] Keep the tree visible during checks when space permits. Retain the finding, its owner, impact and next step when returning to the row in the same session. For an unindexed Claude memory, name the note, the index path and an example link.
+- [x] Scope archive review to the selection, including an explicit empty state. Require a wider review if a workspace commit would include hidden files. Explain when sending or receiving affects the whole archive.
+- [x] In `eng sync shared`, name small changes in the plan and result, show the active phase and elapsed time during slow work, and give answers a separate line. Distinguish a plan awaiting approval, an unchanged run, an applied change and a partial failure. Lead details with changes and unresolved work.
+- [x] Show release lookup, download, verification, unpacking and installation in both update interfaces. Name the failing step and keep static progress readable in a pipe or with `--plain`. [#98](https://github.com/nikazzio/engramma-cli/issues/98)
+- [x] Rehearse a workspace with two repositories, an unrelated archive edit and a slow plugin. Verify that a clean sibling stays clear, that backing out preserves the warning, and that repeating sync produces no managed changes.
+- [x] Update `scripts/screenshots.tape` to open the diff from the file list with Space. Refresh the app and CLI recordings and stills. Verify that the repository preview shows no archive transfer and the CLI identifies the checkout and local context.
 
 ### Beta.14 — Find the next action from Overview
 
-Build on beta.13's scoped findings. Use the same evidence for Overview, the selected row and the CLI so that counts and suggested actions agree.
+[PR #107](https://github.com/nikazzio/engramma-cli/pull/107) covers the local Overview and navigation. The remaining work includes persistent findings, measurements and adjustable columns. Use the same evidence for Overview, the selected row and the CLI so that counts and suggested actions agree.
 
 - [ ] After the column roles are stable, support dragging the dashboard dividers on terminals with mouse reporting. Keep keyboard navigation available, preserve minimum widths and remember proportions locally. Fall back to the automatic layout when space is limited.
 - [x] Open **Overview** outside a registered checkout. Keep direct entry on the current repository inside a checkout. Render local data immediately and scan in the background. Opening, filtering and navigating must never fetch, write managed files or approve an action.
-- [ ] Group actionable items by what they require. Show blocked work and decisions first, then available updates and unsaved context. Each row names its owner, cause, impact, age and next action. Count a finding once even when it appears at several levels.
-- [ ] Jump from a finding to its repository, scoped sync preview, archive diff or existing repair. Return to the same filter, selection and scroll position. Keep machine-wide actions explicitly labelled and separate from row actions.
+- [x] Order local findings by the action required and show the owner, cause, effect and available shortcut.
+- [ ] Check priority and deduplication across local and retained findings. Show blocked work and decisions first, then available updates and unsaved context. Each row names its owner, cause, impact, age and next action. Count a finding once even when it appears at several levels.
+- [x] Jump from a finding to its repository, scoped sync preview, archive diff or existing repair. Return to the same filter, selection and scroll position. Keep machine-wide actions explicitly labelled and separate from row actions.
 - [ ] Retain the latest findings locally across restarts, keyed by archive, workstation, target and check type. Store only the metadata needed to reconstruct a safe summary. Exclude note contents, credentials and private command output. Define retention and clear obsolete entries when a target disappears.
 - [ ] Distinguish local observations, last successful remote comparison, stale results and failed checks. A successful recheck clears resolved findings only for the scope it covered. A failed fetch leaves the last known state visible with its age. Recheck the affected scope after sync.
 - [ ] Measure startup, time to first useful result and sync phases for Git, filesystem work, agents, plugins and mise. Separate prompt wait time from execution. Expose timings on demand in both interfaces. Extend [the benchmark](scripts/benchmark.sh) from 2 and 20 repositories to a 50+ repository fixture. Record cold and warm runs before choosing performance budgets.
-- [ ] Test with 12 workspaces and 55 repositories. Ask a user to identify the blocked checkout and first safe action within five seconds. Restart offline, switch archives, fix one repository and confirm that unrelated findings survive. Inject a slow plugin and verify that the reported phase accounts for the wait.
+- [x] Provide `make app SAMPLE=large` with 12 workspaces and 55 repositories. Verify the blocked checkout appears first without color.
+- [ ] Ask a user to identify the blocked checkout and first safe action within five seconds. Restart offline, switch archives, fix one repository and confirm that unrelated findings survive. Inject a slow plugin and verify that the reported phase accounts for the wait.
 
 ### Beta.15 — Preview repairs and recover from conflicts
 

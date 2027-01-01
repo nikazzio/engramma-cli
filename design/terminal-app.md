@@ -2,7 +2,7 @@
 
 ## Decision
 
-Open the dashboard by default. From a registered checkout, open its workspace with the current repository selected. Left selects the parent workspace, then collapses it. Keep other expanded branches open. Esc twice exits the dashboard. Resolve this shortcut only on startup, so Back cannot reopen the workspace. Explicit entry points such as `eng app log` and direct shell commands keep their own behavior.
+Open the dashboard on Overview by default. Keep the tree on the left, findings in the middle and the selected impact and next step on the right. When there are no findings, keep focus on the tree. From a registered checkout, open its workspace with the current repository selected. Left selects the parent workspace, then collapses it. Keep other expanded branches open. Esc twice exits the dashboard. Resolve this shortcut only on startup, so Back cannot reopen the workspace. Explicit entry points such as `eng app log` and direct shell commands keep their own behavior.
 
 ## Local diagnostics
 
@@ -10,6 +10,7 @@ Build typed checkout states once per dashboard visit. Run local Git validation a
 
 ## Dashboard
 
+    Overview                     Filter local findings and open the affected target
     Archive                      Review, save, send, refresh
     All workspaces + shared  Sync or check the shared files and every workspace, add a workspace
       Shared files               Sync or check what every computer uses

@@ -8,7 +8,9 @@ Run `eng help` or `eng help <command>` for syntax and examples. The `engramma` a
 
 ## Terminal home
 
-Run `eng app` to open the dashboard. Inside a managed checkout it selects the current repository. Right expands a closed workspace and enters the file list on an open workspace. Enter toggles the workspace.
+Run `eng app` to open [Overview](terminal-app.md#find-the-next-action). Inside a registered checkout it selects the current repository instead. In Overview, press Enter to open a target or Esc to reach the tree.
+
+In the tree, Right expands a closed workspace and enters the file list on an open workspace. Enter toggles the workspace.
 
 In the file list, Space opens a full-screen diff. Up and Down scroll. Left and Right switch files. Space or Esc returns to the selected file. Press Esc again to return to the tree.
 

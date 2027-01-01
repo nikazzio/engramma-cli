@@ -29,9 +29,13 @@ The installer verifies the release and starts the guided setup. Create a private
 
 ## Use Engramma
 
-Run `eng` for a quick local check or `eng check` to compare with the remotes. Run `eng app` to open Overview and see what needs attention. Inside a registered checkout the dashboard selects that repository. In Overview, press Enter to open the selected target or Esc to reach the tree.
+> **Overview is in development for beta.14.** The beta.13 release opens the dashboard tree. To try the recorded workflow on sample data, run `make app` from this source checkout.
 
-| Key | On the dashboard |
+Run `eng app` to see **Overview**. Blocked checkouts come first. Each item names the affected workspace or repository and shows a next step. Inside a registered checkout, the dashboard selects that repository directly.
+
+Press `/` to filter by name or problem, Enter to keep the filter and Enter again to open the selected target. Esc clears the filter or returns to the tree. Browsing uses local data only. Run `eng` for a local summary or `eng check` to compare with the remotes.
+
+| Key | In the dashboard tree |
 |---|---|
 | Enter | Expand or collapse a workspace. |
 | → | Expand a closed workspace. Press again to inspect files, or press once on a repository. Use ↑ and ↓ to choose a file, then Space to open its diff. Inside the diff, ← and → switch files. Esc returns to the selected file. |
@@ -51,7 +55,7 @@ Press Tab to reach the command bar. Press Esc twice on the dashboard to quit.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">
-  <img src="docs/assets/engramma-app.gif" alt="Inspect an incoming code change and an outgoing archive note, check a remote mismatch and preview a sync.">
+  <img src="docs/assets/engramma-app.gif" alt="Filter Overview for a blocked checkout, inspect incoming code, preview a repository sync and read an archive diff.">
 </picture>
 
 Run the same operations directly when you know what you want to do. In these examples, `studio` is the workspace and `catalog-api` is one of its repositories.
