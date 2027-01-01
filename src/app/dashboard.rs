@@ -1299,7 +1299,6 @@ fn checkout_summary(
             format!("{branch} · {counts}"),
         ),
     )];
-    lines.push((Style::dim, remote.summary()));
     if changed + ahead > 0 {
         lines.push((
             Style::dim,

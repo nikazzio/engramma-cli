@@ -294,6 +294,7 @@ pub(crate) struct Update {
 
 #[derive(Default)]
 struct Diagnostic {
+    remote: Option<crate::check_state::History>,
     lines: Vec<Line>,
     scanned: bool,
     changed: usize,
@@ -336,6 +337,7 @@ impl Diagnostic {
             }
         }
         let row = &mut rows[update.index];
+        row.remote = update.remote;
         row.lines = update.lines;
         row.advice = update.advice;
     }
@@ -846,6 +848,19 @@ pub(crate) fn select<'a, T>(
                         .splice(1..1, diagnostics[index].lines.iter().cloned());
                 }
                 title = Some(std::mem::take(&mut first.title));
+            }
+            // Keep the existing Tab path when an extra line would force scrolling.
+            // A failed check or an incoming change always needs its timestamp.
+            if let Some(remote) = diagnostics[index].remote
+                && let Some(first) = panes.first_mut()
+            {
+                first.lines.push((Style::dim, remote.summary()));
+                if !remote.failed()
+                    && diagnostics[index].behind == 0
+                    && dashboard_rows(&panes[..required], right, style).len() >= page
+                {
+                    panes[0].lines.pop();
+                }
             }
             body = dashboard_rows(&panes, right, style);
             while panes.len() > required && body.len() >= page {
