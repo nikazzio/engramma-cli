@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.0-beta.14](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.13...v0.1.0-beta.14) (2027-01-01)
+
+
+### ✨ Features
+
+* integrate the local dashboard Overview ([#107](https://github.com/nikazzio/engramma-cli/issues/107)) ([1af5ea2](https://github.com/nikazzio/engramma-cli/commit/1af5ea25165f9977fba88a77dec268909ec25a9c))
+* open the dashboard on a compact overview of local findings ([1af5ea2](https://github.com/nikazzio/engramma-cli/commit/1af5ea25165f9977fba88a77dec268909ec25a9c))
+* open the dashboard on a compact overview of local findings ([c717be2](https://github.com/nikazzio/engramma-cli/commit/c717be2793394d74cd311e0e641ebaf1e4fcf571))
+
+
+### 🐛 Bug Fixes
+
+* preserve archive scope and refresh resolved Overview findings ([b49eda6](https://github.com/nikazzio/engramma-cli/commit/b49eda6fc2c149023e67ae7da6fe78311d46da87))
+* show archive freshness in Overview and navigate from the new start in tests ([48a6c1a](https://github.com/nikazzio/engramma-cli/commit/48a6c1a6af6f51c7e6d2251f40ababf60c16bd4f))
+
 ## [0.1.0-beta.13](https://github.com/nikazzio/engramma-cli/compare/v0.1.0-beta.12...v0.1.0-beta.13) (2026-12-29)
 
 
