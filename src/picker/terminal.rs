@@ -129,10 +129,14 @@ impl Terminal {
     }
 
     pub(super) fn key(&mut self) -> Result<Key> {
+        self.key_with_timeout(150)
+    }
+
+    pub(super) fn key_with_timeout(&mut self, millis: i64) -> Result<Key> {
         let byte = if std::mem::take(&mut self.pending_escape) {
             0x1b
         } else {
-            let Some(byte) = self.byte(150)? else {
+            let Some(byte) = self.byte(millis)? else {
                 return Ok(Key::Idle);
             };
             byte

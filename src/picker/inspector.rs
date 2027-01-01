@@ -15,6 +15,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
+use std::time::{Duration, Instant};
 
 enum Work {
     List(Request),
@@ -37,7 +38,7 @@ pub(super) struct Inspector {
     selected: Option<usize>,
     files: Vec<Item>,
     patch: Vec<Diff>,
-    busy: bool,
+    started: Option<Instant>,
     index: usize,
     offset: usize,
     level: Level,
@@ -76,7 +77,7 @@ impl Inspector {
             selected: None,
             files: Vec::new(),
             patch: Vec::new(),
-            busy: false,
+            started: None,
             index: 0,
             offset: 0,
             level: Level::Tree,
@@ -85,7 +86,9 @@ impl Inspector {
     }
     fn start(&mut self, job: Option<Work>) {
         let id = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        self.busy = job.is_some_and(|job| self.send.send((id, job)).is_ok());
+        self.started = job
+            .and_then(|job| self.send.send((id, job)).ok())
+            .map(|_| Instant::now());
     }
     fn reset_preview(&mut self) {
         self.offset = 0;
@@ -107,7 +110,7 @@ impl Inspector {
             if id != self.generation.load(Ordering::Relaxed) {
                 continue;
             }
-            self.busy = false;
+            self.started = None;
             match reply {
                 Reply::List(items) => {
                     self.files = items;
@@ -118,7 +121,7 @@ impl Inspector {
             }
         }
         // File names are safe to browse. Opening private text requires an explicit key.
-        if !self.busy
+        if self.started.is_none()
             && self.patch.is_empty()
             && let Some(item) = self.files.get(self.index)
             && item.has_patch()
@@ -131,14 +134,27 @@ impl Inspector {
         // A direction heading per file at most, plus the two separators.
         self.files.len().max(1) * 2 + 2
     }
+    /// An Overview shortcut selects a direction without loading private text.
+    pub fn open_files(&mut self, direction: Direction, archive: bool) -> bool {
+        let Some(index) = self.files.iter().position(|item| {
+            item.direction == direction && item.archive_selection().is_some() == archive
+        }) else {
+            return false;
+        };
+        self.index = index;
+        self.level = Level::Files;
+        self.reset_preview();
+        true
+    }
+
     pub fn has_items(&self) -> bool {
         !self.files.is_empty()
     }
     pub fn loaded(&self) -> bool {
-        self.has_items() || !self.busy
+        self.has_items() || self.started.is_none()
     }
-    pub fn busy(&self) -> bool {
-        self.busy
+    pub fn pending(&self) -> Option<Duration> {
+        self.started.map(|start| start.elapsed())
     }
     pub fn showing_diff(&self) -> bool {
         self.full
@@ -215,15 +231,11 @@ impl Inspector {
         true
     }
     pub fn list(&self, width: usize, page: usize, style: &Style) -> Vec<String> {
+        if !self.loaded() {
+            return Vec::new();
+        }
         if self.files.is_empty() {
-            return vec![style.dim(&fit(
-                if self.busy {
-                    "Reading changes…"
-                } else {
-                    "No file changes found"
-                },
-                width,
-            ))];
+            return vec![style.dim(&fit("No file changes found", width))];
         }
         let mut lines = Vec::new();
         let mut previous = String::new();
@@ -262,14 +274,13 @@ impl Inspector {
         lines.into_iter().skip(first).take(page).collect()
     }
     fn detail(&mut self, width: usize, page: usize, style: &Style) -> Vec<String> {
+        if !self.loaded() {
+            return Vec::new();
+        }
         let Some(item) = self.files.get(self.index) else {
             return vec![
                 style.title("File details"),
-                style.dim(if self.busy {
-                    "Reading changes…"
-                } else {
-                    "No differences to show"
-                }),
+                style.dim("No differences to show"),
             ];
         };
         let name = item.detail_title();
@@ -309,9 +320,6 @@ impl Inspector {
         }
         if self.full {
             lines.push(style.horizontal_rule(width));
-        }
-        if self.busy {
-            lines.push(style.dim("Reading difference…"))
         }
         let labels = match item.direction {
             Direction::Incoming => ("Base", "Remote"),

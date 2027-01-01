@@ -1,4 +1,5 @@
 //! Dashboard: the tree on the left, facts on the right and the commands in the bar.
+pub(crate) mod overview;
 use super::{
     Button, Header, Key, Line, SelectionState, Terminal, button, choose, fit,
     frame::{Areas, Body, Focus, bar, scroll, window},
@@ -6,11 +7,13 @@ use super::{
     wait_for_key,
 };
 use crate::{Result, archive_overview::counters, report, style::Style};
+use overview::{Cause, Issue, Response};
 use std::collections::BTreeSet;
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
+    Overview,
     Archive,
     Local,
     /// The part of the archive that every computer uses, beside the workspaces.
@@ -22,6 +25,7 @@ pub(crate) enum Kind {
 
 pub(crate) struct Row<T> {
     pub label: String,
+    pub issues: Vec<Issue>,
     pub location: Option<(String, Option<String>)>,
     pub badges: Vec<Line>,
     /// Target and warnings first, then the state.
@@ -44,6 +48,43 @@ impl<T> Row<T> {
             (Some((name, None)), _) => name.clone(),
             (None, Kind::Local) => String::new(),
             (None, _) => self.label.to_lowercase(),
+        }
+    }
+
+    fn observe(&mut self, update: &Update) {
+        if self.kind == Kind::Local {
+            return;
+        }
+        if let Some(reason) = &update.attention {
+            let issue = match &update.advice {
+                Some((Action::Repair, label)) => Issue::new(Cause::Address, label),
+                Some((Action::Sync, _)) => Issue::new(Cause::Programs, reason),
+                _ => Issue::new(Cause::Blocked, reason),
+            };
+            self.issues.push(issue);
+        }
+        if update.behind > 0 {
+            self.issues.push(Issue::new(
+                Cause::Incoming,
+                format!("{} to receive", report::plural(update.behind, "commit")),
+            ));
+        }
+        if update.changed + update.ahead > 0 {
+            let mut parts = Vec::new();
+            if update.changed > 0 {
+                parts.push(report::plural(update.changed, "modified file"));
+            }
+            if update.ahead > 0 {
+                parts.push(report::plural(update.ahead, "local commit"));
+            }
+            self.issues.push(Issue::new(
+                if update.changed > 0 {
+                    Cause::Code
+                } else {
+                    Cause::Unpublished
+                },
+                parts.join(" · "),
+            ));
         }
     }
 
@@ -178,9 +219,13 @@ pub(crate) struct State {
     pub expanded: BTreeSet<String>,
     pub notice: Option<Line>,
     filter: Option<String>,
+    overview: overview::Overview,
 }
 
 impl State {
+    pub fn open_overview(&mut self) {
+        self.overview.active = true;
+    }
     pub fn visible<T>(&self, row: &Row<T>) -> bool {
         row.kind == Kind::Workspace
             || row
@@ -307,6 +352,7 @@ impl Diagnostic {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Action {
+    Repair,
     Rescan,
     Refresh,
     Review,
@@ -349,13 +395,18 @@ fn all_commands<T>(rows: &[Row<T>], selected: Option<usize>) -> Vec<(String, Act
     commands
 }
 
+// Short local reads finish before a progress indicator would be useful.
+fn loading_indicator(elapsed: std::time::Duration, style: &Style) -> Option<char> {
+    let frame = elapsed.as_millis() / 150;
+    (frame > 0).then(|| crate::activity::spinner(style, frame as usize))
+}
+
 fn local_scan(warnings: &[String], scanning: bool, style: &Style) -> Pane {
     let title = if scanning {
-        "Scanning local Git…"
+        String::new()
     } else {
-        "Local scan"
-    }
-    .into();
+        "Local scan".into()
+    };
     let lines = match (warnings, scanning) {
         ([], true) => Vec::new(),
         ([], false) => vec![(
@@ -460,6 +511,9 @@ pub(crate) fn select<'a, T>(
     let mut diagnostics: Vec<_> = items.iter().map(|_| Diagnostic::default()).collect();
     let mut inspector = super::inspector::Inspector::new();
     let mut scanning = true;
+    let started = std::time::Instant::now();
+    let mut updates = Vec::new();
+    let mut next_batch = overview::FIRST_BATCH;
     let mut quitting = false;
     let mut focus = Focus::List;
     let mut offset = 0usize;
@@ -470,19 +524,7 @@ pub(crate) fn select<'a, T>(
         let columns = width.saturating_sub(1);
         while scanning {
             match scan.try_recv() {
-                Ok(update) => {
-                    let index = update.index;
-                    let place = items[index].place();
-                    cache.insert(place.clone(), update.clone());
-                    Diagnostic::apply(&mut diagnostics, update, &place, style);
-                    let row = &mut items[index];
-                    // What the archive says about a workspace comes before its programs.
-                    let open = row.kind == Kind::Repository || row.suggestion.is_none();
-                    if open && let Some(suggestion) = diagnostics[index].suggestion(row.kind) {
-                        row.suggestion = Some(suggestion);
-                        row.mark_suggestion();
-                    }
-                }
+                Ok(update) => updates.push(update),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     scanning = false;
@@ -516,17 +558,43 @@ pub(crate) fn select<'a, T>(
         }
         let count = matches.len();
         state.cursor = state.cursor.min(count.saturating_sub(1));
-        let selected = matches
-            .get(state.cursor)
-            .map(|&index| (index, &items[index]));
+        let index = matches.get(state.cursor).copied();
+        let overview = index.is_some_and(|i| items[i].kind == Kind::Overview);
+        // Keep the tree and the list in sync. Flush immediately on completion or
+        // when leaving Overview, and periodically for unusually long scans.
+        let elapsed = started.elapsed();
+        if !overview || !scanning || elapsed >= next_batch {
+            for update in updates.drain(..) {
+                let index = update.index;
+                let place = items[index].place();
+                cache.insert(place.clone(), update.clone());
+                items[index].observe(&update);
+                Diagnostic::apply(&mut diagnostics, update, &place, style);
+                let row = &mut items[index];
+                // What the archive says about a workspace comes before its programs.
+                let open = row.kind == Kind::Repository || row.suggestion.is_none();
+                if open && let Some(suggestion) = diagnostics[index].suggestion(row.kind) {
+                    row.suggestion = Some(suggestion);
+                    row.mark_suggestion();
+                }
+            }
+            next_batch = elapsed + std::time::Duration::from_secs(1);
+        }
+        let selected = index.map(|i| (i, &items[i]));
         let inspectable = selected
             .filter(|(_, row)| row.kind != Kind::Tool && !row.actions.is_empty())
             .map(|(index, _)| index);
-        let triple = inspectable.is_some()
+        let triple = (inspectable.is_some() || overview)
             && focus == Focus::List
             && height >= 18
             && (layout == "auto" && columns >= 139 || layout == "triple" && columns >= 109);
         inspector.update(inspectable, |index| load(&items[index].target));
+        if inspector.loaded()
+            && let Some((direction, archive)) = state.overview.files.take()
+            && !inspector.open_files(direction, archive)
+        {
+            state.notice = Some((Style::dim, "No matching files to inspect.".into()));
+        }
         let right = if triple { (right - 3) / 2 } else { right };
         let location = selected
             .and_then(|(_, row)| row.location.as_ref())
@@ -539,9 +607,14 @@ pub(crate) fn select<'a, T>(
         header.title = match location {
             Some((name, Some(repo))) => format!("{title} › {name} › {repo}"),
             Some((name, None)) => format!("{title} › {name}"),
+            None if overview => format!("{title} › Overview"),
             None => title.clone(),
         };
 
+        let pending_read = inspector.pending();
+        let indicator = pending_read
+            .or(scanning.then_some(elapsed))
+            .and_then(|duration| loading_indicator(duration, style));
         let mut rows = header.title_rows(height, columns, style);
         if height >= 8 {
             // Without a side panel this line names the target of every shortcut.
@@ -550,8 +623,8 @@ pub(crate) fn select<'a, T>(
                     target_line(name, repo, columns, style)
                 }
                 (_, Some((tone, text))) => tone(style, &fit(text, columns)),
-                _ if scanning => {
-                    style.dim(&fit(&format!("{inventory} · Scanning local Git…"), columns))
+                _ if !overview && let Some(spinner) = indicator => {
+                    style.dim(&fit(&format!("{inventory}  {spinner}"), columns))
                 }
                 _ => style.dim(&fit(inventory, columns)),
             });
@@ -559,7 +632,13 @@ pub(crate) fn select<'a, T>(
         if height >= 7 {
             rows.push(style.brand_rule(columns));
         }
-        let commands = if inspector.showing_diff() {
+        let mut view = overview.then(|| state.overview.view(items, scanning.then_some(elapsed)));
+        let commands = if let Some(view) = &view {
+            vec![
+                style.brand_rule(columns),
+                style.command(&fit(&view.bar(), columns)),
+            ]
+        } else if inspector.showing_diff() {
             Vec::new()
         } else {
             bar(
@@ -570,7 +649,7 @@ pub(crate) fn select<'a, T>(
                 style,
             )
         };
-        let show_legend = !inspector.showing_diff() && height >= 26 && columns >= 75;
+        let show_legend = !overview && !inspector.showing_diff() && height >= 26 && columns >= 75;
         let page = height
             .saturating_sub(rows.len() + commands.len() + 1 + usize::from(show_legend))
             .max(1);
@@ -581,13 +660,17 @@ pub(crate) fn select<'a, T>(
         {
             let filtering = state.filter.is_some();
             let group = |position: usize| match items[matches[position]].kind {
+                Kind::Overview => "",
                 Kind::Archive => "STORAGE",
                 Kind::Local | Kind::Shared => "THIS COMPUTER",
                 Kind::Workspace | Kind::Repository => "WORKSPACES",
                 Kind::Tool => "TOOLS",
             };
             let heading = |position: usize| {
-                !filtering && page >= 7 && (position == 0 || group(position) != group(position - 1))
+                !filtering
+                    && !group(position).is_empty()
+                    && page >= 7
+                    && (position == 0 || group(position) != group(position - 1))
             };
             let groups = (0..count).filter(|&position| heading(position)).count();
             let spaced = count + groups * 2 <= page;
@@ -681,7 +764,7 @@ pub(crate) fn select<'a, T>(
         if let Some((index, row)) = selected {
             // Local Git facts follow the path, before notes and past runs.
             let mut panes = row.panes.clone();
-            if triple && inspector.loaded() {
+            if triple {
                 // The inspector already lists the individual archive changes.
                 panes.retain(|pane| !pane.title.starts_with("Archive · "));
             }
@@ -757,7 +840,9 @@ pub(crate) fn select<'a, T>(
         if let Some(command) = pending.take() {
             break command;
         }
-        if inspector.active() || triple {
+        if let Some(view) = &mut view {
+            rows.extend(view.render(&list, widths, (columns, page), triple, style));
+        } else if inspector.active() || triple {
             let sizes = widths.map(|_| (left, right));
             inspector.draw(&mut rows, &list, &detail, sizes, (columns, page), style);
         } else {
@@ -783,6 +868,10 @@ pub(crate) fn select<'a, T>(
 
         let footer = if quitting {
             "Quit Engramma?  Esc again to quit · Any other key stays".to_owned()
+        } else if let Some(view) = &view
+            && state.filter.is_none()
+        {
+            view.hint().into()
         } else if inspector.active() {
             inspector.hint().into()
         } else if focus != Focus::List {
@@ -815,7 +904,10 @@ pub(crate) fn select<'a, T>(
                 style.dim(&footer)
             },
         )?;
-        let key = if scanning || inspector.busy() {
+        let key = if pending_read.is_some_and(|age| age.as_millis() < 150) {
+            // Poll for completed file lists without holding an empty pane for a full tick.
+            terminal.key_with_timeout(16)?
+        } else if scanning || pending_read.is_some() {
             terminal.key()?
         } else {
             wait_for_key(&mut terminal, (height, width))?
@@ -831,6 +923,30 @@ pub(crate) fn select<'a, T>(
             quitting = false;
             continue;
         }
+        if let Some(mut view) = view
+            && state.filter.is_none()
+        {
+            match view.key(&key) {
+                Response::Stay => continue,
+                Response::Run(action, index) => break (action, index),
+                Response::Open(index, files) => {
+                    let row = &items[index];
+                    if row.kind == Kind::Tool {
+                        break (Action::Open, index);
+                    }
+                    if let Some(location) = &row.location {
+                        state.reveal(items, location);
+                    } else {
+                        state.cursor = items[..index].iter().filter(|r| state.visible(r)).count();
+                    }
+                    state.overview.returning = true;
+                    state.overview.direct_files = files.is_some();
+                    state.overview.files = files;
+                    continue;
+                }
+                Response::Pass => {}
+            }
+        }
         let typing = focus == Focus::List && state.filter.is_some() && !inspector.active();
         if focus == Focus::List
             && !inspector.active()
@@ -842,11 +958,43 @@ pub(crate) fn select<'a, T>(
             state.expanded.insert(name.to_owned());
             continue;
         }
+        let leaving_files = inspector.active()
+            && !inspector.showing_diff()
+            && matches!(key, Key::Cancel | Key::Left);
         if focus == Focus::List
             && (!typing || matches!(key, Key::Right))
             && inspector.key(&key, page)
         {
+            if leaving_files && state.overview.direct_files {
+                state.cursor = 0;
+                state.overview.direct_files = false;
+                state.overview.returning = false;
+            }
             continue;
+        }
+        if state.overview.returning && !typing && focus == Focus::List {
+            if matches!(key, Key::Cancel) {
+                state.cursor = 0;
+                state.overview.direct_files = false;
+                state.overview.returning = false;
+                state.overview.files = None;
+                continue;
+            }
+            if matches!(
+                key,
+                Key::Up
+                    | Key::Down
+                    | Key::Home
+                    | Key::End
+                    | Key::Left
+                    | Key::PageUp
+                    | Key::PageDown
+            ) {
+                state.overview.direct_files = false;
+                state.overview.returning = false;
+                state.overview.files = None;
+                state.overview.active = false;
+            }
         }
         if matches!(key, Key::Text(':')) && !typing {
             let commands = all_commands(items, selected.map(|(index, _)| index));
@@ -864,6 +1012,13 @@ pub(crate) fn select<'a, T>(
             )?;
             if let Some(chosen) = chosen {
                 let (_, action, index) = commands[chosen];
+                if items[index].kind == Kind::Overview {
+                    state.cursor = 0;
+                    state.filter = None;
+                    state.overview.active = true;
+                    previous.clear();
+                    continue;
+                }
                 if matches!(
                     action,
                     Action::Check | Action::LastCheck | Action::Sync | Action::Review
@@ -964,6 +1119,11 @@ pub(crate) fn select<'a, T>(
                             }
                         }
                     }
+                    Key::Enter | Key::Right if overview => {
+                        state.cursor = 0;
+                        state.filter = None;
+                        state.overview.active = true;
+                    }
                     Key::Enter | Key::Right if row.actions.is_empty() => {
                         break (Action::Open, index);
                     }
@@ -974,10 +1134,10 @@ pub(crate) fn select<'a, T>(
                         ));
                     }
                     Key::Text('r') => break (Action::Rescan, index),
-                    Key::Text('f') if items[0].kind == Kind::Archive => {
+                    Key::Text('f') if items.iter().any(|r| r.kind == Kind::Archive) => {
                         break (Action::Refresh, index);
                     }
-                    Key::Text('n') if items[0].kind == Kind::Archive => {
+                    Key::Text('n') if items.iter().any(|r| r.kind == Kind::Archive) => {
                         break (Action::NewWorkspace, index);
                     }
                     Key::Help => break (Action::Help, index),
@@ -1049,6 +1209,7 @@ mod tests {
     fn row(kind: Kind, label: &str, actions: Vec<Button<Action>>) -> Row<()> {
         Row {
             label: label.into(),
+            issues: vec![],
             location: None,
             badges: Vec::new(),
             panes: Vec::new(),
@@ -1059,6 +1220,57 @@ mod tests {
             target: (),
             kind,
         }
+    }
+
+    #[test]
+    fn overview_waits_for_a_stable_list_and_keeps_navigation_available() {
+        let style = Style::test();
+        let mut rows = [row(Kind::Archive, "Archive", Vec::new())];
+        rows[0]
+            .issues
+            .push(Issue::new(Cause::Outgoing, "1 commit to send"));
+        let mut state = overview::Overview::default();
+        state.active = true;
+        for millis in [0, 150, 300] {
+            let mut view = state.view(&rows, Some(std::time::Duration::from_millis(millis)));
+            let frame = view.render(&[], None, (54, 6), false, &style);
+            assert_eq!(frame.concat().chars().count(), usize::from(millis != 0));
+            assert!(view.bar().is_empty());
+            assert!(matches!(view.key(&Key::Text('a')), Response::Stay));
+        }
+        let mut view = state.view(&rows, Some(overview::FIRST_BATCH));
+        let frame = view.render(&[], None, (54, 6), false, &style);
+        assert!(frame[1].contains("> Archive"));
+        assert!(matches!(view.key(&Key::Left), Response::Stay));
+        assert!(!state.active);
+    }
+
+    #[test]
+    fn overview_keeps_owner_and_marked_description_together_without_color() {
+        let style = Style::test();
+        let mut rows = [
+            row(Kind::Repository, "worker", Vec::new()),
+            row(Kind::Repository, "gateway", Vec::new()),
+        ];
+        rows[0]
+            .issues
+            .push(Issue::new(Cause::Address, "Wrong Git address"));
+        rows[1]
+            .issues
+            .push(Issue::new(Cause::Incoming, "1 commit to receive"));
+        let mut state = overview::Overview::default();
+        state.active = true;
+        let mut view = state.view(&rows, None);
+        let frame = view.render(&[], None, (54, 14), false, &style);
+        assert_eq!(frame[1], "> worker");
+        assert_eq!(frame[2], "    x Wrong Git address");
+        let gateway = frame.iter().position(|line| line == "  gateway").unwrap();
+        assert!(frame[gateway - 1].is_empty());
+        assert_eq!(frame[gateway + 1], "    v 1 commit to receive");
+        view.key(&Key::Down);
+        let compact = view.render(&[], None, (54, 6), false, &style);
+        assert_eq!(compact[1], "> gateway");
+        assert_eq!(compact[2], "    v 1 commit to receive");
     }
 
     fn rows() -> Vec<Row<()>> {

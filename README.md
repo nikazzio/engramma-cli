@@ -29,7 +29,7 @@ The installer verifies the release and starts the guided setup. Create a private
 
 ## Use Engramma
 
-Run `eng` for a quick local check or `eng check` to compare with the remotes. Open `eng app` to explore a workspace. Inside a registered checkout the dashboard selects that repository.
+Run `eng` for a quick local check or `eng check` to compare with the remotes. Run `eng app` to open Overview and see what needs attention. Inside a registered checkout the dashboard selects that repository. In Overview, press Enter to open the selected target or Esc to reach the tree.
 
 | Key | On the dashboard |
 |---|---|

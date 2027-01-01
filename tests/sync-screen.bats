@@ -167,7 +167,7 @@ teardown() {
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	"$SYNC" note demo alpha "Keep this edit local"
 
-	type_in_app "$(shown 'Archive files to send')" '\033[C\033[Ba\n\033[C\n\033[D\033\033'
+	type_in_app true '\033[D\033[B' "$(shown 'Archive files to send')" '\033[C\033[Ba\n\033[C\n\033[D\033\033'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Send 1 saved commit"*"Send to remote · push 1 commit"*"Sent to remote."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
@@ -313,7 +313,7 @@ review_archive() {
 	export TEST_ROOT NOTES
 	# Edit while the confirmation is open, then confirm.
 	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
-		{ printf "a\033[B\n"; for ((i=0; i<200; i++)); do
+		{ printf "\033[D\033[Ba\033[B\n"; for ((i=0; i<200; i++)); do
 			if grep -q "Confirm archive action" "$TEST_ROOT/frame" 2>/dev/null; then
 				echo "Unseen text" >>"$NOTES/repo-notes/alpha.md"
 				printf "\033[C\n\033[D\033\033"

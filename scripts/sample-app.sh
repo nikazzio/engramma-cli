@@ -19,6 +19,20 @@ project() {
 	eng add "$1" "$url" >/dev/null
 }
 
+# Add 49 local checkouts to the six registrations in the standard sample.
+large_sample() {
+	local group number name
+	for group in analytics billing commerce data design infrastructure mobile; do
+		eng new "$group" >/dev/null
+		for number in {1..7}; do
+			name="project-$number"
+			printf '%s = "%s"\n' "$name" "$DEMO_PROJECT_URL" >>"$archive/workspaces/$group/workspace.toml"
+			git clone -q "$DEMO_PROJECT_URL" "$HOME/workspace/$group/$name"
+		done
+	done
+	mkdir -p "$HOME/workspace/demo"
+}
+
 printf '# Demo\n' >"$DEMO/seed/README.md"
 commit "$DEMO/seed" "Add readme"
 {
@@ -30,6 +44,10 @@ commit "$DEMO/seed" "Add readme"
 	project travel booking
 	eng sync studio platform --yes --non-interactive --plain
 } >/dev/null 2>&1 || true
+if [[ "$mode" == large ]]; then
+	large_sample
+	git clone -q https://example.com/team/booking.git "$HOME/workspace/travel/booking"
+fi
 rm -f "$DEMO/remote.git/hooks/rejected-once"
 
 git config --file "$GIT_CONFIG_GLOBAL" url."$DEMO/remote.git".insteadOf https://github.com/example/notes.git

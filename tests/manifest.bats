@@ -56,7 +56,7 @@ break_other_workspace() {
 	[[ "$output" == *"1 workspace · 2 repos"*"$ERROR"* ]]
 	run "$SYNC" check tools --local
 	[[ "$output" == *"$ERROR"* ]]
-	run_in_terminal 140 '\033\033' 'stty rows 40; timeout 10 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[D\033\033' 'stty rows 40; timeout 10 "$SYNC" --color never app'
 	[[ "$output" == *"broken · Needs attention"* && "$output" == *"demo"* ]]
 	run "$SYNC" detach all --yes
 	[ "$status" -eq 1 ]

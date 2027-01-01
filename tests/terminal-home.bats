@@ -11,7 +11,7 @@ teardown() {
 }
 
 @test "eng app opens the dashboard and Escape restores the terminal" {
-	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" app'
+	run_in_terminal 110 '\033[D\033[B\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All workspaces + shared"*"Shared files"*"demo"*"Not here"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
 	[[ "$output" != *"Inspect workspace status"* ]]
@@ -19,9 +19,9 @@ teardown() {
 }
 
 @test "short app menu reports the displayed range before and after scrolling" {
-	run_in_terminal 55 '\033[F\033\033' 'stty rows 11; timeout 6 "$SYNC" --color never app'
+	run_in_terminal 55 '\033[D\033[B\033[F\033\033' 'stty rows 11; timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"of 9"*"> Archive"*"-9 of 9"*"> Help"* ]]
+	[[ "$output" == *"of 10"*"> Archive"*"-10 of 10"*"> Help"* ]]
 }
 
 @test "bare eng and direct commands stay in the shell on a color terminal" {
@@ -38,7 +38,7 @@ teardown() {
 @test "app navigation keeps one terminal and a themed header through confirmation and back" {
 	for theme in light mocha; do
 		export theme
-		run_in_terminal 110 '\033[B\033[B\033[B\n\033[Bs\033[C\t\033[D\033[D\033\033' 'ENGRAMMA_THEME="$theme" timeout 8 "$SYNC" app'
+		run_in_terminal 110 '\033[D\033[B\033[B\033[B\033[B\n\033[Bs\033[C\t\033[D\033[D\033\033' 'ENGRAMMA_THEME="$theme" timeout 8 "$SYNC" app'
 		[ "$status" -eq 0 ]
 		local start=$'\e[?1049h' end=$'\e[?1049l'
 		[[ "${output#*"$start"}" != *"$start"* && "${output%*"$end"}" != *"$end"* ]]
@@ -84,7 +84,7 @@ teardown() {
 @test "an action launched from home returns to the dashboard" {
 	mkdir -p "$XDG_STATE_HOME/engramma/logs"
 	echo "Latest run details" >"$XDG_STATE_HOME/engramma/logs/2026-04-19-123456.log"
-	run_in_terminal 110 '/Logs\n\033[D\033\033\033' 'timeout 6 "$SYNC" app'
+	run_in_terminal 110 '\033[D\033[B/Logs\n\033[D\033\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Dashboard"*"Logs"*"Latest run details"*"Dashboard"*$'\e[?1049l'* ]]
 }
@@ -175,9 +175,9 @@ teardown() {
 	git init -q "$WORKSPACE/alpha/other"
 	for dir in "$WORKSPACE/alpha" "$WORKSPACE/alpha/other"; do
 		cd "$dir"
-		run_in_terminal 80 '\033\033' 'timeout 6 "$SYNC" app'
+		run_in_terminal 80 '\033[D\033\033' 'timeout 6 "$SYNC" app'
 		[ "$status" -eq 0 ]
-		[[ "$output" == *"> Archive"* ]]
+		[[ "$output" == *"> Overview"* ]]
 		[[ "$output" != *"Dashboard › demo"* ]]
 	done
 }
@@ -193,13 +193,13 @@ teardown() {
 	[[ "$output" == *"Dashboard › demo"*"> alpha"*"> demo"* ]]
 	cp -R "$NOTES" "$ENGRAMMA_DIR/workspaces/second"
 	echo "second $HOME/moved" >>"$XDG_CONFIG_HOME/engramma/paths"
-	run_in_terminal 80 '\033\033' 'timeout 6 "$SYNC" app'
+	run_in_terminal 80 '\033[D\033\033' 'timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
-	[[ "$output" == *"> Archive"* ]]
+	[[ "$output" == *"> Overview"* ]]
 }
 
 @test "dashboard shortcuts preview the selected workspace without creating it" {
-	run_in_terminal 80 '\033[B\033[B\033[Bs\033[D\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 80 '\033[D\033[B\033[B\033[B\033[Bs\033[D\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync preview"*"demo/alpha · Clone"*"demo/beta · Clone"*"> demo"* ]]
 	[ ! -e "$WORKSPACE" ]
@@ -207,18 +207,18 @@ teardown() {
 
 @test "dashboard keeps tools available with an empty archive or an unreadable workspace" {
 	mv "$NOTES" "$TEST_ROOT/held"
-	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"0/0 workspaces here"*"Logs"* ]]
 	mkdir -p "$NOTES"
 	printf '\377' >"$NOTES/workspace.toml"
-	run_in_terminal 110 '\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"demo · Needs attention"*"Settings"* ]]
 }
 
 @test "Left stops at the dashboard and quitting requires a second Escape" {
-	run_in_terminal 80 '\033[D\033[B\033[B\033[B\n\033[D\033[D\033\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 80 '\033[D\033[B\033[D\033[B\033[B\033[B\n\033[D\033[D\033\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Dashboard › demo"*"> demo"*"Quit Engramma?"*"Esc Quit"*"Quit Engramma?"*$'\e[?1049l'* ]]
 }
@@ -231,7 +231,7 @@ teardown() {
 	# shellcheck disable=SC2016
 	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
 		{
-			printf "\033[B\033[B\033[B\n\033[B"
+			printf "\033[D\033[B\033[B\033[B\033[B\n\033[B"
 			for attempt in {1..300}; do
 				grep -q "1 local change" "$HOME/frame" 2>/dev/null && break
 				sleep .02
@@ -253,14 +253,14 @@ teardown() {
 }
 
 @test "sync shows every effect in order on one screen" {
-	run_in_terminal 100 '\033[B\033[B\033[B\n\033[Bs\t\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 100 '\033[D\033[B\033[B\033[B\033[B\n\033[Bs\t\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync preview"*"Code and links"*"demo/alpha · Clone"*"│"*"> alpha"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
 @test "Check opens a scoped sync preview and returns without writing when canceled" {
-	run_in_terminal 80 '\033[B\033[B\033[B\n\033[Bcs\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" --color never app'
+	run_in_terminal 80 '\033[D\033[B\033[B\033[B\033[B\n\033[Bcs\033[D\033[D\033[D\033\033' 'timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	local scope="demo › alpha"
 	[[ "$output" == *"$scope"*"Check results"*"Sync demo/alpha"*"Check again"*"$scope"*"Sync preview"*"demo/alpha · Clone"*"Check results"*"Sync demo/alpha"* ]]
@@ -269,7 +269,7 @@ teardown() {
 }
 
 @test "Check refreshes the checkout without replacing the sync result" {
-	run_in_terminal 100 '\033[B\033[B\033[B\n\033[Bcs\033[C\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
+	run_in_terminal 100 '\033[D\033[B\033[B\033[B\033[B\n\033[Bcs\033[C\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync demo/alpha"*"demo › alpha › Sync preview"*"Apply sync to demo/alpha"*"Sync results"*"Sync complete"*"> alpha"* ]]
 	[[ "${output##*Sync results}" != *"Check results"* ]]
@@ -281,14 +281,14 @@ teardown() {
 	local name=engineering-workspace-for-integration
 	mv "$NOTES" "$ENGRAMMA_DIR/workspaces/$name"
 	printf '[repos]\ncatalog-service-production = "%s"\n' "$(remote_path alpha)" >"$ENGRAMMA_DIR/workspaces/$name/workspace.toml"
-	run_in_terminal 55 '\033[B\033[B\033[B\n\033[B\033[C\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app'
+	run_in_terminal 55 '\033[D\033[B\033[B\033[B\033[B\n\033[B\033[C\033[D\033[D\033\033' 'stty rows 12; timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Workspace  engineering-wo…   /   Repo  catalog-servic…"* ]]
 	[[ "$output" != *$'\e[38;'* ]]
 }
 
 @test "Check offers a preview for an absent workspace without checking out its repos" {
-	run_in_terminal 110 '\033[Bc/not on this\t\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[B\033[Bc/not on this\t\n\033[D\033[D\033[D\033\033' 'timeout 10 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Not on this computer · 1"*"Sync demo"*"demo › Sync preview"*"demo/beta · Clone"*"Check results"* ]]
 	[ ! -e "$WORKSPACE" ]
@@ -304,7 +304,7 @@ run_sync_keys() {
 				[[ -e "$HOME/ready" ]] && break
 				sleep .01
 			done
-			printf "%b" "$2"
+			printf "\033[D\033[B%b" "$2"
 		} | script -qec "stty -icanon -echo cols $1 rows $3; touch \"\$HOME/ready\"; timeout 10 \"\$SYNC\" --color never app" /dev/null
 	' _ "$@"
 }
@@ -328,14 +328,14 @@ run_sync_keys() {
 
 @test "tree keeps two branches expanded and targets the second workspace" {
 	cp -R "$NOTES" "$ENGRAMMA_DIR/workspaces/second"
-	run_in_terminal 120 '\033[B\033[B\033[B\n\033[B\033[B\033[B\n\033[Bs\033[D\033[D\033[D\033\033' 'stty rows 35; timeout 9 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[D\033[B\033[B\033[B\033[B\n\033[B\033[B\033[B\n\033[Bs\033[D\033[D\033[D\033\033' 'stty rows 35; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"▾   demo"*"▾ > second"*"second / alpha"*"Sync preview"*"second/alpha"* ]]
 	[ ! -e "$WORKSPACE" ]
 }
 
 @test "tree searches collapsed repositories and restores the selected parent" {
-	run_in_terminal 100 '/beta\033\033[D\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 100 '\033[D\033[B/beta\033\033[D\033[D\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 matches"*"> beta"*"▾ > demo"*"▸ > demo"* ]]
 }
@@ -346,7 +346,7 @@ run_sync_keys() {
 	git -C "$ENGRAMMA_DIR" commit -qm initial
 	echo change >>"$NOTES/repo-notes/alpha.md"
 	cp -R "$NOTES" "$ENGRAMMA_DIR/workspaces/second"
-	run_in_terminal 120 '\033[B\033[B\033[Ba\033[D\n\033[B\033[B\033[B\033\033' 'stty rows 32; timeout 9 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[D\033[B\033[B\033[B\033[Ba\033[D\n\033[B\033[B\033[B\033\033' 'stty rows 32; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 file to save"*"Save demo locally"*"repo-notes/alpha.md"*"> beta"*"▸ > second"* ]]
 }
@@ -355,7 +355,7 @@ run_sync_keys() {
 	# The script belongs to the source checkout, not to the packaged program.
 	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
 	TEST_COLUMNS=150 type_in_terminal 'env ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"' \
-		"$(shown 'Archive files to send')" '\033[C ' "$(shown 'Run focused tests first.')" ' \033[D\033\033'
+		"$(shown 'Wrong Git address')" '\033[D\033[B' "$(shown 'Archive files to send')" '\033[C ' "$(shown 'Run focused tests first.')" ' \033[D\033\033'
 	[ "$status" -eq 0 ]
 	[[ "$(terminal_text)" == *"3 to save"*"1 to send"*"GitHub"*"example/notes · main"*"Unsaved archive files"*"Archive files to send"*"+ Run focused tests first."* ]]
 }
@@ -373,14 +373,14 @@ run_sync_keys() {
 	local head
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 
-	run_in_terminal 110 'f\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[Bf\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"0 to receive"*"1 to receive"*"1 commit to receive from remote"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
 
 	touch -d '3 days ago' "$ENGRAMMA_DIR/.git/FETCH_HEAD"
 	git -C "$ENGRAMMA_DIR" remote set-url origin "$TEST_ROOT/missing.git"
-	run_in_terminal 110 'f\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[Bf\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"cannot be reached"*"Showing the previous state"* ]]
 	[[ "$output" == *"1 to receive"*"as of 3 days ago"* && "$output" != *"just now"* ]]
@@ -403,7 +403,7 @@ run_sync_keys() {
 	local remote
 	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
 
-	run_in_terminal 150 'a\n\033[C\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
+	run_in_terminal 150 '\033[D\033[Ba\n\033[C\n\033[D\033\033' 'stty rows 30; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Diverged"*"Sending paused"*"pull --rebase"*"changed on both sides"*"rebase --abort"*"Save demo locally"*"Saved on this computer."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]
@@ -457,11 +457,11 @@ run_sync_keys() {
 	printf '#!/bin/sh\ntouch "%s/contacted"\nexit 7\n' "$TEST_ROOT" >"$HOME/.local/bin/curl"
 	chmod +x "$HOME/.local/bin/curl"
 	SYNC="$PROGRAM/bin/eng"
-	run_in_terminal 110 '\033[F\033[A\033[A\033[Br\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[B\033[F\033[A\033[A\033[Br\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"> Update Engramma"* ]]
 	[ ! -e "$TEST_ROOT/contacted" ]
-	run_in_terminal 110 '/Update\n\n\033\033\033' 'timeout 6 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[B/Update\n\n\033\033\033' 'timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Cannot download releases.json"*"$INSTALLED_VERSION stays installed"* ]]
 	[ -e "$TEST_ROOT/contacted" ]
@@ -470,13 +470,13 @@ run_sync_keys() {
 @test "update asks before installing and does nothing when current" {
 	fake_releases
 	SYNC="$PROGRAM/bin/eng"
-	run_in_terminal 55 '/Update\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
+	run_in_terminal 55 '\033[D\033[B/Update\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Installed"*"$INSTALLED_VERSION"*"Latest"*"$PUBLISHED_VERSION"*">[ Cancel"*"Quit Engramma?"* ]]
 	[[ "$output" != *"Enlarge the terminal"* ]]
 	[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
 	echo "$PUBLISHED_VERSION" >"$PROGRAM/VERSION"
-	run_in_terminal 55 '/Update\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
+	run_in_terminal 55 '\033[D\033[B/Update\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Engramma is up to date"*"Quit Engramma?"* && "$output" != *"[ Install"* ]]
 }
@@ -487,7 +487,7 @@ run_sync_keys() {
 	local package
 	package="$(echo "$TEST_ROOT/releases/v$PUBLISHED_VERSION"/*.tar.gz)"
 	echo damaged >>"$package"
-	run_in_terminal 55 '/Update\n\033[C\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
+	run_in_terminal 55 '\033[D\033[B/Update\n\033[C\n\n\033\033\033' 'stty rows 12; timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Verifying $PUBLISHED_VERSION"*"Release checksum mismatch"*"$INSTALLED_VERSION stays installed"*"Quit Engramma?"* ]]
 	rm "$package"
@@ -527,7 +527,7 @@ scanned_app() {
 	# shellcheck disable=SC2016
 	run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
 		{
-			printf "%b" "$3"
+			printf "\033[D\033[B%b" "$3"
 			for attempt in {1..300}; do
 				grep -q "Local scan" "$HOME/frame" 2>/dev/null && break
 				sleep .02
@@ -563,10 +563,10 @@ scanned_app() {
 	[[ "$output" != *"ended well"* ]]
 	# A wider check cannot describe the shared files alone.
 	run "$SYNC" check --local
-	run_in_terminal 110 '/shared\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[B/shared\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
 	[[ "$output" == *"> Shared files"*"No check or sync recorded for shared files."* ]]
 	run "$SYNC" check shared --local
-	run_in_terminal 110 '/shared\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[B/shared\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
 	[[ "$output" == *"> Shared files"*"Check    "*"just now"* ]]
 }
 
@@ -664,10 +664,10 @@ scanned_app() {
 }
 
 @test "the command list opens sections and leaves the colon to the filter of the tree" {
-	run_in_terminal 110 ':settings\033[F\n\033[D\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[B:settings\033[F\n\033[D\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Check shared files"*"Appearance & output"*"Quit Engramma?"* ]]
-	run_in_terminal 110 '/a:b\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
+	run_in_terminal 110 '\033[D\033[B/a:b\033\033\033' 'stty rows 34; timeout 6 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"/ a:b · 0 matches"* && "$output" != *"Scan local checkouts again"* ]]
 }
@@ -685,7 +685,7 @@ scanned_app() {
 	git -C "$ENGRAMMA_DIR" add .
 	git -C "$ENGRAMMA_DIR" commit -qm initial
 	echo "alpha only" >>"$NOTES/repo-notes/alpha.md"
-	run_in_terminal 120 '\033[B\033[B\033[B\n\033[B\033[Ba\033[D\033[D\033\033' 'stty rows 36; timeout 9 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[D\033[B\033[B\033[B\033[B\n\033[B\033[Ba\033[D\033[D\033\033' 'stty rows 36; timeout 9 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Archive actions"*"demo/beta"*"Open whole archive"*"No files available to save"* ]]
 	[[ "$output" != *"alpha only"* && "$output" != *"Save demo locally"* ]]
@@ -712,7 +712,7 @@ scanned_app() {
 @test "workspace checks attach memory findings to the owning repository only" {
 	"$SYNC" sync --yes demo >/dev/null
 	echo Example >"$NOTES/memory/alpha/topic.md"
-	run_in_terminal 150 '\033[B\033[B\033[Bc\033[D\n\033[B\033[B\033[A\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 150 '\033[D\033[B\033[B\033[B\033[Bc\033[D\n\033[B\033[B\033[A\033[D\033\033' 'stty rows 42; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Check results"*"Dashboard › demo › beta"*"Dashboard › demo › alpha"* ]]
 	local beta="${output##*Dashboard › demo › beta}"
@@ -735,4 +735,33 @@ scanned_app() {
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Check results"*"Quit Engramma?"* ]]
 	[[ "${output##*Check results}" != *"Last check · findings"*"Sync solves · archive"* ]]
+}
+
+@test "Overview puts the blocked checkout first with 55 repositories without color" {
+	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
+	for size in 155x42 80x24 55x12; do
+		export HEIGHT="${size#*x}"
+		TEST_COLUMNS="${size%x*}" type_in_terminal 'bash -c '\''stty rows "$HEIGHT"; ENGRAMMA_COLOR=never ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP" large'\''' \
+			"$(shown 'Review address')" '\033[D\033\033'
+		[ "$status" -eq 0 ]
+		[[ "$output" == *"Overview"*"12/12 workspaces here · 55 repos registered"*"> platform / worker"*"Wrong Git address"*"Review address"* ]]
+		[[ "$output" == *"Sync will skip this checkout"* ]]
+		[[ "$output" != *$'\e[38;2;'* ]]
+	done
+}
+
+@test "switching workspaces and repositories never flashes temporary inspector messages" {
+	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
+	TEST_COLUMNS=155 type_in_terminal 'env ENGRAMMA_COLOR=never ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"' \
+		"$(shown 'Wrong Git address')" '\033[D/platform\n' \
+		"$(shown 'Dashboard › platform')" '\033[B' \
+		"$(shown 'REPO  platform/gateway')" '\033[B' \
+		"$(shown 'Dashboard › platform › worker')" '\033[B' \
+		"$(shown 'Dashboard › studio')" '\033[A\033[A' \
+		"$(shown 'REPO  platform/gateway' 2)" '\033[C ' \
+		"$(shown 'Diff 1/')" ' \033[D\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Dashboard › platform › gateway"*"Dashboard › platform › worker"*"Dashboard › studio"*"Diff 1/"* ]]
+	[[ "$output" != *"Reading changes"* && "$output" != *"Reading difference"* && "$output" != *"Scanning local Git"* ]]
+	[[ "$output" != *"Archive · this workspace"* && "$output" != *"Archive · this repository"* ]]
 }

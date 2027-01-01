@@ -41,7 +41,7 @@ Engramma should help someone resume work on another computer. Within five second
 Build on beta.13's scoped findings. Use the same evidence for Overview, the selected row and the CLI so that counts and suggested actions agree.
 
 - [ ] After the column roles are stable, support dragging the dashboard dividers on terminals with mouse reporting. Keep keyboard navigation available, preserve minimum widths and remember proportions locally. Fall back to the automatic layout when space is limited.
-- [ ] Open **Overview** outside a registered checkout. Keep direct entry on the current repository inside a checkout. Render local data immediately and scan in the background. Opening, filtering and navigating must never fetch, write managed files or approve an action.
+- [x] Open **Overview** outside a registered checkout. Keep direct entry on the current repository inside a checkout. Render local data immediately and scan in the background. Opening, filtering and navigating must never fetch, write managed files or approve an action.
 - [ ] Group actionable items by what they require. Show blocked work and decisions first, then available updates and unsaved context. Each row names its owner, cause, impact, age and next action. Count a finding once even when it appears at several levels.
 - [ ] Jump from a finding to its repository, scoped sync preview, archive diff or existing repair. Return to the same filter, selection and scroll position. Keep machine-wide actions explicitly labelled and separate from row actions.
 - [ ] Retain the latest findings locally across restarts, keyed by archive, workstation, target and check type. Store only the metadata needed to reconstruct a safe summary. Exclude note contents, credentials and private command output. Define retention and clear obsolete entries when a target disappears.
@@ -129,7 +129,7 @@ The command menu, interactive reports, scope selection and log history shipped i
 - `eng diff`, `eng conflicts`, `eng note`, and `eng changes` support workspace review.
 - Archive commits scan for private keys and common provider credentials. `eng update` verifies release packages.
 - `eng search` finds context across workspaces. The MCP plugin can search and read that context.
-- `eng` prints a quick local check, and `eng check` also contacts the remotes. `eng sync` shows its plan and asks before applying it. `eng app` opens the dashboard or the current repository’s workspace. `make app` opens the current source on sample data. See the [navigation design](design/terminal-app.md). App screens share a list, its details and a command bar. Use `--select` to choose a workspace or repository before running.
+- `eng` prints a quick local check, and `eng check` also contacts the remotes. `eng sync` shows its plan and asks before applying it. `eng app` opens Overview or selects the current repository. `make app` opens the current source on sample data. See the [navigation design](design/terminal-app.md). App screens share a list, its details and a command bar. Use `--select` to choose a workspace or repository before running.
 - `eng log` prints the latest run. Use `eng log browse` to read earlier runs from the local rotation.
 - `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
 - The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.

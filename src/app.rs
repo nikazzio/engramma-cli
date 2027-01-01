@@ -23,13 +23,15 @@ enum Next {
 pub(crate) fn run(args: &[&str], explicit: Option<&str>, color: Option<&str>) -> Result<()> {
     let mut session = picker::AppSession::open(explicit)?;
     match args {
-        [] => dashboard::home(&mut session, explicit, color, true),
+        [] => dashboard::home(&mut session, explicit, color, dashboard::Start::Overview),
         // Sync and Check start from the same tree, which lists every target.
-        ["sync" | "check"] => dashboard::home(&mut session, explicit, color, true),
+        ["sync" | "check"] => {
+            dashboard::home(&mut session, explicit, color, dashboard::Start::Targets)
+        }
         [section] => {
             let next = open(&mut session, section, explicit, color)?;
             if matches!(next, Next::Continue) && session.returned_left() {
-                dashboard::home(&mut session, explicit, color, false)?;
+                dashboard::home(&mut session, explicit, color, dashboard::Start::Tree)?;
             }
             Ok(())
         }
