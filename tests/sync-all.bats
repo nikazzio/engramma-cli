@@ -136,7 +136,7 @@ json() {
 @test "the app syncs everything with the same result as the command" {
 	cp -a "$ENGRAMMA_DIR" "$TEST_ROOT/start"
 	echo "New shared rule" >>"$SHARED/claude/CLAUDE.md"
-	run_in_terminal 130 '\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
+	run_in_terminal 130 '\033[D\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"All workspaces + shared"*"Apply the shared files"*"Apply sync to everything on this computer"*"Sync results"* ]]
 	[ -L "$HOME/.claude/CLAUDE.md" ]
@@ -409,7 +409,7 @@ findings() {
 @test "the app offers the sync of the checked part and it solves the finding" {
 	"$SYNC" sync --yes >/dev/null
 	echo "New note" >>"$NOTES/docs/guide.md"
-	run_in_terminal 130 '/demo\tcs\033[C\n\033[D\033\033\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
+	run_in_terminal 130 '\033[D\033[B/demo\tcs\033[C\n\033[D\033\033\033\033' 'stty rows 34; timeout 25 "$SYNC" --color never app'
 	[[ "$output" == *"demo: 1 file to save and send"*"Sync previews the changes"*"[ Sync demo  s ]"*"Sync results"* ]]
 	sent workspaces/demo/docs/guide.md | grep -q "New note"
 }
@@ -508,7 +508,7 @@ PY
 	[[ "$output" == *"Sync plan"*"clone"*"1 repo"*"demo/beta"*"switch"*"1 branch"*"demo/alpha to develop"*"save"*"1 file"*"demo 1"*"send"*"1 commit"*"not here"*"away"*"[y] yes · [n] no · [d] details"*"Nothing changed"* ]]
 	[[ "$output" != *"3. Update code"* ]]
 	printf '%s' "$output" >"$TEST_ROOT/shell"
-	run_in_terminal 140 '\033[Bs\033[D\033[D\033\033' 'stty rows 40; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[D\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 40; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "${output##*Sync preview}" == *"Summary"*"1 commit"*"away"*"Shared file changes"* ]]
 	printf '%s' "${output##*Sync preview}" >"$TEST_ROOT/app"

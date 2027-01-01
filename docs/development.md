@@ -79,7 +79,16 @@ python3 scripts/devtools.py install vhs ttyd
 make demo-gif
 ```
 
-The recordings use the compiled Rust executable with sample data in a temporary home. They cover archive delivery and retry, the terminal app with a sync preview and an archive review, a direct CLI preview, and agent selection during setup. Review the GIFs, video and still frames in `docs/assets/`. Match the video chapter links to the recorded scenes.
+The recordings use the compiled Rust executable with sample data in a temporary home. They cover archive delivery and retry, Overview with a filtered checkout, a repository sync preview and a file diff, a direct CLI preview, and agent selection during setup. Review the GIFs, video and still frames in `docs/assets/`. Match the video chapter links to the recorded scenes.
+
+To refresh only the dashboard recording and its stills, run the following from the repository root.
+
+```bash
+make rust-cli
+PATH="$PWD/.tools/bin:$PATH" ENG_TEST_BINARY="$PWD/target/release/eng" vhs scripts/screenshots.tape
+```
+
+Check that the filter finds `platform / worker`, the preview for `studio / storefront` excludes archive transfers and Space opens the note diff. Esc should return to the selected file.
 
 ## Performance
 

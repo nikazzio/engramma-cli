@@ -188,7 +188,7 @@ PY
 	[[ "$output" == *"No conflicts in demo"* ]]
 
 	echo "archive version" >"$NOTES/docs/guide.md"
-	run_in_terminal 140 '\033[B\033[B\033[Bc/docs\tv\t\n\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[D\033[B\033[B\033[B\033[Bc/docs\tv\t\n\033[C\n\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Choose version"*"Archive"*"This computer"*"- archive version"*"+ computer version"*"Kept the version from the archive"* ]]
 	[ "$(cat "$WORKSPACE/docs/guide.md")" = "archive version" ]
@@ -196,11 +196,11 @@ PY
 
 @test "the app syncs the shared files after showing the plan" {
 	[ ! -L "$HOME/.local/bin/eng" ]
-	run_in_terminal 140 '\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[D\033[B\033[B\033[Bs\033[D\033[D\033\033' 'stty rows 34; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync preview"*"Apply the shared files"*"Apply sync to the shared files"* ]]
 	[ ! -L "$HOME/.local/bin/eng" ]
-	run_in_terminal 140 '\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[D\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 34; timeout 15 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync results"*"changed"* ]]
 	[ -L "$HOME/.local/bin/eng" ]

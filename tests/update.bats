@@ -109,7 +109,7 @@ installed_clone() {
 		{
 			wait_for "Update Engramma"
 			"$PROGRAM/bin/eng" update >"$TEST_ROOT/first" 2>&1
-			printf "/Update E\\t\\n"
+			printf "\033[D/Update E\\t\\n"
 			wait_for "updated meanwhile"; printf "\\033\\033\\033\\033"
 		} | timeout 25 script -qefc "stty rows 34 cols 110; \"$PROGRAM/bin/eng\" --color never app" "$TEST_ROOT/frame"'
 	grep -q "Previous version kept in" "$TEST_ROOT/first"

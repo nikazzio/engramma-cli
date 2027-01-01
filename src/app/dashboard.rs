@@ -10,7 +10,10 @@ use crate::{
     mise::Mise,
     picker::{
         AppSession, Button, Line, Pane, TextStyle,
-        board::{self, Action, Kind, Row, State, fact},
+        board::{
+            self, Action, Kind, Row, State, fact,
+            overview::{Cause, Issue},
+        },
     },
     programs::List,
     project_sync, review,
@@ -24,6 +27,7 @@ use std::{
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Target {
+    Overview,
     Archive,
     Local,
     Workspace(String),
@@ -34,10 +38,15 @@ enum Target {
     Problem(String),
 }
 
+struct CheckFinding {
+    address_owner: Option<Target>,
+    lines: Vec<Line>,
+}
+
 /// Keep the summary on the checked row and copy repository findings to their
 /// owners. A broader check supersedes older findings for the repos it inspected.
 fn remember_check(
-    checks: &mut BTreeMap<Target, Vec<Line>>,
+    checks: &mut BTreeMap<Target, Vec<CheckFinding>>,
     scope: &Target,
     audits: &[Audit],
     style: &Style,
@@ -56,25 +65,30 @@ fn remember_check(
             _ => {}
         }
     }
-    let mut append = |target, lines: &[Line]| {
-        let saved = checks.entry(target).or_default();
-        if !saved.is_empty() {
-            saved.push((Style::text, String::new()));
-        }
-        saved.extend_from_slice(lines);
-    };
     crate::report::check_lines(audits, style, |audit, item, lines| {
+        let address_owner = match (item.fix, &item.repo) {
+            (Some(crate::workspace_checks::Fix::Repair), Some(repo)) => {
+                Some(Target::Repo(audit.name.clone(), repo.clone()))
+            }
+            _ => None,
+        };
+        let mut append = |target| {
+            checks.entry(target).or_default().push(CheckFinding {
+                address_owner: address_owner.clone(),
+                lines: lines.to_vec(),
+            });
+        };
         // Ahead/behind and fetch failures concern the archive branch as a whole.
         if audit.scope == AuditScope::Archive && item.owner.is_none() {
-            append(Target::Archive, lines);
+            append(Target::Archive);
             return;
         }
-        append(scope.clone(), lines);
+        append(scope.clone());
         if audit.scope == AuditScope::Workspace
             && let Some(repo) = &item.repo
             && !matches!(scope, Target::Repo(..))
         {
-            append(Target::Repo(audit.name.clone(), repo.clone()), lines);
+            append(Target::Repo(audit.name.clone(), repo.clone()));
         }
     });
 }
@@ -129,6 +143,7 @@ fn current(catalog: &Catalog) -> Option<(usize, usize)> {
 
 fn row(label: &str, target: Target, kind: Kind, title: &str, lines: Vec<Line>) -> Row<Target> {
     Row {
+        issues: Vec::new(),
         location: match &target {
             Target::Workspace(name) => Some((name.clone(), None)),
             Target::Repo(name, repo) => Some((name.clone(), Some(repo.clone()))),
@@ -175,7 +190,7 @@ impl Row<Target> {
 enum ScanJob {
     Checkout {
         index: usize,
-        parent: usize,
+        parents: Vec<usize>,
         path: PathBuf,
         url: String,
     },
@@ -186,11 +201,8 @@ enum ScanJob {
         list: List,
     },
     /// Something already known that belongs to the sum of this computer.
-    Known(String),
+    Known(usize, String),
 }
-
-/// Row that adds up every workspace and the shared files.
-const EVERYTHING: usize = 1;
 
 fn archive_row(dir: &Path, overview: &Overview, style: &Style) -> Row<Target> {
     let mut lines = vec![(Style::file as TextStyle, config::short(dir))];
@@ -368,6 +380,14 @@ fn dashboard(
     let mut programs = Vec::new();
     let mut rows = Vec::new();
     if let Some(dir) = archive {
+        rows.push(row(
+            "Overview",
+            Target::Overview,
+            Kind::Overview,
+            "Overview",
+            Vec::new(),
+        ));
+        let archive_index = rows.len();
         rows.push(overview.map_or_else(
             || {
                 let mut item = row(
@@ -391,6 +411,7 @@ fn dashboard(
             },
             |overview| archive_row(dir, overview, style),
         ));
+        let everything = rows.len();
         let runs = crate::log::LastRuns::read();
         let present = catalog
             .iter()
@@ -420,9 +441,18 @@ fn dashboard(
             title: "Run history".into(),
             lines: vec![runs.history()],
         });
-        jobs.extend(known.into_iter().map(ScanJob::Known));
+        for message in known {
+            local.issues.push(Issue::new(Cause::Blocked, &message));
+            jobs.push(ScanJob::Known(everything, message));
+        }
+        if overview.is_some_and(Overview::diverged) {
+            jobs.push(ScanJob::Known(
+                everything,
+                "archive needs your decision".into(),
+            ));
+        }
         jobs.extend(problems.iter().filter_map(|row| match &row.target {
-            Target::Problem(message) => Some(ScanJob::Known(message.clone())),
+            Target::Problem(message) => Some(ScanJob::Known(everything, message.clone())),
             _ => None,
         }));
         local = local.with_actions(
@@ -530,7 +560,7 @@ fn dashboard(
             if present {
                 programs.push(ScanJob::Programs {
                     index: parent,
-                    parents: vec![EVERYTHING],
+                    parents: vec![everything],
                     list: List::workspace(dir, name, &work.directory),
                 });
             }
@@ -538,24 +568,38 @@ fn dashboard(
                 if state != CheckoutState::Missing {
                     jobs.push(ScanJob::Checkout {
                         index: rows.len(),
-                        parent,
+                        parents: vec![parent, everything],
                         path: work.directory.join(&repo.folder),
                         url: repo.url.clone(),
                     });
                 }
-                rows.push(repository(
+                let mut checkout = repository(
                     (name, work, repo, state),
                     dir,
                     overview.map(|_| files),
                     &runs,
                     style,
-                ));
+                );
+                if present && state == CheckoutState::Missing {
+                    checkout
+                        .issues
+                        .push(Issue::new(Cause::Missing, "Checkout missing"));
+                }
+                rows.push(checkout);
             }
         }
-        rows.extend(problems);
+        if let Some(overview) = overview {
+            archive_issues(&mut rows, archive_index, overview);
+        }
+        for mut problem in problems {
+            problem
+                .issues
+                .push(Issue::new(Cause::Blocked, "Workspace unavailable"));
+            rows.push(problem);
+        }
         programs.push(ScanJob::Programs {
             index: shared_row,
-            parents: vec![EVERYTHING],
+            parents: vec![everything],
             list: List::shared(dir),
         });
         jobs.append(&mut programs);
@@ -579,6 +623,60 @@ fn dashboard(
         rows.push(tool(label, Target::Section(section), hint));
     }
     (rows, jobs)
+}
+
+fn archive_issues(rows: &mut [Row<Target>], archive: usize, overview: &Overview) {
+    if let Some(branch) = &overview.branch {
+        let issue = if overview.diverged() {
+            Some(Issue::new(
+                Cause::Diverged,
+                "Archive branches have diverged",
+            ))
+        } else if branch.behind > 0 {
+            Some(Issue::new(
+                Cause::Incoming,
+                format!("{} to receive", plural(branch.behind, "commit")),
+            ))
+        } else if branch.ahead > 0 {
+            Some(Issue::new(
+                Cause::Outgoing,
+                format!("{} to send", plural(branch.ahead, "commit")),
+            ))
+        } else {
+            None
+        };
+        rows[archive]
+            .issues
+            .extend(issue.map(|issue| issue.with_archive_freshness(overview.freshness())));
+    }
+    let owners: BTreeMap<_, _> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, row)| (&row.target, i))
+        .collect();
+    let mut counts = BTreeMap::new();
+    for (area, files) in &overview.local {
+        for file in files {
+            let index = crate::archive_overview::workspace_file(&file.path)
+                .and_then(|(name, repo)| owners.get(&Target::Repo(name.into(), repo?.into())))
+                .or_else(|| {
+                    if area == "shared" {
+                        owners.get(&Target::Shared)
+                    } else {
+                        owners.get(&Target::Workspace(area.clone()))
+                    }
+                })
+                .copied()
+                .unwrap_or(archive);
+            *counts.entry(index).or_insert(0) += 1;
+        }
+    }
+    for (index, count) in counts {
+        rows[index].issues.push(Issue::new(
+            Cause::ArchiveEdits,
+            format!("{} to review", plural(count, "archive file")),
+        ));
+    }
 }
 
 fn repository(
@@ -650,18 +748,24 @@ fn repository(
     item.with_actions(target_actions(), advice)
 }
 
+pub(super) enum Start {
+    Overview,
+    Targets,
+    Tree,
+}
+
 pub(super) fn home(
     session: &mut AppSession,
     explicit: Option<&str>,
     color: Option<&str>,
-    detect_checkout: bool,
+    start: Start,
 ) -> Result<()> {
     let mut home = State::default();
-    let mut checks = BTreeMap::<Target, Vec<Line>>::new();
+    let mut checks = BTreeMap::<Target, Vec<CheckFinding>>::new();
     let mut reports = BTreeMap::<Target, check::LastCheck>::new();
     // The row to select in the next tree, such as one that was just added.
     let mut reveal = None;
-    let mut first = detect_checkout;
+    let mut first = true;
     loop {
         session.section("");
         let config = Config::load(explicit)?;
@@ -692,9 +796,7 @@ pub(super) fn home(
                 .inspect_err(|_| known.push("archive status unavailable".into()))
                 .ok()
         });
-        if overview.as_ref().is_some_and(Overview::diverged) {
-            known.push("archive needs your decision".into());
-        }
+
         problems.extend(unusable);
         let broken = !problems.is_empty();
         let (mut items, jobs) = dashboard(
@@ -714,12 +816,19 @@ pub(super) fn home(
                 row.actions
                     .push(Button::new("v", "Last check", Action::LastCheck));
             }
-            if let Some(lines) = checks.get(&row.target).filter(|lines| !lines.is_empty()) {
+            if let Some(findings) = checks.get(&row.target).filter(|items| !items.is_empty()) {
+                let mut lines = Vec::new();
+                for finding in findings {
+                    if !lines.is_empty() {
+                        lines.push((Style::text as TextStyle, String::new()));
+                    }
+                    lines.extend_from_slice(&finding.lines);
+                }
                 row.panes.insert(
                     1,
                     Pane {
                         title: "Last check · findings".into(),
-                        lines: lines.clone(),
+                        lines,
                     },
                 );
                 row.badges
@@ -727,11 +836,19 @@ pub(super) fn home(
             }
         }
         if first
+            && !matches!(start, Start::Tree)
             && !broken
             && let Some((i, j)) = current(&catalog)
         {
             let (name, work) = &catalog[i];
             reveal = Some((name.clone(), Some(work.repos[j].folder.clone())));
+        }
+        if first && reveal.is_none() && archive.is_some() {
+            if matches!(start, Start::Overview) {
+                home.open_overview();
+            } else if let Some(index) = items.iter().position(|row| row.kind == Kind::Archive) {
+                home.cursor = index;
+            }
         }
         first = false;
         if let Some(location) = reveal.take() {
@@ -779,6 +896,24 @@ pub(super) fn home(
         };
         let result = match (action, item) {
             (Action::Rescan, _) => continue,
+            (Action::Repair, Target::Repo(name, repo)) => crate::repair::app_result(
+                archive.as_deref().unwrap(),
+                name,
+                repo,
+                Some(&home.tree),
+                &config,
+                &style,
+            )
+            .map(|result| {
+                if let Some((line, repaired)) = result {
+                    home.notice = Some(line);
+                    if repaired {
+                        for findings in checks.values_mut() {
+                            findings.retain(|finding| finding.address_owner.as_ref() != Some(item));
+                        }
+                    }
+                }
+            }),
             (Action::Refresh, _) => crate::receive::app(
                 archive.as_deref().unwrap(),
                 &config,
@@ -927,9 +1062,9 @@ pub(crate) fn refresh_tree(
     let mut fresh = Vec::new();
     for job in jobs {
         let (index, parents) = match &job {
-            ScanJob::Checkout { index, parent, .. } => (*index, vec![*parent, EVERYTHING]),
+            ScanJob::Checkout { index, parents, .. } => (*index, parents.clone()),
             ScanJob::Programs { index, parents, .. } => (*index, parents.clone()),
-            ScanJob::Known(_) => {
+            ScanJob::Known(..) => {
                 fresh.push(job);
                 continue;
             }
@@ -956,10 +1091,10 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
     std::thread::spawn(move || {
         let mut mise = None;
         for job in jobs {
-            let (index, parent, path, url) = match job {
-                ScanJob::Known(message) => {
+            let (index, parents, path, url) = match job {
+                ScanJob::Known(index, message) => {
                     let update = board::Update {
-                        index: EVERYTHING,
+                        index,
                         lines: Vec::new(),
                         ..unavailable(&message)
                     };
@@ -970,10 +1105,10 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                 }
                 ScanJob::Checkout {
                     index,
-                    parent,
+                    parents,
                     path,
                     url,
-                } => (index, parent, path, url),
+                } => (index, parents, path, url),
                 ScanJob::Programs {
                     index,
                     parents,
@@ -1001,6 +1136,7 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                 Ok(None) => checkout_summary(&path, &style),
                 Ok(Some(checkout::Problem::DifferentOrigin(actual))) => {
                     let mut update = unavailable("points to another repository address");
+                    update.advice = Some((Action::Repair, "Wrong Git address".into()));
                     update.lines = vec![
                         (
                             Style::warn,
@@ -1013,11 +1149,14 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                     ];
                     update
                 }
-                Ok(Some(checkout::Problem::MissingOrigin)) => unavailable("has no origin address"),
+                Ok(Some(checkout::Problem::MissingOrigin)) => board::Update {
+                    advice: Some((Action::Repair, "Missing Git address".into())),
+                    ..unavailable("has no origin address")
+                },
                 _ => unavailable("not the expected checkout"),
             };
             update.index = index;
-            update.parents = vec![parent, EVERYTHING];
+            update.parents = parents;
             if tx.send(update).is_err() {
                 break;
             }

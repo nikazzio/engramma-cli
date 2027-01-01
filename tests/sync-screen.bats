@@ -167,7 +167,7 @@ teardown() {
 	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
 	"$SYNC" note demo alpha "Keep this edit local"
 
-	type_in_app "$(shown 'Archive files to send')" '\033[C\033[Ba\n\033[C\n\033[D\033\033'
+	type_in_app true '\033[D\033[B' "$(shown 'Archive files to send')" '\033[C\033[Ba\n\033[C\n\033[D\033\033'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Send 1 saved commit"*"Send to remote · push 1 commit"*"Sent to remote."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$head" ]
@@ -313,7 +313,7 @@ review_archive() {
 	export TEST_ROOT NOTES
 	# Edit while the confirmation is open, then confirm.
 	run env -u CI -u NO_COLOR TERM=xterm-256color bash -c '
-		{ printf "a\033[B\n"; for ((i=0; i<200; i++)); do
+		{ printf "\033[D\033[Ba\033[B\n"; for ((i=0; i<200; i++)); do
 			if grep -q "Confirm archive action" "$TEST_ROOT/frame" 2>/dev/null; then
 				echo "Unseen text" >>"$NOTES/repo-notes/alpha.md"
 				printf "\033[C\n\033[D\033\033"
@@ -340,7 +340,7 @@ exec "$REAL_GIT" "$@"
 GIT
 	chmod +x "$TEST_ROOT/shim/git"
 	export PATH="$TEST_ROOT/shim:$PATH"
-	run_in_terminal 160 'a\033[B\n\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 160 '\033[D\033[Ba\033[B\n\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Saved on this computer, not sent"*"A file changed while saving."* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$initial" ]
@@ -351,12 +351,12 @@ GIT
 	review_archive
 	local objects
 	objects="$(find "$ENGRAMMA_DIR/.git/objects" -type f | sort)"
-	run_in_terminal 120 'a\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[D\033[Ba\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[ "$(find "$ENGRAMMA_DIR/.git/objects" -type f | sort)" = "$objects" ]
 	[ -n "$(git -C "$ENGRAMMA_DIR" status --porcelain)" ]
 
-	run_in_terminal 120 'a\n\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
+	run_in_terminal 120 '\033[D\033[Ba\n\033[C\n\033[D\033\033' 'timeout 8 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Nothing will be sent."*"Saved on this computer. Not sent to"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-list --count '@{upstream}..HEAD')" = 1 ]
@@ -368,7 +368,7 @@ GIT
 	prepare_rejected_push
 	local remote
 	remote="$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)"
-	run_in_terminal 150 '\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 36; timeout 12 "$SYNC" --color never app'
+	run_in_terminal 150 '\033[D\033[B\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 36; timeout 12 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Sync results"*"Archive push failed"*"Dashboard"*"Archive push failed"* ]]
 	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$remote" ]

@@ -2,7 +2,20 @@
 
 Run `eng app` in an interactive terminal. The dashboard groups the archive, computer-wide commands, workspaces and tools. Section headings appear when there is room. Opening it reads local data only. `eng app sync` and `eng app check` open the same tree.
 
-Inside a registered checkout, the app opens with that repository selected. Engramma checks the checkout location and its origin. Ambiguous or unrelated checkouts start on the archive. Explicit sections such as `eng app log` open directly.
+Inside a registered checkout, the app opens with that repository selected. Engramma checks the checkout location and its origin. Outside a recognized checkout, including an ambiguous match, `eng app` opens **Overview**. The direct Check and Sync menus start on Archive when there is no current repository. Explicit sections such as `eng app log` open directly.
+
+## Find the next action
+
+Overview puts blocked checkouts first, followed by decisions, updates and local changes. Each entry names its owner and the reason to review it. The selected entry explains the effect and shows the available action. Local results appear as background scans finish. Opening Overview, moving through the list and filtering leave managed files untouched and never contact remotes.
+
+**How recent is this?** A local scan can read old Git references. Its age tells you when Engramma read them. Archive branch entries show the age of the last fetch when available. Press `r` to scan locally, `f` to refresh the archive or open a repository and press `c` to check its remote.
+
+- Use Up and Down to select an item. Press `/` to filter by owner or cause and Enter to keep the filter.
+- Press Enter on a finding to open its owner. For a file change, press Right to inspect the matching files, then Space to read the diff.
+- Use the shortcut shown for the selected item. For example, `o` compares the repository addresses and `s` previews a repository sync. Writes still require confirmation.
+- Esc goes back, clears an active filter or returns to the tree. Select **All workspaces + shared** in the tree for computer-wide operations.
+
+For example, filter for `worker` in the [sample app](#try-the-app-on-sample-data). Select **platform / worker** and press `o` to compare the registered address with the checkout’s origin. Esc cancels the repair and returns to the filtered list. After a successful repair the active warning clears. **Last check** still shows the earlier result for that session.
 
 ## Move and run commands
 
@@ -126,7 +139,7 @@ If a refresh fails, the previous state and its age stay on screen.
 
 ## Try the app on sample data
 
-From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
+From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. Use `make app SAMPLE=large` to try Overview with 12 workspaces and 55 repositories. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
 
 ## Add workspaces and repositories
 
@@ -187,7 +200,7 @@ The tree refreshes before the results appear. Only the selected checkouts are sc
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-app.png">
-  <img loading="lazy" src="assets/engramma-app.gif" alt="Inspect an incoming code change and an outgoing archive note, check a remote mismatch and preview a sync.">
+  <img loading="lazy" src="assets/engramma-app.gif" alt="Filter Overview for a blocked checkout, inspect incoming code, preview a repository sync and read an archive diff.">
 </picture>
 
 | What you want to do | Direct command |

@@ -335,7 +335,7 @@ interrupt_download() {
 		FAKE_SLOW="jq php" KEYS="$keys" run env -u CI -u NO_COLOR TERM=xterm-256color SHELL=/bin/bash bash -c '
 			wait_for() { for ((i = 0; i < 100; i++)); do eval "$1" && return; sleep 0.1; done; }
 			{
-				printf "$KEYS"; printf "s\033[C\n"
+				printf "\033[D\033[B$KEYS"; printf "s\033[C\n"
 				wait_for "[ -e \"\$TEST_ROOT/downloading\" ]"; printf "\003"
 				wait_for "grep -q \"cannot install\" \"\$TEST_ROOT/frame\""; printf "\033"
 				wait_for "grep -q \"Last sync interrupted\" \"\$TEST_ROOT/frame\""; printf "\033\033"
@@ -373,7 +373,7 @@ interrupt_download() {
 @test "the command to copy stays on one line in a narrow terminal" {
 	local command="curl -fsSL https://example.com/a/rather/long/address/of/an/installer.sh | sudo bash -s -- --prefix /usr/local"
 	archive_table requires "missing-here = \"$command\""
-	run_in_terminal 55 '/Shared fil\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
+	run_in_terminal 55 '\033[D\033[B/Shared fil\tcy\033\033\033\033\033\033\033' 'stty rows 12; timeout 20 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Copy the command"*"$command"* ]]
 
@@ -393,11 +393,11 @@ interrupt_download() {
 
 @test "the app shows missing programs, installs them with sync and gives a command to copy" {
 	archive_table requires 'missing-here = "sudo apt install missing-here"'
-	run_in_terminal 140 '\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 40; timeout 20 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[D\033[B\033[B\033[B\033[Bs\033[C\n\033[D\033\033' 'stty rows 40; timeout 20 "$SYNC" --color never app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"1 program to install"* && "$output" == *"Install programs with mise"* && "$output" == *"installed php 8.3"* ]]
 	[ "$(cat "$FAKE_MISE_LOG")" = "php@8.3" ]
-	run_in_terminal 140 '/Shared fil\tcy\033\033\033\033\033' 'stty rows 40; timeout 20 "$SYNC" --color never app'
+	run_in_terminal 140 '\033[D\033[B/Shared fil\tcy\033\033\033\033\033' 'stty rows 40; timeout 20 "$SYNC" --color never app'
 	[[ "$output" == *"Install it yourself"*"sudo apt install missing-here"* && "$output" == *"Show command to copy"*"Copy the command"* ]]
 }
 
@@ -478,7 +478,7 @@ EOF
 	mkdir -p "$ENGRAMMA_DIR/workspaces/broken"
 	printf '[repos]\n"../x" = "https://example.com/x.git"\n' >"$ENGRAMMA_DIR/workspaces/broken/workspace.toml"
 	echo "new note" >>"$NOTES/docs/guide.md"
-	run_in_terminal 140 '' 'stty rows 40; { sleep 2; printf "/Shared fil"; sleep 1; printf "\033"; sleep 0.3; printf "/demo"; sleep 1; printf "\033"; sleep 0.3; printf "\033"; } | timeout 20 script -qec "stty rows 40 cols 140; \"$SYNC\" --color never app" /dev/null'
+	run_in_terminal 140 '' 'stty rows 40; { sleep 2; printf "\033[D/Shared fil"; sleep 1; printf "\033"; sleep 0.3; printf "/demo"; sleep 1; printf "\033"; sleep 0.3; printf "\033"; } | timeout 20 script -qec "stty rows 40 cols 140; \"$SYNC\" --color never app" /dev/null'
 	[[ "$output" == *"Shared files"*"1 program to install"*"Sync · 1 program to install"* ]]
 	[[ "$output" == *"Archive actions · "*"to save"* ]]
 }
