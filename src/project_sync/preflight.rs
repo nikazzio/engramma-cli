@@ -191,7 +191,7 @@ impl Session<'_> {
             crate::picker::phase("Repositories · git fetch");
             activity.during("repositories", |detail| {
                 detail("git fetch");
-                crate::repository_sync::refresh(&checkouts, &probes, threads, cancel)
+                crate::repository_sync::refresh(self.archive, &checkouts, &probes, threads, cancel)
             })
         } else {
             std::collections::BTreeMap::new()

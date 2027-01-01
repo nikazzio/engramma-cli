@@ -81,6 +81,7 @@ pub(crate) struct Checkout<'a> {
 /// Fetches the remote references only. Branches and files stay as they are.
 /// Returns the checkouts that could not be compared, with the reason.
 pub(crate) fn refresh(
+    archive: &Path,
     checkouts: &[Checkout<'_>],
     probes: &SshProbes,
     threads: usize,
@@ -105,6 +106,16 @@ pub(crate) fn refresh(
                 let outcome = job
                     .join()
                     .unwrap_or_else(|_| Err("git fetch failed".into()));
+                if !cancel.stopped() {
+                    let _ = crate::check_state::Target {
+                        archive,
+                        name: &checkout.name,
+                        path: &checkout.path,
+                        url: checkout.url,
+                    }
+                    .key()
+                    .and_then(|key| key.record(outcome.is_ok()));
+                }
                 if let Err(reason) = outcome {
                     failed.insert(checkout.name.clone(), reason);
                 }

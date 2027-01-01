@@ -498,7 +498,15 @@ managed_state() {
 		git -C "$WORKSPACE/$repo" rev-parse HEAD
 		git -C "$WORKSPACE/$repo" status --porcelain
 	done
-	find "$ENGRAMMA_DIR" "$HOME" -name .git -prune -o -path "$XDG_STATE_HOME/engramma/logs" -prune -o \( -type l -o -type f \) -printf '%p %i %T@ %l\n' | sort
+	# A new fetch updates the two timestamps. Keep the keys in the snapshot
+	# and verify the complete contents of each record separately.
+	local record records="$XDG_STATE_HOME/engramma/checks/v1/repository"
+	find "$ENGRAMMA_DIR" "$HOME" -name .git -prune -o -path "$XDG_STATE_HOME/engramma/logs" -prune -o \
+		-path "$records/*" -type f -print -o \
+		\( -type l -o -type f \) -printf '%p %i %T@ %l\n' | sort
+	for record in "$records"/*; do
+		grep -Eq '^\[[1-9][0-9]*,0\]$' "$record"
+	done
 }
 
 @test "repeating a sync from the CLI and dashboard preserves managed files links and commits" {
@@ -861,4 +869,33 @@ GIT
 	type_in_app "$(shown 'No local issues found')" '\033\033'
 	[[ "$output" == *"No local issues found"* && "$output" != *"Refresh failed"* ]]
 	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+}
+
+@test "verbose status ignores saved checks after the checkout origin changes" {
+	"$SYNC" sync --yes demo >/dev/null
+	mv "$(remote_path alpha)" "$TEST_ROOT/moved.git"
+	run "$SYNC" check demo --repo alpha
+	[[ "$output" == *"not compared with its remote"* ]]
+	git -C "$WORKSPACE/alpha" remote set-url origin "$TEST_ROOT/moved.git"
+	run "$SYNC" status --verbose
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"demo/alpha"*"Wrong Git address"* && "$output" != *"Remote check failed"* ]]
+}
+
+@test "only a remote sync preview refreshes the failed comparison of its checkout" {
+	"$SYNC" sync --yes demo >/dev/null
+	local alpha
+	alpha="$(remote_path alpha)"
+	mv "$alpha" "$TEST_ROOT/offline.git"
+	run "$SYNC" check demo --repo alpha
+	[[ "$output" == *"not compared with its remote"* ]]
+	mv "$TEST_ROOT/offline.git" "$alpha"
+	run "$SYNC" sync demo --repo alpha --dry-run --local
+	[ "$status" -eq 0 ]
+	run "$SYNC" status --verbose
+	[[ "$output" == *"demo/alpha · Remote check failed"* ]]
+	run "$SYNC" sync demo --repo alpha --dry-run
+	[ "$status" -eq 0 ]
+	run "$SYNC" status --verbose
+	[[ "$output" != *"Remote check failed"* ]]
 }

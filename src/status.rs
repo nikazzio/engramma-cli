@@ -303,13 +303,23 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             let path = workspace.join(folder);
             let repo_git = Repository::new(&path);
             let label = format!("{name}/{folder}");
-            let (history, context) = crate::check_state::Target {
-                archive: dir,
-                name: &label,
-                path: &path,
-                url: &repo.url,
-            }
-            .saved();
+            let invalid = match crate::checkout::validate(&path, &repo.url) {
+                Ok(None) => None,
+                Ok(Some(crate::checkout::Problem::DifferentOrigin(_))) => Some("Wrong Git address"),
+                Ok(Some(crate::checkout::Problem::MissingOrigin)) => Some("Missing Git address"),
+                _ => Some("Checkout unavailable"),
+            };
+            let (history, context) = if invalid.is_none() {
+                crate::check_state::Target {
+                    archive: dir,
+                    name: &label,
+                    path: &path,
+                    url: &repo.url,
+                }
+                .saved()
+            } else {
+                Default::default()
+            };
             if let Some(reason) = history.failure() {
                 saved_warnings.push(format!("{label} · {reason} · {}", history.summary()));
             }
@@ -323,7 +333,9 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             let details = repo_details(&repo_git)?;
             let counts =
                 repo_git.probe(&["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])?;
-            let (remote, aligned) = if let Some(counts) = counts {
+            let (remote, aligned) = if let Some(reason) = invalid {
+                (reason.to_owned(), false)
+            } else if let Some(counts) = counts {
                 let counts = String::from_utf8_lossy(&counts);
                 let mut numbers = counts.split_whitespace();
                 match (numbers.next(), numbers.next()) {

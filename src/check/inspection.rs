@@ -233,6 +233,7 @@ impl Inspection<'_> {
             progress.during("New commits in the repositories", |detail| {
                 detail("git fetch");
                 repository_sync::refresh(
+                    dir,
                     &checkouts,
                     &probes,
                     config.get("threads").parse().unwrap_or(3),
@@ -270,11 +271,7 @@ impl Inspection<'_> {
                     .key()
                     .map(|key| {
                         let _ = key.record_context(&audit, &entry.folder);
-                        if refresh {
-                            key.record(failure.is_none()).unwrap_or_else(|_| key.read())
-                        } else {
-                            key.read()
-                        }
+                        key.read()
                     })
                     .unwrap_or_default();
                 if let Some(reason) = failure {

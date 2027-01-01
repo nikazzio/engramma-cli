@@ -252,7 +252,7 @@ impl Key {
     }
 
     /// Cache failures must never turn a successful Git operation into a failure.
-    pub fn record(&self, success: bool) -> io::Result<History> {
+    pub fn record(&self, success: bool) -> io::Result<()> {
         let snapshot = self.snapshot("repository")?;
         let now = seconds(SystemTime::now());
         let previous = History::decode(snapshot.bytes().unwrap_or_default(), now);
@@ -262,8 +262,7 @@ impl Key {
             [previous.success.map_or(0, seconds), now]
         };
         let bytes = serde_json::to_vec(&times)?;
-        snapshot.publish(&bytes)?;
-        Ok(History::decode(&bytes, now))
+        snapshot.publish(&bytes)
     }
 }
 
