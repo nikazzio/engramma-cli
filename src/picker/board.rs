@@ -55,7 +55,24 @@ impl<T> Row<T> {
         if self.kind == Kind::Local {
             return;
         }
-        if let Some(reason) = &update.attention {
+        if let Some(context) = update.context {
+            self.issues.push(Issue::context(context));
+        }
+        let failed = update
+            .remote
+            .is_some_and(crate::check_state::History::failed);
+        if failed {
+            let label = if update.behind == 0 {
+                "Remote check failed".to_owned()
+            } else {
+                format!(
+                    "Check failed · {} to receive",
+                    report::plural(update.behind, "commit")
+                )
+            };
+            self.issues
+                .push(Issue::new(Cause::RemoteFailure, label).with_remote(update.remote));
+        } else if let Some(reason) = &update.attention {
             let issue = match &update.advice {
                 Some((Action::Repair, label)) => Issue::new(Cause::Address, label),
                 Some((Action::Sync, _)) => Issue::new(Cause::Programs, reason),
@@ -63,11 +80,14 @@ impl<T> Row<T> {
             };
             self.issues.push(issue);
         }
-        if update.behind > 0 {
-            self.issues.push(Issue::new(
-                Cause::Incoming,
-                format!("{} to receive", report::plural(update.behind, "commit")),
-            ));
+        if update.behind > 0 && !failed {
+            self.issues.push(
+                Issue::new(
+                    Cause::Incoming,
+                    format!("{} to receive", report::plural(update.behind, "commit")),
+                )
+                .with_remote(update.remote),
+            );
         }
         if update.changed + update.ahead > 0 {
             let mut parts = Vec::new();
@@ -264,6 +284,8 @@ pub(crate) struct Update {
     pub changed: usize,
     pub ahead: usize,
     pub behind: usize,
+    pub remote: Option<crate::check_state::History>,
+    pub context: Option<crate::check_state::Context>,
     /// Why the row needs attention.
     pub attention: Option<String>,
     /// Suggested command for the row, when nothing else is suggested.
@@ -285,17 +307,28 @@ struct Diagnostic {
 
 impl Diagnostic {
     fn apply(rows: &mut [Self], update: Update, place: &str, style: &Style) {
-        let warning = update.attention.map(|reason| match place {
-            "" => reason,
-            _ => format!("{place} · {reason}"),
-        });
+        let warnings = update
+            .attention
+            .into_iter()
+            .chain(update.context.map(|context| {
+                format!(
+                    "{} · checked {}",
+                    context.label(),
+                    crate::status::age(context.checked)
+                )
+            }))
+            .map(|reason| match place {
+                "" => reason,
+                _ => format!("{place} · {reason}"),
+            })
+            .collect::<Vec<_>>();
         for index in update.parents.into_iter().chain([update.index]) {
             let row = &mut rows[index];
             row.scanned = true;
             row.changed += update.changed;
             row.ahead += update.ahead;
             row.behind += update.behind;
-            row.warnings.extend(warning.clone());
+            row.warnings.extend(warnings.iter().cloned());
             if index != update.index && update.changed + update.ahead + update.behind > 0 {
                 let counts = count_line(update.changed, update.ahead, update.behind, style);
                 row.changes
@@ -1384,6 +1417,8 @@ mod tests {
             changed: 0,
             ahead: 0,
             behind: 0,
+            context: None,
+            remote: None,
             attention: Some("not the expected checkout".into()),
             advice: None,
         };

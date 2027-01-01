@@ -50,6 +50,18 @@ impl<'a> Repository<'a> {
         Some((path.clone(), std::fs::read(path).ok()?, modified))
     }
 
+    pub(crate) fn upstream_address(&self) -> Result<Option<(String, Vec<u8>)>> {
+        let Some(name) = self.probe(&["rev-parse", "--abbrev-ref", "@{upstream}"])? else {
+            return Ok(None);
+        };
+        let name = String::from_utf8_lossy(&name).trim().to_owned();
+        let remote = name.split_once('/').map_or("origin", |(remote, _)| remote);
+        let url = self
+            .probe(&["config", "--get", &format!("remote.{remote}.url")])?
+            .unwrap_or_default();
+        Ok(Some((name, url)))
+    }
+
     pub(crate) fn fetch_archive(
         &self,
         seconds: u64,
@@ -74,6 +86,7 @@ impl<'a> Repository<'a> {
         // Git empties FETCH_HEAD before contacting the remote. Its age tells
         // how old the remote data is, so a failed fetch must leave it alone.
         let record = self.fetch_record();
+        let upstream = self.upstream_address().ok().flatten();
         let success = cancel
             .run(&mut command)
             .is_ok_and(|status| status.success());
@@ -86,6 +99,11 @@ impl<'a> Repository<'a> {
             });
         }
         cancel.check()?;
+        if let Some((name, url)) = upstream
+            && let Ok(key) = crate::check_state::Key::archive(self.directory, &name, &url)
+        {
+            let _ = key.record_archive(success);
+        }
         Ok(success)
     }
 

@@ -28,12 +28,23 @@ pub(super) struct Prepared {
 impl Work {
     pub(super) fn record_preparation(
         &self,
+        archive: &Path,
         git_results: &[Prepared],
         run: &mut SyncRun,
         log: &mut RunLog,
     ) {
         for (repo, prepared) in self.repos.iter().zip(git_results) {
             let name = format!("{}/{}", self.name, repo.folder);
+            if !prepared.interrupted && (prepared.action == "fetch" || prepared.result.is_ok()) {
+                let _ = crate::check_state::Target {
+                    archive,
+                    name: &name,
+                    path: &self.directory.join(&repo.folder),
+                    url: &repo.url,
+                }
+                .key()
+                .and_then(|key| key.record(prepared.result.is_ok()));
+            }
             let outcome = match &prepared.result {
                 Ok(true) => {
                     run.changed.push(format!("{name}: cloned"));

@@ -108,8 +108,9 @@ pub(crate) fn last_fetch(git: &Repository<'_>) -> Result<Option<String>> {
     };
     let path = Path::new(OsStr::from_bytes(path.strip_suffix(b"\n").unwrap_or(&path)));
     Ok(fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
         .ok()
+        .filter(|metadata| metadata.len() > 0)
+        .and_then(|metadata| metadata.modified().ok())
         .map(age))
 }
 
@@ -255,7 +256,10 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     let browse_mode = matches!(mode, Mode::Browse);
     let git = Repository::new(dir);
     let changed = git.changed_files()?;
-    let upstream = git.has_upstream()?;
+    let address = git.upstream_address()?;
+    let upstream = address.is_some();
+    let failed =
+        address.and_then(|(name, url)| crate::check_state::Key::archive_failure(dir, &name, &url));
     let (ahead, behind) = if upstream {
         (
             git.commit_count("@{upstream}..HEAD")?,
@@ -270,6 +274,7 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     let mut repo_count = 0;
     let mut rows = Vec::new();
     let mut project_work = Vec::new();
+    let mut saved_warnings = Vec::new();
     let mut project_labels = Vec::new();
     let mut project_paths = Vec::new();
     for name in archive::workspaces(dir)? {
@@ -295,9 +300,26 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             if !verbose {
                 continue;
             }
-            let dir = workspace.join(folder);
-            let repo_git = Repository::new(&dir);
+            let path = workspace.join(folder);
+            let repo_git = Repository::new(&path);
             let label = format!("{name}/{folder}");
+            let (history, context) = crate::check_state::Target {
+                archive: dir,
+                name: &label,
+                path: &path,
+                url: &repo.url,
+            }
+            .saved();
+            if let Some(reason) = history.failure() {
+                saved_warnings.push(format!("{label} · {reason} · {}", history.summary()));
+            }
+            if let Some(context) = context {
+                saved_warnings.push(format!(
+                    "{label} · {} · checked {}",
+                    context.label(),
+                    age(context.checked)
+                ));
+            }
             let details = repo_details(&repo_git)?;
             let counts =
                 repo_git.probe(&["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])?;
@@ -305,6 +327,9 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
                 let counts = String::from_utf8_lossy(&counts);
                 let mut numbers = counts.split_whitespace();
                 match (numbers.next(), numbers.next()) {
+                    (Some("0"), Some("0")) if history.failed() => {
+                        ("Last check failed".to_owned(), false)
+                    }
                     (Some("0"), Some("0")) => ("Aligned".to_owned(), details.is_empty()),
                     (Some(ahead), Some(behind)) => {
                         (format!("{ahead} to send / {behind} to receive"), false)
@@ -326,7 +351,7 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             );
             if browse_mode {
                 project_labels.push(label.clone());
-                project_paths.push(dir);
+                project_paths.push(path);
             }
             rows.push(Row {
                 name: label,
@@ -366,6 +391,8 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
         }
         let (remote, aligned) = if !upstream {
             ("No tracked upstream".into(), false)
+        } else if failed.is_some() && ahead == 0 && behind == 0 {
+            ("Refresh failed".into(), false)
         } else if ahead == 0 && behind == 0 {
             ("Aligned".into(), true)
         } else {
@@ -399,7 +426,9 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
     } else {
         let mut line = Vec::new();
         if changed == 0 && ahead == 0 {
-            line.push(if upstream {
+            line.push(if failed.is_some() {
+                "remote unverified".to_owned()
+            } else if upstream {
                 format!("{} all saved and sent", style.ok(style.ok_icon()))
             } else {
                 "local archive only".to_owned()
@@ -433,7 +462,14 @@ pub(crate) fn report(dir: &Path, config: &Config, style: &Style, mode: Mode) -> 
             println!("  No upstream configured for this archive.");
         }
     }
-    for message in &unreadable {
+    if let Some(time) = failed {
+        println!(
+            "  {} Archive refresh failed · {}",
+            style.warning(),
+            age(time)
+        );
+    }
+    for message in saved_warnings.iter().chain(&unreadable) {
         println!("  {} {message}", style.warning());
     }
     if !project_work.is_empty() {

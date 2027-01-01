@@ -434,6 +434,9 @@ pub(crate) fn report(
     let claude = enabled.contains(&"claude");
     if claude {
         memory(audit, notes, selected);
+        for item in &mut audit.items[before..] {
+            item.memory_index = true;
+        }
     }
     let ctx = Context {
         shared_dir: archive.join("shared"),

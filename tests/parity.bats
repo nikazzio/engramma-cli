@@ -759,3 +759,106 @@ GIT
 	[[ "$after" == *"Dashboard › demo › alpha"*"Previous results"*"different origin"* ]]
 	[[ "$after" != *"Last check · findings"* ]]
 }
+
+@test "Overview retains a failed remote check across restarts without losing the last success" {
+	"$SYNC" sync --yes demo >/dev/null
+	local state="$XDG_STATE_HOME/engramma/checks/v1/repository"
+	local alpha
+	alpha="$(remote_path alpha)"
+	git clone -qb develop "$alpha" "$TEST_ROOT/desktop"
+	git -C "$TEST_ROOT/desktop" commit --allow-empty -qm incoming
+	git -C "$TEST_ROOT/desktop" push -q
+	run "$SYNC" check demo --repo alpha
+	[[ "$output" == *"1 commit to receive"* ]]
+	mv "$alpha" "$TEST_ROOT/offline.git"
+	run "$SYNC" check demo --repo alpha
+	[[ "$output" == *"not compared with its remote"* ]]
+	grep -Eq '^\[[1-9][0-9]*,[1-9][0-9]*\]$' "$state"/*
+	! grep -Ev '^\[[0-9]+,[0-9]+\]$' "$state"/*
+	local before
+	before="$(sha256sum "$state"/*)"
+	run "$SYNC" check demo --local --repo alpha
+	[[ "$output" == *"Remote check failed"*"Last successful fetch"* ]]
+	[ "$(sha256sum "$state"/*)" = "$before" ]
+	type_in_app "$(shown 'Check again')" '\033[D\033\033'
+	[[ "$output" == *"demo / alpha"*"Remote check failed"*"Last successful fetch"* ]]
+	[[ "$output" == *"Check failed · 1 commit to receive"* ]]
+	[[ "$output" != *"Last successful fetch · unknown"* ]]
+	[ "$(sha256sum "$state"/*)" = "$before" ]
+	local size
+	for size in 80x24 55x12; do
+		export HEIGHT="${size#*x}"
+		TEST_COLUMNS="${size%x*}" type_in_terminal 'bash -c '\''stty rows "$HEIGHT"; timeout 15 "$SYNC" --color never app'\''' \
+			"$(shown 'Check again')" '\033[D\033\033'
+		[ "$status" -eq 0 ]
+		[[ "$output" == *"demo / alpha"*"Check failed"*"Check again"* ]]
+	done
+	mv "$TEST_ROOT/offline.git" "$alpha"
+	run "$SYNC" check demo --repo alpha
+	! grep -Eq '^\[[0-9]+,[1-9]' "$state"/*
+}
+
+@test "remote checks stay with the archive and clear only the checked repository" {
+	"$SYNC" sync --yes demo >/dev/null
+	local state="$XDG_STATE_HOME/engramma/checks/v1/repository"
+	local alpha
+	alpha="$(remote_path alpha)"
+	mv "$alpha" "$TEST_ROOT/alpha-offline.git"
+	mv "$(remote_path beta)" "$TEST_ROOT/beta-offline.git"
+	run "$SYNC" check demo
+	[ "$(grep -El '^\[[0-9]+,[1-9]' "$state"/* | wc -l)" = 2 ]
+	mv "$TEST_ROOT/alpha-offline.git" "$alpha"
+	run "$SYNC" check demo --repo alpha
+	[ "$(grep -El '^\[[0-9]+,[1-9]' "$state"/* | wc -l)" = 1 ]
+	type_in_app "$(shown 'Check again')" '\033[D\033\033'
+	[[ "$output" == *"demo / beta"*"Remote check failed"* ]]
+	cp -a "$ENGRAMMA_DIR" "$TEST_ROOT/other"
+	ENGRAMMA_DIR="$TEST_ROOT/other" type_in_app "$(shown 'No local issues found')" '\033\033'
+	[[ "$output" == *"No local issues found"* && "$output" != *"Remote check failed"* ]]
+}
+
+@test "Overview restores a private context warning and a local recheck preserves remote failures" {
+	"$SYNC" sync --yes demo >/dev/null
+	local state="$XDG_STATE_HOME/engramma/checks/v1"
+	echo "Private example" >"$NOTES/memory/alpha/private-topic.md"
+	mv "$(remote_path alpha)" "$TEST_ROOT/offline.git"
+	run "$SYNC" check demo
+	[[ "$output" == *"Claude Code may miss"* ]]
+	grep -Eq '^\[[1-9][0-9]*,true\]$' "$state"/context/*
+	! grep -rE 'private-topic|Private example|demo|alpha' "$state"
+	use_slow_fetch 0
+	run "$SYNC" status --verbose
+	[[ "$output" == *"demo/alpha · Remote check failed"*"demo/alpha · Claude memory index needs review"* ]]
+	type_in_app "$(shown 'Claude memory index needs review')" '/memory\n' \
+		"$(shown 'Last context check')" '\033[D\033[D\033\033'
+	[[ "$output" == *"demo / alpha"*"Claude memory index needs review"*"Last context check"* ]]
+	[[ "$output" != *"Private example"* ]]
+	[ ! -e "$TEST_ROOT/slow/fetching" ]
+	run "$SYNC" check demo --repo beta --local
+	grep -Eq '^\[[1-9][0-9]*,true\]$' "$state"/context/*
+	echo '[Topic](private-topic.md)' >>"$NOTES/memory/alpha/MEMORY.md"
+	run "$SYNC" check demo --repo alpha --local
+	[[ "$output" != *"Claude Code may miss"* ]]
+	type_in_app "$(shown 'Remote check failed')" '\033[D\033\033'
+	[[ "$output" == *"Remote check failed"* && "$output" != *"Claude memory index needs review"* ]]
+	[ ! -e "$TEST_ROOT/slow/fetching" ]
+}
+
+@test "an archive refresh failure survives restart until the same remote succeeds" {
+	local head
+	head="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	mv "$TEST_ROOT/archive.git" "$TEST_ROOT/unavailable.git"
+	run "$SYNC" receive --dry-run
+	[[ "$output" == *"cannot be reached"* ]]
+	type_in_app "$(shown 'Refresh archive')" '\033[D\033\033'
+	[[ "$output" == *"Refresh failed"*"Refresh archive"* ]]
+	[[ "$output" != *"as of just now"* ]]
+	run "$SYNC" status
+	[[ "$output" == *"Archive refresh failed"* && "$output" != *"all saved and sent"* ]]
+	mv "$TEST_ROOT/unavailable.git" "$TEST_ROOT/archive.git"
+	type_in_app "$(shown 'Refresh archive')" 'f' "$(shown 'No local issues found')" '\033\033'
+	[[ "$output" == *"Refresh failed"*"No local issues found"* ]]
+	type_in_app "$(shown 'No local issues found')" '\033\033'
+	[[ "$output" == *"No local issues found"* && "$output" != *"Refresh failed"* ]]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$head" ]
+}
