@@ -38,10 +38,15 @@ enum Target {
     Problem(String),
 }
 
+struct CheckFinding {
+    address_owner: Option<Target>,
+    lines: Vec<Line>,
+}
+
 /// Keep the summary on the checked row and copy repository findings to their
 /// owners. A broader check supersedes older findings for the repos it inspected.
 fn remember_check(
-    checks: &mut BTreeMap<Target, Vec<Line>>,
+    checks: &mut BTreeMap<Target, Vec<CheckFinding>>,
     scope: &Target,
     audits: &[Audit],
     style: &Style,
@@ -60,25 +65,30 @@ fn remember_check(
             _ => {}
         }
     }
-    let mut append = |target, lines: &[Line]| {
-        let saved = checks.entry(target).or_default();
-        if !saved.is_empty() {
-            saved.push((Style::text, String::new()));
-        }
-        saved.extend_from_slice(lines);
-    };
     crate::report::check_lines(audits, style, |audit, item, lines| {
+        let address_owner = match (item.fix, &item.repo) {
+            (Some(crate::workspace_checks::Fix::Repair), Some(repo)) => {
+                Some(Target::Repo(audit.name.clone(), repo.clone()))
+            }
+            _ => None,
+        };
+        let mut append = |target| {
+            checks.entry(target).or_default().push(CheckFinding {
+                address_owner: address_owner.clone(),
+                lines: lines.to_vec(),
+            });
+        };
         // Ahead/behind and fetch failures concern the archive branch as a whole.
         if audit.scope == AuditScope::Archive && item.owner.is_none() {
-            append(Target::Archive, lines);
+            append(Target::Archive);
             return;
         }
-        append(scope.clone(), lines);
+        append(scope.clone());
         if audit.scope == AuditScope::Workspace
             && let Some(repo) = &item.repo
             && !matches!(scope, Target::Repo(..))
         {
-            append(Target::Repo(audit.name.clone(), repo.clone()), lines);
+            append(Target::Repo(audit.name.clone(), repo.clone()));
         }
     });
 }
@@ -749,7 +759,7 @@ pub(super) fn home(
     start: Start,
 ) -> Result<()> {
     let mut home = State::default();
-    let mut checks = BTreeMap::<Target, Vec<Line>>::new();
+    let mut checks = BTreeMap::<Target, Vec<CheckFinding>>::new();
     let mut reports = BTreeMap::<Target, check::LastCheck>::new();
     // The row to select in the next tree, such as one that was just added.
     let mut reveal = None;
@@ -804,12 +814,19 @@ pub(super) fn home(
                 row.actions
                     .push(Button::new("v", "Last check", Action::LastCheck));
             }
-            if let Some(lines) = checks.get(&row.target).filter(|lines| !lines.is_empty()) {
+            if let Some(findings) = checks.get(&row.target).filter(|items| !items.is_empty()) {
+                let mut lines = Vec::new();
+                for finding in findings {
+                    if !lines.is_empty() {
+                        lines.push((Style::text as TextStyle, String::new()));
+                    }
+                    lines.extend_from_slice(&finding.lines);
+                }
                 row.panes.insert(
                     1,
                     Pane {
                         title: "Last check · findings".into(),
-                        lines: lines.clone(),
+                        lines,
                     },
                 );
                 row.badges
@@ -877,7 +894,7 @@ pub(super) fn home(
         };
         let result = match (action, item) {
             (Action::Rescan, _) => continue,
-            (Action::Repair, Target::Repo(name, repo)) => crate::repair::app(
+            (Action::Repair, Target::Repo(name, repo)) => crate::repair::app_result(
                 archive.as_deref().unwrap(),
                 name,
                 repo,
@@ -885,7 +902,16 @@ pub(super) fn home(
                 &config,
                 &style,
             )
-            .map(|result| home.notice = result),
+            .map(|result| {
+                if let Some((line, repaired)) = result {
+                    home.notice = Some(line);
+                    if repaired {
+                        for findings in checks.values_mut() {
+                            findings.retain(|finding| finding.address_owner.as_ref() != Some(item));
+                        }
+                    }
+                }
+            }),
             (Action::Refresh, _) => crate::receive::app(
                 archive.as_deref().unwrap(),
                 &config,

@@ -725,3 +725,37 @@ GIT
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"demo/beta"* && "$output" != *"demo/alpha"* ]]
 }
+
+@test "Overview sends the selected archive commits and leaves newer edits unsaved" {
+	echo saved >>"$NOTES/docs/guide.md"
+	"$SYNC" save demo --no-push
+	local saved
+	saved="$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)"
+	echo newer >>"$NOTES/docs/guide.md"
+	type_in_app "$(shown '1 commit to send')" '/commit to send\na' \
+		"$(shown 'Send 1 saved commit')" '\n\033[C\n\033[D\033[D\033[D\033\033'
+	[[ "$output" == *"Send 1 saved commit"*"Sent to remote."* ]]
+	[ "$(git -C "$TEST_ROOT/archive.git" rev-parse HEAD)" = "$saved" ]
+	[ "$(git -C "$ENGRAMMA_DIR" rev-parse HEAD)" = "$saved" ]
+	[[ "$(git -C "$ENGRAMMA_DIR" diff)" == *"+newer"* ]]
+}
+
+@test "Overview rescans from the command palette after a local change" {
+	wrong_origin
+	type_in_app "$(shown 'Wrong Git address') && echo changed >> '$NOTES/docs/guide.md'" \
+		':scan local checkouts again\n' "$(shown 'archive file to review')" '\033[D\033\033'
+	[[ "$output" == *"Scan local checkouts again"*"archive file to review"* ]]
+}
+
+@test "Overview retires the repaired origin warning and keeps the previous check readable" {
+	wrong_origin
+	type_in_app "$(shown 'Wrong Git address')" '\nc' \
+		"$(shown 'different origin')" '\033[D' \
+		"$(shown 'Last check · findings')" '\033' \
+		"$(shown 'Review address' 2)" 'o\033[C\n\n' \
+		"$(shown 'uses the registered address' 2)" '\033[D/alpha\033[Dv' \
+		"$(shown 'Previous results')" '\033[D\033\033'
+	local after="${output##*uses the registered address}"
+	[[ "$after" == *"Dashboard › demo › alpha"*"Previous results"*"different origin"* ]]
+	[[ "$after" != *"Last check · findings"* ]]
+}

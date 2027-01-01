@@ -114,6 +114,12 @@ fn section(label: &str, width: usize, style: &Style) -> String {
     )
 }
 
+#[derive(Clone)]
+pub(crate) enum ArchiveSelection {
+    Area(String),
+    Branch,
+}
+
 /// Keep the dashboard visible during checks and syncs at the same width.
 #[derive(Clone, Default)]
 pub(crate) struct Tree {
@@ -123,7 +129,7 @@ pub(crate) struct Tree {
     cache: std::collections::BTreeMap<String, Update>,
     pub(super) facts: Vec<String>,
     pub(super) triple: bool,
-    pub archive_selection: Option<(crate::inspect::Direction, String)>,
+    pub archive_selection: Option<ArchiveSelection>,
     selected: usize,
 }
 
@@ -834,7 +840,16 @@ pub(crate) fn select<'a, T>(
             cache: Default::default(),
             facts: detail.clone(),
             triple,
-            archive_selection: inspector.archive_selection(),
+            archive_selection: if view.as_ref().is_some_and(overview::View::archive_branch) {
+                Some(ArchiveSelection::Branch)
+            } else {
+                inspector
+                    .archive_selection()
+                    .map(|(direction, area)| match direction {
+                        crate::inspect::Direction::Local => ArchiveSelection::Area(area),
+                        _ => ArchiveSelection::Branch,
+                    })
+            },
             selected: selected_line,
         };
         if let Some(command) = pending.take() {
@@ -1012,7 +1027,7 @@ pub(crate) fn select<'a, T>(
             )?;
             if let Some(chosen) = chosen {
                 let (_, action, index) = commands[chosen];
-                if items[index].kind == Kind::Overview {
+                if action == Action::Open && items[index].kind == Kind::Overview {
                     state.cursor = 0;
                     state.filter = None;
                     state.overview.active = true;

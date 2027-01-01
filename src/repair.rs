@@ -268,6 +268,18 @@ pub(crate) fn app(
     config: &Config,
     style: &Style,
 ) -> Result<Option<Line>> {
+    Ok(app_result(archive, name, repo, tree, config, style)?.map(|(line, _)| line))
+}
+
+/// Only a verified origin change resolves a dashboard address finding.
+pub(crate) fn app_result(
+    archive: &Path,
+    name: &str,
+    repo: &str,
+    tree: Option<&picker::board::Tree>,
+    config: &Config,
+    style: &Style,
+) -> Result<Option<(Line, bool)>> {
     let _scope = picker::scope("Repair", Some(name), Some(repo));
     let Some(blocked) = inspect(archive, name, repo, config, style)? else {
         return Ok(None);
@@ -314,6 +326,7 @@ pub(crate) fn app(
     let outcome = archive::lock(archive)
         .and_then(|_lock| recorded(name, repo, config, || apply(&blocked, &cancel)));
     drop(screen);
+    let repaired = outcome.is_ok();
     let result: Line = match outcome {
         Ok(()) => (
             Style::ok,
@@ -336,5 +349,5 @@ pub(crate) fn app(
         };
         picker::plan::repair(tree, &panes, None, style)?;
     }
-    Ok(Some(result))
+    Ok(Some((result, repaired)))
 }

@@ -624,19 +624,21 @@ pub(crate) fn app(
                 .any(|file| !matches(&file.path))
         });
         let host = overview.host();
-        use crate::inspect::Direction;
+        use crate::picker::board::ArchiveSelection;
         use crate::report::plural;
-        let selection = tree.archive_selection.as_ref();
+        // A branch finding must not default to the first unsaved area.
         let area = focus
             .map(|(name, _)| name)
-            .or_else(|| selection.map(|(_, name)| name.as_str()))
-            .or_else(|| snapshots.keys().next().map(String::as_str));
-        let local = focus.is_some() || selection.is_none_or(|(dir, _)| *dir == Direction::Local);
+            .or_else(|| match &tree.archive_selection {
+                Some(ArchiveSelection::Branch) => None,
+                Some(ArchiveSelection::Area(name)) => Some(name.as_str()),
+                None => snapshots.keys().next().map(String::as_str),
+            });
         let mut rows = Vec::new();
         let branch = overview.branch.as_ref();
         let can_push = branch_snapshot.push_stamp.is_some();
         let send_all = can_push && branch.is_some_and(|b| b.behind == 0);
-        let selected = area.filter(|name| local && !partial && snapshots.contains_key(*name));
+        let selected = area.filter(|name| !partial && snapshots.contains_key(*name));
         if let Some(name) = selected {
             rows.push(screen::save(&overview, Some(name), false, style));
         }
