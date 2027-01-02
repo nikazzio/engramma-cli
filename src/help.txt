@@ -75,6 +75,7 @@ Options
   --session-start <mode>  with setup: Claude Code hook, off, check or update
   --integrations <list>   with setup: integrations of the archive active on this
                        computer (comma-separated), all or none
+  --timings            print phase timings on exit
   --plain              static output without colors
   --color <when>       auto, always or never (default: color in eng config)
   --require-push       with save: report success only after Git confirms the push

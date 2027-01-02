@@ -264,7 +264,10 @@ pub(crate) fn run(
             )?;
             tty.flush()?;
             let mut answer = String::new();
-            io::BufReader::new(&tty).read_line(&mut answer)?;
+            {
+                let _timer = crate::timing::input();
+                io::BufReader::new(&tty).read_line(&mut answer)?;
+            }
             let side = match answer.trim().to_ascii_lowercase().as_str() {
                 "a" => Side::Archive,
                 "c" => Side::Computer,

@@ -79,6 +79,7 @@ impl Mise {
     }
 
     pub(crate) fn list(&self, config: &Path, dir: &Path) -> Result<Vec<Tool>> {
+        let _timer = crate::timing::phase("mise list");
         let config = config.canonicalize()?;
         // Ctrl+C ends a download, not the reading of what is installed.
         let output = self
@@ -136,6 +137,7 @@ impl Mise {
         dir: &Path,
         versions: &[String],
     ) -> std::result::Result<(), String> {
+        let _timer = crate::timing::phase("mise install");
         let mut command = Command::new("setsid");
         command
             .arg(&self.executable)

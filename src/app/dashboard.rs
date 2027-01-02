@@ -96,6 +96,7 @@ fn remember_check(
 type Catalog = Vec<(String, Workspace)>;
 
 fn catalog(dir: &Path, config: &Config) -> Result<(Catalog, Vec<Row<Target>>)> {
+    let _timer = crate::timing::phase("Filesystem catalog");
     let paths = config::workspace_paths()?;
     let mut valid = Vec::new();
     let mut problems = Vec::new();
@@ -1176,6 +1177,7 @@ fn scan_checkouts(jobs: Vec<ScanJob>, style: Style) -> std::sync::mpsc::Receiver
                     continue;
                 }
             };
+            let _timer = crate::timing::phase("Local Git scan");
             let mut update = match checkout::validate(&path, &url) {
                 Ok(None) => {
                     let (remote, context) = crate::check_state::Target {

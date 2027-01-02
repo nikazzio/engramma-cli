@@ -194,3 +194,14 @@ installed_clone() {
 	[ "$status" -eq 2 ]
 	[ "$(cat "$PROGRAM/VERSION")" = "$INSTALLED_VERSION" ]
 }
+
+@test "update timings separate the delay at the confirmation prompt" {
+	fake_releases
+	SYNC="$PROGRAM/bin/eng"
+	type_in_terminal 'timeout 10 "$SYNC" update --plain --timings' \
+		'grep -q "Install this update?" "$TEST_ROOT/frame" && sleep 0.4' 'n\n'
+	[ "$status" -eq 0 ]
+	[[ "$output" =~ Waiting\ for\ input[[:space:]]+([0-9]+)\. ]]
+	[ "${BASH_REMATCH[1]}" -ge 350 ]
+	[[ "$output" != *"Downloading"* ]]
+}

@@ -85,7 +85,7 @@ _eng() {
 		--limit) return 0 ;;
 	esac
 	if [[ "$current" == -* ]]; then
-		words="--version --plain --color --non-interactive -h --help"
+		words="--version --timings --plain --color --non-interactive -h --help"
 		if ((COMP_CWORD == offset)); then
 			words+=" -v --verbose --local --browse --json"
 			((offset == 1)) && words+=" --data-dir"

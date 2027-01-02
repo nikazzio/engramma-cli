@@ -247,6 +247,10 @@ impl View<'_> {
         Some(entry)
     }
 
+    pub fn has_results(&self) -> bool {
+        !self.entries.is_empty()
+    }
+
     pub fn archive_branch(&self) -> bool {
         self.selected().is_some_and(|entry| {
             entry.kind == Kind::Archive

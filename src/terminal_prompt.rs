@@ -22,6 +22,7 @@ pub(crate) fn interactive(disabled: bool) -> bool {
 /// Waits for an answer or for Ctrl+C. Returning, instead of ending the process,
 /// lets the caller remove what it has prepared.
 pub(crate) fn wait(terminal: &File, cancel: &Cancellation) -> Result<()> {
+    let _timer = crate::timing::input();
     let timeout = Timespec {
         tv_sec: 0,
         tv_nsec: 100_000_000,

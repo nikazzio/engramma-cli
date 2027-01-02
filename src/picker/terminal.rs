@@ -279,6 +279,7 @@ pub(super) fn draw(
 }
 
 pub(super) fn wait_for_key(terminal: &mut Terminal, size: (usize, usize)) -> Result<Key> {
+    let _timer = crate::timing::input();
     loop {
         match terminal.key()? {
             Key::Idle if terminal.size() == size => {}

@@ -967,6 +967,10 @@ pub(crate) fn select<'a, T>(
                 style.dim(&footer)
             },
         )?;
+        crate::timing::mark("First dashboard frame");
+        if !scanning || view.as_ref().is_some_and(overview::View::has_results) {
+            crate::timing::mark("First result");
+        }
         let key = if pending_read.is_some_and(|age| age.as_millis() < 150) {
             // Poll for completed file lists without holding an empty pane for a full tick.
             terminal.key_with_timeout(16)?

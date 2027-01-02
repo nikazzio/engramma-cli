@@ -12,7 +12,7 @@ pub(crate) fn show(name: &str) -> Result<()> {
         lookup(name).ok_or_else(|| Error::usage("", format!("Unknown command: {name}")))?;
     println!("{}", description(command));
     println!(
-        "\nUsage: eng {syntax}\nExample: {example}\n\nCommon options: --plain, --color auto|always|never, --non-interactive, --version.\nGeneral help: eng --help"
+        "\nUsage: eng {syntax}\nExample: {example}\n\nCommon options: --timings, --plain, --color auto|always|never, --non-interactive, --version.\nGeneral help: eng --help"
     );
     if command == Command::Sync {
         println!(

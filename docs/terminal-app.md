@@ -81,6 +81,8 @@ After a dashboard sync, the app checks the same target using the references just
 
 Select a workspace, repository, the archive or shared files. The inspector compares local files and the last fetched references. Moving through the tree never fetches or marks a review as read. Press `c` to check the selected target against its remotes.
 
+Run `eng app --timings` to see the first frame, first result, time waiting for input and cumulative phase durations after you exit. The first result is the first visible Overview finding or a completed scan. Worker tasks can overlap.
+
 At 140 columns and 18 rows, the tree, file list and details fit side by side. At 76 columns, the tree stays visible. Right opens the file list beside it, then Space opens the diff. In smaller windows Right opens the file list on its own. Space works only in the file list and the diff. Change **Settings → Appearance & output → layout** or run `eng config set layout split` to prefer two panes. Use `auto` to restore automatic sizing.
 
 In the sample app, expand **platform** with Right and select **gateway**. The first file is an incoming change to `README.md`. Press Right and Down to select the outgoing archive note. Press Space to read the diff. Left and Right switch between files with a diff. Up and Down scroll the text. Press Esc to return to the file list and Esc again to return to the tree. Select **worker** to compare its current and registered Git addresses. Press `c` to check the mismatch before deciding whether to repair it.

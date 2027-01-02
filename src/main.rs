@@ -66,6 +66,7 @@ mod status;
 mod storage;
 mod style;
 mod terminal_prompt;
+mod timing;
 mod update;
 mod update_clone;
 mod wizard;
@@ -143,7 +144,7 @@ impl From<io::Error> for Error {
     }
 }
 
-fn run() -> Result<()> {
+fn run(started: std::time::Instant) -> Result<()> {
     let args = env::args_os()
         .skip(1)
         .map(|arg| {
@@ -159,12 +160,19 @@ fn run() -> Result<()> {
         println!("Engramma {}", include_str!("../VERSION").trim_end());
         return Ok(());
     }
-    Options::parse(&args)?.run()
+    let options = Options::parse(&args)?;
+    if options.timings {
+        timing::enable(started);
+    }
+    let result = options.run();
+    timing::print();
+    result
 }
 
 fn main() -> ExitCode {
+    let started = std::time::Instant::now();
     update::remember_program();
-    match hooks::invoked_hook().unwrap_or_else(run) {
+    match hooks::invoked_hook().unwrap_or_else(|| run(started)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             if error.code == 2 && !error.message.is_empty() {

@@ -247,3 +247,11 @@ publish_shared_file() {
 	[[ "$output" == *"belongs to the project or to Git"* ]]
 	[ "$(cat "$HOME/project/.git/info/exclude")" = "computer version" ]
 }
+
+@test "timings leave check JSON intact and keep private paths out of the report" {
+	"$SYNC" check demo --json --timings >"$TEST_ROOT/document" 2>"$TEST_ROOT/timings" || [ "$?" -eq 1 ]
+	"$PYTHON" -m json.tool "$TEST_ROOT/document" >/dev/null
+	grep -q 'Workspace inspection' "$TEST_ROOT/timings"
+	grep -q 'Waiting for input' "$TEST_ROOT/timings"
+	! grep -Fq "$HOME" "$TEST_ROOT/timings"
+}

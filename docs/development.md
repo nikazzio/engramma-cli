@@ -92,7 +92,22 @@ Check that the filter finds `platform / worker`, the preview for `studio / store
 
 ## Performance
 
-Run `ENG_TEST_BINARY="$PWD/target/release/eng" scripts/benchmark.sh` to time warm checks and syncs for two and twenty repositories. The script uses an isolated workstation, local remotes, and Git Trace2 process counts.
+Run `ENG_TEST_BINARY="$PWD/target/release/eng" scripts/benchmark.sh` to measure dashboard startup, first result, checks and syncs with 2, 20 and 55 repositories. The script uses an isolated workstation, local remotes, a 150 × 40 pseudo-terminal and Git Trace2 process counts. Cold runs start with empty Engramma state. Warm runs start after a check. Both use existing checkouts and leave operating system caches intact.
+
+Use `eng check --timings`, `eng sync --timings` or `eng app --timings` to inspect phase durations. The report goes to standard error after the command exits. Execution excludes measured input waits. Nested phases and parallel workers overlap, so their times cannot be added to obtain wall time.
+
+One local beta.14 development run on Linux x86-64 with a release build gave the following times in milliseconds. Use these as a sample for comparison. Repeat runs on the same host before setting a performance budget.
+
+| Repositories | State | First frame | First result | Check | Sync |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 2 | Cold | 42 | 42 | 149 | 159 |
+| 2 | Warm | 42 | 42 | 158 | 165 |
+| 20 | Cold | 39 | 189 | 795 | 826 |
+| 20 | Warm | 42 | 192 | 796 | 775 |
+| 55 | Cold | 45 | 496 | 2106 | 1902 |
+| 55 | Warm | 34 | 485 | 1793 | 1711 |
+
+At 55 repositories, both runs counted 1,118 Git process starts for check and 1,019 for sync. The fixture uses one workspace. Use `make app SAMPLE=large` for the separate 12-workspace navigation exercise.
 
 ## Documentation site
 

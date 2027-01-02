@@ -86,6 +86,7 @@ pub(crate) fn run(
     interactive: bool,
     activity: &dyn Fn(&str),
 ) -> Result<()> {
+    let _timer = crate::timing::phase("Agents");
     let shared_dir = archive.join("shared");
     let declared = &profile.manifest;
     let claude_home = config::directory("ENGRAMMA_CLAUDE_HOME", ".claude");

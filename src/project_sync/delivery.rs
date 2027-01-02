@@ -17,6 +17,7 @@ impl Session<'_> {
         run: &mut SyncRun,
         quiet: bool,
     ) -> Result<bool> {
+        let _timer = crate::timing::phase("Archive receive");
         let Self {
             archive,
             args,
@@ -177,6 +178,7 @@ impl Session<'_> {
         memory: &mut MemoryReport,
         run: &mut SyncRun,
     ) -> Result<Option<Audit>> {
+        let _timer = crate::timing::phase("Archive delivery");
         let Self {
             archive,
             args,

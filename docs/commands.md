@@ -142,6 +142,7 @@ Use `eng receive` to get newer archive files first. Use `eng sync` to sync all w
 | `-j`, `--jobs <n>` | Sync | Set the number of parallel repository jobs. |
 | `--require-push` | Save | Keep the local commit and return a failure if the remote push cannot be confirmed, including when no upstream branch is configured. |
 | `--prune` | Sync | Delete completed branches only when their commits are present on origin. The main branches (`main`, `master`, `develop`, the `branch` in `workspace.toml` and the default branch of origin) are never deleted. |
+| `--timings` | All | Print execution, input wait and cumulative phase times to standard error on exit. |
 | `--plain` | All | Disable colors and animation. |
 | `--color auto\|always\|never` | All | Choose colors for this run, over `color` in the settings and the `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` variables. |
 | `--local` | Check, workspace sync `--dry-run` | Use the last known state of the remotes without contacting them. |
