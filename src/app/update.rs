@@ -112,6 +112,20 @@ pub(super) fn run(title: &'static str, explicit: Option<&str>, style: &Style) ->
             ),
         ],
     }];
+    if !interrupted {
+        panes[0].lines.insert(
+            1,
+            (
+                Style::ok,
+                format!(
+                    "{} Downloaded   {} Verified   {} Installed",
+                    style.ok_icon(),
+                    style.ok_icon(),
+                    style.ok_icon()
+                ),
+            ),
+        );
+    }
     panes.extend(notes);
     plan::outcome(title, &panes, "Close the app", style)?;
     Ok(Next::Close)

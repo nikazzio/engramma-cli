@@ -44,7 +44,7 @@ pub(crate) fn apply(
     current: &Path,
     next: &Path,
     staging: &Path,
-    progress: crate::update::Progress<'_>,
+    progress: &crate::update::Steps<'_>,
 ) -> Result<PathBuf> {
     let git = Repository::new(root);
     clean(&git, root)?;

@@ -69,7 +69,7 @@ eng sync studio                      # Only this workspace
 eng log browse                       # Read earlier runs
 ```
 
-**Running a script?** Use `eng sync studio --dry-run --json` for a plan. Add `--local` for an offline preview. To apply, run `eng sync studio --yes --json`. Only `--yes` approves sync, setup and detach without a question.
+**Running a script?** Use `eng sync studio --dry-run --json` for a plan. Add `--local` for an offline preview. To apply, run `eng sync studio --yes --json`. Only `--yes` approves sync, setup, detach and update without a question.
 
 | Task | Where to start |
 |---|---|

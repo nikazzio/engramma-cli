@@ -59,7 +59,7 @@ Configuration and maintenance
   agents                   show the selected agents and the memory state
   integrations             show which agent integrations are active and what is missing
   session-start            run the configured Claude Code session-start action
-  update                   upgrade the program to a verified release
+  update                   check for releases and ask before installing
   help [command]           show general or command-specific help
 
 Options
@@ -67,7 +67,7 @@ Options
   -h, --help           general help or help for a single command
   --version            program version, without reading the archive
   --local              skip remote access for check or workspace sync --dry-run
-  -y, --yes            with sync, setup and detach: apply the plan without asking
+  -y, --yes            with sync, setup, detach and update: apply the plan without asking
   --browse             explicitly open check, status or workspace sync --dry-run details
   --select             with check or sync: choose a workspace or repository
   --agents <list>      with setup: claude, codex, copilot (comma-separated) or none
@@ -83,7 +83,7 @@ Options
   --workspace <ws>     with search: limit results to one workspace
   --scope <scope>      with search: all, instructions, notes or memory
   --limit <n>          with search: maximum number of matches (default 30)
-  --non-interactive    ask nothing; sync, setup and detach apply their plan
+  --non-interactive    ask nothing; sync, setup, detach and update apply their plan
                        only with --yes
   -n, --dry-run        show what it would do without doing it
                        (init, sync, setup, detach, repair, receive,

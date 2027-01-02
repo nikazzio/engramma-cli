@@ -147,7 +147,9 @@ fn description(command: Command) -> &'static str {
         Command::Detach => {
             "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes to apply without asking."
         }
-        Command::Update => "Install a verified release of Engramma.",
+        Command::Update => {
+            "Check for a newer release and ask before downloading it. Use --dry-run to check only or --yes to install without asking."
+        }
         Command::Init => "Create and select a private archive.",
         Command::List => {
             "List registered workspaces and repositories, including those absent from this computer."

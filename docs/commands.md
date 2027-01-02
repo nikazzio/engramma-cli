@@ -20,7 +20,7 @@ Press `s` to preview a sync, `c` to check a target or `v` to revisit its last ch
 
 Use `eng app log`, `eng app settings`, `eng app context`, `eng app update`, or `eng app help` to open those sections directly. Use `eng app search` or `eng app note` to jump to a specific context action. See the [terminal app guide](terminal-app.md) for keyboard controls.
 
-`eng` runs a quick check with local data only. `eng check` also contacts the remotes. Direct check, sync and log commands print in the shell. Use `--plain` for static output without color. **Only `--yes` approves sync, setup and detach without a question.** Use `--dry-run` for previews. To check a workspace named `app`, use `eng check app`.
+`eng` runs a quick check with local data only. `eng check` also contacts the remotes. Direct check, sync and log commands print in the shell. Use `--plain` for static output without color. **Only `--yes` approves sync, setup, detach and update without a question.** Use `--dry-run` for previews. To check a workspace named `app`, use `eng check app`.
 
 ## Inspect
 
@@ -119,7 +119,7 @@ Use `eng receive` to get newer archive files first. Use `eng sync` to sync all w
 
 ## Options
 
-Commands that change many things at once, `sync`, `setup` and `detach`, show a plan and ask. Without a terminal they show the plan, change nothing and exit with 1, until you add `--yes`. `--non-interactive` asks nothing and approves nothing: the same happens in a terminal. Commands that make the one change you request, such as `save` or `repair`, act at once and offer `--dry-run`.
+`sync`, `setup`, `detach` and `update` ask for confirmation. When approval is required, running without a terminal or with `--non-interactive` shows the plan and exits with status 1 unless you pass `--yes`. If Engramma is already up to date, `eng update` exits successfully without asking. Commands that make the one change you request, such as `save` or `repair`, act at once and offer `--dry-run`.
 
 | Option | Applies to | Effect |
 |---|---|---|
@@ -145,12 +145,12 @@ Commands that change many things at once, `sync`, `setup` and `detach`, show a p
 | `--plain` | All | Disable colors and animation. |
 | `--color auto\|always\|never` | All | Choose colors for this run, over `color` in the settings and the `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` variables. |
 | `--local` | Check, workspace sync `--dry-run` | Use the last known state of the remotes without contacting them. |
-| `-y`, `--yes` | Sync, setup, detach | Apply the plan without asking. |
+| `-y`, `--yes` | Sync, setup, detach, update | Apply the plan without asking. |
 | `--workspace <ws>` | Search | Limit results to one workspace. |
 | `--scope <scope>` | Search | Select `all` (default), `instructions`, `notes` or `memory`. |
 | `--limit <n>` | Search | Return up to this many matches. The default is 30. |
 | `--json` | Check, status, list, search, diff, sync, receive, save and repair | Print the result as one JSON document. See [JSON output](#json-output). |
-| `--non-interactive` | All | Ask nothing. Sync, setup and detach apply their plan only with `--yes`. |
+| `--non-interactive` | All | Ask nothing. Sync, setup, detach and update apply their plan only with `--yes`. |
 | `--version` | Anywhere | Print the version before reading the archive. |
 | `-h`, `--help` | All | Show command syntax and help. |
 
@@ -277,7 +277,7 @@ The inventory tracks local acquisition and linking, receipt from the archive rem
 | `eng note studio "Text"` | Appends text to the workspace’s `docs/notes.md`. Add a repository name before the text for its personal repository note. Use `eng note studio -- --short` to save text beginning with a dash. Send it later with save. |
 | `eng changes studio` | Records the current commit on the first review. Later reviews list committed file changes in this workspace since the last review on this computer. |
 | `eng search "query"` | Searches instructions, notes, and memory across all workspaces locally. Narrow with `--workspace <ws>`, `--scope all\|instructions\|notes\|memory`, `--limit <n>`, or `--json`. |
-| `eng update` | Finds published Engramma releases, including betas, verifies the package checksum and shows the intervening changelog entries. A clean installation clone on main fast-forwards to the verified tag. A pristine extracted package switches in place and retains the previous installation alongside it. |
+| `eng update` | Finds published Engramma releases, including betas, asks before downloading, verifies the package checksum and shows the intervening changelog entries. A clean installation clone on main fast-forwards to the verified tag. A pristine extracted package switches in place and retains the previous installation alongside it. |
 
 Archive commits made by save or sync scan the selected staged files for private key headers (PEM, OpenSSH, PGP), recognized GitHub, GitLab, AWS, Google/GCP, OpenAI, Anthropic, Stripe and Slack credential formats, database connection URLs with embedded passwords, JWTs and `Authorization: Bearer` headers. A match stops the commit and prints the path and Git blob ID. For a verified false positive, set `ENGRAMMA_ALLOW_SECRET_BLOB` to that exact ID for the command. Changing the content changes its ID.
 

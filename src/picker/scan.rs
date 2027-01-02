@@ -129,6 +129,14 @@ pub(crate) fn phase(text: impl Into<String>) {
     });
 }
 
+pub(crate) fn scan_count(done: usize, total: usize) {
+    ACTIVE.with_borrow(|active| {
+        if let Some(progress) = active {
+            progress.count(done, total);
+        }
+    });
+}
+
 pub(crate) struct ScanBrowser {
     tree: Option<super::board::Tree>,
     worker: Option<(mpsc::Sender<()>, JoinHandle<()>)>,

@@ -100,7 +100,11 @@ pub(crate) const COMMANDS: &[(&str, &str, Command)] = &[
         "eng changes studio",
         Command::Changes,
     ),
-    ("update [-n]", "eng update --dry-run", Command::Update),
+    (
+        "update [--yes | -n]",
+        "eng update --dry-run",
+        Command::Update,
+    ),
     (
         "save [<workspace | shared> [<message>]] [--require-push] [--no-push] [-n] [--json] or save --push-only [--run <id>]",
         "eng save demo \"Update the notes\"",

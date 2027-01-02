@@ -1,4 +1,4 @@
-use crate::{Error, Result, cancellation, config, update::Progress};
+use crate::{Error, Result, cancellation, config, update::Steps};
 use flate2::read::GzDecoder;
 use std::{
     fs::{self, File, OpenOptions},
@@ -53,7 +53,7 @@ pub(crate) fn unpack(
     version: &str,
     kind: Package,
     directory: &Path,
-    progress: Progress<'_>,
+    progress: &Steps<'_>,
 ) -> Result<()> {
     let downloads = config::variable("ENGRAMMA_DOWNLOADS")
         .unwrap_or_else(|| format!("https://github.com/{REPO}/releases/download"));
@@ -65,7 +65,7 @@ pub(crate) fn unpack_from(
     kind: Package,
     directory: &Path,
     downloads: &str,
-    progress: Progress<'_>,
+    progress: &Steps<'_>,
 ) -> Result<()> {
     let binary = !matches!(kind, Package::Source);
     let platform = if binary { Some(target()?) } else { None };
