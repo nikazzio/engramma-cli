@@ -27,7 +27,7 @@ The dashboard shows the tree, the selected target’s files and the details of t
 | Up, Down | Move the `>` marker, or scroll the details |
 | Page Up, Page Down | Move one page through the tree or findings. The range above the tree counts selectable items. |
 | `[`, `]` | Collapse or expand all workspaces. Collapsing from a repository selects its workspace. |
-| Tab, Shift+Tab | Go to the details, the command bar and back to the list |
+| Tab, Shift+Tab | Cycle through available areas in either direction. Skip empty lists and read-only details that fit on screen. |
 | Right | Expand a closed workspace. Enter the file list only when it has rows. Inside a diff, move to the next file |
 | Space | In the file list, open a full-screen diff. Press again to return to the current file |
 | `l` | Open the read-only run log from Sync results. Scroll with Up and Down. Esc returns to the same result |
@@ -146,7 +146,7 @@ If a refresh fails, the previous state and its age stay on screen.
 
 ## Try the app on sample data
 
-From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. Use `make app SAMPLE=large` to try Overview with 12 workspaces and 55 repositories. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
+From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. Use `make app SAMPLE=large` to try Overview with 12 workspaces and 55 repositories. Use `make app SAMPLE=offline` to reopen a failed comparison and press `c` to check the restored local remote. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
 
 ## Add workspaces and repositories
 
@@ -158,7 +158,7 @@ Both end on a confirmation that lists the effects, with the focus on **Cancel**.
 
 ## Update Engramma
 
-Open **Update Engramma** or run `eng app update`. The app contacts the release server only from this screen. When a later version is available, the screen shows it beside the installed one. Choose **Install** to download the release, verify its checksum and install it. The previous version is kept beside the new one.
+Open **Update Engramma** or run `eng app update`. The app contacts the release server only from this screen. When a later version is available, the screen shows it beside the installed one. Choose **Install** to download the release, verify its checksum and install it. The progress bar counts completed steps, including download, verification and installation. The previous version is kept beside the new one.
 
 After an update, read the release notes and close the app from the same screen. Open it again to use the new version. If a download or a checksum fails, or you press Ctrl+C, the screen gives the reason and the installed version stays. When the update of an installation clone stops halfway, open the screen again and choose **Finish update**.
 
@@ -207,7 +207,7 @@ The tree refreshes before the results appear. Only the selected checkouts are sc
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-app.png">
-  <img loading="lazy" src="assets/engramma-app.gif" alt="Filter Overview for a blocked checkout, inspect incoming code, preview a repository sync and read an archive diff.">
+  <img loading="lazy" src="assets/engramma-app.gif" alt="Filter Overview, highlight Review address with Tab and Right, inspect incoming code, preview a repository sync and read an archive diff.">
 </picture>
 
 | What you want to do | Direct command |

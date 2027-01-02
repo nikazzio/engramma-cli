@@ -88,7 +88,7 @@ make rust-cli
 PATH="$PWD/.tools/bin:$PATH" ENG_TEST_BINARY="$PWD/target/release/eng" vhs scripts/screenshots.tape
 ```
 
-Check that the filter finds `platform / worker`, the preview for `studio / storefront` excludes archive transfers and Space opens the note diff. Esc should return to the selected file.
+Check that the filter finds `platform / worker`. Tab and Right should highlight **Review address** without running it. Check that the preview for `studio / storefront` excludes archive transfers and Space opens the note diff. Esc should return to the selected file.
 
 ## Performance
 

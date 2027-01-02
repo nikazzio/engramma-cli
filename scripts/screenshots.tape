@@ -20,9 +20,16 @@ Wait+Screen@60s /Review address/
 Show
 Sleep 2s
 Screenshot docs/assets/engramma-app.png
+Sleep 600ms
 Type "/worker"
 Enter
+Sleep 1200ms
+Tab
+Right
+Wait+Screen@10s /Enter Run/
 Sleep 1500ms
+Escape
+Sleep 500ms
 Escape
 Escape
 Down
