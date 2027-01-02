@@ -114,7 +114,7 @@ fn topic(syntax: &str, example: &str, command: Command) -> Pane {
 fn description(command: Command) -> &'static str {
     match command {
         Command::App => {
-            "Open the dashboard. Right expands a closed workspace. Right again inspects files. Enter toggles the workspace. In the file list, Space opens a diff. Left and Right switch files. Esc returns to the list. Press v to reopen the last check for this row. Select a target and press s for a sync plan, c to check, a to preview archive actions, f to refresh it or : for the list of all commands. Press Esc twice on the dashboard to quit."
+            "Open the dashboard. Right expands a closed workspace. Right again inspects files. Enter toggles the workspace. Use [ to collapse all workspaces and ] to expand them. Page Up and Page Down move through the tree. Tab and Shift+Tab move between the tree, Overview findings and commands. In the file list, Space opens a diff. Left and Right switch files. Esc returns to the list. Press v to reopen the last check for this row. Select a target and press s for a sync plan, c to check, a to preview archive actions, f to refresh it or : for the list of all commands. Press Esc twice on the dashboard to quit."
         }
         Command::Sync => {
             "Preview with --dry-run. Add --local to skip remote checks. With --repo, sync only the checkout and its local context. Wider syncs also receive and push the private archive. Use --yes to apply without prompting."

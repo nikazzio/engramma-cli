@@ -347,7 +347,14 @@ fn painted_width(row: &str) -> usize {
 }
 
 pub(super) fn beside(left: &str, left_width: usize, right: &str, style: &Style) -> String {
+    beside_with(left, left_width, right, &divider(style))
+}
+
+pub(super) fn divider(style: &Style) -> String {
+    style.rule(if style.ascii_icons() { " | " } else { " │ " })
+}
+
+pub(super) fn beside_with(left: &str, left_width: usize, right: &str, divider: &str) -> String {
     let gap = " ".repeat(left_width.saturating_sub(painted_width(left)));
-    let divider = style.rule(if style.ascii_icons() { " | " } else { " │ " });
     format!("{left}{gap}{divider}{right}")
 }

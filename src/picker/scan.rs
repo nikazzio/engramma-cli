@@ -269,7 +269,7 @@ fn scan_rows(
         columns,
         room,
     ) {
-        let middle = (columns - nav - 6) / 2;
+        let middle = tree.panes.1;
         let progress = scan.rows(room, columns - nav - middle - 6, marker, style);
         let panel = (0..room)
             .map(|i| {

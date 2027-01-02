@@ -4,7 +4,7 @@ use super::{
     changes::{self, Diff},
     fit,
     frame::{Focus, scroll, window},
-    layout::beside,
+    layout::beside_with,
 };
 use crate::{
     inspect::{Direction, Item, Request},
@@ -354,23 +354,20 @@ impl Inspector {
         rows: &mut Vec<String>,
         tree: &[String],
         facts: &[String],
-        widths: Option<(usize, usize)>,
+        panes: Option<&super::board::Columns>,
         size: (usize, usize),
         style: &Style,
     ) {
         let (width, page) = size;
-        let (left, right) = widths.unwrap_or((0, width));
+
         if self.full {
             let mut shown = self.detail(width, page, style);
             shown.resize(page, String::new());
             rows.extend(shown);
             return;
         }
-        if widths.is_none() {
-            let mut files = self.list(right, page, style);
-            files.resize(page, String::new());
-            rows.extend(files);
-        } else {
+        if let Some(panes) = panes {
+            let (left, right) = panes.widths;
             // Reserve the same rows for the selected target as focus moves into its files.
             let keep = facts
                 .iter()
@@ -392,12 +389,16 @@ impl Inspector {
             for i in 0..page {
                 let line = |v: &[String]| v.get(i).cloned().unwrap_or_default();
                 let content = if preview_width > 0 {
-                    beside(&line(&middle), right, &line(&preview), style)
+                    beside_with(&line(&middle), right, &line(&preview), &panes.second)
                 } else {
                     line(&middle)
                 };
-                rows.push(beside(&line(tree), left, &content, style));
+                rows.push(beside_with(&line(tree), left, &content, &panes.first));
             }
+        } else {
+            let mut files = self.list(width, page, style);
+            files.resize(page, String::new());
+            rows.extend(files);
         }
     }
 }
