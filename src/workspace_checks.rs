@@ -356,6 +356,7 @@ impl Audit {
         label: &str,
         adopt: bool,
     ) {
+        let _timer = crate::timing::phase("Filesystem links");
         if self.stopped() {
             return;
         }
@@ -575,6 +576,7 @@ impl Inspector<'_> {
         selected_repo: Option<&str>,
         activity: &dyn Fn(&str, &str),
     ) -> Result<Audit> {
+        let _timer = crate::timing::phase("Workspace inspection");
         let Self {
             archive,
             config,

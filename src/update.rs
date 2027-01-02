@@ -28,15 +28,54 @@ pub(crate) enum Progress<'a> {
     },
 }
 
+/// Three verified steps per package, then the installation switch.
+/// Clones also check the source package before updating the checkout.
+pub(crate) struct Steps<'a> {
+    output: Progress<'a>,
+    completed: std::cell::Cell<usize>,
+    total: usize,
+}
+
+impl<'a> Steps<'a> {
+    pub fn new(output: Progress<'a>, clone: bool) -> Self {
+        Self {
+            output,
+            completed: Default::default(),
+            total: if clone { 10 } else { 7 },
+        }
+    }
+
+    pub fn step<T>(
+        &self,
+        active: &str,
+        done: &str,
+        operation: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let next = self.completed.get() + 1;
+        let result = self
+            .output
+            .step(Some((next, self.total)), active, done, operation)?;
+        self.completed.set(next);
+        if matches!(self.output, Progress::App) {
+            picker::scan_count(next, self.total);
+        }
+        Ok(result)
+    }
+}
+
 impl Progress<'_> {
     pub(crate) fn step<T>(
         self,
+        position: Option<(usize, usize)>,
         active: &str,
         done: &str,
         operation: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         let result = match self {
             Self::App => {
+                if let Some((step, total)) = position {
+                    picker::scan_count(step - 1, total);
+                }
                 picker::phase(active);
                 operation()
             }
@@ -47,9 +86,25 @@ impl Progress<'_> {
             } => {
                 let activity = crate::activity::Activity::new(config, style, non_interactive);
                 if activity.enabled() {
-                    let result = activity.during(active, |_| operation());
+                    let label = position.map_or_else(
+                        || active.to_owned(),
+                        |(step, total)| format!("{step}/{total}  {active}"),
+                    );
+                    let result = activity.during(&label, |_| operation());
                     if result.is_ok() {
-                        println!(" {} {done}", style.ok(style.ok_icon()));
+                        let bar = position.map_or_else(String::new, |(step, total)| {
+                            let (full, empty) = if style.ascii_icons() {
+                                ("#", ".")
+                            } else {
+                                ("━", "─")
+                            };
+                            format!(
+                                "{}{}  ",
+                                style.ok(&full.repeat(step)),
+                                style.rule(&empty.repeat(total - step))
+                            )
+                        });
+                        println!(" {bar}{} {done}", style.ok(style.ok_icon()));
                     }
                     result
                 } else {
@@ -154,7 +209,7 @@ fn running_program() -> Option<PathBuf> {
 
 /// The installed program. It holds the lock that keeps another update out.
 pub(crate) struct Installation<'a> {
-    progress: Progress<'a>,
+    progress: Steps<'a>,
     root: PathBuf,
     binary: PathBuf,
     pub(crate) version: String,
@@ -205,9 +260,10 @@ impl<'a> Installation<'a> {
                 "Engramma was updated meanwhile. Close it and open it again",
             ));
         }
+        let clone = root.join(".git").symlink_metadata().is_ok();
         Ok(Self {
-            progress,
-            clone: root.join(".git").symlink_metadata().is_ok(),
+            progress: Steps::new(progress, clone),
+            clone,
             version: installed_version(&root)?,
             binary,
             root,
@@ -220,11 +276,12 @@ impl<'a> Installation<'a> {
     }
 
     pub(crate) fn resume(&self) -> Result<Updated> {
-        let (version, previous) =
-            self.progress
-                .step("Resuming installation", "Installation resumed", || {
-                    crate::update_clone::resume(&self.root, &self.binary)
-                })?;
+        let (version, previous) = self.progress.output.step(
+            None,
+            "Resuming installation",
+            "Installation resumed",
+            || crate::update_clone::resume(&self.root, &self.binary),
+        )?;
         Ok(Updated { version, previous })
     }
 
@@ -234,7 +291,9 @@ impl<'a> Installation<'a> {
             .ok_or_else(|| Error::fail("Unrecognized installation version"))?;
         Ok(self
             .progress
+            .output
             .step(
+                None,
                 "Checking published releases",
                 "Checked published releases",
                 releases,
@@ -259,7 +318,7 @@ impl<'a> Installation<'a> {
             (&self.version, &original, Package::Installed),
         ] {
             fs::create_dir(directory)?;
-            release_package::unpack(version, kind, directory, self.progress)?;
+            release_package::unpack(version, kind, directory, &self.progress)?;
         }
         Ok(Release {
             notes: release_notes(&fs::read_to_string(package.join("CHANGELOG.md"))?, newer),
@@ -286,7 +345,7 @@ impl<'a> Installation<'a> {
                 &original.join("bin/eng"),
                 &package.join("bin/eng"),
                 temporary.path(),
-                self.progress,
+                &self.progress,
             )?
         } else {
             self.progress.step(
@@ -311,21 +370,25 @@ pub(crate) fn run(
     style: &Style,
     non_interactive: bool,
 ) -> Result<()> {
-    let is_dry = |word: &&str| matches!(*word, "-n" | "--dry-run");
-    let dry = words.iter().any(is_dry);
-    let words = words
-        .iter()
-        .copied()
-        .filter(|word| !is_dry(word))
-        .collect::<Vec<_>>();
-    if let Some(flag) = words.iter().find(|word| word.starts_with('-')) {
-        return Err(Error::usage("update", format!("Unknown option: {flag}")));
+    let mut dry = false;
+    let mut yes = false;
+    for word in words {
+        match *word {
+            "-n" | "--dry-run" => dry = true,
+            "-y" | "--yes" => yes = true,
+            flag if flag.starts_with('-') => {
+                return Err(Error::usage("update", format!("Unknown option: {flag}")));
+            }
+            _ => {
+                return Err(Error::usage(
+                    "update",
+                    "eng update does not accept arguments",
+                ));
+            }
+        }
     }
-    if !words.is_empty() {
-        return Err(Error::usage(
-            "update",
-            "eng update does not accept arguments",
-        ));
+    if dry && yes {
+        return Err(Error::usage("update", "Choose either --dry-run or --yes"));
     }
     let cancel = Cancellation::new()?;
     let progress = Progress::Shell {
@@ -333,7 +396,19 @@ pub(crate) fn run(
         style,
         non_interactive,
     };
-    run_update(explicit, config, style, dry, &cancel, progress).map_err(|error| {
+    let confirm = |question: &str| {
+        if yes {
+            return Ok(true);
+        }
+        crate::terminal_prompt::approved(
+            question,
+            crate::terminal_prompt::interactive(non_interactive),
+        )
+    };
+    run_update(explicit, config, style, dry, &cancel, progress, confirm).map_err(|error| {
+        if error.message.is_empty() {
+            return error;
+        }
         cancel.check().err().unwrap_or_else(|| {
             Error::fail(format!(
                 " {} Update stopped: {}",
@@ -351,11 +426,21 @@ fn run_update(
     dry: bool,
     cancel: &Cancellation,
     progress: Progress<'_>,
+    confirm: impl Fn(&str) -> Result<bool>,
 ) -> Result<()> {
     let installation = Installation::open(explicit, progress)?;
     let current = &installation.version;
     crate::report::command_title("update", current, style);
-    if !dry && installation.interrupted()? {
+    if installation.interrupted()? {
+        println!(" An earlier update was interrupted.");
+        if dry {
+            println!(" Would resume installation. Nothing changed.");
+            return Ok(());
+        }
+        if !confirm("Finish the interrupted update?")? {
+            return Ok(());
+        }
+        cancel.check()?;
         let updated = installation.resume()?;
         show_updated(&updated, style);
         return Ok(());
@@ -372,11 +457,21 @@ fn run_update(
         );
         return Ok(());
     }
-    println!(" {} Found {next}", style.ok(style.ok_icon()));
-    let release = installation.download(&newer)?;
-    show_release_notes(&release.notes, crate::report::width(config), style);
+    println!(
+        " {} Update available: {current} {} {next}",
+        style.cyan(style.ahead()),
+        style.arrow()
+    );
+    if !confirm("Install this update?")? {
+        return Ok(());
+    }
     cancel.check()?;
-    show_updated(&installation.install(release)?, style);
+    let mut release = installation.download(&newer)?;
+    let notes = std::mem::take(&mut release.notes);
+    cancel.check()?;
+    let updated = installation.install(release)?;
+    show_release_notes(&notes, crate::report::width(config), style);
+    show_updated(&updated, style);
     Ok(())
 }
 
@@ -597,7 +692,7 @@ mod tests {
                     Package::Source,
                     dir,
                     &downloads,
-                    Progress::App,
+                    &Steps::new(Progress::App, true),
                 )
                 .unwrap_or_else(|error| panic!("{}", error.message));
             }
@@ -617,7 +712,7 @@ mod tests {
                 Package::Source,
                 &self.next,
                 &format!("file://{}", root.display()),
-                Progress::App,
+                &Steps::new(Progress::App, true),
             )
         }
 

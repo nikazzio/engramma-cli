@@ -688,9 +688,10 @@ STUB
 	export PATH="$TEST_ROOT/bin:$PATH"
 	archive_table requires 'claude = ""'
 	echo '{"extraKnownMarketplaces":{"team":{"autoUpdate":true}}}' >"$HOME/.claude/settings.json"
-	run_in_terminal 120 'n\n' 'timeout 15 "$SYNC" --color never sync shared'
+	run_in_terminal 120 'n\n' 'timeout 15 "$SYNC" --color never sync shared --timings'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Still working · Claude Code plugins and marketplaces · 5s"*"Sync plan"*"Nothing changed"* ]]
+	[[ "$output" =~ Claude\ plugins[[:space:]]+([6-9][0-9]{3}|[0-9]{5,})\. ]]
 }
 
 @test "short shared sync distinguishes a repeat from partial delivery" {

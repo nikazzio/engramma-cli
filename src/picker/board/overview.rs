@@ -3,7 +3,11 @@
 use super::{Action, Kind, Row};
 use crate::inspect::Direction;
 use crate::{
-    picker::{Key, fit, layout::beside},
+    picker::{
+        Key, fit,
+        frame::{Areas, Focus},
+        layout::beside_with,
+    },
     report::{plural, wrap_words},
     style::Style,
 };
@@ -142,6 +146,29 @@ struct Entry<'a> {
 }
 
 impl Entry<'_> {
+    fn files(&self) -> Option<Response> {
+        let direction = match self.issue.cause {
+            Cause::Incoming => Direction::Incoming,
+            Cause::Outgoing | Cause::Unpublished => Direction::Outgoing,
+            Cause::Code | Cause::ArchiveEdits => Direction::Local,
+            _ => return None,
+        };
+        let archive = self.kind == Kind::Archive || self.issue.cause == Cause::ArchiveEdits;
+        Some(Response::Open(self.index, Some((direction, archive))))
+    }
+
+    fn secondary(&self) -> Option<(Response, String)> {
+        if let Some((key, label, action)) = self.issue.command(self.kind) {
+            Some((
+                Response::Run(action, self.index),
+                format!("[{key}] {label}"),
+            ))
+        } else {
+            self.files()
+                .map(|response| (response, "[→] Inspect files".into()))
+        }
+    }
+
     fn key(&self) -> (Kind, String, Cause) {
         (self.kind, self.owner.clone(), self.issue.cause)
     }
@@ -155,6 +182,7 @@ pub(super) struct Overview {
     pub direct_files: bool,
     query: String,
     editing: bool,
+    command: Option<usize>,
     pinned: Option<(Kind, String, Cause)>,
     cursor: usize,
     top: usize,
@@ -247,6 +275,14 @@ impl View<'_> {
         Some(entry)
     }
 
+    pub fn in_tree(&self) -> bool {
+        !self.state.active && self.state.command.is_none()
+    }
+
+    pub fn has_results(&self) -> bool {
+        !self.entries.is_empty()
+    }
+
     pub fn archive_branch(&self) -> bool {
         self.selected().is_some_and(|entry| {
             entry.kind == Kind::Archive
@@ -258,29 +294,42 @@ impl View<'_> {
     }
 
     pub fn hint(&self) -> &'static str {
-        if self.state.editing {
+        if self.state.command.is_some() {
+            "←→ Choose · Enter Run · Tab Tree · Esc Back"
+        } else if self.state.editing {
             "Type to filter by owner or cause"
+        } else if !self.state.active && !self.has_results() {
+            "↑↓ Move · Tab Commands · / Find · Esc Quit · : All commands"
         } else if !self.state.active {
-            "↑↓ Move · / Find · Esc Quit · : All commands"
+            "↑↓ Move · Tab Overview · / Find · Esc Quit · : All commands"
         } else if !self.state.query.is_empty() {
             "↑↓ Move · / Edit filter · Esc Clear filter"
         } else {
-            "↑↓ Move · / Find · Esc Tree · : All commands"
+            "↑↓ Move · Tab Commands · / Find · Esc Tree · : All commands"
         }
     }
 
-    pub fn bar(&self) -> String {
+    pub fn bar(&self, columns: usize, style: &Style) -> String {
+        let plain = |text: &str| style.command(&fit(text, columns));
         if self.state.editing {
-            return "Enter Keep filter · Esc Clear filter".into();
+            return plain("Enter Keep filter · Esc Clear filter");
         }
         if !self.state.active {
-            return "→ Overview   / Find in tree   r Scan locally".into();
+            if self.state.command.is_some() {
+                return style.focus(&fit("> [r] Scan locally", columns));
+            }
+            return plain(if self.has_results() {
+                "→ Overview   / Find in tree   r Scan locally"
+            } else {
+                "/ Find in tree   r Scan locally"
+            });
         }
         let Some(entry) = self.selected() else {
-            if self.scanning.is_some() {
-                return String::new();
-            }
-            return "Esc Back".into();
+            return if self.scanning.is_some() {
+                String::new()
+            } else {
+                plain("Esc Back")
+            };
         };
         let open = match entry.kind {
             Kind::Repository => "Open repository",
@@ -288,29 +337,46 @@ impl View<'_> {
             Kind::Archive => "Open archive",
             _ => "Open",
         };
-        let mut text = format!("[Enter] {open}");
-        if let Some((key, label, _)) = entry.issue.command(entry.kind) {
-            text.push_str(&format!("    [{key}] {label}"));
-        } else if matches!(entry.issue.cause, Cause::Code | Cause::Unpublished) {
-            text.push_str("    [→] Inspect files");
+        let first = format!("[Enter] {open}");
+        let second = entry.secondary().map(|(_, label)| label);
+        let focused = self.state.command;
+        let button = |i, text: &str| {
+            if focused == Some(i) {
+                style.focus(&fit(&format!("> {text}"), columns))
+            } else {
+                plain(text)
+            }
+        };
+        if let Some(second) = second {
+            use unicode_width::UnicodeWidthStr;
+            if first.width() + second.width() + 6 <= columns {
+                return format!("{}    {}", button(0, &first), button(1, &second));
+            }
+            if focused == Some(1) {
+                return button(1, &second);
+            }
+            if focused.is_none() {
+                return plain(&format!("{first}    {second}"));
+            }
         }
-        text
+        button(0, &first)
     }
 
     pub fn render(
         &mut self,
         tree: &[String],
-        widths: Option<(usize, usize)>,
+        panes: Option<&super::Columns>,
         size: (usize, usize),
         triple: bool,
         style: &Style,
     ) -> Vec<String> {
         let (columns, page) = size;
-        if widths.is_none() && !self.state.active {
-            return tree.to_vec();
+        if panes.is_none() && !self.state.active {
+            let mut rows = tree.to_vec();
+            rows.resize(page, String::new());
+            return rows;
         }
-        let (_, space) = widths.unwrap_or((0, columns));
-        let middle = if triple { (space - 3) / 2 } else { space };
+        let (left, middle) = panes.map_or((0, columns), |p| p.widths);
         let count = self.entries.len();
         let title = if self.state.editing || !self.state.query.is_empty() {
             format!(
@@ -331,7 +397,7 @@ impl View<'_> {
         let mut details = Vec::new();
         if let Some(entry) = self.selected() {
             let width = if triple {
-                space - middle - 3
+                columns - left - middle - 6
             } else {
                 middle.saturating_sub(2)
             };
@@ -407,11 +473,13 @@ impl View<'_> {
                 &format!("{} {}", if selected { ">" } else { " " }, entry.owner),
                 middle,
             );
-            list.push(if selected && self.state.active {
-                style.focus(&owner)
-            } else {
-                style.title(&owner)
-            });
+            list.push(
+                if selected && self.state.active && self.state.command.is_none() {
+                    style.focus(&owner)
+                } else {
+                    style.title(&owner)
+                },
+            );
             list.push(entry.issue.description(middle, style));
             if selected && !triple {
                 list.extend(details.iter().map(|line| format!("  {line}")));
@@ -420,16 +488,21 @@ impl View<'_> {
         (0..page)
             .map(|i| {
                 let mut line = list.get(i).cloned().unwrap_or_default();
-                if triple {
-                    line = beside(
+                if let Some(panes) = panes {
+                    if triple {
+                        line = beside_with(
+                            &line,
+                            middle,
+                            details.get(i).map_or("", String::as_str),
+                            &panes.second,
+                        );
+                    }
+                    line = beside_with(
+                        tree.get(i).map_or("", String::as_str),
+                        left,
                         &line,
-                        middle,
-                        details.get(i).map_or("", String::as_str),
-                        style,
+                        &panes.first,
                     );
-                }
-                if let Some((left, _)) = widths {
-                    line = beside(tree.get(i).map_or("", String::as_str), left, &line, style);
                 }
                 line
             })
@@ -438,6 +511,58 @@ impl View<'_> {
 
     pub fn key(&mut self, key: &Key) -> Response {
         use Response::*;
+        if matches!(key, Key::Tab | Key::BackTab) {
+            self.state.editing = false;
+            // The finding list is the second focus stop. Its explanation is read-only.
+            let selected = self.selected().map(Entry::key);
+            let areas = Areas {
+                detail: selected.is_some(),
+                actions: usize::from(
+                    selected.is_some() || !self.state.active || self.state.query.is_empty(),
+                ),
+                first_action: 0,
+            };
+            let mut focus = match self.state.command {
+                Some(index) => Focus::Actions(index),
+                None if self.state.active => Focus::Detail,
+                None => Focus::List,
+            };
+            areas.travel(&mut focus, key);
+            self.state.active = focus != Focus::List && selected.is_some();
+            self.state.command = if let Focus::Actions(index) = focus {
+                if selected.is_some() {
+                    self.state.pinned = selected;
+                }
+                Some(index)
+            } else {
+                None
+            };
+            return Stay;
+        }
+        if let Some(index) = self.state.command {
+            let secondary = self.selected().and_then(Entry::secondary);
+            match key {
+                Key::Right if self.state.active && secondary.is_some() => {
+                    self.state.command = Some(1)
+                }
+                Key::Left if index == 1 => self.state.command = Some(0),
+                Key::Left | Key::Cancel | Key::Up => self.state.command = None,
+                Key::Enter if !self.state.active => {
+                    self.state.command = None;
+                    return Run(Action::Rescan, 0);
+                }
+                Key::Enter if index == 1 => {
+                    self.state.command = None;
+                    return secondary.map_or(Stay, |(response, _)| response);
+                }
+                Key::Enter | Key::Text(_) | Key::Help => {
+                    self.state.command = None;
+                    return self.key(key);
+                }
+                _ => {}
+            }
+            return Stay;
+        }
         if !self.state.active {
             if matches!(key, Key::Right | Key::Enter) {
                 self.state.active = !self.entries.is_empty();
@@ -471,7 +596,7 @@ impl View<'_> {
             Key::Left | Key::Cancel if !self.state.query.is_empty() => self.state.query.clear(),
             Key::Left | Key::Cancel => self.state.active = false,
             Key::Text('/') => self.state.editing = true,
-            Key::Text(':' | 'r' | 'n' | 'f') | Key::Help => return Pass,
+            Key::Text(':' | 'r' | 'n' | 'f' | '[' | ']') | Key::Help => return Pass,
             Key::Up => self.state.cursor = pos.saturating_sub(1),
             Key::Down => self.state.cursor = (pos + 1).min(last),
             Key::PageUp => self.state.cursor = pos.saturating_sub(self.capacity),
@@ -484,31 +609,7 @@ impl View<'_> {
                 };
                 let response = match key {
                     Key::Enter => Open(entry.index, None),
-                    Key::Right
-                        if matches!(
-                            entry.issue.cause,
-                            Cause::ArchiveEdits
-                                | Cause::Incoming
-                                | Cause::Outgoing
-                                | Cause::Code
-                                | Cause::Unpublished
-                        ) =>
-                    {
-                        let direction = match entry.issue.cause {
-                            Cause::Incoming => Direction::Incoming,
-                            Cause::Outgoing => Direction::Outgoing,
-                            Cause::Unpublished => Direction::Outgoing,
-                            _ => Direction::Local,
-                        };
-                        Open(
-                            entry.index,
-                            Some((
-                                direction,
-                                entry.kind == Kind::Archive
-                                    || entry.issue.cause == Cause::ArchiveEdits,
-                            )),
-                        )
-                    }
+                    Key::Right => entry.files().unwrap_or(Stay),
                     Key::Text(c)
                         if let Some((shortcut, _, action)) = entry.issue.command(entry.kind)
                             && *c == shortcut =>

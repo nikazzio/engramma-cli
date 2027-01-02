@@ -9,6 +9,7 @@ pub(super) struct Options<'a> {
     directory: Option<&'a str>,
     pub(super) color: Option<&'a str>,
     pub(super) plain: bool,
+    pub(super) timings: bool,
     non_interactive: bool,
     json: bool,
     help: bool,
@@ -38,6 +39,7 @@ impl<'a> Options<'a> {
                     options.words.extend(args);
                     break;
                 }
+                "--timings" => options.timings = true,
                 "--plain" => options.plain = true,
                 "--non-interactive" => options.non_interactive = true,
                 "--json" => {

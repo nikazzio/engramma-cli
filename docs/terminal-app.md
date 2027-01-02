@@ -10,6 +10,7 @@ Overview puts blocked checkouts first, followed by decisions, updates and local 
 
 **How recent is this?** A local scan can read old Git references. Its age tells you when Engramma read them. Archive branch entries show the age of the last fetch when available. Press `r` to scan locally, `f` to refresh the archive or open a repository and press `c` to check its remote.
 
+- Tab moves from the tree to the findings, then to the command bar and back to the tree. Shift+Tab reverses the order. Use Left and Right to choose a command and Enter to run it. Esc returns to the finding. Read-only explanations stay visible without taking focus.
 - Use Up and Down to select an item. Press `/` to filter by owner or cause and Enter to keep the filter.
 - Press Enter on a finding to open its owner. For a file change, press Right to inspect the matching files, then Space to read the diff.
 - Use the shortcut shown for the selected item. For example, `o` compares the repository addresses and `s` previews a repository sync. Writes still require confirmation.
@@ -24,7 +25,9 @@ The dashboard shows the tree, the selected target’s files and the details of t
 | Key | Effect |
 |---|---|
 | Up, Down | Move the `>` marker, or scroll the details |
-| Tab, Shift+Tab | Go to the details, the command bar and back to the list |
+| Page Up, Page Down | Move one page through the tree or findings. The range above the tree counts selectable items. |
+| `[`, `]` | Collapse or expand all workspaces. Collapsing from a repository selects its workspace. |
+| Tab, Shift+Tab | Cycle through available areas in either direction. Skip empty lists and read-only details that fit on screen. |
 | Right | Expand a closed workspace. Enter the file list only when it has rows. Inside a diff, move to the next file |
 | Space | In the file list, open a full-screen diff. Press again to return to the current file |
 | `l` | Open the read-only run log from Sync results. Scroll with Up and Down. Esc returns to the same result |
@@ -80,6 +83,10 @@ After a dashboard sync, the app checks the same target using the references just
 ## Inspect changes without syncing
 
 Select a workspace, repository, the archive or shared files. The inspector compares local files and the last fetched references. Moving through the tree never fetches or marks a review as read. Press `c` to check the selected target against its remotes.
+
+On terminals with mouse reporting, hover over either divider in the three-column dashboard to highlight it. Hold the left mouse button and drag to resize. A double line marks the active divider. Release to save the proportions on this computer. The tree keeps at least 28 columns and each working pane keeps at least 32. Narrow windows use automatic sizing. Hold Shift while dragging to select text in terminals that support it.
+
+Run `eng app --timings` to see the first frame, first result, time waiting for input and cumulative phase durations after you exit. The first result is the first visible Overview finding or a completed scan. Worker tasks can overlap.
 
 At 140 columns and 18 rows, the tree, file list and details fit side by side. At 76 columns, the tree stays visible. Right opens the file list beside it, then Space opens the diff. In smaller windows Right opens the file list on its own. Space works only in the file list and the diff. Change **Settings → Appearance & output → layout** or run `eng config set layout split` to prefer two panes. Use `auto` to restore automatic sizing.
 
@@ -139,7 +146,7 @@ If a refresh fails, the previous state and its age stay on screen.
 
 ## Try the app on sample data
 
-From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. Use `make app SAMPLE=large` to try Overview with 12 workspaces and 55 repositories. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
+From a source checkout, run `make app`. It builds the current code and opens the app in a temporary home with local Git remotes. Leaving the app deletes the data. Use `make app SAMPLE=large` to try Overview with 12 workspaces and 55 repositories. Use `make app SAMPLE=offline` to reopen a failed comparison and press `c` to check the restored local remote. The first archive push is rejected on purpose so that you can retry it. `make app SAMPLE=diverged` starts with new commits on both sides of the archive, and `make app SAMPLE=incoming` with a commit to receive.
 
 ## Add workspaces and repositories
 
@@ -151,7 +158,7 @@ Both end on a confirmation that lists the effects, with the focus on **Cancel**.
 
 ## Update Engramma
 
-Open **Update Engramma** or run `eng app update`. The app contacts the release server only from this screen. When a later version is available, the screen shows it beside the installed one. Choose **Install** to download the release, verify its checksum and install it. The previous version is kept beside the new one.
+Open **Update Engramma** or run `eng app update`. The app contacts the release server only from this screen. When a later version is available, the screen shows it beside the installed one. Choose **Install** to download the release, verify its checksum and install it. The progress bar counts completed steps, including download, verification and installation. The previous version is kept beside the new one.
 
 After an update, read the release notes and close the app from the same screen. Open it again to use the new version. If a download or a checksum fails, or you press Ctrl+C, the screen gives the reason and the installed version stays. When the update of an installation clone stops halfway, open the screen again and choose **Finish update**.
 
@@ -200,7 +207,7 @@ The tree refreshes before the results appear. Only the selected checkouts are sc
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/engramma-app.png">
-  <img loading="lazy" src="assets/engramma-app.gif" alt="Filter Overview for a blocked checkout, inspect incoming code, preview a repository sync and read an archive diff.">
+  <img loading="lazy" src="assets/engramma-app.gif" alt="Filter Overview, highlight Review address with Tab and Right, inspect incoming code, preview a repository sync and read an archive diff.">
 </picture>
 
 | What you want to do | Direct command |
@@ -214,6 +221,8 @@ The tree refreshes before the results appear. Only the selected checkouts are sc
 Select a workspace or repository and press `c`, or select **Shared files** for what every computer uses. A check compares this computer with the archive and the remotes. Branches and files stay as they are. When a remote cannot be reached, the result says so. On wide terminals the tree stays on the left, the selected finding is highlighted in the middle and its details appear on the right. Use Up and Down to move through findings, `/` to search and Tab to scroll long explanations. A narrow terminal uses the full screen for the report. The results are grouped by severity, and the last groups list what passed and the log.
 
 Press Left or Esc to return to the tree. Press `v` on the same target to reopen the previous results at the selected finding. This view is read-only. Press `c` for fresh results and actions. **Last check · findings** keeps the explanations and next steps on the checked row during this app session. Workspace and computer checks also update findings on the repositories they inspect. Archive-wide findings such as pending pushes appear on the Archive row. A new check of a row replaces its previous findings. After closing the app, use **Logs** to find earlier runs.
+
+Overview can restore remote check times and selected context warnings for up to 30 days. A failed check preserves the last successful fetch. A comparison older than a day is marked stale. A local scan uses current tracking references and leaves remote failures in place. Switching archives or changing the checkout origin prevents reuse of an unrelated comparison.
 
 For example, if Claude Code might miss `deploy.md` in `studio/catalog-api`, open `workspaces/studio/memory/catalog-api/MEMORY.md` in the archive. Add `[Deployment notes](deploy.md)` if the note is still relevant, then press `c` again.
 

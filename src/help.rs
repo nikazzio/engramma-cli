@@ -12,7 +12,7 @@ pub(crate) fn show(name: &str) -> Result<()> {
         lookup(name).ok_or_else(|| Error::usage("", format!("Unknown command: {name}")))?;
     println!("{}", description(command));
     println!(
-        "\nUsage: eng {syntax}\nExample: {example}\n\nCommon options: --plain, --color auto|always|never, --non-interactive, --version.\nGeneral help: eng --help"
+        "\nUsage: eng {syntax}\nExample: {example}\n\nCommon options: --timings, --plain, --color auto|always|never, --non-interactive, --version.\nGeneral help: eng --help"
     );
     if command == Command::Sync {
         println!(
@@ -114,7 +114,7 @@ fn topic(syntax: &str, example: &str, command: Command) -> Pane {
 fn description(command: Command) -> &'static str {
     match command {
         Command::App => {
-            "Open the dashboard. Right expands a closed workspace. Right again inspects files. Enter toggles the workspace. In the file list, Space opens a diff. Left and Right switch files. Esc returns to the list. Press v to reopen the last check for this row. Select a target and press s for a sync plan, c to check, a to preview archive actions, f to refresh it or : for the list of all commands. Press Esc twice on the dashboard to quit."
+            "Open the dashboard. Right expands a closed workspace. Right again inspects files. Enter toggles the workspace. Use [ to collapse all workspaces and ] to expand them. Page Up and Page Down move through the tree. Tab and Shift+Tab move between the tree, Overview findings and commands. In the file list, Space opens a diff. Left and Right switch files. Esc returns to the list. Press v to reopen the last check for this row. Select a target and press s for a sync plan, c to check, a to preview archive actions, f to refresh it or : for the list of all commands. Press Esc twice on the dashboard to quit."
         }
         Command::Sync => {
             "Preview with --dry-run. Add --local to skip remote checks. With --repo, sync only the checkout and its local context. Wider syncs also receive and push the private archive. Use --yes to apply without prompting."
@@ -147,7 +147,9 @@ fn description(command: Command) -> &'static str {
         Command::Detach => {
             "Replace managed context links with local copies. It shows the plan and asks before applying it. Use --yes to apply without asking."
         }
-        Command::Update => "Install a verified release of Engramma.",
+        Command::Update => {
+            "Check for a newer release and ask before downloading it. Use --dry-run to check only or --yes to install without asking."
+        }
         Command::Init => "Create and select a private archive.",
         Command::List => {
             "List registered workspaces and repositories, including those absent from this computer."

@@ -35,6 +35,7 @@ pub(crate) fn prepare_repo(
     probes: &SshProbes,
     cancel: &Cancellation,
 ) -> std::result::Result<bool, RepoFailure> {
+    let _timer = crate::timing::phase("Git preparation");
     if cancel.stopped() {
         return Err("repository preparation interrupted".to_owned().into());
     }
@@ -87,6 +88,7 @@ pub(crate) fn refresh(
     threads: usize,
     cancel: &Cancellation,
 ) -> BTreeMap<String, String> {
+    let _timer = crate::timing::phase("Git refresh");
     let mut failed = BTreeMap::new();
     for group in checkouts.chunks(threads.max(1)) {
         std::thread::scope(|scope| {

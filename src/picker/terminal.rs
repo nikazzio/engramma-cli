@@ -59,6 +59,7 @@ impl SignalHandlers {
 pub(super) struct Terminal {
     pub(super) file: File,
     original: Termios,
+    mouse: bool,
     pending_escape: bool,
     signals: &'static SignalHandlers,
     _handling: Handling,
@@ -85,6 +86,7 @@ impl Terminal {
         let mut terminal = Self {
             file,
             original,
+            mouse: false,
             pending_escape: false,
             signals,
             _handling: handling,
@@ -179,6 +181,18 @@ impl Terminal {
         Ok(key)
     }
 
+    pub(super) fn mouse(&mut self, enabled: bool) -> io::Result<()> {
+        if enabled != self.mouse {
+            self.mouse = enabled;
+            self.file.write_all(if enabled {
+                b"\x1b[?1006h\x1b[?1003h"
+            } else {
+                b"\x1b[?1003l\x1b[?1006l"
+            })?;
+        }
+        Ok(())
+    }
+
     fn escape(&mut self) -> Result<Key> {
         let Some(prefix) = self.byte(25)? else {
             return Ok(Key::Cancel);
@@ -188,7 +202,7 @@ impl Terminal {
             return Ok(Key::Cancel);
         }
         let mut sequence = Vec::new();
-        while sequence.len() < 12 {
+        while sequence.len() < 32 {
             let Some(byte) = self.byte(100)? else {
                 break;
             };
@@ -207,7 +221,39 @@ impl Terminal {
             b"3~" => Key::Delete,
             b"5~" => Key::PageUp,
             b"6~" => Key::PageDown,
-            b"M" => Key::Enter,
+            b"M" if prefix == b'O' => Key::Enter,
+            b"M" => {
+                // Older terminals may send three raw coordinates instead of SGR.
+                for _ in 0..3 {
+                    if self.byte(100)?.is_none() {
+                        break;
+                    }
+                }
+                Key::Idle
+            }
+            [b'<', data @ .., end @ (b'M' | b'm')] if self.mouse && prefix == b'[' => {
+                let mut fields = data.split(|b| *b == b';');
+                let number = |bytes| {
+                    std::str::from_utf8(bytes)
+                        .ok()?
+                        .parse::<u16>()
+                        .ok()
+                        .map(usize::from)
+                };
+                match (
+                    fields.next(),
+                    fields.next().and_then(number),
+                    fields.next().and_then(number),
+                    fields.next(),
+                    end,
+                ) {
+                    (Some(b"0"), Some(x), Some(y), None, b'M') => Key::Mouse(Mouse::Press, x, y),
+                    (Some(b"35"), Some(x), Some(y), None, b'M') => Key::Mouse(Mouse::Hover, x, y),
+                    (Some(b"32"), Some(x), Some(y), None, b'M') => Key::Mouse(Mouse::Move, x, y),
+                    (Some(b"0"), Some(x), Some(y), None, b'm') => Key::Mouse(Mouse::Release, x, y),
+                    _ => Key::Idle,
+                }
+            }
             b"Z" => Key::BackTab,
             _ => Key::Idle,
         })
@@ -233,6 +279,7 @@ pub(super) fn terminal_size(file: &File) -> (usize, usize) {
 
 impl Drop for Terminal {
     fn drop(&mut self) {
+        let _ = self.mouse(false);
         if !in_app() {
             let _ = self.file.write_all(LEAVE);
         }
@@ -240,7 +287,16 @@ impl Drop for Terminal {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Mouse {
+    Hover,
+    Press,
+    Move,
+    Release,
+}
+
 pub(super) enum Key {
+    Mouse(Mouse, usize, usize),
     Idle,
     Enter,
     Tab,
@@ -279,6 +335,7 @@ pub(super) fn draw(
 }
 
 pub(super) fn wait_for_key(terminal: &mut Terminal, size: (usize, usize)) -> Result<Key> {
+    let _timer = crate::timing::input();
     loop {
         match terminal.key()? {
             Key::Idle if terminal.size() == size => {}

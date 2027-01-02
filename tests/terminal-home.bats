@@ -11,7 +11,7 @@ teardown() {
 }
 
 @test "eng app opens the dashboard and Escape restores the terminal" {
-	run_in_terminal 110 '\033[D\033[B\033\033' 'timeout 6 "$SYNC" app'
+	run_in_terminal 110 '\033[D\033[B\033[F\033\033' 'stty rows 24; timeout 6 "$SYNC" app'
 	[ "$status" -eq 0 ]
 	[[ "$output" == *$'\e[?1049h'*"Dashboard"*"Archive"*"No remote"*"All workspaces + shared"*"Shared files"*"demo"*"Not here"*"Logs"*"Settings"*"Help"*$'\e[?1049l'* ]]
 	[[ "$output" != *"Inspect workspace status"* ]]
@@ -775,4 +775,71 @@ scanned_app() {
 	[[ "$output" == *"platform / gateway"*"Check failed · 1 commit to receive"*"Check again"*"Check results"* ]]
 	local after="${output##*Check results}"
 	[[ "$after" == *"> platform / gateway"*"1 commit to receive"*"Preview sync"* && "$after" != *"Check failed"* ]]
+}
+
+@test "dashboard dividers persist on release and fall back on narrow terminals" {
+	local saved="$XDG_STATE_HOME/engramma/dashboard-widths"
+	run_in_terminal 150 '\033[<35;48;12M\033[<35;48;13M\033[<0;48;12M\033[<32;40;12M\033[<0;40;12m\033[D\033\033' 'stty rows 40; timeout 8 "$SYNC" --color never app --timings'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *$'\e[?1003h'*$'\e[?1003l'*"First dashboard frame"*"Waiting for input"* ]]
+	[[ "$output" == *" ┃ "*"Drag left or right to resize columns"*" ║ "*"Resizing columns · Release to save"* ]]
+	[ "$(cat "$saved")" = '38 56 143' ]
+	run_in_terminal 150 '\033[<35;99;12M\033[<0;99;12M\033[<32;110;12M\033[<0;110;12m\033[D\033\033' 'stty rows 40; timeout 8 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Drag left or right"*"Resizing columns"* ]]
+	[ "$(cat "$saved")" = '38 67 143' ]
+	run_in_terminal 80 '\033[D\033\033' 'stty rows 24; timeout 8 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" != *$'\e[?1003h'* && "$output" != *"Timings"* ]]
+	[ "$(cat "$saved")" = '38 67 143' ]
+}
+
+@test "tree shortcuts expand all branches and collapse to the selected parent" {
+	cp -R "$NOTES" "$ENGRAMMA_DIR/workspaces/second"
+	run_in_terminal 150 '\033[D]\033[B\033[B\033[B\033[B\033[B\033[B\033[B\033[B[\033\033' 'stty rows 40; timeout 10 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"▾   demo"*"├──   alpha"*"╰──   beta"*"▾   second"*"second › alpha"*"▸ > second"* ]]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "tree paging keeps the section gaps and reaches the last row without color" {
+	"$SYNC" config set icons ascii
+	run_in_terminal 110 '\033[D]\033[6~\033[6~\033[5~\033[5~\033[H\033\033' 'stty rows 24; timeout 10 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"of 12"*"-   demo"*"|-- "*"\-- "*"> Help"*"1-"*"> Overview"* ]]
+	[ ! -e "$WORKSPACE" ]
+}
+
+@test "Overview tabs between findings, commands and tree without changing the owner" {
+	export SAMPLE_APP="$BATS_TEST_DIRNAME/../scripts/sample-app.sh"
+	TEST_COLUMNS=150 type_in_terminal 'env ENGRAMMA_COLOR=never ENG_TEST_BINARY="$SYNC" timeout 25 bash "$SAMPLE_APP"' \
+		"$(shown 'Review address')" '\t\033[C' \
+		"$(shown '> [o] Review address')" '\t\033[Z\033[Z\t\n' \
+		"$(shown 'Dashboard › platform › worker')" '\033\033[D\033\033'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"> [Enter] Open repository"*"> [o] Review address"*"Find in tree"*"> [Enter] Open repository"*"Tab Commands"*"Dashboard › platform › worker"* ]]
+}
+
+@test "tree section gaps and row positions stay fixed when the range appears" {
+	run_in_terminal 150 '\033[D\033[B\033[B\033[B\033[B]\033[H\033[B[\033\033' 'stty rows 30; timeout 9 "$SYNC" --color never app'
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"of 12"* ]]
+	printf '%s' "$output" >"$TEST_ROOT/frames"
+	"$PYTHON" - "$TEST_ROOT/frames" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+updates = re.findall(r'\x1b\[(\d+);1H(.*?)\x1b\[K', Path(sys.argv[1]).read_text())
+tree = [(int(row), text.split('│')[0].strip()) for row, text in updates if '│' in text]
+def position(label):
+    rows = {row for row, text in tree if label in text}
+    assert len(rows) == 1, (label, rows)
+    return rows.pop()
+
+assert position('STORAGE') == position('Overview') + 2
+assert position('THIS COMPUTER') == position('Archive') + 2
+assert position('WORKSPACES') == position('Shared files') + 2
+assert position('demo') == position('WORKSPACES') + 1
+PY
 }

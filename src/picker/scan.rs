@@ -129,6 +129,14 @@ pub(crate) fn phase(text: impl Into<String>) {
     });
 }
 
+pub(crate) fn scan_count(done: usize, total: usize) {
+    ACTIVE.with_borrow(|active| {
+        if let Some(progress) = active {
+            progress.count(done, total);
+        }
+    });
+}
+
 pub(crate) struct ScanBrowser {
     tree: Option<super::board::Tree>,
     worker: Option<(mpsc::Sender<()>, JoinHandle<()>)>,
@@ -261,7 +269,7 @@ fn scan_rows(
         columns,
         room,
     ) {
-        let middle = (columns - nav - 6) / 2;
+        let middle = tree.panes.1;
         let progress = scan.rows(room, columns - nav - middle - 6, marker, style);
         let panel = (0..room)
             .map(|i| {

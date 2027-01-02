@@ -261,7 +261,7 @@ settings_theme() {
 @test "update installs the same release from the CLI and from the app" {
 	fake_releases
 	cp -a "$PROGRAM" "$TEST_ROOT/installed"
-	run "$PROGRAM/bin/eng" update
+	run "$PROGRAM/bin/eng" update --yes
 	[ "$status" -eq 0 ]
 	[[ "$output" == *"Downloading $PUBLISHED_VERSION"*"Verifying $PUBLISHED_VERSION"*"Unpacking $PUBLISHED_VERSION"*"Installing $PUBLISHED_VERSION"* ]]
 	mv "$PROGRAM" "$TEST_ROOT/from-cli"

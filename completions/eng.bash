@@ -85,7 +85,7 @@ _eng() {
 		--limit) return 0 ;;
 	esac
 	if [[ "$current" == -* ]]; then
-		words="--version --plain --color --non-interactive -h --help"
+		words="--version --timings --plain --color --non-interactive -h --help"
 		if ((COMP_CWORD == offset)); then
 			words+=" -v --verbose --local --browse --json"
 			((offset == 1)) && words+=" --data-dir"
@@ -114,7 +114,7 @@ _eng() {
 				list) words+=" --json" ;;
 				diff) words+=" --patch --json --repo" ;;
 				receive | repair) words+=" -n --dry-run --json" ;;
-				update) words+=" -n --dry-run" ;;
+				update) words+=" -n --dry-run -y --yes" ;;
 				conflicts) words+=" --keep" ;;
 				search) words+=" --workspace --scope --limit --json" ;;
 				status) words+=" --json --browse --short -v --verbose" ;;

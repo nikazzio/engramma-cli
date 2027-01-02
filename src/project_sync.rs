@@ -714,6 +714,7 @@ impl Session<'_> {
         run: &mut SyncRun,
         guard: Option<fs::File>,
     ) -> Result<()> {
+        let _timer = crate::timing::phase("Sync");
         let Session {
             archive,
             args,

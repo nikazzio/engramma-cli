@@ -40,7 +40,7 @@ Released as [v0.1.0-beta.13](https://github.com/nikazzio/engramma-cli/releases/t
 
 ### Beta.14 — Find the next action from Overview
 
-[PR #107](https://github.com/nikazzio/engramma-cli/pull/107) covers the local Overview and navigation. The remaining work includes persistent findings, measurements and adjustable columns. Use the same evidence for Overview, the selected row and the CLI so that counts and suggested actions agree.
+[PR #107](https://github.com/nikazzio/engramma-cli/pull/107) covers the local Overview and navigation. [PR #109](https://github.com/nikazzio/engramma-cli/pull/109) covers retained findings. [PR #110](https://github.com/nikazzio/engramma-cli/pull/110) covers dashboard navigation, adjustable columns, performance measurements and confirmation before downloading program updates. Use the same evidence for Overview, the selected row and the CLI so that counts and suggested actions agree.
 
 - [ ] After the column roles are stable, support dragging the dashboard dividers on terminals with mouse reporting. Keep keyboard navigation available, preserve minimum widths and remember proportions locally. Fall back to the automatic layout when space is limited.
 - [x] Open **Overview** outside a registered checkout. Keep direct entry on the current repository inside a checkout. Render local data immediately and scan in the background. Opening, filtering and navigating must never fetch, write managed files or approve an action.
@@ -138,7 +138,7 @@ The command menu, interactive reports, scope selection and log history shipped i
 - `eng status --short` supplies prompt counts. Use `eng status -v` for the comparison table and `eng status --browse` for interactive project details.
 - The optional Claude Code and Codex plugin offers local project discovery, archive status, checks, previews, notes and saves through MCP.
 - Sync lists personal files in `.worktreeinclude`, so new worktrees created by Claude Code receive them.
-- The performance benchmark measures warm runs with two and twenty repositories.
+- The [performance benchmark](docs/development.md#performance) measures cold and warm runs with 2, 20 and 55 repositories.
 
 ## Rust distribution
 

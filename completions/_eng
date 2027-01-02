@@ -13,7 +13,7 @@ dir=$("${commands[$service]}" "${archive_args[@]}" --print-data-dir 2>/dev/null)
 local -a workspaces option_list
 workspaces=()
 [[ -n $dir ]] && workspaces=($dir/workspaces/*(N/:t))
-option_list=('--version:program version' '--plain:static output' '--color:auto, always or never' '--non-interactive:skip the questions' '-h:help' '--help:help')
+option_list=('--version:program version' '--timings:print phase timings on exit' '--plain:static output' '--color:auto, always or never' '--non-interactive:skip the questions' '-h:help' '--help:help')
 if (( CURRENT == offset )); then
 	option_list+=('-v:also show the checks that passed' '--verbose:also show the checks that passed' '--local:do not contact the remotes' '--browse:inspect check results' '--json:result as JSON')
 	(( offset == 2 )) && option_list+=('--data-dir:archive for this run')
@@ -32,6 +32,7 @@ else
 			fi
 			;;
 		status) option_list+=('--browse:inspect project details' '-v:compare projects with remote' '--verbose:compare projects with remote' '--short:one line for a status line') ;;
+		update) option_list+=('-y:install without asking' '--yes:install without asking' '-n:check only' '--dry-run:check only') ;;
 		init) option_list+=('-n:show without running' '--dry-run:show without running') ;;
 		sync) option_list+=('--browse:inspect the local sync preview with --dry-run' '--json:workspace sync result as JSON') ;&
 		setup|detach) option_list+=('-n:show without running' '--dry-run:show without running') ;&

@@ -52,6 +52,7 @@ impl Batch<'_> {
         memory: &mut MemoryReport,
         run: &mut SyncRun,
     ) -> Result<(Vec<Audit>, bool, Vec<Branch>)> {
+        let _timer = crate::timing::phase("Workspace sync");
         let Session {
             archive,
             args,

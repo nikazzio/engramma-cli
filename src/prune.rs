@@ -396,6 +396,7 @@ pub(crate) fn delete(audit: &mut Audit, branches: &[&Branch]) -> Result<usize> {
 fn answer(tty: &mut io::BufReader<fs::File>, prompt: &str) -> io::Result<String> {
     write!(tty.get_mut(), "   {prompt} ")?;
     tty.get_mut().flush()?;
+    let _timer = crate::timing::input();
     while tty.buffer().is_empty() {
         if crate::cancellation::interrupted() {
             writeln!(tty.get_mut())?;

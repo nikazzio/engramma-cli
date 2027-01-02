@@ -6,7 +6,7 @@ Open the dashboard on Overview by default. Keep the tree on the left, findings i
 
 ## Local diagnostics
 
-Build typed checkout states once per dashboard visit. Run local Git validation and status reads on a worker and share each result across the repository, workspace and overview. Discard results from previous visits. Press r for a fresh local scan. Full workstation diagnostics and remote refresh remain explicit. Filter across closed branches and reveal the selected child on clearing the filter.
+Build typed checkout states once per dashboard visit. Run local Git validation and status reads on a worker and share each result across the repository, workspace and overview. Discard late worker replies from previous visits. Restore check timestamps and context warnings only for the matching archive, computer and target. Press r for a fresh local scan. Full workstation diagnostics and remote refresh remain explicit. Filter across closed branches and reveal the selected child on clearing the filter.
 
 ## Dashboard
 
@@ -30,6 +30,9 @@ Resolve the current Git root once. Compare the canonical checkout location with 
 
 The breadcrumb identifies the screen. A separate line shows the operation target throughout the workspace, preview, confirmation and results. Budget space for each name independently in narrow terminals. Highlight the current screen using the existing focus role. Keep explicit workspace and repository labels when color is off.
 
+- Keep the tree’s section gaps stable when workspaces expand. Put the visible range on the separator and count only selectable rows. Page navigation accounts for headings and gaps.
+- In Overview, Tab visits the tree, findings and commands. Skip the explanation pane when it only displays text. Keep the selected owner when entering the command bar.
+- Highlight a hovered divider and distinguish an active drag without relying on color. Save proportions on release and use the automatic layout in narrow terminals.
 - Use one structure on every screen: list, details, command bar. Tab moves between them. Left and Esc go back. Space temporarily expands the file diff and restores the previous focus.
 - Up and Down move or scroll. Right opens files for the selected scope and then the diff. Discard late inspection results when the selection changes. Enter runs a command and opens or closes a workspace.
 - Every command has a shortcut and an equivalent `eng` command. The bar states the suggested next step and its reason. Never evaluate text from a diagnostic as a shell command.

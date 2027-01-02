@@ -240,6 +240,7 @@ fn browse(labels: &[String], paths: &[PathBuf], style: &Style) -> Result<()> {
         print!("  Enter returns to projects; q exits. ");
         io::stdout().flush()?;
         answer.clear();
+        let _timer = crate::timing::input();
         if io::stdin().read_line(&mut answer)? == 0 || answer.trim_end_matches('\n') == "q" {
             break;
         }

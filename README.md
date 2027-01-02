@@ -38,6 +38,8 @@ Press `/` to filter by name or problem, Enter to keep the filter and Enter again
 | Key | In the dashboard tree |
 |---|---|
 | Enter | Expand or collapse a workspace. |
+| `[` / `]` | Collapse or expand all workspaces. Collapsing keeps the selected repository’s workspace in focus. |
+| Page Up / Page Down | Move by a page of selectable items. |
 | → | Expand a closed workspace. Press again to inspect files, or press once on a repository. Use ↑ and ↓ to choose a file, then Space to open its diff. Inside the diff, ← and → switch files. Esc returns to the selected file. |
 | `s` | Preview a sync. On a repository, sync only its checkout and local context. |
 | `c` | Check the selected target. Press `v` on the same row to revisit the results. |
@@ -51,11 +53,13 @@ Press `/` to filter by name or problem, Enter to keep the filter and Enter again
 
 **↓ Incoming** comes from the last fetched remote. **↑ Outgoing** means commits already saved here. Engramma sends archive commits only. Project code stays local until you push it yourself. **● Local** marks unsaved edits. **▲** means something needs attention.
 
-Press Tab to reach the command bar. Press Esc twice on the dashboard to quit.
+In Overview, Tab cycles through the tree, findings and commands. Shift+Tab goes back. Use ← and → to choose a command and Enter to run it. Esc returns to the finding. Press Esc twice from the tree to quit.
+
+In the three-column dashboard, hover over a divider to highlight it. Drag to resize and release to save the proportions locally. Try `make app SAMPLE=large` to navigate 12 workspaces and 55 repositories in a temporary home.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/engramma-app.png">
-  <img src="docs/assets/engramma-app.gif" alt="Filter Overview for a blocked checkout, inspect incoming code, preview a repository sync and read an archive diff.">
+  <img src="docs/assets/engramma-app.gif" alt="Filter Overview, highlight Review address with Tab and Right, inspect incoming code, preview a repository sync and read an archive diff.">
 </picture>
 
 Run the same operations directly when you know what you want to do. In these examples, `studio` is the workspace and `catalog-api` is one of its repositories.
@@ -69,7 +73,7 @@ eng sync studio                      # Only this workspace
 eng log browse                       # Read earlier runs
 ```
 
-**Running a script?** Use `eng sync studio --dry-run --json` for a plan. Add `--local` for an offline preview. To apply, run `eng sync studio --yes --json`. Only `--yes` approves sync, setup and detach without a question.
+**Running a script?** Use `eng sync studio --dry-run --json` for a plan. Add `--local` for an offline preview. To apply, run `eng sync studio --yes --json`. Only `--yes` approves sync, setup, detach and update without a question.
 
 | Task | Where to start |
 |---|---|

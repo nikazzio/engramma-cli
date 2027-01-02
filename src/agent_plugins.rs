@@ -27,6 +27,7 @@ pub(crate) fn claude(
     profile: &ComputerProfile,
     file: &Path,
 ) -> Result<()> {
+    let _timer = crate::timing::phase("Claude plugins");
     let Ok(data) = fs::read(file) else {
         return Ok(());
     };
@@ -266,6 +267,7 @@ pub(crate) fn codex(
     home: &Path,
     interactive: bool,
 ) -> Result<()> {
+    let _timer = crate::timing::phase("Codex plugins");
     codex_plugins(audit, &declared.plugins);
     for part in &declared.skills {
         let present = || {

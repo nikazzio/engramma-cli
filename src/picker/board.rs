@@ -1,4 +1,7 @@
 //! Dashboard: the tree on the left, facts on the right and the commands in the bar.
+mod dividers;
+use super::terminal::Mouse;
+pub(super) use dividers::Columns;
 pub(crate) mod overview;
 use super::{
     Button, Header, Key, Line, SelectionState, Terminal, button, choose, fit,
@@ -149,6 +152,7 @@ pub(crate) struct Tree {
     cache: std::collections::BTreeMap<String, Update>,
     pub(super) facts: Vec<String>,
     pub(super) triple: bool,
+    pub(super) panes: (usize, usize),
     pub archive_selection: Option<ArchiveSelection>,
     selected: usize,
 }
@@ -173,9 +177,10 @@ impl Tree {
         updates: impl Iterator<Item = Update>,
         style: &Style,
     ) {
-        let Some((width, _)) = split_widths(self.width) else {
+        if self.width == 0 {
             return;
-        };
+        }
+        let width = self.panes.0;
         let mut diagnostics: Vec<_> = items.iter().map(|_| Diagnostic::default()).collect();
         for update in updates {
             let place = items[update.index].place();
@@ -208,7 +213,7 @@ impl Tree {
         page: usize,
     ) -> Option<(&Self, usize)> {
         let tree = tree.filter(|tree| tree.width == columns && columns >= 109 && page >= 4)?;
-        Some((tree, split_widths(columns)?.0))
+        Some((tree, tree.panes.0))
     }
 
     pub(super) fn beside(
@@ -245,6 +250,7 @@ pub(crate) struct State {
     pub expanded: BTreeSet<String>,
     pub notice: Option<Line>,
     filter: Option<String>,
+    tree_top: usize,
     overview: overview::Overview,
 }
 
@@ -258,6 +264,30 @@ impl State {
                 .location
                 .as_ref()
                 .is_none_or(|(n, _)| self.expanded.contains(n))
+    }
+
+    fn expand_all<T>(&mut self, rows: &[Row<T>], index: usize, expand: bool) {
+        self.expanded.clear();
+        if expand {
+            self.expanded.extend(
+                rows.iter()
+                    .filter_map(|row| row.location.as_ref().map(|(name, _)| name.clone())),
+            );
+        }
+        let selected = &rows[index];
+        let index = if !expand && selected.kind == Kind::Repository {
+            rows[..index]
+                .iter()
+                .rposition(|row| {
+                    row.kind == Kind::Workspace
+                        && row.location.as_ref().map(|l| &l.0)
+                            == selected.location.as_ref().map(|l| &l.0)
+                })
+                .unwrap_or(index)
+        } else {
+            index
+        };
+        self.cursor = rows[..index].iter().filter(|row| self.visible(row)).count();
     }
 
     /// Moves to a row by its place in the tree, opening its workspace.
@@ -530,7 +560,21 @@ fn tree_row(
         style.text(&marks)
     };
     let label = match kind {
-        Kind::Workspace | Kind::Local | Kind::Archive => style.bold(&label),
+        Kind::Workspace => {
+            if let Some((arrow, name)) = label.split_once(' ') {
+                format!("{} {}", style.cyan(arrow), style.bold(name))
+            } else {
+                style.bold(&label)
+            }
+        }
+        Kind::Repository | Kind::Shared => {
+            if let Some((branch, name)) = label.split_once(' ') {
+                format!("{} {}", style.rule(branch), style.text(name))
+            } else {
+                style.text(&label)
+            }
+        }
+        Kind::Local | Kind::Archive => style.bold(&label),
         _ => style.text(&label),
     };
     format!("{label}{gap}{marks}")
@@ -546,6 +590,7 @@ pub(crate) fn select<'a, T>(
     load: impl Fn(&T) -> crate::inspect::Request,
 ) -> Result<Option<(Action, &'a T)>> {
     let mut terminal = Terminal::open(true)?;
+    let mut dividers = dividers::Dividers::load();
     let mut previous = Vec::new();
     let mut header = Header::new("Dashboard", " ", " ");
     let title = header.title.clone();
@@ -555,6 +600,8 @@ pub(crate) fn select<'a, T>(
     let started = std::time::Instant::now();
     let mut updates = Vec::new();
     let mut next_batch = overview::FIRST_BATCH;
+    let mut tree_size = None;
+    let mut tree_page = 0;
     let mut quitting = false;
     let mut focus = Focus::List;
     let mut offset = 0usize;
@@ -636,7 +683,16 @@ pub(crate) fn select<'a, T>(
         {
             state.notice = Some((Style::dim, "No matching files to inspect.".into()));
         }
-        let right = if triple { (right - 3) / 2 } else { right };
+        let draggable = triple && !inspector.showing_diff() && !quitting;
+        terminal.mouse(draggable)?;
+        if !draggable {
+            dividers.cancel();
+        }
+        let (left, right) = if triple {
+            dividers.widths(columns, left)
+        } else {
+            (left, right)
+        };
         let location = selected
             .and_then(|(_, row)| row.location.as_ref())
             .map(|(name, repo)| (name.as_str(), repo.as_deref()));
@@ -674,11 +730,11 @@ pub(crate) fn select<'a, T>(
             rows.push(style.brand_rule(columns));
         }
         let mut view = overview.then(|| state.overview.view(items, scanning.then_some(elapsed)));
+        let tree_focused = focus == Focus::List
+            && !inspector.active()
+            && (state.filter.is_some() || view.as_ref().is_none_or(overview::View::in_tree));
         let commands = if let Some(view) = &view {
-            vec![
-                style.brand_rule(columns),
-                style.command(&fit(&view.bar(), columns)),
-            ]
+            vec![style.brand_rule(columns), view.bar(columns, style)]
         } else if inspector.showing_diff() {
             Vec::new()
         } else {
@@ -695,10 +751,28 @@ pub(crate) fn select<'a, T>(
             .saturating_sub(rows.len() + commands.len() + 1 + usize::from(show_legend))
             .max(1);
 
+        // The command bar wraps differently for each target. Give the tree a
+        // stable viewport while leaving the other panes all available rows.
+        let size = (height, columns, rows.len());
+        if tree_size != Some(size) {
+            let max_bar = items
+                .iter()
+                .map(|row| bar(&row.actions, Focus::List, height, columns, style).len())
+                .max()
+                .unwrap_or(0)
+                .max(2);
+            let legend = usize::from(height >= 26 && columns >= 75);
+            tree_page = height
+                .saturating_sub(rows.len() + max_bar + legend + 1)
+                .max(1);
+            tree_size = Some(size);
+        }
         let mut list: Vec<String> = Vec::new();
         let mut slots = Vec::new();
         let mut selected_line = 0;
+        let (page_up, page_down);
         {
+            let room = tree_page.min(page);
             let filtering = state.filter.is_some();
             let group = |position: usize| match items[matches[position]].kind {
                 Kind::Overview => "",
@@ -710,40 +784,66 @@ pub(crate) fn select<'a, T>(
             let heading = |position: usize| {
                 !filtering
                     && !group(position).is_empty()
-                    && page >= 7
+                    && room >= 7
                     && (position == 0 || group(position) != group(position - 1))
             };
-            let groups = (0..count).filter(|&position| heading(position)).count();
-            let spaced = count + groups * 2 <= page;
-            let scrolling = count + groups > page;
-            let status = page > 1 && (filtering || scrolling);
-            let room = page - usize::from(status);
-            // Section headings scroll with the list but never receive the cursor.
-            let mut start = 0;
-            let mut used = 0;
-            let cost = |position| 1 + usize::from(heading(position));
-            for position in 0..count.min(state.cursor + 1) {
-                used += cost(position);
-                while used > room {
-                    used -= cost(start);
-                    start += 1;
+            // A heading stays with its first item. The blank line belongs
+            // between sections, never at the top of the viewport.
+            let gap = |position: usize| {
+                heading(position)
+                    || (!filtering
+                        && position > 0
+                        && items[matches[position]].kind == Kind::Workspace
+                        && items[matches[position - 1]].kind == Kind::Repository)
+            };
+            let cost = |position, first: bool| {
+                1 + usize::from(heading(position)) + usize::from(!first && gap(position))
+            };
+            let first_for = |last: usize| {
+                let mut start = last;
+                let mut used = 0;
+                for i in (0..=last).rev() {
+                    if used + cost(i, true) > room {
+                        break;
+                    }
+                    used += cost(i, false);
+                    start = i;
                 }
+                start
+            };
+            let end_for = |start: usize| {
+                let mut used = 0;
+                let mut end = start;
+                while end < count && used + cost(end, end == start) <= room {
+                    used += cost(end, end == start);
+                    end += 1;
+                }
+                end
+            };
+            let mut start = state.tree_top.min(state.cursor);
+            if count > 0 {
+                start = start.min(first_for(count - 1)).max(first_for(state.cursor));
             }
-            let mut end = start;
-            while end < count && list.len() + cost(end) <= room {
-                let position = end;
+            state.tree_top = start;
+            let end = end_for(start);
+            page_up = if state.cursor == 0 {
+                0
+            } else {
+                first_for(state.cursor - 1)
+            };
+            page_down = end_for(state.cursor).min(count.saturating_sub(1));
+            for position in start..end {
+                if position != start && gap(position) {
+                    list.push(String::new());
+                }
                 let index = matches[position];
-                end += 1;
                 let row = &items[index];
                 if heading(position) {
-                    if spaced && position > 0 {
-                        list.push(String::new());
-                    }
                     list.push(section(group(position), left, style));
                 }
                 let active = position == state.cursor;
                 if active {
-                    selected_line = list.len() + usize::from(status);
+                    selected_line = list.len();
                 }
                 let prefix = match &row.location {
                     Some((name, _)) if row.kind == Kind::Workspace => {
@@ -754,7 +854,6 @@ pub(crate) fn select<'a, T>(
                             (false, true) => "+ ",
                         }
                     }
-                    Some(_) if style.ascii_icons() => "  | ",
                     Some((name, _))
                         if matches.get(position + 1).is_none_or(|&next| {
                             let next = &items[next];
@@ -762,18 +861,23 @@ pub(crate) fn select<'a, T>(
                                 || next.location.as_ref().map(|l| &l.0) != Some(name)
                         }) =>
                     {
-                        "  └ "
+                        if style.ascii_icons() {
+                            r"\-- "
+                        } else {
+                            "╰── "
+                        }
                     }
-                    Some(_) => "  ├ ",
-                    None if row.kind == Kind::Shared && !style.ascii_icons() => "  └ ",
-                    None if row.kind == Kind::Shared => "  | ",
+                    Some(_) if style.ascii_icons() => "|-- ",
+                    Some(_) => "├── ",
+                    None if row.kind == Kind::Shared && !style.ascii_icons() => "╰── ",
+                    None if row.kind == Kind::Shared => r"\-- ",
                     None => "",
                 };
                 let badges = diagnostics[index].combined(row, style);
                 let label = format!("{prefix}{} {}", if active { ">" } else { " " }, row.label);
                 if row.kind != Kind::Tool {
                     slots.push(Slot {
-                        index: list.len() + usize::from(status),
+                        index: list.len(),
                         kind: row.kind,
                         place: row.place(),
                         label: label.clone(),
@@ -783,17 +887,23 @@ pub(crate) fn select<'a, T>(
                     &label,
                     &badges,
                     left,
-                    active && focus == Focus::List,
+                    active && tree_focused,
                     row.kind,
                     style,
                 ));
             }
-            if status {
+            if height >= 7
+                && (filtering || start > 0 || end < count)
+                && (split || tree_focused)
+                && !inspector.showing_diff()
+            {
                 let message = state.filter.as_ref().map_or_else(
                     || format!("{}-{end} of {count}", start + 1),
                     |filter| format!("/ {filter} · {count} matches"),
                 );
-                list.insert(0, style.title(&fit(&message, left)));
+                let label = fit(&format!(" {message} "), left);
+                let rule = style.brand_rule(columns.saturating_sub(label.width()));
+                *rows.last_mut().unwrap() = format!("{}{rule}", style.title(&label));
             }
             if count == 0 {
                 list.push(style.text(&fit("No matches", left)));
@@ -888,6 +998,7 @@ pub(crate) fn select<'a, T>(
             cache: Default::default(),
             facts: detail.clone(),
             triple,
+            panes: (left, right),
             archive_selection: if view.as_ref().is_some_and(overview::View::archive_branch) {
                 Some(ArchiveSelection::Branch)
             } else {
@@ -903,11 +1014,19 @@ pub(crate) fn select<'a, T>(
         if let Some(command) = pending.take() {
             break command;
         }
+        let body_start = rows.len() + 1;
+        let panes = widths.map(|_| dividers.columns((left, right), style));
         if let Some(view) = &mut view {
-            rows.extend(view.render(&list, widths, (columns, page), triple, style));
+            rows.extend(view.render(&list, panes.as_ref(), (columns, page), triple, style));
         } else if inspector.active() || triple {
-            let sizes = widths.map(|_| (left, right));
-            inspector.draw(&mut rows, &list, &detail, sizes, (columns, page), style);
+            inspector.draw(
+                &mut rows,
+                &list,
+                &detail,
+                panes.as_ref(),
+                (columns, page),
+                style,
+            );
         } else {
             let mut detail = detail;
             if inspectable.is_some() && split && focus == Focus::List && detail.len() + 3 < page {
@@ -929,7 +1048,9 @@ pub(crate) fn select<'a, T>(
             rows.push(style.dim(&fit(&legend(style), columns)));
         }
 
-        let footer = if quitting {
+        let footer = if let Some(hint) = dividers.hint() {
+            hint.to_owned()
+        } else if quitting {
             "Quit Engramma?  Esc again to quit · Any other key stays".to_owned()
         } else if let Some(view) = &view
             && state.filter.is_none()
@@ -956,6 +1077,12 @@ pub(crate) fn select<'a, T>(
                 areas.hint(focus),
             )
         };
+        let footer =
+            if !quitting && tree_focused && state.filter.is_none() && dividers.hint().is_none() {
+                format!("{footer} · [ Collapse all · ] Expand all · PgUp/PgDn Page")
+            } else {
+                footer
+            };
         let footer = fit(&footer, columns);
         terminal.draw_frame(
             &mut previous,
@@ -967,17 +1094,47 @@ pub(crate) fn select<'a, T>(
                 style.dim(&footer)
             },
         )?;
-        let key = if pending_read.is_some_and(|age| age.as_millis() < 150) {
-            // Poll for completed file lists without holding an empty pane for a full tick.
-            terminal.key_with_timeout(16)?
-        } else if scanning || pending_read.is_some() {
-            terminal.key()?
-        } else {
-            wait_for_key(&mut terminal, (height, width))?
+        crate::timing::mark("First dashboard frame");
+        if !scanning || view.as_ref().is_some_and(overview::View::has_results) {
+            crate::timing::mark("First result");
+        }
+        let key = loop {
+            let key = if pending_read.is_some_and(|age| age.as_millis() < 150) {
+                // Poll for completed file lists without holding an empty pane for a full tick.
+                terminal.key_with_timeout(16)?
+            } else if scanning || pending_read.is_some() {
+                terminal.key()?
+            } else {
+                wait_for_key(&mut terminal, (height, width))?
+            };
+            let Key::Mouse(Mouse::Hover, x, y) = key else {
+                break key;
+            };
+            let x = if (body_start..body_start + page).contains(&y) {
+                x
+            } else {
+                0
+            };
+            if dividers.hover(x, (left, right))
+                || scanning
+                || pending_read.is_some()
+                || terminal.size() != (height, width)
+            {
+                break Key::Idle;
+            }
         };
         if matches!(key, Key::Idle) {
             continue;
         }
+        if let Key::Mouse(event, x, y) = key {
+            if event == Mouse::Press && !(body_start..body_start + page).contains(&y) {
+                dividers.cancel();
+            } else if draggable && dividers.mouse(event, x, columns, (left, right)).is_err() {
+                state.notice = Some((Style::warn, "Could not save dashboard widths.".into()));
+            }
+            continue;
+        }
+        dividers.cancel();
         state.notice = None;
         if quitting {
             if matches!(key, Key::Cancel) {
@@ -1052,6 +1209,7 @@ pub(crate) fn select<'a, T>(
                     | Key::Left
                     | Key::PageUp
                     | Key::PageDown
+                    | Key::Text('[' | ']')
             ) {
                 state.overview.direct_files = false;
                 state.overview.returning = false;
@@ -1065,6 +1223,7 @@ pub(crate) fn select<'a, T>(
                 .iter()
                 .map(|(label, ..)| label.clone())
                 .collect::<Vec<_>>();
+            terminal.mouse(false)?;
             let chosen = choose::show(
                 &mut terminal,
                 ("All commands", ""),
@@ -1153,8 +1312,19 @@ pub(crate) fn select<'a, T>(
             Key::Down => state.cursor += 1,
             Key::Home => state.cursor = 0,
             Key::End => state.cursor = count.saturating_sub(1),
-            Key::PageDown => state.cursor += page,
-            Key::PageUp => state.cursor = state.cursor.saturating_sub(page),
+            Key::PageDown => {
+                state.cursor = page_down;
+                state.tree_top = page_down;
+            }
+            Key::PageUp => {
+                state.cursor = page_up;
+                state.tree_top = page_up;
+            }
+            Key::Text(ch @ ('[' | ']')) if !typing && !inspector.active() => {
+                if let Some((index, _)) = selected {
+                    state.expand_all(items, index, ch == ']');
+                }
+            }
             Key::Backspace => {
                 if let Some(filter) = &mut state.filter {
                     filter.pop();
@@ -1254,6 +1424,7 @@ mod tests {
     fn shorter_check_panels_keep_the_selected_row_in_view() {
         let tree = Tree {
             triple: false,
+            panes: (36, 71),
             slots: Vec::new(),
             cache: Default::default(),
             archive_selection: None,
@@ -1298,7 +1469,7 @@ mod tests {
             let mut view = state.view(&rows, Some(std::time::Duration::from_millis(millis)));
             let frame = view.render(&[], None, (54, 6), false, &style);
             assert_eq!(frame.concat().chars().count(), usize::from(millis != 0));
-            assert!(view.bar().is_empty());
+            assert!(view.bar(54, &style).is_empty());
             assert!(matches!(view.key(&Key::Text('a')), Response::Stay));
         }
         let mut view = state.view(&rows, Some(overview::FIRST_BATCH));
@@ -1306,6 +1477,30 @@ mod tests {
         assert!(frame[1].contains("> Archive"));
         assert!(matches!(view.key(&Key::Left), Response::Stay));
         assert!(!state.active);
+    }
+
+    #[test]
+    fn overview_command_bar_refreshes_the_selected_archive() {
+        let mut rows = [
+            row(Kind::Overview, "Overview", Vec::new()),
+            row(Kind::Archive, "Archive", Vec::new()),
+        ];
+        rows[1]
+            .issues
+            .push(Issue::new(Cause::ArchiveFailure, "Refresh failed"));
+        let mut state = overview::Overview::default();
+        let mut view = state.view(&rows, None);
+        for key in [Key::Tab, Key::Tab, Key::Right] {
+            assert!(matches!(view.key(&key), Response::Stay));
+        }
+        assert!(
+            view.bar(80, &Style::test())
+                .contains("> [f] Refresh archive")
+        );
+        assert!(matches!(
+            view.key(&Key::Enter),
+            Response::Run(Action::Refresh, 1)
+        ));
     }
 
     #[test]

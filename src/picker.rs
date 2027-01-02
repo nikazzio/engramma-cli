@@ -19,7 +19,7 @@ use field::Field;
 pub(crate) use findings::Finding;
 pub(crate) use layout::Pane;
 use layout::{Header, fit};
-pub(crate) use scan::{ScanBrowser, ScanProgress, phase};
+pub(crate) use scan::{ScanBrowser, ScanProgress, phase, scan_count};
 use std::io::Write as _;
 pub(crate) use terminal::{AppSession, copy, in_app, scope};
 use terminal::{Key, Terminal, draw, wait_for_key};
